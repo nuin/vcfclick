@@ -242,6 +242,62 @@ def _num(v: float | None) -> float | int | None:
     return int(v) if float(v).is_integer() else v
 
 
+class Lazy:
+    """A value computed on first use (`get`), so a report that never reads it
+    never runs the query behind it."""
+
+    __slots__ = ("_fn", "_value", "done")
+
+    def __init__(self, fn) -> None:
+        self._fn = fn
+        self._value = None
+        self.done = False
+
+    def get(self):
+        if not self.done:
+            self._value = self._fn()
+            self.done = True
+            self._fn = None
+        return self._value
+
+
+class LazySamples:
+    """The per-role `SampleGateStats` of one trio, counted on demand. `role`
+    counts one role's sample (the thin-coverage check reads only the proband's),
+    `get` all of them in one statement. `load(roles)` returns {role: stats}."""
+
+    def __init__(self, roles: Sequence[str], load) -> None:
+        self._roles = tuple(roles)
+        self._load = load
+        self._have: dict[str, SampleGateStats] = {}
+
+    @property
+    def done(self) -> bool:
+        return all(r in self._have for r in self._roles)
+
+    def role(self, role: str) -> SampleGateStats | None:
+        if role not in self._roles:
+            return None
+        if role not in self._have:
+            self._have.update(self._load([role]))
+        return self._have[role]
+
+    def get(self) -> list[SampleGateStats]:
+        missing = [r for r in self._roles if r not in self._have]
+        if missing:
+            self._have.update(self._load(missing))
+        return [self._have[r] for r in self._roles]
+
+
+def resolve(value):
+    """`value`, or what it computes when it is a `Lazy` / `LazySamples`."""
+    return value.get() if isinstance(value, (Lazy, LazySamples)) else value
+
+
+def _is_pending(value) -> bool:
+    return isinstance(value, (Lazy, LazySamples)) and not value.done
+
+
 def _rows_in_scope(sess, sql: str, scope) -> list[tuple]:
     """The rows of a statement grouped by `stats_predicate`'s site columns
     (its last two) that `scope` contains, without those two columns (a key
@@ -1019,8 +1075,13 @@ def _at(model: str | None) -> str:
     return f" at {model} candidate sites" if model else ""
 
 
+def _sample(stats, role: str) -> SampleGateStats | None:
+    """One role's stats from a list or a `LazySamples`."""
+    return next((s for s in resolve(stats) if s.role == role), None)
+
+
 def _weakest_read(
-    stats: Sequence[SampleGateStats],
+    stats: Sequence[SampleGateStats] | LazySamples,
     name: str,
     reads: Sequence[Read],
     candidates: Mapping[str, CandidateStats] | None = None,
@@ -1037,7 +1098,6 @@ def _weakest_read(
     0/0, so their het rows' depths are not asked for). `reads` is never empty: a
     gate that no selected model reads is not applicable (`gate_not_applicable`)
     and is not judged at all."""
-    present = {s.role: s for s in stats}
     # role -> (share, the model whose candidates it was taken over | None, classes)
     worst: dict[str, tuple[float, str | None, tuple[str, ...] | None]] = {}
     read_roles: set[str] = set()
@@ -1049,16 +1109,17 @@ def _weakest_read(
             if at is not None and at.sites:
                 share, source = at.share(role, name, classes), model
             if share is None:
-                s = present.get(role)
+                s = _sample(stats, role)
                 share, source = (
                     (s.share(name, classes) if s is not None else None),
                     None,
                 )
             if share is not None and (role not in worst or share < worst[role][0]):
                 worst[role] = (share, source, classes)
-    for s in stats:
-        if s.role in read_roles and s.role not in worst and s.rows:
-            worst[s.role] = (s.fraction(name), None, None)
+    if read_roles - worst.keys():
+        for s in resolve(stats):
+            if s.role in read_roles and s.role not in worst and s.rows:
+                worst[s.role] = (s.fraction(name), None, None)
     if not worst:
         return Judged(None, "", "")
     roles = [r for r in _ROLES if r in worst]
@@ -1077,8 +1138,8 @@ def _weakest_read(
 
 def build_report(
     *,
-    stats: Sequence[SampleGateStats],
-    variants: VariantStats,
+    stats: Sequence[SampleGateStats] | LazySamples,
+    variants: VariantStats | Lazy,
     gates: Gates,
     gnomad_max_af: float | None,
     gnomad_loaded: bool,
@@ -1266,13 +1327,13 @@ def build_report(
                     "filter column",
                 )
             )
-        elif variants.non_pass == 0:
+        elif (seen := resolve(variants)).non_pass == 0:
             bound["pass_only"] = False
             warnings.append(
                 warning(
                     "pass_only_no_labels",
                     "pass_only",
-                    f"pass_only removes nothing: no variant {variants.where} "
+                    f"pass_only removes nothing: no variant {seen.where} "
                     "carries a FILTER label other than PASS or unset",
                 )
             )
@@ -1298,38 +1359,41 @@ def build_report(
                 )
             )
             continue
-        have = variants.with_consequence
-        if have == 0 and variants.n > 0:
+        counts = resolve(variants)
+        have = counts.with_consequence
+        if have == 0 and counts.n > 0:
             bound[key] = False
             warnings.append(
                 warning(
                     "consequence_not_loaded",
                     key,
-                    f"{key} removes every site: none of the {variants.n} "
-                    f"variants {variants.where} has a consequence entry",
+                    f"{key} removes every site: none of the {counts.n} "
+                    f"variants {counts.where} has a consequence entry",
                 )
             )
             continue
         bound[key] = True
-        if have is not None and 0 < have < variants.n:
+        if have is not None and 0 < have < counts.n:
             warnings.append(
                 warning(
                     "gate_partial",
                     key,
-                    f"{variants.n - have} of {variants.n} variants "
-                    f"{variants.where} have no consequence entry; {key} removes "
+                    f"{counts.n - have} of {counts.n} variants "
+                    f"{counts.where} have no consequence entry; {key} removes "
                     "them",
                 )
             )
 
     # the population-frequency filters
     af_run = gates.af_gate != AF_GATE_SKIPPED and gates.max_af < 1
-    af_share = variants.af_fraction
+    # the INFO/AF share is read only by a gate that runs
+    seen = resolve(variants) if af_run else None
+    af_share = seen.af_fraction if seen is not None else None
     af_ok = af_run and af_share is not None and af_share >= ENFORCEABLE_MIN
-    of_variants = (
-        "of the variants inside the run's scope" if variants.scoped else "of variants"
-    )
     if af_run:
+        of_variants = (
+            "of the variants inside the run's scope" if seen.scoped else "of variants"
+        )
         bound["max_af"] = af_ok
         if af_ok and af_share < 1.0:
             # NULL INFO/AF passes the gate (absence is not evidence of rarity
@@ -1344,11 +1408,7 @@ def build_report(
             )
         if not af_ok:
             have = (
-                (
-                    "no variants inside the run's scope"
-                    if variants.scoped
-                    else "no variants"
-                )
+                ("no variants inside the run's scope" if seen.scoped else "no variants")
                 if af_share is None
                 else f"only {pct(af_share)} {of_variants} carry INFO/AF"
             )
@@ -1393,8 +1453,15 @@ def build_report(
             )
         )
 
-    proband = next((s for s in stats if s.role == "proband"), None)
-    median = proband.calls_median_dp if proband else None
+    median = None
+    if gates.min_dp > 0 and bound.get("min_dp"):
+        # the proband's rows alone: no other sample is counted for this
+        proband = (
+            stats.role("proband")
+            if isinstance(stats, LazySamples)
+            else next((s for s in stats if s.role == "proband"), None)
+        )
+        median = proband.calls_median_dp if proband else None
     if (
         gates.min_dp > 0
         and bound.get("min_dp")
@@ -1481,7 +1548,7 @@ def unbound_strict_keys(report: EffectiveReport) -> tuple[str, ...]:
 
 def _gnomad_unbound(
     gnomad_max_af: float,
-    variants: VariantStats,
+    variants: VariantStats | Lazy,
     gnomad_chroms: Collection[str] | None,
     probe: GnomadProbe | None,
 ) -> str | None:
@@ -1489,7 +1556,7 @@ def _gnomad_unbound(
     (or when nothing was looked at). The chromosomes are tested first: they say
     the most when the naming differs."""
     if gnomad_chroms is not None:
-        share, cohort = _gnomad_coverage(variants, gnomad_chroms)
+        share, cohort = _gnomad_coverage(resolve(variants), gnomad_chroms)
         if share is not None and share < ENFORCEABLE_MIN:
             return _no_coverage_message(gnomad_max_af, share, cohort, gnomad_chroms)
     rate = probe.rate if probe is not None else None
@@ -1620,9 +1687,24 @@ def _why_no_population(
     return f"{af}, and {gn}"
 
 
+class EffectiveDocument(dict):
+    """The `effective` object while the sample-wide and variant-wide counts it
+    reports (rows, the GQ / DP / AD shares, median_dp, non_pass_variants) are
+    not counted yet: those keys hold None until `complete()` counts them in
+    place, so a run that never prints the document (text output) never runs
+    the statements. Call `complete()` before serialising or copying it."""
+
+    _fill = None
+
+    def complete(self) -> None:
+        fill, self._fill = self._fill, None
+        if fill is not None:
+            fill(self)
+
+
 def _document(
-    stats: Sequence[SampleGateStats],
-    variants: VariantStats,
+    stats: Sequence[SampleGateStats] | LazySamples,
+    variants: VariantStats | Lazy,
     gates: Gates,
     gnomad_loaded: bool,
     gnomad_bound: bool,
@@ -1645,7 +1727,7 @@ def _document(
     def examined(*keys: str) -> bool:
         return only is None or any(k in only for k in keys)
 
-    def per_sample(name: str, key: str | None, *scoped: str) -> dict:
+    def per_sample(stats, name: str, key: str | None, *scoped: str) -> dict:
         """The share of rows per sample (the whole sample's: a fact about the
         data) and `bound`: the verdict of the gate(s) that read this field,
         `scoped` being the extra ones (AD is read by both min_ab and the
@@ -1665,27 +1747,49 @@ def _document(
 
     extra: dict = {}
     if gates.consequence or gates.min_impact:
+        # a consequence run reads the variant counts anyway (build_report)
+        seen = resolve(variants)
         extra["consequence"] = {
             "present": bool(consequence_sources) and gates.consequence_present,
-            "annotated_variants": variants.with_consequence,
-            "variants": variants.n,
+            "annotated_variants": seen.with_consequence,
+            "variants": seen.n,
             "sources": list(consequence_sources),
         }
-    return {
-        "rows": {s.role: s.rows for s in stats},
-        "gq": per_sample("gq", "min_gq"),
-        "dp": per_sample("dp", "min_dp"),
-        "ad": per_sample("ad", "min_ab", "parent_alt_screen"),
-        # over all of a sample's stored rows, a fact about the data; the
-        # thin_coverage warning uses the proband's non-reference calls instead
-        "median_dp": {s.role: _num(s.median_dp) for s in stats},
+
+    def counted(stats, variants) -> dict:
+        """The keys that read the sample-wide and variant-wide counts."""
+        return {
+            "rows": {s.role: s.rows for s in stats},
+            "gq": per_sample(stats, "gq", "min_gq"),
+            "dp": per_sample(stats, "dp", "min_dp"),
+            "ad": per_sample(stats, "ad", "min_ab", "parent_alt_screen"),
+            # over all of a sample's stored rows, a fact about the data; the
+            # thin_coverage warning uses the proband's non-reference calls instead
+            "median_dp": {s.role: _num(s.median_dp) for s in stats},
+            "non_pass_variants": variants.non_pass,
+        }
+
+    pending = _is_pending(stats) or _is_pending(variants)
+    if pending:
+        bound = dict(bound)  # the closure runs later
+        first = dict.fromkeys(
+            ("rows", "gq", "dp", "ad", "median_dp", "non_pass_variants")
+        )
+    else:
+        first = counted(resolve(stats), resolve(variants))
+    doc = {
+        "rows": first["rows"],
+        "gq": first["gq"],
+        "dp": first["dp"],
+        "ad": first["ad"],
+        "median_dp": first["median_dp"],
         "info_af": {
             "state": gates.af_gate,
             "bound": bound.get("max_af", False) if examined("max_af") else None,
         },
         "filter_column": {
             "present": filter_present,
-            "non_pass_variants": variants.non_pass,
+            "non_pass_variants": first["non_pass_variants"],
         },
         **extra,
         "gnomad": {
@@ -1706,6 +1810,18 @@ def _document(
         ),
         "warnings": list(warnings),
     }
+    if not pending:
+        return doc
+
+    def fill(d: dict) -> None:
+        got = counted(resolve(stats), resolve(variants))
+        for key in ("rows", "gq", "dp", "ad", "median_dp"):
+            d[key] = got[key]
+        d["filter_column"]["non_pass_variants"] = got["non_pass_variants"]
+
+    out = EffectiveDocument(doc)
+    out._fill = fill
+    return out
 
 
 def _round(v: float | None) -> float | None:

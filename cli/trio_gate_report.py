@@ -42,6 +42,9 @@ import click
 
 from cli import filter_registry as fr
 from cli.effective_gates import (
+    Lazy,
+    LazySamples,
+    SampleGateStats,
     build_report,
     candidate_models,
     collect_candidate_stats,
@@ -160,12 +163,16 @@ def attach_gate_reports(
         from storage.consequences import consequence_sources
 
         sources = consequence_sources(ingest_id)
-    variants = collect_variant_stats(
-        sess,
-        ingest_id,
-        filter_present=filter_present,
-        scope=first.scope,
-        count_consequence=bool(sources),
+    # counted when a gate or the JSON document first reads them (never in a
+    # text run whose models all have candidate rows)
+    variants = Lazy(
+        lambda: collect_variant_stats(
+            sess,
+            ingest_id,
+            filter_present=filter_present,
+            scope=first.scope,
+            count_consequence=bool(sources),
+        )
     )
     status = _annotation_status()
     gnomad_loaded = bool(status["gnomad"])
@@ -189,7 +196,7 @@ def attach_gate_reports(
     looked_up = wants_gnomad and gnomad_loaded and only is None
     gnomad_chroms = _gnomad_chromosomes() if looked_up else None
     gnomad_probe = (
-        collect_gnomad_probe(sess, ingest_id, variants, first.scope)
+        collect_gnomad_probe(sess, ingest_id, variants.get(), first.scope)
         if looked_up
         else None
     )
@@ -210,12 +217,37 @@ def attach_gate_reports(
     unique = dict.fromkeys(
         s for a in analyses for s in (a.trio.proband, a.trio.father, a.trio.mother) if s
     )
-    counted = {
-        c.sample: c
-        for c in collect_sample_stats(
-            sess, ingest_id, [(s, "") for s in unique], scope=first.scope
-        )
-    }
+    counted: dict[str, SampleGateStats] = {}
+
+    def count_samples(samples: Sequence[str]) -> None:
+        """Count the samples not counted yet, one statement for all of them."""
+        todo = [s for s in dict.fromkeys(samples) if s not in counted]
+        if todo:
+            for c in collect_sample_stats(
+                sess, ingest_id, [(s, "") for s in todo], scope=first.scope
+            ):
+                counted[c.sample] = c
+
+    def sample_stats(analysis: TrioAnalysis) -> LazySamples:
+        trio = analysis.trio
+        who = {
+            role: s
+            for s, role in (
+                (trio.proband, "proband"),
+                (trio.father, "father"),
+                (trio.mother, "mother"),
+            )
+            if s
+        }
+
+        def load(roles: Sequence[str]) -> dict[str, SampleGateStats]:
+            # a role asked for alone (the thin-coverage check reads the
+            # proband's rows only) counts that sample alone; `get` counts every
+            # sample of every trio in one statement (siblings share parents)
+            count_samples([who[r] for r in roles] if len(roles) < len(who) else unique)
+            return {r: replace(counted[who[r]], role=r) for r in roles}
+
+        return LazySamples(list(who), load)
 
     def blocked_models(analysis: TrioAnalysis) -> list[tuple[str, str]]:
         """(model, reason) for each selected model that cannot run on this
@@ -270,14 +302,8 @@ def attach_gate_reports(
         )
 
     def make_report(analysis: TrioAnalysis, gates, candidates):
-        trio = analysis.trio
-        roles = (
-            (trio.proband, "proband"),
-            (trio.father, "father"),
-            (trio.mother, "mother"),
-        )
         return build_report(
-            stats=[replace(counted[s], role=role) for s, role in roles if s],
+            stats=sample_stats(analysis),
             variants=variants,
             gates=gates,
             gnomad_max_af=analysis.gnomad_max_af,

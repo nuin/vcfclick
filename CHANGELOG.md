@@ -6,6 +6,16 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- `db trio` with a preset or an opt-in gate counts the whole-sample rows
+  (and the variants) only when a report field reads them. A text run whose
+  selected models all have candidate rows, with no `min_dp` gate and no
+  INFO/AF gate, runs neither statement. The `min_dp` thin-coverage check
+  counts the proband's rows alone. `--format json` counts all three samples
+  because the `effective` object reports `rows`, the shares and `median_dp`.
+  Output is unchanged, text and JSON, on both backends.
+
 ## [0.16.0]
 
 ### Fixed
