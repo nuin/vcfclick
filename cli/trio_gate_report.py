@@ -240,11 +240,13 @@ def attach_gate_reports(
             if s
         }
 
-        def load(roles: Sequence[str]) -> dict[str, SampleGateStats]:
+        def load(
+            roles: Sequence[str], alone: bool = False
+        ) -> dict[str, SampleGateStats]:
             # a role asked for alone (the thin-coverage check reads the
             # proband's rows only) counts that sample alone; `get` counts every
             # sample of every trio in one statement (siblings share parents)
-            count_samples([who[r] for r in roles] if len(roles) < len(who) else unique)
+            count_samples([who[r] for r in roles] if alone else unique)
             return {r: replace(counted[who[r]], role=r) for r in roles}
 
         return LazySamples(list(who), load)

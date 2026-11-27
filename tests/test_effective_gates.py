@@ -1716,10 +1716,12 @@ class CountingSamples:
         from cli.effective_gates import LazySamples
 
         self.calls: list[list[str]] = []
+        self.alone: list[bool] = []
         by_role = {s.role: s for s in stats}
 
-        def load(roles):
+        def load(roles, alone=False):
             self.calls.append(list(roles))
+            self.alone.append(alone)
             return {r: by_role[r] for r in roles}
 
         self.lazy = LazySamples([s.role for s in stats], load)
@@ -1761,7 +1763,7 @@ def test_candidate_rows_judge_a_gate_without_counting_any_sample():
     )
     assert rep.bound["min_gq"] is True
     assert counted.calls == [] and variant_calls == []
-    assert rep.document["rows"] is None  # not counted until the document is read
+    assert dict.__getitem__(rep.document, "rows") is None  # not counted until read
     rep.document.complete()
     assert counted.calls == [["proband", "father", "mother"]]
     assert rep.document["rows"] == {"proband": 100, "father": 100, "mother": 100}
@@ -1843,4 +1845,47 @@ def test_min_dp_counts_the_proband_alone_for_the_thin_coverage_check():
         candidates=candidates,
     )
     assert counted.calls == [["proband"]]
+    assert counted.alone == [True]  # a trio of one role still counts that one
     assert by_code(rep, "thin_coverage")  # median 12 < 1.5 x min_dp 10
+
+
+def test_every_read_of_an_uncompleted_document_sees_the_counts():
+    import copy
+    import pickle
+
+    whole = trio(proband=sample("proband", dp=70, depths=((10, 30), (40, 70))))
+    kw = dict(
+        gates=Gates(20, 0, 0.01, 0.25, 0.75, af_gate=AF_GATE_SKIPPED),
+        gnomad_max_af=None,
+        gnomad_loaded=False,
+        categories=["denovo"],
+        candidates={
+            "denovo": at_sites(
+                "denovo",
+                10,
+                proband=dict(het=(10, 10, 10, 10)),
+                father=dict(ref=(10, 10, 10, 10)),
+                mother=dict(ref=(10, 10, 10, 10)),
+            )
+        },
+    )
+    want = build_report(stats=whole, variants=VariantStats(100, 90, non_pass=4), **kw)
+
+    def uncompleted():
+        variants, _ = lazy_variants(VariantStats(100, 90, non_pass=4))
+        return build_report(
+            stats=CountingSamples(whole).lazy, variants=variants, **kw
+        ).document
+
+    expected = json.dumps(want.document)
+    d = uncompleted()
+    assert hasattr(d, "complete") and d._fill is not None
+    assert d["rows"] == want.document["rows"]
+    assert json.dumps(uncompleted()) == expected
+    assert json.dumps(copy.deepcopy(uncompleted())) == expected
+    assert json.dumps(copy.copy(uncompleted())) == expected
+    assert json.dumps(uncompleted().copy()) == expected
+    assert json.dumps(pickle.loads(pickle.dumps(uncompleted()))) == expected
+    assert uncompleted().get("rows") == want.document["rows"]
+    assert dict(uncompleted().items()) == dict(want.document)
+    assert list(uncompleted().values()) == list(want.document.values())

@@ -264,7 +264,9 @@ class Lazy:
 class LazySamples:
     """The per-role `SampleGateStats` of one trio, counted on demand. `role`
     counts one role's sample (the thin-coverage check reads only the proband's),
-    `get` all of them in one statement. `load(roles)` returns {role: stats}."""
+    `get` all of them in one statement. `load(roles, alone=False)` returns
+    {role: stats}; `alone` says the caller wants those samples and no others,
+    even when they are the trio's only ones."""
 
     def __init__(self, roles: Sequence[str], load) -> None:
         self._roles = tuple(roles)
@@ -279,7 +281,7 @@ class LazySamples:
         if role not in self._roles:
             return None
         if role not in self._have:
-            self._have.update(self._load([role]))
+            self._have.update(self._load([role], alone=True))
         return self._have[role]
 
     def get(self) -> list[SampleGateStats]:
@@ -1692,7 +1694,9 @@ class EffectiveDocument(dict):
     reports (rows, the GQ / DP / AD shares, median_dp, non_pass_variants) are
     not counted yet: those keys hold None until `complete()` counts them in
     place, so a run that never prints the document (text output) never runs
-    the statements. Call `complete()` before serialising or copying it."""
+    the statements. Every read path (item access, `get`, `items`, `values`,
+    `copy`, `json.dumps`, `copy.copy` / `deepcopy`) completes it first, so a
+    consumer cannot see the placeholders."""
 
     _fill = None
 
@@ -1700,6 +1704,39 @@ class EffectiveDocument(dict):
         fill, self._fill = self._fill, None
         if fill is not None:
             fill(self)
+
+    def __getitem__(self, key):
+        self.complete()
+        return super().__getitem__(key)
+
+    def get(self, key, default=None):
+        self.complete()
+        return super().get(key, default)
+
+    def items(self):
+        self.complete()
+        return super().items()
+
+    def values(self):
+        self.complete()
+        return super().values()
+
+    def copy(self):
+        self.complete()
+        return dict(self)
+
+    def __copy__(self):
+        return self.copy()
+
+    def __deepcopy__(self, memo):
+        import copy
+
+        self.complete()
+        return copy.deepcopy(dict(self), memo)
+
+    def __reduce_ex__(self, protocol):
+        self.complete()
+        return (dict, (dict(self),))
 
 
 def _document(

@@ -14,7 +14,9 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   INFO/AF gate, runs neither statement. The `min_dp` thin-coverage check
   counts the proband's rows alone. `--format json` counts all three samples
   because the `effective` object reports `rows`, the shares and `median_dp`.
-  Output is unchanged, text and JSON, on both backends.
+  Output is unchanged, text and JSON, on both backends. Only text runs gain
+  speed (about 0.05 s on a 200k-site store); `--format json` runs, including
+  the scoped-preset timing case, take the same time as before.
 
 ## [0.16.0]
 
