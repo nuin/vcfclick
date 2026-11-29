@@ -354,3 +354,40 @@ def af_gate_sql(col: str, max_af: float) -> str:
     either way), otherwise AF <= max_af + AF_EPSILON."""
     c = _ident(col)
     return f"({c} IS NULL OR {c} <= {float(max_af)!r} + {AF_EPSILON!r})"
+
+
+def consequence_site_sql(
+    alias: str, terms: tuple[str, ...] = (), impacts: tuple[str, ...] = ()
+) -> str:
+    """A predicate on the variant `alias`: some `consequences` entry for the
+    same (ingest_id, chrom, pos, ref, alt) carries one of `terms` (SO names,
+    any source) or has one of `impacts`. With both given, an entry matching
+    either counts. The terms and impacts are quoted as string literals."""
+    from storage.db import backend
+
+    a = _ident(alias)
+    conds = []
+    if terms:
+        lit = ", ".join(sql_quote_str(t) for t in terms)
+        if backend() == "duckdb":
+            conds.append(f"list_has_any(c.consequence, [{lit}])")
+        else:
+            conds.append(f"hasAny(c.consequence, [{lit}])")
+    if impacts:
+        lit = ", ".join(sql_quote_str(i) for i in impacts)
+        conds.append(f"c.impact IN ({lit})")
+    if not conds:
+        raise ValueError("consequence_site_sql needs terms or impacts")
+    cond = " OR ".join(conds)
+    if backend() == "duckdb":
+        return (
+            "EXISTS (SELECT 1 FROM consequences c WHERE "
+            f"c.ingest_id = {a}.ingest_id AND c.chrom = {a}.chrom "
+            f"AND c.pos = {a}.pos AND c.ref = {a}.ref AND c.alt = {a}.alt "
+            f"AND ({cond}))"
+        )
+    return (
+        f"({a}.ingest_id, {a}.chrom, {a}.pos, {a}.ref, {a}.alt) IN "
+        "(SELECT c.ingest_id, c.chrom, c.pos, c.ref, c.alt FROM consequences c "
+        f"WHERE {cond})"
+    )

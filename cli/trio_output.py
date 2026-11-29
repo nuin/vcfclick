@@ -376,6 +376,94 @@ def _annotation_columns(out: dict, key: VariantKey, render: Render) -> dict:
 
 register_row_decorator(_annotation_columns, prefetch=prefetch_annotations)
 
+_CONSEQUENCE_SOURCES = "__consequence_sources__"
+_CONSEQUENCE_CHUNK = 1000
+
+
+def _consequence_entries(sess, rows: Sequence[Sequence], ingest_id: str) -> dict:
+    """The stored consequence entries of the candidates' sites, by (chrom, pos,
+    ref, alt): one query per chromosome and chunk of 1000 positions."""
+    from storage import query_rows, sql_quote_str
+
+    positions: dict[str, set[int]] = {}
+    for r in rows:
+        positions.setdefault(r[0], set()).add(int(r[1]))
+    entries: dict = {}
+    for chrom, pos_set in positions.items():
+        pos_list = sorted(pos_set)
+        for i in range(0, len(pos_list), _CONSEQUENCE_CHUNK):
+            chunk = ", ".join(str(p) for p in pos_list[i : i + _CONSEQUENCE_CHUNK])
+            data = query_rows(
+                sess,
+                "SELECT chrom, pos, ref, alt, source, worst_consequence, impact, "
+                "gene_symbol, feature_id, hgvsc, hgvsp, canonical "
+                f"FROM consequences WHERE ingest_id = {sql_quote_str(ingest_id)} "
+                f"AND chrom = {sql_quote_str(chrom)} AND pos IN ({chunk})",
+            )
+            for c, p, ref, alt, *rest in data:
+                entries.setdefault((c, int(p), ref, alt), []).append(rest)
+    return entries
+
+
+def _worst_entry(entries: Sequence[Sequence]) -> dict:
+    """The entry a candidate shows: highest impact, then the most severe SO
+    term, then the canonical transcript, then the lowest feature id."""
+    from ingest.consequence_terms import IMPACTS, term_rank
+
+    def order(e: Sequence) -> tuple:
+        source, term, impact, _gene, feature, _c, _p, canonical = e
+        return (
+            IMPACTS.index(impact) if impact in IMPACTS else len(IMPACTS),
+            term_rank(term),
+            0 if canonical == 1 else 1,
+            feature or "",
+        )
+
+    source, term, impact, gene, feature, hgvsc, hgvsp, _canonical = min(
+        entries, key=order
+    )
+    return {
+        "term": term,
+        "impact": impact,
+        "gene": gene,
+        "feature": feature,
+        "hgvsc": hgvsc,
+        "hgvsp": hgvsp,
+        "source": source,
+    }
+
+
+def prefetch_consequences(render: Render, rows: Sequence[Sequence]) -> None:
+    """One lookup of the consequence entries of a model's candidate sites. The
+    decorator is silent (no key at all) on a store without consequence rows."""
+    from storage.consequences import consequence_sources
+
+    trio = getattr(render.analysis, "trio", None)
+    if trio is None:  # a document not about a trio has no ingest to look in
+        render.cache[_CONSEQUENCE_SOURCES] = False
+        return
+    ingest_id = trio.ingest_id
+    if _CONSEQUENCE_SOURCES not in render.cache:
+        render.cache[_CONSEQUENCE_SOURCES] = bool(consequence_sources(ingest_id))
+    if not render.cache[_CONSEQUENCE_SOURCES] or not rows:
+        return
+    todo = [r for r in rows if ("consequence", _variant_key(r)) not in render.cache]
+    found = _consequence_entries(render.analysis.session, todo, ingest_id)
+    for r in todo:
+        key = _variant_key(r)
+        hit = found.get(key)
+        render.cache[("consequence", key)] = _worst_entry(hit) if hit else None
+
+
+def _consequence_column(out: dict, row: list, model: str, render: Render) -> dict:
+    if not render.cache.get(_CONSEQUENCE_SOURCES):
+        return out
+    out["consequence"] = render.cache.get(("consequence", _variant_key(row)))
+    return out
+
+
+register_candidate_decorator(_consequence_column, prefetch=prefetch_consequences)
+
 
 @dataclass(frozen=True)
 class ModelSpec:
@@ -679,6 +767,10 @@ def _gates_json(analysis: TrioAnalysis) -> dict:
     if gates.parent_alt_screen:
         out["parent_alt_screen"] = True
         out["max_parent_alt_frac"] = gates.max_parent_alt_frac
+    if gates.consequence:
+        out["consequence"] = list(gates.consequence)
+    if gates.min_impact:
+        out["min_impact"] = gates.min_impact
     return out
 
 

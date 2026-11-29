@@ -40,7 +40,18 @@ class CategoryList(click.Choice):
         if tokens is None:
             tokens = [""]  # an empty or odd value: Choice says what is allowed
         choice = super()
-        return tuple([choice.convert(token, param, ctx) for token in tokens])
+        out = []
+        for token in tokens:
+            try:
+                out.append(choice.convert(token, param, ctx))
+            except click.BadParameter as e:
+                hint = fr._near(token, self.choices)
+                if hint:
+                    raise click.BadParameter(
+                        f"{e.message}{hint}", ctx=ctx, param=param
+                    ) from None
+                raise
+        return tuple(out)
 
 
 def is_explicit(ctx: click.Context, name: str) -> bool:
@@ -57,9 +68,13 @@ def is_explicit(ctx: click.Context, name: str) -> bool:
 def _option(key: fr.FilterKey, *, defaults: bool) -> click.Option:
     kwargs: dict[str, Any] = {"help": key.help or None}
     if key.type == "category":
-        from cli.trio_analysis import CATEGORY_CHOICES
+        if key.file_key == "category":
+            from cli.trio_analysis import CATEGORY_CHOICES
 
-        kwargs["type"] = CategoryList(CATEGORY_CHOICES)
+            kwargs["type"] = CategoryList(CATEGORY_CHOICES)
+        else:
+            kwargs["type"] = CategoryList(key.choices())
+            kwargs["metavar"] = "SO_TERM[,SO_TERM...]"
     elif key.type in ("int", "float"):
         kwargs["type"] = int if key.type == "int" else float
     elif key.type == "text" and key.choices:

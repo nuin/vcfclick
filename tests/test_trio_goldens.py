@@ -53,6 +53,8 @@ ADDED_KEYS = {
         "min_hemi_ab",
         "max_parent_alt_reads",
         "af_gate_x",  # the X cap's own state, after the X gates
+        "consequence",  # the consequence gate, only when it is on
+        "min_impact",
     },  # fmt: skip
     # a whole model added to `models` (step X: xlinked, always present)
     "models": {"xlinked"},
@@ -64,6 +66,10 @@ ADDED_KEYS = {
     # `preset` and `effective` are present only for a run with a preset;
     # `x_guard` (step X) is always present.
     "document": {"preset", "effective", "x_guard"},
+    # a candidate's `consequence` (the worst stored entry) appears only on a
+    # store with consequence rows, and the gates' `consequence` / `min_impact`
+    # only when the gate is on; neither exists in the pinned stores
+    "candidate": {"consequence"},
 }
 
 GIAB = FIXTURES / "giab"
@@ -258,6 +264,9 @@ def _strip_added(doc: dict) -> dict:
         for model in d["models"].values():
             for key in ADDED_KEYS["model"]:
                 model.pop(key, None)
+            for cand in model.get("candidates", ()):
+                for key in ADDED_KEYS["candidate"]:
+                    cand.pop(key, None)
     return doc
 
 

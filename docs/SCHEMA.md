@@ -519,6 +519,9 @@ FROM consequences
 WHERE ingest_id = 'trio1' AND list_has_any(consequence, ['stop_gained', 'frameshift_variant']);
 ```
 
+[CONSEQUENCES.md](CONSEQUENCES.md) covers annotating the VCF and the
+`db trio --consequence` / `--min-impact` gate that reads this table.
+
 A site has several rows, one per transcript. Count sites with
 `count(DISTINCT (chrom, pos, ref, alt))`, not rows.
 

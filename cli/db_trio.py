@@ -108,6 +108,8 @@ class TrioOptions:
     preset_fingerprint: str | None
     preset_ignore: tuple[str, ...]
     preset_skip_unavailable: bool
+    consequence: tuple[str, ...] | None = None
+    min_impact: str | None = None
 
     @property
     def gates(self) -> Gates:
@@ -125,6 +127,8 @@ class TrioOptions:
             max_af_x=self.max_af_x,
             min_hemi_ab=self.min_hemi_ab,
             max_parent_alt_reads=self.max_parent_alt_reads,
+            consequence=tuple(self.consequence or ()),
+            min_impact=self.min_impact,
         )
 
 
@@ -257,6 +261,14 @@ def db_trio(options: TrioOptions) -> None:
             "X-linked model as requested and may remove real candidates.",
             err=True,
         )
+    consequence_sources: tuple[str, ...] = ()
+    if gates.consequence or gates.min_impact:
+        from storage.consequences import consequence_sources as sources_of
+
+        consequence_sources = sources_of(ingest_id)
+        # no entries stored: the gate is not applied (as gnomAD with no data
+        # loaded); the report warns, and --require-bound-gates refuses
+        gates = gates._replace(consequence_present=bool(consequence_sources))
     scope = _build_scope(ctx, options, sess, ingest_id)
     cohort_cache: dict = {}
     analyses = [
@@ -285,12 +297,21 @@ def db_trio(options: TrioOptions) -> None:
     if state or options.parent_alt_screen:
         for analysis in analyses:
             show_parent_reads(analysis)
+    consequence_keys = tuple(
+        k
+        for k, on in (
+            ("consequence", bool(gates.consequence)),
+            ("min_impact", bool(gates.min_impact)),
+        )
+        if on
+    )
     if needs_report(
         state,
         options.require_bound,
         options.strict_missing,
         options.parent_alt_screen,
         options.pass_only,
+        consequence_keys,
     ):
         resolved, overridden = (
             resolve_filters(ctx, "trio", state) if state else (None, [])

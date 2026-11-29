@@ -271,6 +271,9 @@ def site_gate_sql(gates, *, filter_present: bool = True) -> list[str]:
         parts.append(af_gate_sql("v.info_AF", x_max_af(gates)))
     if gates.pass_only and filter_present:
         parts.append(PASS_ONLY_SQL)
+    from cli.trio_analysis import consequence_parts
+
+    parts += [sql for _, sql in consequence_parts(gates)]
     return parts
 
 

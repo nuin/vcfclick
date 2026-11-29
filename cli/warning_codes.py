@@ -49,6 +49,9 @@ CODES: dict[str, str] = {
     # for it to act on (a warning, not a refusal: a VCF hard-filtered before it
     # was ingested is all PASS)
     "pass_only_no_labels": WARNING,
+    # --consequence or --min-impact was asked for and the database stores no
+    # consequence entries for this ingest, so the gate was not applied
+    "consequence_not_loaded": WARNING,
     # a preset key this command does not take was skipped, and skipping it
     # makes the search wider
     "skipped_widening": WARNING,

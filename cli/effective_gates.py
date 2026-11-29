@@ -102,6 +102,7 @@ from cli.trio_analysis import (
     site_gate_sql,
 )
 from cli.warning_codes import warning
+from ingest.consequence_terms import IMPACTS
 from storage import query_rows
 
 # A gate binds when its field is present on at least this share of the rows.
@@ -128,6 +129,7 @@ _BOUND_CODES = (
     "gnomad_not_loaded",
     "gnomad_no_coverage",
     "no_population_frequency_filter",
+    "consequence_not_loaded",
 )
 # the gates strict_missing turns into "fail when the field is missing": the
 # GQ / DP / AD gates and the parent-allele screen
@@ -539,6 +541,8 @@ class VariantStats:
     # PASS has something to remove only where this is above 0.
     non_pass: int | None = None
     scoped: bool = False
+    # variants with at least one `consequences` entry (None: not counted)
+    with_consequence: int | None = None
 
     @property
     def where(self) -> str:
@@ -551,7 +555,11 @@ class VariantStats:
 
 
 def variant_stats_sql(
-    ingest_id: str, *, filter_present: bool = True, scope=None
+    ingest_id: str,
+    *,
+    filter_present: bool = True,
+    scope=None,
+    count_consequence: bool = False,
 ) -> tuple[str, bool]:
     """(the statement of `collect_variant_stats`, trim): with a scope, only the
     variants inside it count (cli/scope.stats_predicate, as `sample_stats_sql`);
@@ -560,7 +568,13 @@ def variant_stats_sql(
     variants the scope contains."""
     from cli.scope import stats_predicate
     from storage import count_expr, sql_quote_str
+    from storage.sql import consequence_site_sql
 
+    annotated = (
+        f"sum(CASE WHEN {consequence_site_sql('v', impacts=IMPACTS)} THEN 1 ELSE 0 END)"
+        if count_consequence
+        else "0"
+    )
     labelled = (
         f"sum(CASE WHEN NOT {PASS_ONLY_SQL} THEN 1 ELSE 0 END)"
         if filter_present
@@ -572,7 +586,7 @@ def variant_stats_sql(
     sql = (
         f"SELECT v.chrom, {count_expr()}, "
         "sum(CASE WHEN v.info_AF IS NOT NULL THEN 1 ELSE 0 END), "
-        f"{labelled}{site} "
+        f"{labelled}, {annotated}{site} "
         f"FROM variants v WHERE v.ingest_id = {sql_quote_str(ingest_id)}"
         + (f" AND {pred}" if pred else "")
         + f" GROUP BY v.chrom{site}"
@@ -581,28 +595,42 @@ def variant_stats_sql(
 
 
 def collect_variant_stats(
-    sess, ingest_id: str, *, filter_present: bool = True, scope=None
+    sess,
+    ingest_id: str,
+    *,
+    filter_present: bool = True,
+    scope=None,
+    count_consequence: bool = False,
 ) -> VariantStats:
     """One pass over the cohort's variants: how many, how many carry INFO/AF,
     how many carry a FILTER label other than PASS, and how many sit on each
     chromosome. With a scope (cli/scope.Scope), only the variants inside it,
     exactly in every mode: the INFO/AF and FILTER gates can act only there."""
-    sql, trim = variant_stats_sql(ingest_id, filter_present=filter_present, scope=scope)
+    sql, trim = variant_stats_sql(
+        ingest_id,
+        filter_present=filter_present,
+        scope=scope,
+        count_consequence=count_consequence,
+    )
     data = _rows_in_scope(sess, sql, scope) if trim else query_rows(sess, sql)
     merged: dict[str, list[int]] = {}
-    for c, n, w, x in data:  # a chromosome split over edge-bucket rows
-        m = merged.setdefault(c, [0, 0, 0])
+    for c, n, w, x, k in data:  # a chromosome split over edge-bucket rows
+        m = merged.setdefault(c, [0, 0, 0, 0])
         m[0] += int(n or 0)
         m[1] += int(w or 0)
         m[2] += int(x or 0)
+        m[3] += int(k or 0)
     data = [(c, *m) for c, m in merged.items()]
-    per = sorted(((c, int(n or 0)) for c, n, _, _ in data), key=lambda t: (-t[1], t[0]))
+    per = sorted(
+        ((c, int(n or 0)) for c, n, _, _, _ in data), key=lambda t: (-t[1], t[0])
+    )
     return VariantStats(
         sum(n for _, n in per),
-        sum(int(w or 0) for _, _, w, _ in data),
+        sum(int(w or 0) for _, _, w, _, _ in data),
         tuple(per),
-        sum(int(x or 0) for _, _, _, x in data),
+        sum(int(x or 0) for _, _, _, x, _ in data),
         scope is not None,
+        sum(int(k or 0) for _, _, _, _, k in data) if count_consequence else None,
     )
 
 
@@ -933,6 +961,7 @@ def build_report(
     enforce_bound: bool = False,
     enforce_format: bool = False,
     only: Collection[str] | None = None,
+    consequence_sources: Sequence[str] = (),
 ) -> EffectiveReport:
     """Whether each requested gate binds, and what to say about it.
 
@@ -1116,6 +1145,38 @@ def build_report(
         else:
             bound["pass_only"] = True
 
+    # the consequence gate: every model reads it (X included), so it is never
+    # not-applicable. No stored entries: it was not applied (a warning, and a
+    # refusal under --require-bound-gates)
+    for key in ("consequence", "min_impact"):
+        if key == "consequence" and not gates.consequence:
+            continue
+        if key == "min_impact" and not gates.min_impact:
+            continue
+        if not gates.consequence_present:
+            bound[key] = False
+            warnings.append(
+                warning(
+                    "consequence_not_loaded",
+                    key,
+                    f"{key} not applied: no consequence entries are stored for "
+                    "this ingest",
+                )
+            )
+            continue
+        bound[key] = True
+        have = variants.with_consequence
+        if have is not None and 0 < have < variants.n:
+            warnings.append(
+                warning(
+                    "gate_partial",
+                    key,
+                    f"{variants.n - have} of {variants.n} variants "
+                    f"{variants.where} have no consequence entry; {key} removes "
+                    "them",
+                )
+            )
+
     # the population-frequency filters
     af_run = gates.af_gate != AF_GATE_SKIPPED and gates.max_af < 1
     af_share = variants.af_fraction
@@ -1256,6 +1317,7 @@ def build_report(
         warnings,
         gnomad_probe,
         only,
+        consequence_sources,
     )
     return EffectiveReport(document, tuple(warnings), bound, errors)
 
@@ -1425,6 +1487,7 @@ def _document(
     warnings: list[dict],
     probe: GnomadProbe | None = None,
     only: Collection[str] | None = None,
+    consequence_sources: Sequence[str] = (),
 ) -> dict:
     """The `effective` object. In a report limited to some gates (`only`) the
     shares of rows, the medians and the facts about the store stay, but every
@@ -1455,6 +1518,14 @@ def _document(
             out["bound"] = lowest is not None and lowest >= ENFORCEABLE_MIN
         return out
 
+    extra: dict = {}
+    if gates.consequence or gates.min_impact:
+        extra["consequence"] = {
+            "present": bool(consequence_sources) and gates.consequence_present,
+            "annotated_variants": variants.with_consequence,
+            "variants": variants.n,
+            "sources": list(consequence_sources),
+        }
     return {
         "rows": {s.role: s.rows for s in stats},
         "gq": per_sample("gq", "min_gq"),
@@ -1471,6 +1542,7 @@ def _document(
             "present": filter_present,
             "non_pass_variants": variants.non_pass,
         },
+        **extra,
         "gnomad": {
             "loaded": gnomad_loaded,
             # asked for and probed, or null: a loaded store nobody asked to
@@ -1506,6 +1578,10 @@ _REMEDY = {
     "gate_unbound": (
         "the VCF lacks the field: use flags or a preset that does not need it "
         "(for example broad-first-pass), or ingest a VCF that carries it"
+    ),
+    "consequence_not_loaded": (
+        "annotate the VCF with VEP, SnpEff or bcftools csq after "
+        "bcftools norm -m - and re-ingest (docs/CONSEQUENCES.md)"
     ),
     "gnomad_not_loaded": _POPULATION_REMEDY,
     "gnomad_no_coverage": _POPULATION_REMEDY,
