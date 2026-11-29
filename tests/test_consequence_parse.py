@@ -463,3 +463,13 @@ def test_vep_written_into_ann_uses_the_vep_names():
 def test_snpeff_ann_is_not_vep_style():
     lay = consequence_layouts(FakeVCF(ANN="x"))["ANN"]
     assert not lay.vep
+
+
+def test_term_impacts_match_ensembl_116():
+    # Ensembl release 116 lists 10 HIGH, 4 MODERATE, 8 LOW and 19 MODIFIER
+    # terms; these three were wrong in the first table.
+    from ingest.consequence_terms import TERM_IMPACT
+
+    assert TERM_IMPACT["feature_elongation"] == "HIGH"
+    assert TERM_IMPACT["feature_truncation"] == "HIGH"
+    assert TERM_IMPACT["regulatory_region_ablation"] == "MODIFIER"

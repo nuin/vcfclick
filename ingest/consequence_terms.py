@@ -63,8 +63,9 @@ SO_TERMS = (
 IMPACTS = ("HIGH", "MODERATE", "LOW", "MODIFIER")
 
 # Impact of each term, as listed on Ensembl's "Calculated variant
-# consequences" page (https://www.ensembl.org/info/genome/variation/
-# prediction/predicted_data.html). The SnpEff-only terms follow SnpEff's
+# consequences" page, release 116 (June 2026;
+# https://www.ensembl.org/info/genome/variation/prediction/predicted_data.html).
+# The SnpEff-only terms follow SnpEff's
 # own impact classes. Update both when a release adds a term.
 TERM_IMPACT = {
     "transcript_ablation": "HIGH",
@@ -79,8 +80,8 @@ TERM_IMPACT = {
     "gene_fusion": "HIGH",
     "bidirectional_gene_fusion": "HIGH",
     "rare_amino_acid_variant": "HIGH",
-    "feature_elongation": "MODIFIER",
-    "feature_truncation": "MODIFIER",
+    "feature_elongation": "HIGH",
+    "feature_truncation": "HIGH",
     "inframe_insertion": "MODERATE",
     "inframe_deletion": "MODERATE",
     "missense_variant": "MODERATE",
@@ -110,7 +111,7 @@ TERM_IMPACT = {
     "TFBS_ablation": "MODIFIER",
     "TFBS_amplification": "MODIFIER",
     "TF_binding_site_variant": "MODIFIER",
-    "regulatory_region_ablation": "MODERATE",
+    "regulatory_region_ablation": "MODIFIER",
     "regulatory_region_amplification": "MODIFIER",
     "regulatory_region_variant": "MODIFIER",
     "intragenic_variant": "MODIFIER",
