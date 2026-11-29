@@ -244,6 +244,22 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **`db relatedness` counts a common-SNP marker set (behaviour change).**
+  Default sites are A/C/G/T autosomal SNVs with FILTER `PASS` or unset and a
+  cohort minor-allele frequency of at least 0.01. Before, every FILTER value
+  counted and rare or monomorphic sites stayed in. On 1000 Genomes chr22 (100
+  samples) VQSR-failed sites raised all unrelated pairs by about 0.09. New
+  options: `--pass-only/--all-filters` (default `--pass-only`; the JSON key
+  `pass_only` is now `true` by default) and `--min-maf FLOAT` (default 0.01).
+  `--all-filters --min-maf 0` restores the old marker set. Sites with NULL
+  `an_called` / `ac_called` are kept and counted. JSON gains a `markers`
+  object; every existing key stays.
+- **`db relatedness` kinship uses the PLINK 2 denominator,
+  `0.5 - (H_a + H_b - 2*hethet + 4*ibs0) / (4*min(H_a, H_b))`.** Values drop
+  by about 0.02 for pairs whose heterozygosity differs; parent-child stays
+  near 0.25, so the classification thresholds and the IBS0 cut are
+  unchanged. A pair where either sample has no het site is `n/a`. Values
+  match `plink2 --make-king-table` on the same sites.
 - **`db qc` Ti/Tv over A/C/G/T SNVs only (behaviour change).** Any
   one-base ALT that was not a transition counted as a transversion,
   including a `*` spanning deletion from `bcftools norm -m -` and N bases,

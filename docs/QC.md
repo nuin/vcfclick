@@ -48,11 +48,18 @@ regions.
 
 `vcfclick db relatedness <name>` estimates kinship for every pair of
 samples in an ingestion with the KING-robust estimator (Manichaikul et
-al. 2010), over biallelic SNVs where both samples are called:
+al. 2010), over biallelic SNVs where both samples are called. The
+denominator is the one PLINK 2 `--make-king-table` uses:
 
 ```
-kinship = (sites both het  -  2 x sites with opposite homozygotes) / (het sites of A + het sites of B)
+kinship = 0.5 - (H_a + H_b - 2 x sites both het + 4 x sites with opposite homozygotes) / (4 x min(H_a, H_b))
 ```
+
+`H_a` is the number of het sites of A among the sites where both are
+called. Parent-child is still 0.25, so the thresholds below are unchanged.
+The earlier form divided by `H_a + H_b` and read about 0.02 higher for a
+pair whose heterozygosity differs (samples of different ancestry in one
+cohort); the new values equal PLINK 2's to 5 decimals on the same sites.
 
 | Kinship | Relationship |
 |---|---|
@@ -84,11 +91,31 @@ Two limits come from the data:
   no-calls look hom-ref, which pulls kinship down and adds IBS0 next to a
   hom-alt call.
 
-Only autosomal SNVs count, by the rule `db popgen` uses: chrX, chrY, chrM
-and unplaced or decoy contigs are left out, because a male's haploid calls
-there are stored as `1/1` or not at all and would read as opposite
-homozygotes. `--pass-only` also leaves out sites whose FILTER is set and
-not `PASS`; the JSON says which was used (`pass_only`).
+**Marker set.** Kinship is counted on:
+
+- A/C/G/T SNVs only (a `*` spanning-deletion ALT is not an SNV).
+- Autosomes only, by the rule `db popgen` uses: chrX, chrY, chrM and
+  unplaced or decoy contigs are left out, because a male's haploid calls
+  there are stored as `1/1` or not at all and would read as opposite
+  homozygotes.
+- Sites with FILTER `PASS` or unset (`--pass-only`, the default).
+  `--all-filters` counts every site. Sites that failed a filter such as
+  VQSR carry a heterozygote excess: on 1000 Genomes chr22 (100 samples)
+  they raised every unrelated pair by about 0.09 and put a pair of
+  unrelated parents at 0.127 (second degree) instead of 0.046.
+- Sites with a cohort minor-allele frequency of at least `--min-maf`
+  (default 0.01), from `variants.ac_called` / `an_called` over all samples of
+  the ingestion. A rare allele shared by two unrelated people of one
+  subpopulation counts as a het-het site and inflates their kinship;
+  `--min-maf 0` counts every site, monomorphic ones included. Sites with no
+  allele counts (a database ingested before those columns existed) are
+  kept and counted in `markers.maf_unknown_sites`.
+
+Thinning to `--max-sites` runs after these filters. Earlier releases
+counted all FILTER values with no MAF floor; `--all-filters --min-maf 0`
+restores that marker set (the denominator stays the new one). The table output names the marker set in one line; the
+JSON `markers` object holds it (`pass_only`, `min_maf`, `n_sites`,
+`sites_used`, `excluded_by_maf`, `maf_unknown_sites`, `note`).
 
 Kinship is computed with dense matrix products, one ingestion at a time,
 and SNVs are thinned evenly to `--max-sites` (default 200,000) to bound

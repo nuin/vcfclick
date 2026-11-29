@@ -3,10 +3,14 @@
 For every pair of samples in an ingestion, the KING-robust kinship
 coefficient (Manichaikul et al. 2010, Bioinformatics 26:2867):
 
-    phi_ij = (N_het,het - 2 * N_ibs0) / (N_het_i + N_het_j)
+    phi_ij = 0.5 - (H_i + H_j - 2 * N_het,het + 4 * N_ibs0) / (4 * min(H_i, H_j))
 
-counted over biallelic autosomal SNVs where both samples are called
-(--pass-only: FILTER PASS or unset). N_ibs0 is the
+(PLINK 2 --make-king-table form; H_i is sample i's het count over the sites
+where both are called).
+
+counted over biallelic autosomal A/C/G/T SNVs where both samples are called,
+by default FILTER PASS or unset (--pass-only) and cohort MAF >= 0.01
+(--min-maf). N_ibs0 is the
 number of sites where one sample is hom-ref and the other hom-alt; it is
 ~0 for parent/child and clearly non-zero for full siblings, which is how
 the two first-degree relationships are told apart.
@@ -37,7 +41,7 @@ import click
 
 from cli.main import _set_db, db
 from cli.options import command_options
-from cli.relatedness_analysis import _THIRD
+from cli.relatedness_analysis import _THIRD, DEFAULT_MIN_MAF
 from cli.relatedness_analysis import classify as classify
 from cli.relatedness_analysis import king_robust as king_robust
 from cli.relatedness_analysis import relatedness as relatedness
@@ -51,6 +55,7 @@ class RelatednessOptions:
     include_all: bool
     max_sites: int
     pass_only: bool
+    min_maf: float
     force: bool
     out_format: str
 
@@ -83,9 +88,19 @@ class RelatednessOptions:
     help="Thin to at most this many SNVs (evenly spread) to bound memory.",
 )
 @click.option(
-    "--pass-only",
-    is_flag=True,
-    help="Count only sites whose FILTER is PASS or missing.",
+    "--pass-only/--all-filters",
+    default=True,
+    show_default=True,
+    help="Count only sites whose FILTER is PASS or missing (--all-filters "
+    "counts every site).",
+)
+@click.option(
+    "--min-maf",
+    type=click.FloatRange(0.0, 0.5),
+    default=DEFAULT_MIN_MAF,
+    show_default=True,
+    help="Count only sites whose cohort minor-allele frequency is at least "
+    "this (0 counts every site, monomorphic ones included).",
 )
 @click.option(
     "--force",
@@ -130,6 +145,7 @@ def db_relatedness(options: RelatednessOptions) -> None:
             min_kinship=options.min_kinship,
             force=options.force,
             pass_only=options.pass_only,
+            min_maf=options.min_maf,
         )
         for i in ingests
     ]
@@ -151,6 +167,15 @@ def _print_table(res: dict, include_all: bool) -> None:
             else ""
         )
     )
+    m = res["markers"]
+    click.echo(
+        "  markers: A/C/G/T autosomal SNVs, "
+        + ("FILTER PASS only" if m["pass_only"] else "all FILTER values")
+        + ", "
+        + (f"MAF >= {m['min_maf']:g}" if m["min_maf"] > 0 else "no MAF floor")
+    )
+    if m["note"]:
+        click.echo(f"  NOTE: {m['note']}")
     if res["warning"]:
         click.echo(f"  WARNING: {res['warning']}")
     if res["mode"] == "sparse":
