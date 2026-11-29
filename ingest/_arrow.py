@@ -19,6 +19,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Iterable
 
+import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 
@@ -228,6 +229,13 @@ TABLE_COLUMNS: dict[str, list[str]] = {
 }
 
 
+# The staging files are read once by the INSERT ... SELECT that follows
+# and then deleted, and that read filters nothing, so the per-column
+# min/max statistics (about two thirds of the write time for a
+# string-heavy batch) are never used.
+_STAGING_OPTIONS = {"write_statistics": False}
+
+
 def write_parquet(rows: Iterable[list], schema: pa.Schema, path: Path) -> int:
     """Convert row tuples (in `schema` column order) to a Parquet file.
 
@@ -244,6 +252,7 @@ def write_parquet(rows: Iterable[list], schema: pa.Schema, path: Path) -> int:
                 schema=schema,
             ),
             path,
+            **_STAGING_OPTIONS,
         )
         return 0
 
@@ -252,7 +261,7 @@ def write_parquet(rows: Iterable[list], schema: pa.Schema, path: Path) -> int:
         pa.array(list(col), type=field.type) for col, field in zip(columns, schema)
     ]
     table = pa.Table.from_arrays(arrays, schema=schema)
-    pq.write_table(table, path)
+    pq.write_table(table, path, **_STAGING_OPTIONS)
     return len(rows)
 
 
@@ -263,5 +272,91 @@ def write_parquet_columns(columns: list[list], schema: pa.Schema, path: Path) ->
     once more. Returns the row count.
     """
     arrays = [pa.array(col, type=field.type) for col, field in zip(columns, schema)]
-    pq.write_table(pa.Table.from_arrays(arrays, schema=schema), path)
+    pq.write_table(
+        pa.Table.from_arrays(arrays, schema=schema), path, **_STAGING_OPTIONS
+    )
     return len(columns[0]) if columns else 0
+
+
+# The columns of a staged batch that repeat a record's value once per row.
+_DICT_STRING = pa.dictionary(pa.int32(), pa.string())
+
+
+def _dictionary_schema(schema: pa.Schema, names: set[str]) -> pa.Schema:
+    return pa.schema(
+        [
+            pa.field(f.name, _DICT_STRING, nullable=f.nullable)
+            if f.name in names
+            else f
+            for f in schema
+        ]
+    )
+
+
+def _repeat_strings(values: list[str], counts: np.ndarray) -> pa.Array:
+    """Each of `values` repeated `counts[i]` times, as a dictionary array
+    (the Parquet writer stores it without hashing every row)."""
+    enc = pa.array(values, type=pa.string()).dictionary_encode()
+    codes = np.repeat(enc.indices.to_numpy(zero_copy_only=False), counts)
+    return pa.DictionaryArray.from_arrays(codes, enc.dictionary)
+
+
+def _constant_string(value: str, n: int) -> pa.Array:
+    return pa.DictionaryArray.from_arrays(
+        np.zeros(n, dtype=np.int32), pa.array([value], type=pa.string())
+    )
+
+
+def write_parquet_parts(
+    schema: pa.Schema,
+    path: Path,
+    ingest_id: str,
+    sample_dictionary: pa.Array,
+    counts: list[int],
+    chrom: list[str],
+    pos: list[int],
+    ref: list[str],
+    alt: list[str],
+    sample_idx: list[np.ndarray],
+    rest: list[list] | None = None,
+) -> int:
+    """`write_parquet_columns` for a batch held as per-record parts.
+
+    A record contributes `counts[i]` rows that share its chrom, pos, ref
+    and alt and name samples `sample_idx[i]` (indices into
+    `sample_dictionary`). The six leading columns are built from those
+    parts with numpy and Arrow instead of one Python string per row.
+    `rest` holds the remaining columns as lists, in schema order.
+
+    The string columns are written as dictionary arrays, so a reader that
+    keeps the Arrow schema sees dictionary<int32, string>; the Parquet
+    column is a plain UTF-8 string and DuckDB and ClickHouse read it as
+    one. Returns the row count.
+    """
+    n = int(sum(counts))
+    if n == 0:
+        return write_parquet_columns([[] for _ in schema], schema, path)
+    reps = np.asarray(counts, dtype=np.int64)
+    head = [
+        _constant_string(ingest_id, n),
+        _repeat_strings(chrom, reps),
+        pa.array(np.repeat(np.asarray(pos, dtype=np.uint32), reps)),
+        _repeat_strings(ref, reps),
+        _repeat_strings(alt, reps),
+        pa.DictionaryArray.from_arrays(
+            np.concatenate(sample_idx).astype(np.int32, copy=False), sample_dictionary
+        ),
+    ]
+    tail = [
+        pa.array(col, type=field.type)
+        for col, field in zip(rest or [], list(schema)[len(head) :])
+    ]
+    dict_schema = _dictionary_schema(
+        schema, {"ingest_id", "chrom", "ref", "alt", "sample_id"}
+    )
+    pq.write_table(
+        pa.Table.from_arrays(head + tail, schema=dict_schema),
+        path,
+        **_STAGING_OPTIONS,
+    )
+    return n
