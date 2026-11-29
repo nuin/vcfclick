@@ -251,9 +251,11 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Docs
 
-- docs/BACKENDS.md gains an "Ingest Time" table (B: DuckDB 110 s, chDB
-  149 s; A: DuckDB 644 s, chDB failed on a full disk) and advice for
-  cohorts of thousands of samples.
+- docs/BACKENDS.md gains an "Ingest Time" table and advice for cohorts
+  of thousands of samples. The 3,202-sample chr22 set ingests in 319 s
+  on DuckDB with `--workers 8` (620 s with 4) and 492 s on chDB with 8;
+  the 100-sample set with `--keep-reference` in 63 s on DuckDB and 87 s
+  on chDB, down from 110 s and 149 s.
 
 ### Changed
 
@@ -263,9 +265,8 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   from column lists. A worker parses 2,000 records of the 3,202-sample
   1000 Genomes chr22 VCF in 1.58 s, down from 2.25 s; 100,000 records
   of the 100-sample file with `--keep-reference` take 23.7 s, down from
-  56.9 s. The staged rows are identical in 12 of 12 tables. The full
-  3,202-sample chr22 ingest on DuckDB takes 644 s (parse 583 s, import
-  61 s), measured before the last of these changes.
+  56.9 s. The staged rows are identical in 12 of 12 tables. See the
+  Docs entry for whole-ingest times.
 
 - **`db qc` Ti/Tv over A/C/G/T SNVs only (behaviour change).** Any
   one-base ALT that was not a transition counted as a transversion,

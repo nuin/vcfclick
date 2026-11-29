@@ -189,27 +189,31 @@ between machines, and migrating between backends.
 
 ## Ingest Time
 
-Measured on a 16-core Mac (macOS) with 4 workers, on 1000 Genomes chr22.
-Dataset B has 100 samples and 625,481 records and was ingested with
-`--keep-reference`. Dataset A has 3,202 samples and 2,204,789 records and
-was ingested with default flags. Parse is the VCF to Parquet step, which
-is the same for both backends. Import is the Parquet to INSERT step.
+Measured on a 16-core Mac (macOS 27) on 1000 Genomes chr22, one run each,
+with the code in the Unreleased changelog. Dataset B has 100 samples and
+625,481 records and was ingested with `--keep-reference`. Dataset A has
+3,202 samples and 2,204,789 records and was ingested with default flags.
+Parse is the VCF to Parquet step in the worker processes; import is the
+Parquet to INSERT step. The machine ran other jobs during the A runs
+(load average 13 to 62), so A times can be off by a factor of up to 1.7.
 
-| Data | Backend | Flags | Workers | Wall | Parse | Import | Store | Peak RSS |
-|---|---|---|---|---|---|---|---|---|
-| B | DuckDB | `--keep-reference` | 4 | 110 s | 95.0 s | 13.9 s | 720 MB | 4.1 GB |
-| B | chDB | `--keep-reference` | 4 | 149 s | 96.1 s | 52.0 s | 2.2 GB | 3.3 GB |
-| A | DuckDB | default | 4 | 644 s | 583 s | 61.0 s | 2.5 GB | not measured |
-| A | chDB | default | 4 | failed | not measured | not measured | not measured | not measured |
+| Data | Backend | Workers | Wall | Parse | Import | Store | Peak RSS |
+|---|---|---|---|---|---|---|---|
+| B | DuckDB | 4 | 63 s | 46 s | 16 s | 720 MB | 4.2 GB |
+| B | chDB | 4 | 87 s | 39 s | 47 s | 2.2 GB | 4.1 GB |
+| A | DuckDB | 4 | 620 s | 575 s | 42 s | 2.5 GB | 10.1 GB |
+| A | chDB | 4 | 609 s | 327 s | 280 s | 6.1 GB | 5.3 GB |
+| A | DuckDB | 8 | 319 s | 243 s | 74 s | 2.5 GB | 10.0 GB |
+| A | chDB | 8 | 492 s | 205 s | 284 s | 5.1 GB | 5.3 GB |
 
-- The A import on DuckDB took 28.7 s for variants, 22.6 s for genotypes
-  and 9.7 s for missing_genotypes. A parsed at 3,780 records/s.
-- The A run on chDB failed because the disk filled during the genotypes
-  import. Disk space was 74 GB free afterwards.
-- The B rows ran on the code before the parse speedups in the
-  Unreleased changelog. The A DuckDB row ran with part of them.
-- An earlier benchmark reported 1,076 s for B on DuckDB. That machine
-  ran at load average 17 to 32 alongside other tools.
+- The genotypes table decides the import time. On A it took 23 to 33 s
+  on DuckDB and 250 to 260 s on chDB.
+- Parse does the same work on both backends. The A parse times differ
+  because of the machine load, not the backend.
+- Before the Unreleased changes, B took 110 s on DuckDB and 149 s on
+  chDB on a quiet machine. An earlier benchmark reported 1,076 s for B
+  on DuckDB at load average 17 to 32, and runs of A stopped after 30 to
+  51 min.
 
 ## Choosing For A Lab
 
@@ -223,23 +227,28 @@ For individual labs and core facilities, the practical default is:
 
 ### Ingesting a cohort of thousands of samples
 
-For 3,202 samples, ingest on DuckDB and leave `--keep-reference` off.
+For a cohort like A (3,202 samples), ingest on DuckDB with
+`--workers 8` and without `--keep-reference`. That run took 319 s.
 
-- Backend: DuckDB imported B in 13.9 s against 52.0 s on chDB, with a
-  720 MB store against 2.2 GB. A finished on DuckDB in 644 s and did not
-  finish on chDB. Query speed on the finished store is a separate
-  question and this table does not measure it.
+- Backend: DuckDB imported A's genotypes in 23 to 33 s against 250 to
+  260 s on chDB, and its store was 2.5 GB against 5.1 to 6.1 GB. Query
+  speed on the finished store is a separate question that this table
+  does not measure.
+- `--workers`: going from 4 to 8 cut the DuckDB run from 620 s to 319 s.
+  Each worker holds one batch of at most 250,000 rows. On DuckDB the
+  main process peaked at 10 GB on A, so plan for 12 GB of memory or
+  more.
 - `--keep-reference` stores every confident 0/0 call, so the genotypes
   table grows with samples times records. Use it only when the analysis
-  reads hom-ref calls. A ran without it and stored 2.5 GB.
-- `--workers`: all runs used 4. Parse was 583 s of 644 s on A, so it is
-  the step that more workers could shorten. Other worker counts were not
-  measured.
-- `--no-record-missing`: on 2,000 A records, no-calls made 1,110,997
-  `missing_genotypes` rows against 143,267 genotype rows. Pass the flag
-  only when `db popgen` is not needed, since popgen reads those rows.
-- Disk: expect the store (2.5 GB for A on DuckDB) plus the Parquet
-  staging files. Staging size was not measured. Keep tens of GB free,
-  because the A run on chDB ran out of disk during import.
-- Progress: `db ingest` prints a progress line with an ETA at most every
-  5 s while it parses, then logs each table as it imports.
+  needs proof that a sample is 0/0, as `db trio` de novo calls on a
+  family VCF do.
+- `--no-record-missing`: on the first 2,000 records of A, no-calls made
+  1,110,997 `missing_genotypes` rows against 143,267 genotype rows.
+  Pass the flag when `db popgen` is not needed, since popgen reads
+  those rows.
+- Disk: the staged Parquet files sit next to the store until the
+  import ends. Their size was not measured; an earlier run of A on
+  chDB filled a disk with 21 GB free during its genotypes import.
+- Progress: `db ingest` logs staged records out of the total, the rate
+  and an ETA at most every 5 s while it parses, then each table's
+  import time.
