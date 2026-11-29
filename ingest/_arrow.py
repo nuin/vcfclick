@@ -193,6 +193,32 @@ POPULATIONS_ARROW_SCHEMA = pa.schema(
     ]
 )
 
+# Allele-matched entries of a record's CSQ / ANN / BCSQ INFO field
+# (schema/07_consequences.sql). Written by `ingest.consequence`.
+CONSEQUENCES_ARROW_SCHEMA = pa.schema(
+    [
+        _f("ingest_id", pa.string(), False),
+        _f("chrom", pa.string(), False),
+        _f("pos", pa.uint32(), False),
+        _f("ref", pa.string(), False),
+        _f("alt", pa.string(), False),
+        _f("source", pa.string(), False),
+        _f("entry", pa.uint32(), False),
+        _f("allele", pa.string()),
+        _f("consequence", pa.list_(pa.string())),
+        _f("worst_consequence", pa.string(), False),
+        _f("impact", pa.string(), False),
+        _f("gene_symbol", pa.string()),
+        _f("gene_id", pa.string()),
+        _f("feature_type", pa.string()),
+        _f("feature_id", pa.string()),
+        _f("biotype", pa.string()),
+        _f("hgvsc", pa.string()),
+        _f("hgvsp", pa.string()),
+        _f("canonical", pa.uint8()),
+    ]
+)
+
 
 VARIANTS_COLUMNS = column_names(VARIANTS_ARROW_SCHEMA)
 GENOTYPES_COLUMNS = column_names(GENOTYPES_ARROW_SCHEMA)
@@ -201,6 +227,7 @@ INGESTIONS_COLUMNS = column_names(INGESTIONS_ARROW_SCHEMA)
 PEDIGREE_COLUMNS = column_names(PEDIGREE_ARROW_SCHEMA)
 MISSING_GENOTYPES_COLUMNS = column_names(MISSING_GENOTYPES_ARROW_SCHEMA)
 POPULATIONS_COLUMNS = column_names(POPULATIONS_ARROW_SCHEMA)
+CONSEQUENCES_COLUMNS = column_names(CONSEQUENCES_ARROW_SCHEMA)
 
 
 # Used by every INSERT site to render an explicit (col1, col2, ...)
@@ -226,6 +253,7 @@ TABLE_COLUMNS: dict[str, list[str]] = {
     "pedigree": PEDIGREE_COLUMNS,
     "missing_genotypes": MISSING_GENOTYPES_COLUMNS,
     "populations": POPULATIONS_COLUMNS,
+    "consequences": CONSEQUENCES_COLUMNS,
 }
 
 

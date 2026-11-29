@@ -286,6 +286,14 @@ Options:
                                   it can outgrow the genotypes table; skip it
                                   if you will not run `db popgen`.  [default:
                                   record-missing]
+  --record-consequences / --no-record-consequences
+                                  Parse the VEP CSQ, SnpEff ANN and bcftools
+                                  csq BCSQ INFO fields into the consequences
+                                  table (one row per entry for the variant's
+                                  ALT; the raw string stays in info_extra
+                                  either way). Annotate after `bcftools norm
+                                  -m -`; see docs/CONSEQUENCES.md.  [default:
+                                  record-consequences]
   --help                          Show this message and exit.
 ```
 
@@ -319,6 +327,10 @@ Options:
                                   Record fully missing calls (./.) in
                                   missing_genotypes (see `db ingest --help`).
                                   [default: record-missing]
+  --record-consequences / --no-record-consequences
+                                  Parse CSQ / ANN / BCSQ INFO fields into the
+                                  consequences table (see `db ingest --help`).
+                                  [default: record-consequences]
   --help                          Show this message and exit.
 ```
 
@@ -863,7 +875,7 @@ older rule, every child with both parents declared. `--format json` adds
 `families` list to the `trios` document; see
 [TRIO.md](TRIO.md#running-db-trio-over-a-family).
 
-`--preset NAME` applies a [filter preset](PRESETS.md): the built-in starting points `broad-first-pass`, `strict-denovo`, `rare-recessive` and `rare-dominant`, or your own. A flag typed next to it wins. A run with a preset says, on stdout, which of its gates cannot bind in this data (a `strict-denovo` run refuses instead). `--category` takes a comma list (`recessive,comphet`). `--strict-missing`, `--pass-only`, `--parent-alt-screen` and `--require-bound-gates` are opt-in gates; with none of them and no preset the output is what it always was. See [PRESETS.md](PRESETS.md).
+`--preset NAME` applies a [filter preset](PRESETS.md): the built-in starting points `broad-first-pass`, `strict-denovo`, `rare-recessive` and `rare-dominant`, or your own. A flag typed next to it wins. A run with a preset says, on stdout, which of its gates cannot bind in this data (a `strict-denovo` run refuses instead). `--category` takes a comma list (`recessive,comphet`). `--strict-missing`, `--pass-only`, `--parent-alt-screen`, `--consequence`, `--min-impact` and `--require-bound-gates` are opt-in gates; with none of them and no preset the output is what it always was. See [PRESETS.md](PRESETS.md).
 
 `--genes`, `--gene-file`, `--region`, `--region-file` and their `--exclude-*`
 twins limit a run to a gene panel or regions, for every model: gene symbols in
@@ -917,12 +929,17 @@ Options:
   --category [denovo|recessive|dominant|comphet|xlinked|all]
                                   Inheritance model: a name, a comma list
                                   (recessive,comphet) or 'all'. 'all' prints
-                                  per-model candidate counts.  [default: all]
+                                  per-model candidate counts. (db segregate
+                                  has no xlinked: sex contigs are skipped
+                                  there.)  [default: all]
   --min-gq INTEGER                Minimum genotype quality (GQ) of the proband
-                                  and both parents. A call with no GQ passes
-                                  unless --strict-missing.  [default: 20]
+                                  and both parents (db segregate: of every
+                                  member of the sibship). A call with no GQ
+                                  passes unless --strict-missing.  [default:
+                                  20]
   --min-dp INTEGER                Minimum read depth (DP) of the proband and
-                                  both parents. A call with no DP passes
+                                  both parents (db segregate: of every member
+                                  of the sibship). A call with no DP passes
                                   unless --strict-missing.  [default: 10]
   --max-af FLOAT                  Keep variants with population info_AF <=
                                   this (rarity filter). If INFO/AF turns out
@@ -931,10 +948,11 @@ Options:
                                   with a note unless this option is given
                                   explicitly.  [default: 0.01]
   --min-ab FLOAT                  Lowest allele balance (alt reads / all
-                                  reads) a proband het call may have.
-                                  [default: 0.25]
+                                  reads) a proband het call may have (db
+                                  segregate: any child).  [default: 0.25]
   --max-ab FLOAT                  Highest allele balance a proband het call
-                                  may have.  [default: 0.75]
+                                  may have (db segregate: any child).
+                                  [default: 0.75]
   --gnomad-max-af FLOAT           Additionally drop candidates whose gnomAD
                                   popmax AF exceeds this (needs `vcfclick
                                   annotations load-gnomad`). Variants absent
@@ -961,7 +979,10 @@ Options:
                                   counts on de novo candidates.
   --max-parent-alt-frac FLOAT     With --parent-alt-screen: the parent alt-
                                   read fraction at and above which a stored
-                                  0/0 is not trusted.  [default: 0.05]
+                                  0/0 is not trusted. (db segregate always
+                                  applies it, to the stored 0/0 of a parent or
+                                  an unaffected child in the de novo model.)
+                                  [default: 0.05]
   --require-bound-gates / --no-require-bound-gates
                                   Error, instead of a warning, when a
                                   requested gate cannot bind in this data (the
@@ -971,6 +992,15 @@ Options:
                                   effect. --strict-missing implies it for the
                                   GQ, DP and AD gates; --no-require-bound-
                                   gates overrides both for this run.
+  --consequence SO_TERM[,SO_TERM...]
+                                  Keep a site with at least one consequence
+                                  entry for its ALT carrying one of these SO
+                                  terms (comma list). Reads the `consequences`
+                                  table that VEP CSQ, SnpEff ANN and bcftools
+                                  csq BCSQ fill at ingest.
+  --min-impact [HIGH|MODERATE|LOW|MODIFIER]
+                                  Keep a site with at least one consequence
+                                  entry for its ALT at this impact or higher.
   --min-male-x-dp INTEGER         xlinked: minimum DP of a hemizygous call (a
                                   male proband, and the father of a daughter)
                                   on non-PAR chrX. Default: half of --min-dp,
@@ -1038,8 +1068,8 @@ Options:
                                   restores the unguarded models.  [default:
                                   x-guard]
   --format [text|json]            json: every model's count and candidates
-                                  (with gene, gnomAD and ClinVar when loaded)
-                                  in one document; without --proband, a
+                                  (with gene, gnomAD, ClinVar and
+                                  consequence when loaded) in one document; without --proband, a
                                   `trios` list with one document per proband,
                                   and the `families` they are in.  [default:
                                   text]

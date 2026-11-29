@@ -1,0 +1,14 @@
+##fileformat=VCFv4.2
+##contig=<ID=1,length=100000>
+##FILTER=<ID=PASS,Description="All filters passed">
+##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+##INFO=<ID=CSQ,Number=.,Type=String,Description="Consequence annotations from Ensembl VEP. Format: Allele|Consequence|IMPACT|SYMBOL|Gene|Feature_type|Feature|BIOTYPE|HGVSc|HGVSp|CANONICAL">
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	S1	S2	S3
+1	100	.	A	G	50	PASS	CSQ=G|missense_variant|MODERATE|GENEA|ENSG01|Transcript|ENST01|protein_coding|ENST01:c.1A>G|ENSP01:p.Met1Val|YES,G|missense_variant&splice_region_variant|MODERATE|GENEA|ENSG01|Transcript|ENST02|protein_coding|ENST02:c.1A>G|ENSP02:p.Met1Val|,G|downstream_gene_variant|MODIFIER|GENEB|ENSG02|Transcript|ENST03|protein_coding|||	GT	0/1	0/0	0/1
+1	200	.	A	AT	50	PASS	CSQ=T|frameshift_variant|HIGH|GENEC|ENSG03|Transcript|ENST04|protein_coding|ENST04:c.5dup|ENSP04:p.Leu2fs|YES	GT	0/1	0/0	0/1
+1	300	.	AT	A	50	PASS	CSQ=-|inframe_deletion|MODERATE|GENEC|ENSG03|Transcript|ENST04|protein_coding|ENST04:c.9del|ENSP04:p.Ile3del|YES	GT	0/1	0/0	0/1
+1	400	.	C	T	50	PASS	CSQ=T|missense_variant|MODERATE|GENEA|ENSG01|Transcript|ENST01|protein_coding|ENST01:c.10C>T|ENSP01:p.Pro4Leu|YES,G|stop_gained|HIGH|GENEA|ENSG01|Transcript|ENST01|protein_coding|ENST01:c.10C>G|ENSP01:p.Pro4Ter|YES,T|synonymous_variant|LOW|GENEA|ENSG01|Transcript|ENST02|protein_coding|||	GT	0/1	0/0	0/1
+1	400	.	C	G	50	PASS	CSQ=T|missense_variant|MODERATE|GENEA|ENSG01|Transcript|ENST01|protein_coding|ENST01:c.10C>T|ENSP01:p.Pro4Leu|YES,G|stop_gained|HIGH|GENEA|ENSG01|Transcript|ENST01|protein_coding|ENST01:c.10C>G|ENSP01:p.Pro4Ter|YES,T|synonymous_variant|LOW|GENEA|ENSG01|Transcript|ENST02|protein_coding|||	GT	0/1	0/0	0/1
+1	500	.	G	A	50	PASS	.	GT	0/1	0/0	0/1
+1	600	.	T	C	50	PASS	CSQ=C|synonymous_variant|LOW|GENED|ENSG04|Transcript|ENST09|protein_coding|ENST09:c.15T>C|ENSP09:p.Leu5%3D|YES,C|splice_region_variant&synonymous_variant|LOW|GENED|ENSG04|Transcript|ENST09|protein_coding|ENST09:c.15T>C|ENSP09:p.Leu5%3D|NO	GT	0/1	0/0	0/1
+1	700	.	G	C	50	PASS	CSQ=C|intergenic_variant|MODIFIER||||||||	GT	0/1	0/0	0/1

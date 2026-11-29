@@ -8,6 +8,26 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `db ingest` parses VEP `CSQ`, SnpEff `ANN` and bcftools csq `BCSQ` INFO
+  fields into a new `consequences` table, one row per entry that belongs to
+  the row's ALT (SO terms, worst term, impact, gene, transcript, HGVS). The
+  raw string stays in `info_extra`. Databases ingested earlier get the empty
+  table at the next ingest. See `docs/CONSEQUENCES.md`.
+- `db info` shows a `consequences:` row. `db push`/`pull` bundles and
+  `db export` parquet carry the `consequences` table. `db ingest` and
+  `db batch` log extra `importing consequences` lines. The `total:` line is
+  unchanged.
+- `db ingest` and `db batch` take `--no-record-consequences` to skip the
+  table.
+- `db trio --consequence TERMS` and `--min-impact LEVEL` keep a site with a
+  matching consequence entry. They work for every model, are not part of any
+  built-in preset, and warn (`consequence_not_loaded`) when the database has
+  no entries.
+- `db trio --format json`: a candidate on a database with consequence rows
+  carries `consequence` (its worst entry or null), `gates` carries the two
+  keys when they are on, and `effective.consequence` counts the annotated
+  variants.
+
 - `db ingest` logs progress while it parses: variants staged out of the
   total in the tabix index, the rate, and an ETA, at most every 5 s
   (`[parallel-ingest] 250,000 / 625,481 variants (40%), 6,500/s, ETA 58s`).

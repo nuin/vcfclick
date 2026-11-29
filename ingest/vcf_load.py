@@ -31,13 +31,16 @@ from pathlib import Path
 from cyvcf2 import VCF
 
 from ingest._arrow import (
+    CONSEQUENCES_ARROW_SCHEMA,
     GENOTYPES_ARROW_SCHEMA,
     INGESTIONS_ARROW_SCHEMA,
     MISSING_GENOTYPES_ARROW_SCHEMA,
     SAMPLES_ARROW_SCHEMA,
     VARIANTS_ARROW_SCHEMA,
     write_parquet,
+    write_parquet_columns,
 )
+from ingest.consequence import ConsequenceColumns, consequence_layouts
 from ingest._rollback import handle_ingest_failure
 from ingest.routing import classify_header
 from ingest.progress import IngestProgress
@@ -101,12 +104,17 @@ def ingest(
     ingest_id: str | None = None,
     keep_reference: bool = False,
     record_missing: bool = True,
+    record_consequences: bool = True,
 ) -> str:
     """Load a normalised VCF into the embedded chDB store.
 
     `record_missing` (default on) writes one `missing_genotypes` row per
     sample whose GT is fully missing, so per-population called counts can
     be derived later (`vcfclick db popgen`).
+
+    `record_consequences` (default on) parses the VEP CSQ, SnpEff ANN and
+    bcftools csq BCSQ INFO fields into `consequences` rows (the raw
+    string stays in `info_extra` either way).
 
     Stage-then-commit: the variant loop only writes Parquet files to
     a temp directory. chDB writes (delete prior rows under this
@@ -140,7 +148,12 @@ def ingest(
     # bulk-import. See storage.db.ingest_id_lock docstring.
     with ingest_id_lock(ingest_id):
         return _ingest_locked(
-            vcf_path, cohort, ingest_id, keep_reference, record_missing
+            vcf_path,
+            cohort,
+            ingest_id,
+            keep_reference,
+            record_missing,
+            record_consequences,
         )
 
 
@@ -184,6 +197,7 @@ def _write_stage_batch(
     variants_batch: list[list],
     genotypes_batch: list[list],
     missing_batch: list[list],
+    consequences: ConsequenceColumns | None = None,
 ) -> None:
     if not variants_batch:
         return
@@ -193,6 +207,10 @@ def _write_stage_batch(
     write_parquet(variants_batch, VARIANTS_ARROW_SCHEMA, v_path)
     write_parquet(genotypes_batch, GENOTYPES_ARROW_SCHEMA, g_path)
     write_parquet(missing_batch, MISSING_GENOTYPES_ARROW_SCHEMA, m_path)
+    if consequences is not None and consequences.n_rows:
+        c_path = staging_path / f"c_{n_variants:09d}.parquet"
+        write_parquet_columns(consequences.cols, CONSEQUENCES_ARROW_SCHEMA, c_path)
+        consequences.clear()
     variants_batch.clear()
     genotypes_batch.clear()
     missing_batch.clear()
@@ -206,12 +224,15 @@ class StageOptions:
     ingest_id: str
     keep_reference: bool = False
     record_missing: bool = True
+    record_consequences: bool = True
 
 
 def _stage_vcf(vcf, options: StageOptions, staging_path: Path, started: float) -> int:
     variants_batch: list[list] = []
     genotypes_batch: list[list] = []
     missing_batch: list[list] = []
+    consequences = ConsequenceColumns()
+    layouts = consequence_layouts(vcf) if options.record_consequences else {}
     n_variants = 0
     take_clamp_count()
     # The tabix index gives the record count for free; a plain VCF has
@@ -240,11 +261,14 @@ def _stage_vcf(vcf, options: StageOptions, staging_path: Path, started: float) -
         variants_batch.append(variant_row)
         genotypes_batch.extend(genotype_rows)
         missing_batch.extend(missing_rows)
+        if layouts:
+            consequences.add(variant, layouts, options.ingest_id)
         n_variants += 1
 
         if (
             len(variants_batch) >= BATCH_SIZE
-            or len(genotypes_batch) + len(missing_batch) >= MAX_BATCH_ROWS
+            or len(genotypes_batch) + len(missing_batch) + consequences.n_rows
+            >= MAX_BATCH_ROWS
         ):
             _write_stage_batch(
                 staging_path,
@@ -252,13 +276,26 @@ def _stage_vcf(vcf, options: StageOptions, staging_path: Path, started: float) -
                 variants_batch,
                 genotypes_batch,
                 missing_batch,
+                consequences,
             )
             progress.add(n_variants - progress.done)
 
     _write_stage_batch(
-        staging_path, n_variants, variants_batch, genotypes_batch, missing_batch
+        staging_path,
+        n_variants,
+        variants_batch,
+        genotypes_batch,
+        missing_batch,
+        consequences,
     )
     log_clamp_count(take_clamp_count(), "ingest")
+    if layouts:
+        log.info(
+            "[ingest] consequences: %d entries (%s), %d for other alleles dropped",
+            consequences.kept,
+            ",".join(layouts),
+            consequences.dropped,
+        )
     return n_variants
 
 
@@ -281,12 +318,14 @@ def _commit_staged_ingest(
     )
 
     # One INSERT per table over a glob of the staged batches, as the
-    # parallel commit does: _write_stage_batch writes all three files for
-    # every batch, so the globs match. No batch (an empty VCF) is no file.
+    # parallel commit does. The v, g and m files exist for every batch; a c
+    # file only for a batch with consequence rows. No batch (an empty VCF)
+    # is no file.
     for table, prefix in (
         ("variants", "v_"),
         ("genotypes", "g_"),
         ("missing_genotypes", "m_"),
+        ("consequences", "c_"),
     ):
         files = sorted(staging_path.glob(f"{prefix}*.parquet"))
         if files:
@@ -323,6 +362,7 @@ def _ingest_locked(
     ingest_id: str,
     keep_reference: bool = False,
     record_missing: bool = True,
+    record_consequences: bool = True,
 ) -> str:
     """Real ingest body — already holds the per-ingest_id file lock."""
     vcf, classification, samples = _prepare_vcf(vcf_path)
@@ -338,7 +378,7 @@ def _ingest_locked(
         # a stage directory there would show in `db list`. The directory
         # is named by ingest_id and this runs under the ingest_id lock, so
         # a directory a SIGKILLed run left behind is wiped here: otherwise
-        # the commit's v_*/g_*/m_* globs would import its stale batches.
+        # the commit's v_*/g_*/m_*/c_* globs would import its stale batches.
         staging_path = db_path() / "staging" / f"serial-{ingest_id}"
         if staging_path.exists():
             log.warning("[ingest] removing stale stage directory %s", staging_path)
@@ -354,6 +394,7 @@ def _ingest_locked(
                     ingest_id,
                     keep_reference,
                     record_missing,
+                    record_consequences,
                 ),
                 staging_path,
                 started,

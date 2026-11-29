@@ -86,6 +86,7 @@ def _typed_format_fields() -> set[str]:
 
 
 def classify_header(vcf: VCF) -> dict[str, list[str]]:
+    """Field names by route: typed or overflow, for INFO and FORMAT."""
     typed_info, extra_info = [], []
     typed_format, extra_format = [], []
     typed_format_ids = _typed_format_fields()
@@ -110,7 +111,13 @@ def classify_header(vcf: VCF) -> dict[str, list[str]]:
             else:
                 extra_format.append(field)
 
+    # CSQ / ANN / BCSQ stay in extra_info (the raw string is kept in
+    # info_extra); this names the ones whose entries are also parsed into
+    # the `consequences` table.
+    from ingest.consequence import consequence_layouts
+
     return {
+        "consequence_info": sorted(consequence_layouts(vcf, log_unparsable=False)),
         "typed_info": sorted(typed_info),
         "extra_info": sorted(extra_info),
         "typed_format": sorted(typed_format),

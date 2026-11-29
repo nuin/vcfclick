@@ -103,6 +103,37 @@ is honest candidate filtering: it cannot distinguish true *trans* from
 two variants that happen to be on the same parental copy. The annotation
 store path can be overridden with `VCFCLICK_ANNOTATIONS_DB`.
 
+## Consequence gate
+
+`--consequence` and `--min-impact` read the `consequences` table
+([SCHEMA.md](SCHEMA.md#consequences)), which `db ingest` fills from a VEP
+`CSQ`, SnpEff `ANN` or bcftools csq `BCSQ` field. vcfclick does not run an
+annotator; [CONSEQUENCES.md](CONSEQUENCES.md) gives the commands that produce
+the field before ingest.
+
+- Each flag is a site predicate: some entry for the row's ALT, from any source,
+  matches. The two flags are ANDed, and the same entry need not satisfy both
+  (`--consequence missense_variant --min-impact HIGH` keeps a site with a
+  missense entry and, possibly on another transcript, a HIGH entry).
+- Every model reads the gate, X-linked included. It sits with the rarity and
+  FILTER gates: it removes a site before any quality gate, so the effective-gate
+  counts of GQ, DP and AD are taken over the sites that pass it.
+- Compound het shares the filter: it narrows each het before pairing, so a pair
+  whose partner has no matching entry is lost. A gene is then a pair of the
+  remaining variants only.
+- A database with no consequence rows for the ingest applies nothing. The run
+  prints a `consequence_not_loaded` warning, lists the candidates it would list
+  without the flag, and `--require-bound-gates` refuses. Without that flag the
+  run exits 0 with an unfiltered list, so a script that reads only the
+  candidates must check `effective.warnings` or pass `--require-bound-gates`.
+  The same applies when no variant inside the run's scope has an entry.
+- A variant with no entry is removed by the gate. When some variants have none,
+  a `gate_partial` note says how many.
+- `genes` on a candidate come from the GENCODE table by position, and compound
+  het groups by them. `consequence.gene` comes from the annotator. The two can
+  disagree, and neither overrides the other.
+- The built-in presets do not set either key.
+
 ## Genes and regions
 
 `--genes`, `--region` and their exclusions limit every model of a run (the
@@ -357,6 +388,8 @@ Defaults follow common rare-disease practice and are all tunable:
 | `--strict-missing` | off | a missing GQ, DP or (for a het call) AD on the proband or a parent counts as a **fail**, not a pass, for each gate that is asked for (`--min-gq` / `--min-dp` above 0, an allele-balance band narrower than 0..1, the parent-allele screen); a field nobody asked about is not held against a call |
 | `--pass-only` | off | keep only variants whose VCF `FILTER` is `PASS` or unset (on a VCF that labels no variant otherwise it removes nothing, and says so) |
 | `--parent-alt-screen` / `--max-parent-alt-frac` | off / 0.05 | de novo only: a parent's stored 0/0 is trusted only while its alt reads stay under the fraction (two or more alt reads and a higher fraction exclude the site); shows the parents' read counts |
+| `--consequence` | off | keep a site with at least one stored consequence entry for its ALT carrying one of these Sequence Ontology terms (a comma list: `stop_gained,frameshift_variant`); see [Consequence gate](#consequence-gate) |
+| `--min-impact` | off | keep a site with at least one stored consequence entry for its ALT at this impact or higher (`HIGH`, `MODERATE`, `LOW`, `MODIFIER`) |
 | `--require-bound-gates` | off | an error, instead of a warning, when a requested gate cannot bind in this data (see [Presets](PRESETS.md#does-the-gate-actually-bind)) |
 
 `--max-af` filters on the cohort VCF's `info_AF` (often missing on small
@@ -992,6 +1025,8 @@ family](#declaring-a-family-without-a-ped-file) for the rest of the flags).
   `pass_only`, `parent_alt_screen` and `max_parent_alt_frac` (after `af_gate`),
   but only for a gate that is on; the seven original keys carry the values that
   took effect after a preset and the flags were merged.
+- `gates` also reports `consequence` (a list of SO terms) and `min_impact`
+  (a string) after the other opt-in gates, only when the flag is set.
 - `gates` always reports the X model's gates after `af_gate`, as the values it
   applies: `min_male_x_dp` (half of `min_dp` unless given), `max_af_x`
   (min(`max_af`, `--max-af-x`); the typed `--max-af-x` alone when `--max-af`
@@ -1003,8 +1038,9 @@ family](#declaring-a-family-without-a-ped-file) for the rest of the flags).
   filter took with where it came from, what a flag overrode, what was skipped)
   and an `effective` object (per gate, how much of the data carries its field,
   and the warnings). `--strict-missing`, `--require-bound-gates`,
-  `--parent-alt-screen` and `--pass-only` without a preset add `effective` alone
-  (for `--parent-alt-screen` or `--pass-only` alone its warnings are about that
+  `--parent-alt-screen`, `--pass-only`, `--consequence` and `--min-impact`
+  without a preset add `effective` alone
+  (for one of these alone its warnings are about that
   gate only, and the `bound` of every other gate, `gnomad.bound` and
   `population_filter` are `null`: not examined, which is not the same as
   bound). With none
@@ -1019,6 +1055,15 @@ family](#declaring-a-family-without-a-ped-file) for the rest of the flags).
   variants reported with `in_scope: false`). A list longer than 500 entries is
   `{"count", "sha256_12"}`. With an include scope, every compound-het variant
   (classic and X) carries `in_scope`. Without a scope neither is present.
+- On a database with consequence rows, every candidate carries `consequence`
+  after `clinvar`: the worst stored entry of its site as `{"term", "impact",
+  "gene", "feature", "hgvsc", "hgvsp", "source"}`, or `null` when the site has
+  none. The worst entry is the highest impact, then the most severe SO term,
+  then the canonical transcript, then the lowest feature id. A database
+  without consequence rows has no `consequence` key on a candidate. A run with
+  `--consequence` or `--min-impact` adds `effective.consequence`:
+  `{"present", "annotated_variants", "variants", "sources"}`, after
+  `filter_column`.
 - With a preset or `--parent-alt-screen`, each `denovo` candidate also carries
   `parent_alt_reads`: `{"father": {"ref", "alt"}, "mother": {...}}`, the allele
   depths of the parents' stored 0/0 rows (`null` counts where the call has no AD).
@@ -1045,7 +1090,8 @@ missing or changes type. So:
   list, the `preset` and `effective` objects of a run that uses a preset, the
   `scope` object and `in_scope` of a run with genes or regions, and
   from step X `models.xlinked`, `x_guard`, `x_guard_excluded` and the four X
-  gates) it must match byte for byte. A change that needs an old key to move has
+  gates, and the `consequence` key of a candidate and the `consequence` and
+  `min_impact` gates, which the pinned stores never set) it must match byte for byte. A change that needs an old key to move has
   to say so in its commit and regenerate those goldens deliberately. The
   complete document of one proband, new keys included, is pinned separately
   (`tests/goldens/trio_full/`), and the `db families` document too

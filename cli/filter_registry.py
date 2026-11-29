@@ -393,6 +393,49 @@ register(
     )
 )
 
+
+def _consequence_choices() -> tuple[str, ...]:
+    from ingest.consequence_terms import SO_TERMS
+
+    return SO_TERMS
+
+
+def _impact_choices() -> tuple[str, ...]:
+    from ingest.consequence_terms import IMPACTS
+
+    return IMPACTS
+
+
+register(
+    FilterKey(
+        "consequence",
+        "consequence",
+        "--consequence",
+        "category",
+        None,
+        "Csq",
+        ("trio",),
+        choices=_consequence_choices,
+        help="Keep a site with at least one consequence entry for its ALT "
+        "carrying one of these SO terms (comma list). Reads the `consequences` "
+        "table that VEP CSQ, SnpEff ANN and bcftools csq BCSQ fill at ingest.",
+    )
+)
+register(
+    FilterKey(
+        "min_impact",
+        "min_impact",
+        "--min-impact",
+        "text",
+        None,
+        "Csq",
+        ("trio",),
+        choices=_impact_choices,
+        help="Keep a site with at least one consequence entry for its ALT at "
+        "this impact or higher.",
+    )
+)
+
 # ───────────────────────────── the keys of X ─────────────────────────────
 
 register(

@@ -225,6 +225,18 @@ populations — (ingest_id, sample_id, population, super_population,
   `vcfclick db popgen` CLI computes θ, π, Tajima's D, SFS and Hudson
   F_ST from these tables.
 
+consequences — (ingest_id, chrom, pos, ref, alt, source, entry, allele,
+  consequence, worst_consequence, impact, gene_symbol, gene_id,
+  feature_type, feature_id, biotype, hgvsc, hgvsp, canonical): one row
+  per VEP CSQ / SnpEff ANN / bcftools BCSQ entry that belongs to the
+  variant's ALT (entries for other alleles are dropped at ingest); source
+  is 'CSQ', 'ANN' or 'BCSQ', entry the index in the record's list.
+  `consequence` is an array of Sequence Ontology terms: on chDB test it
+  with hasAny(consequence, ['missense_variant']), on DuckDB with
+  list_has_any(consequence, ['missense_variant']). impact is HIGH,
+  MODERATE, LOW or MODIFIER. The table is empty when the VCF carried no
+  annotation; the raw string is still in variants.info_extra.
+
 ──────────────── ANNOTATION TOOLS (DuckDB, reference) ────────────
 
 position_for_gene(symbol)   → (chrom, start_pos, end_pos)

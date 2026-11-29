@@ -45,6 +45,8 @@ OPT_IN_GATE_KEYS = [
     "pass_only",
     "parent_alt_screen",
     "max_parent_alt_frac",
+    "consequence",
+    "min_impact",
 ]
 PRESET_KEYS = [
     "name", "source", "revision", "status", "schema_version", "fingerprint",
@@ -179,7 +181,8 @@ def assert_trio_document(doc: dict) -> None:
     assert all(
         gates[k] is True
         for k in opt_in
-        if k not in ("max_parent_alt_frac", "strict_exempt")
+        if k
+        not in ("max_parent_alt_frac", "strict_exempt", "consequence", "min_impact")
     )
     assert ("max_parent_alt_frac" in gates) == ("parent_alt_screen" in gates)
     if "strict_exempt" in gates:

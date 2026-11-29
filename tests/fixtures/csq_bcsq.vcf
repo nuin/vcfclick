@@ -1,0 +1,13 @@
+##fileformat=VCFv4.2
+##contig=<ID=1,length=100000>
+##FILTER=<ID=PASS,Description="All filters passed">
+##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+##INFO=<ID=BCSQ,Number=.,Type=String,Description="Haplotype-aware consequence annotation from BCFtools/csq, see http://samtools.github.io/bcftools/howtos/csq-calling.html for details. Format: Consequence|gene|transcript|biotype|strand|amino_acid_change|dna_change">
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	S1	S2	S3
+1	100	.	A	G	50	PASS	BCSQ=missense|GENEA|ENST01|protein_coding|+|1M>1V|100A>G,splice_region&intron|GENEA|ENST02|protein_coding|-||100A>G,non_coding|GENEB|ENST03|processed_transcript|+||100A>G	GT	0/1	0/0	0/1
+1	200	.	A	AT	50	PASS	BCSQ=frameshift|GENEC|ENST04|protein_coding|+|2L>2LX|200A>AT	GT	0/1	0/0	0/1
+1	300	.	AT	A	50	PASS	BCSQ=*stop_gained|GENEC|ENST04|protein_coding|+|3I>3*|300AT>A,@300	GT	0/1	0/0	0/1
+1	400	.	C	T	50	PASS	BCSQ=synonymous|GENEA|ENST01|protein_coding|+|4P|400C>T,@400	GT	0/1	0/0	0/1
+1	500	.	G	A	50	PASS	.	GT	0/1	0/0	0/1
+1	600	.	T	C	50	PASS	BCSQ=5_prime_utr|GENED|ENST09|protein_coding|+||600T>C	GT	0/1	0/0	0/1
+1	700	.	G	C	50	PASS	BCSQ=inframe_altering|GENEE|ENST10|protein_coding|+|5A>5G|700G>C	GT	0/1	0/0	0/1

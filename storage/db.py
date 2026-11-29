@@ -264,18 +264,20 @@ def validate_ingest_id(ingest_id: str) -> None:
 
 # Tables that carry per-ingestion rows — these are the ones rollback
 # has to scrub when an ingest fails mid-stream. Keep in sync with the
-# schema/*.sql files. `missing_genotypes` is newer than the rest, so an
-# older database may not have it yet (rollback skips absent tables).
+# schema/*.sql files. `missing_genotypes` and `consequences` are newer
+# than the rest, so an older database may not have them yet (rollback
+# skips absent tables).
 # `pedigree` and `populations` are NOT here: they are loaded separately
 # from VCF ingest and survive a re-ingest under the same ingest_id.
 _INGESTION_SCOPED_TABLES = (
     "variants",
     "genotypes",
     "missing_genotypes",
+    "consequences",
     "samples",
     "ingestions",
 )
-_OPTIONAL_INGESTION_TABLES = frozenset({"missing_genotypes"})
+_OPTIONAL_INGESTION_TABLES = frozenset({"missing_genotypes", "consequences"})
 
 
 def _fcntl_module():
@@ -475,6 +477,7 @@ _ADDED_VARIANT_COLUMNS = ("n_called", "an_called", "ac_called")
 _ADDED_TABLE_FILES = {
     "missing_genotypes": "05_missing_genotypes.sql",
     "populations": "06_populations.sql",
+    "consequences": "07_consequences.sql",
 }
 
 

@@ -158,6 +158,8 @@ Start here:
   population; how missing data and ancestral alleles are handled.
 - [Schema reference](docs/SCHEMA.md) - table definitions, query
   conventions, sparse genotype rules, and common SQL patterns.
+- [Consequence annotation](docs/CONSEQUENCES.md) - VEP, SnpEff or bcftools csq
+  before ingest, the `consequences` table, and `db trio --consequence`.
 - [FAQ](docs/FAQ.md) - common install, memory, query, backend, and data
   interpretation questions.
 

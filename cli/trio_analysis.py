@@ -149,6 +149,14 @@ class Gates(NamedTuple):
     # `db segregate`: the alt-fraction floor of an affected child's hom-alt call
     # (an affected hom-alt with 20 ref and 20 alt reads is not a clean 1/1).
     min_homalt_ab: float = DEFAULTS["min_homalt_ab"]
+    # The consequence gate (cli/filter_registry.py `consequence`, `min_impact`):
+    # a site needs a `consequences` entry for its ALT with one of these SO terms
+    # and / or at this impact or higher. `consequence_present` False (the table
+    # holds nothing for this ingest) leaves both off, as the gnomAD filter does
+    # with no gnomAD data.
+    consequence: tuple[str, ...] = ()
+    min_impact: str | None = None
+    consequence_present: bool = True
 
     def strict_for(self, key: str) -> bool:
         """Does strict_missing apply to the gate `key`?"""
@@ -343,6 +351,7 @@ def _where_parts(
         parts.append(("population_af", af_gate_sql("v.info_AF", gates.max_af)))
     if gates.pass_only:
         parts.append(("pass_only", PASS_ONLY_SQL))
+    parts += consequence_parts(gates)
     if parent_alt_screen:
         screen = f"{parent_ref_ok('f', gates)} AND {parent_ref_ok('m', gates)}"
         if gates.strict_for("parent_alt_screen"):
@@ -363,7 +372,35 @@ def _where_parts(
 # a call is trusted: the rarity and FILTER gates. (GQ, DP, allele balance and the
 # parent-allele screen are the quality gates; the gnomAD filter is not SQL at all,
 # it runs on the rows this query returns.)
-SITE_GATE_PARTS: tuple[str, ...] = ("population_af", "pass_only")
+SITE_GATE_PARTS: tuple[str, ...] = (
+    "population_af",
+    "pass_only",
+    "consequence",
+    "min_impact",
+)
+
+
+def consequence_parts(gates: Gates, alias: str = "v") -> list[tuple[str, str]]:
+    """The consequence gate as named `_where_parts` entries: one per key that is
+    set, and none while the ingest has no consequence rows."""
+    from ingest.consequence_terms import impacts_at_least
+    from storage.sql import consequence_site_sql
+
+    if not gates.consequence_present:
+        return []
+    parts = []
+    if gates.consequence:
+        parts.append(
+            ("consequence", consequence_site_sql(alias, terms=gates.consequence))
+        )
+    if gates.min_impact:
+        parts.append(
+            (
+                "min_impact",
+                consequence_site_sql(alias, impacts=impacts_at_least(gates.min_impact)),
+            )
+        )
+    return parts
 
 
 def site_gate_sql(

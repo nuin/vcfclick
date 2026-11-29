@@ -231,7 +231,7 @@ def _strip_to_old_dump(dump: Path) -> None:
         t.drop_columns(["n_called", "an_called", "ac_called"]),
         dump / "variants.parquet",
     )
-    for name in ("missing_genotypes", "populations"):
+    for name in ("missing_genotypes", "populations", "consequences"):
         (dump / f"{name}.parquet").unlink()
 
 
@@ -269,6 +269,7 @@ def test_older_dump_and_bundle_still_load(vcfclick_home, popgen_vcf, tmp_path, b
             tar.add(f, arcname=f.name)
     out = _vc(home, backend, "db", "pull", "oldpull", str(bundle)).stdout
     assert "no missing_genotypes.parquet in bundle" in out
+    assert "no consequences.parquet in bundle" in out
     assert _counts(home, backend, "oldpull")[400] == [None, None, None]
 
 
@@ -295,6 +296,7 @@ def test_ingest_upgrades_an_older_database(vcfclick_home, popgen_vcf, backend):
         "ALTER TABLE variants DROP COLUMN ac_called",
         "DROP TABLE missing_genotypes",
         "DROP TABLE populations",
+        "DROP TABLE consequences",
     ):
         _vc(home, backend, "db", "query", "pg", sql)
     info = _vc(home, backend, "db", "info", "pg").stdout
@@ -322,7 +324,7 @@ def test_ingest_upgrades_an_older_database(vcfclick_home, popgen_vcf, backend):
     # Upgraded and fresh databases agree on column order (DuckDB can only
     # append, so its DDL declares the new columns last too).
     _vc(home, backend, "db", "create", "fresh")
-    for table in ("variants", "missing_genotypes", "populations"):
+    for table in ("variants", "missing_genotypes", "populations", "consequences"):
         assert _columns(home, backend, "pg", table) == _columns(
             home, backend, "fresh", table
         ), table

@@ -33,6 +33,7 @@ TABLES = [
     "pedigree",
     "missing_genotypes",
     "populations",
+    "consequences",
 ]
 
 

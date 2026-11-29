@@ -74,9 +74,15 @@ def needs_report(
     strict: bool,
     parent_alt_screen: bool = False,
     pass_only: bool = False,
+    consequence_keys: tuple[str, ...] = (),
 ) -> bool:
     return (
-        state is not None or require_bound or strict or parent_alt_screen or pass_only
+        state is not None
+        or require_bound
+        or strict
+        or parent_alt_screen
+        or pass_only
+        or bool(consequence_keys)
     )
 
 
@@ -86,20 +92,24 @@ def report_scope(
     strict: bool,
     parent_alt_screen: bool = False,
     pass_only: bool = False,
+    consequence_keys: tuple[str, ...] = (),
 ) -> frozenset[str] | None:
     """The gate keys a run's warnings are limited to: None (all of them) for a
     preset, `--strict-missing` or `--require-bound-gates`; only the opt-in gates
-    that were typed (the parent-allele screen, the FILTER gate) for a run that
-    asked for nothing else."""
+    that were typed (the parent-allele screen, the FILTER gate, the consequence
+    gate) for a run that asked for nothing else."""
     if state is not None or require_bound or strict:
         return None
     return frozenset(
-        key
-        for key, on in (
-            ("parent_alt_screen", parent_alt_screen),
-            ("pass_only", pass_only),
-        )
-        if on
+        [
+            key
+            for key, on in (
+                ("parent_alt_screen", parent_alt_screen),
+                ("pass_only", pass_only),
+            )
+            if on
+        ]
+        + list(consequence_keys)
     )
 
 
@@ -137,8 +147,25 @@ def attach_gate_reports(
     filter_present = "filter" in set(table_columns("variants"))
     # the variant-level gates (INFO/AF, FILTER, gnomAD) can act only on the
     # variants inside the run's scope, so those are the ones judged
+    consequence_keys = tuple(
+        k
+        for k, on in (
+            ("consequence", bool(first.gates.consequence)),
+            ("min_impact", bool(first.gates.min_impact)),
+        )
+        if on
+    )
+    sources: tuple[str, ...] = ()
+    if consequence_keys:
+        from storage.consequences import consequence_sources
+
+        sources = consequence_sources(ingest_id)
     variants = collect_variant_stats(
-        sess, ingest_id, filter_present=filter_present, scope=first.scope
+        sess,
+        ingest_id,
+        filter_present=filter_present,
+        scope=first.scope,
+        count_consequence=bool(sources),
     )
     status = _annotation_status()
     gnomad_loaded = bool(status["gnomad"])
@@ -155,6 +182,7 @@ def attach_gate_reports(
         bool(options.strict_missing),
         bool(options.parent_alt_screen),
         bool(options.pass_only),
+        consequence_keys,
     )
     # gnomAD is looked at (its chromosomes, and a sample of the cohort's own
     # variants looked up in it) only when the report is about it
@@ -267,6 +295,7 @@ def attach_gate_reports(
             enforce_bound=enforce_bound,
             enforce_format=enforce_format,
             only=only,
+            consequence_sources=sources,
         )
 
     printed: set[str] = set()

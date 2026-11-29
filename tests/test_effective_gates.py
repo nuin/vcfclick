@@ -275,6 +275,75 @@ def test_a_report_limited_to_pass_only_says_only_that():
     assert scoped.document["gq"]["bound"] is None
 
 
+def test_the_consequence_gate_binds_when_entries_are_stored():
+    gates = GATES._replace(consequence=("stop_gained",), min_impact="HIGH")
+    rep = report(
+        gates=gates,
+        variants=VariantStats(100, 100, with_consequence=100),
+        consequence_sources=("CSQ",),
+    )
+    assert rep.bound["consequence"] is True and rep.bound["min_impact"] is True
+    assert rep.warnings == () and rep.errors == ()
+    assert rep.document["consequence"] == {
+        "present": True, "annotated_variants": 100, "variants": 100,
+        "sources": ["CSQ"],
+    }  # fmt: skip
+
+
+def test_the_consequence_gate_is_partial_where_variants_lack_entries():
+    gates = GATES._replace(consequence=("stop_gained",))
+    rep = report(
+        gates=gates,
+        variants=VariantStats(100, 100, with_consequence=60),
+        enforce_bound=True,
+        consequence_sources=("CSQ",),
+    )
+    assert rep.bound["consequence"] is True and "min_impact" not in rep.bound
+    (w,) = by_code(rep, "gate_partial")
+    assert (w["level"], w["key"]) == ("info", "consequence")
+    assert w["message"] == (
+        "40 of 100 variants in this database have no consequence entry; "
+        "consequence removes them"
+    )
+    assert rep.errors == ()
+    assert rep.document["consequence"]["sources"] == ["CSQ"]
+    # an uncounted store (None) and a fully annotated one say nothing
+    assert not by_code(report(gates=gates), "gate_partial")
+
+
+def test_the_consequence_gate_without_entries_is_not_applied_and_may_refuse():
+    gates = GATES._replace(min_impact="HIGH", consequence_present=False)
+    rep = report(gates=gates)
+    assert rep.bound["min_impact"] is False
+    (w,) = by_code(rep, "consequence_not_loaded")
+    assert (w["level"], w["key"]) == ("warning", "min_impact")
+    assert w["message"] == (
+        "min_impact not applied: no consequence entries are stored for this ingest"
+    )
+    assert rep.errors == ()  # a warning only, until the run insists on its gates
+    strict = report(gates=gates, enforce_bound=True)
+    assert [e["code"] for e in strict.errors] == ["consequence_not_loaded"]
+    assert "docs/CONSEQUENCES.md" in refusal_message(strict.errors, subject="this run")
+    assert strict.document["consequence"]["present"] is False
+
+
+def test_the_consequence_gate_is_not_judged_unless_asked_for():
+    rep = report()
+    assert "consequence" not in rep.bound and "min_impact" not in rep.bound
+    assert "consequence" not in rep.document
+
+
+def test_a_report_limited_to_the_consequence_gate_says_only_that():
+    gates = GATES._replace(
+        af_gate="skipped_cohort_derived", consequence=("stop_gained",),
+        consequence_present=False,
+    )  # fmt: skip
+    scoped = report(broken(), gates, only={"consequence"})
+    assert [w["code"] for w in scoped.warnings] == ["consequence_not_loaded"]
+    assert scoped.bound == {"consequence": False}
+    assert scoped.document["gq"]["bound"] is None
+
+
 # ─────────────────── a gate is judged on the rows it reads ───────────────────
 
 

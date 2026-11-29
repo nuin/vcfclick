@@ -37,6 +37,7 @@ from pathlib import Path
 import pyarrow.parquet as pq
 
 from ingest._arrow import (
+    CONSEQUENCES_ARROW_SCHEMA,
     GENOTYPES_ARROW_SCHEMA,
     INGESTIONS_ARROW_SCHEMA,
     MISSING_GENOTYPES_ARROW_SCHEMA,
@@ -69,6 +70,7 @@ _EXPECTED_SCHEMAS = {
     "samples": SAMPLES_ARROW_SCHEMA,
     "missing_genotypes": MISSING_GENOTYPES_ARROW_SCHEMA,
     "populations": POPULATIONS_ARROW_SCHEMA,
+    "consequences": CONSEQUENCES_ARROW_SCHEMA,
 }
 
 # Columns a conforming file may omit: they were added to the schema after
@@ -200,6 +202,7 @@ def ingest_from_parquet(
     samples_pq = dump / "samples.parquet"
     missing_pq = dump / "missing_genotypes.parquet"
     populations_pq = dump / "populations.parquet"
+    consequences_pq = dump / "consequences.parquet"
 
     if not variants_pq.exists():
         raise FileNotFoundError(
@@ -218,6 +221,7 @@ def ingest_from_parquet(
     for optional, table in (
         (missing_pq, "missing_genotypes"),
         (populations_pq, "populations"),
+        (consequences_pq, "consequences"),
     ):
         if optional.exists():
             _validate_parquet_schema(optional, table)
@@ -233,6 +237,7 @@ def ingest_from_parquet(
                 samples=_if_exists(samples_pq),
                 missing=_if_exists(missing_pq),
                 populations=_if_exists(populations_pq),
+                consequences=_if_exists(consequences_pq),
             ),
             cohort,
             ingest_id,
@@ -249,6 +254,7 @@ class DumpFiles:
     samples: Path | None = None
     missing: Path | None = None
     populations: Path | None = None
+    consequences: Path | None = None
 
 
 def _ingest_parquet_locked(
@@ -299,6 +305,8 @@ def _ingest_parquet_locked(
             _import_with_override("genotypes", genotypes_pq, ingest_id)
         if files.missing is not None:
             _import_with_override("missing_genotypes", files.missing, ingest_id)
+        if files.consequences is not None:
+            _import_with_override("consequences", files.consequences, ingest_id)
         if files.populations is not None:
             # The panel is not ingestion-scoped (rollback leaves it), so
             # replace this ingest_id's rows explicitly for idempotency.
