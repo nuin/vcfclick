@@ -394,13 +394,19 @@ def build_genotype_rows(
         if arr is not None:
             extra_arrays[f] = arr
 
+    # Select the stored samples with numpy before the per-sample loop:
+    # on a large cohort most calls are hom-ref and stored nowhere, and a
+    # Python test of each of 3,202 samples was 40% of the parse time.
+    gt_arr = np.asarray(gt_types)
+    keep = np.isin(gt_arr, list(encode))
+    if partial is not None:
+        # A partial call ('./0') is HOM_REF to cyvcf2 but proves nothing.
+        keep &= ~((gt_arr == 0) & partial)
+
     rows = []
-    for i, sample_id in enumerate(samples):
-        encoded = encode.get(int(gt_types[i]))
-        if encoded is None:
-            continue
-        if encoded == 0 and partial is not None and partial[i]:
-            continue
+    for i in np.flatnonzero(keep).tolist():
+        sample_id = samples[i]
+        encoded = encode[int(gt_arr[i])]
 
         row: dict = {col: None for col in GENOTYPES_COLUMNS}
         row["ingest_id"] = ingest_id

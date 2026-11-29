@@ -44,6 +44,7 @@ retains them for downstream DuckDB / Snowflake / Spark / Iceberg use.
 from __future__ import annotations
 
 import logging
+import multiprocessing
 import shutil
 import tempfile
 import time
@@ -51,6 +52,7 @@ import uuid
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
+from queue import Empty
 
 from cyvcf2 import VCF
 
@@ -59,7 +61,8 @@ from ingest._arrow import (
     SAMPLES_ARROW_SCHEMA,
 )
 from ingest.parallel_split import DEFAULT_BUCKET_SIZE, plan_by_variant_count
-from ingest.parallel_worker import _worker
+from ingest.parallel_worker import _worker, init_progress
+from ingest.progress import IngestProgress
 from ingest._rollback import handle_ingest_failure
 from ingest.routing import classify_header
 from ingest.vcf_load import BATCH_SIZE
@@ -178,7 +181,7 @@ def _ingest_parallel_locked(
         # under this ingest_id stays intact. Matches the stage-then-
         # commit contract documented in ingest.vcf_load.ingest.
         total, parse_elapsed = _stage_regions(
-            vcf_path, staging, regions, extra_format_fields, options
+            vcf_path, staging, regions, extra_format_fields, options, expected
         )
         _check_staged_count(total, expected, vcf_path)
 
@@ -295,7 +298,12 @@ def _plan_regions(
 
 
 def _stage_regions(
-    vcf_path, staging, regions, extra_format_fields, options: ParallelOptions
+    vcf_path,
+    staging,
+    regions,
+    extra_format_fields,
+    options: ParallelOptions,
+    expected: int | None = None,
 ):
     args_list = [
         (
@@ -314,8 +322,31 @@ def _stage_regions(
     started_parse = time.time()
     total = 0
     clamped = 0
-    with ProcessPoolExecutor(max_workers=options.workers) as pool:
-        for region, n, n_batches, n_clamped in pool.map(_worker, args_list):
+    progress = IngestProgress("[parallel-ingest]", expected)
+    # Each worker puts the size of every batch it flushes on this queue
+    # (ingest.parallel_worker.init_progress); the loop below drains it
+    # while the regions run. The pool's own start method makes the
+    # queue, so it reaches spawned and forked workers alike.
+    queue = multiprocessing.get_context().Queue()
+    with ProcessPoolExecutor(
+        max_workers=options.workers,
+        initializer=init_progress,
+        initargs=(queue,),
+    ) as pool:
+        futures = [pool.submit(_worker, a) for a in args_list]
+        pending = set(futures)
+        while pending:
+            _drain_progress(queue, progress, timeout=0.5)
+            pending = {f for f in pending if not f.done()}
+            # A failed region fails the ingest: stop waiting for the
+            # others to drain (the pool still joins them on exit).
+            if any(f.exception() is not None for f in futures if f.done()):
+                break
+        _drain_progress(queue, progress, timeout=0)
+        # In region order, as pool.map gave them; the first failed
+        # region raises here.
+        for future in futures:
+            region, n, n_batches, n_clamped = future.result()
             total += n
             clamped += n_clamped
             if n > 0:
@@ -325,10 +356,23 @@ def _stage_regions(
                     f"{n:,}",
                     n_batches,
                 )
+    queue.close()
     parse_elapsed = time.time() - started_parse
     log_clamp_count(clamped, "parallel-ingest")
 
     return total, parse_elapsed
+
+
+def _drain_progress(queue, progress: IngestProgress, timeout: float) -> None:
+    """Add every batch size waiting on `queue`; wait up to `timeout`
+    for the first one."""
+    try:
+        if timeout > 0:
+            progress.add(queue.get(timeout=timeout))
+        while True:
+            progress.add(queue.get_nowait())
+    except Empty:
+        pass
 
 
 def _commit_parallel(staging, vcf_path, cohort, ingest_id, samples, total):
@@ -371,13 +415,22 @@ def _commit_parallel(staging, vcf_path, cohort, ingest_id, samples, total):
     # the prior rows under this ingest_id are gone, so each INSERT runs
     # only when its files exist: the ingest then records 0 variants, as
     # the serial path does.
-    if any(staging.glob("variants_*.parquet")):
-        sess.query(f"INSERT INTO variants ({v_cols}) SELECT {v_cols} FROM {v_expr}")
-    if any(staging.glob("genotypes_*.parquet")):
-        sess.query(f"INSERT INTO genotypes ({g_cols}) SELECT {g_cols} FROM {g_expr}")
-    if any(staging.glob("missing_*.parquet")):
-        sess.query(
-            f"INSERT INTO missing_genotypes ({m_cols}) SELECT {m_cols} FROM {m_expr}"
+    for table, prefix, cols, expr in (
+        ("variants", "variants_", v_cols, v_expr),
+        ("genotypes", "genotypes_", g_cols, g_expr),
+        ("missing_genotypes", "missing_", m_cols, m_expr),
+    ):
+        files = list(staging.glob(f"{prefix}*.parquet"))
+        if not files:
+            continue
+        # One INSERT per table cannot report progress from inside, so
+        # each table logs before and after: a long import of genotypes
+        # on a large cohort shows as a step, not a stall.
+        log.info("[parallel-ingest] importing %s from %d files", table, len(files))
+        table_started = time.time()
+        sess.query(f"INSERT INTO {table} ({cols}) SELECT {cols} FROM {expr}")
+        log.info(
+            "[parallel-ingest] import %s: %.1fs", table, time.time() - table_started
         )
     import_elapsed = time.time() - started_import
 

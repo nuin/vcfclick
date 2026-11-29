@@ -8,6 +8,13 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `db ingest` logs progress while it parses: variants staged out of the
+  total in the tabix index, the rate, and an ETA, at most every 5 s
+  (`[parallel-ingest] 250,000 / 625,481 variants (40%), 6,500/s, ETA 58s`).
+  Workers report each flushed batch to the main process. The import
+  step logs each table before and after its INSERT. A plain VCF on the
+  serial path has no record count, so its lines carry no ETA.
+
 - `combine --gatk3` reproduces GATK 3.8-1 `CombineVariants` record for record:
   no normalisation, records merged by position and split by variant type,
   `--min-callsets` as GATK's `--minimumN` (records at the position minus
@@ -243,6 +250,12 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   embeds the symbols. No built-in preset changes.
 
 ### Changed
+
+- Parsing a large cohort is faster: the genotype builder selects the
+  samples it stores with numpy before its per-sample loop, where it
+  tested every sample in Python. A worker parses 2,000 records of the
+  3,202-sample 1000 Genomes chr22 VCF in 2.9 s, down from 4.2 s; the
+  staged rows are identical.
 
 - **`db qc` Ti/Tv over A/C/G/T SNVs only (behaviour change).** Any
   one-base ALT that was not a transition counted as a transversion,

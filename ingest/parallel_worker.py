@@ -18,6 +18,18 @@ from ingest.vcf_rows import (
 )
 
 
+# Set in each pool process by `init_progress` (the pool initializer).
+# A worker puts the variant count of every batch it flushes, and the
+# main process turns the counts into progress lines. None when the
+# worker runs without a pool (tests call `_worker` directly).
+_progress_queue = None
+
+
+def init_progress(queue) -> None:
+    global _progress_queue
+    _progress_queue = queue
+
+
 def region_bounds(region: str) -> tuple[int, int]:
     """1-based closed (start, end) of a `chrom:start-end` region string."""
     _, span = region.rsplit(":", 1)
@@ -67,6 +79,7 @@ def _worker(args: tuple) -> tuple[str, int, int, int]:
         nonlocal batch_idx
         if not variants_batch:
             return
+        n_batch = len(variants_batch)
         v_path = staging / f"variants_{safe_region}_{batch_idx:04d}.parquet"
         g_path = staging / f"genotypes_{safe_region}_{batch_idx:04d}.parquet"
         m_path = staging / f"missing_{safe_region}_{batch_idx:04d}.parquet"
@@ -77,6 +90,8 @@ def _worker(args: tuple) -> tuple[str, int, int, int]:
         genotypes_batch.clear()
         missing_batch.clear()
         batch_idx += 1
+        if _progress_queue is not None:
+            _progress_queue.put(n_batch)
 
     for variant in vcf(region):
         if not region_start <= variant.POS <= region_end:
