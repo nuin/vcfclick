@@ -24,6 +24,7 @@ class IngestOptions:
     serial: bool
     keep_reference: bool
     record_missing: bool
+    record_consequences: bool
 
 
 @db.command(name="create")
@@ -97,6 +98,7 @@ def db_info(name: str) -> None:
     for label, table in (
         ("missing_gt:", "missing_genotypes"),
         ("populations:", "populations"),
+        ("consequences:", "consequences"),
     ):
         try:
             present = table_exists(table)
@@ -153,6 +155,15 @@ def db_info(name: str) -> None:
     "x missing rate), so on large cohorts with much missing data it can "
     "outgrow the genotypes table; skip it if you will not run `db popgen`.",
 )
+@click.option(
+    "--record-consequences/--no-record-consequences",
+    default=True,
+    show_default=True,
+    help="Parse the VEP CSQ, SnpEff ANN and bcftools csq BCSQ INFO fields "
+    "into the consequences table (one row per entry for the variant's ALT; "
+    "the raw string stays in info_extra either way). Annotate after "
+    "`bcftools norm -m -`; see docs/CONSEQUENCES.md.",
+)
 @command_options(IngestOptions)
 def db_ingest(options: IngestOptions) -> None:
     """Ingest a (normalised) VCF into a named database."""
@@ -174,6 +185,7 @@ def db_ingest(options: IngestOptions) -> None:
             options.ingest_id,
             keep_reference=options.keep_reference,
             record_missing=options.record_missing,
+            record_consequences=options.record_consequences,
         )
     else:
         from ingest.parallel import ingest_parallel
@@ -185,6 +197,7 @@ def db_ingest(options: IngestOptions) -> None:
             workers=options.workers,
             keep_reference=options.keep_reference,
             record_missing=options.record_missing,
+            record_consequences=options.record_consequences,
         )
 
 

@@ -76,6 +76,7 @@ def _columns_from_sql(sql_path: Path) -> list[str]:
             "MISSING_GENOTYPES_ARROW_SCHEMA",
         ),
         ("populations", "06_populations.sql", "POPULATIONS_ARROW_SCHEMA"),
+        ("consequences", "07_consequences.sql", "CONSEQUENCES_ARROW_SCHEMA"),
     ],
 )
 def test_arrow_and_sql_columns_agree_in_order(table, sql_file, arrow_attr):
@@ -154,6 +155,7 @@ def _columns_from_duckdb_sql(sql_path: Path) -> list[str]:
         "04_pedigree.sql",
         "05_missing_genotypes.sql",
         "06_populations.sql",
+        "07_consequences.sql",
     ],
 )
 def test_duckdb_ddl_matches_chdb_ddl_order(sql_file):

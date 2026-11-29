@@ -123,12 +123,20 @@ def _parse_manifest(path: Path, default_cohort: str) -> list[_BatchEntry]:
     help="Record fully missing calls (./.) in missing_genotypes "
     "(see `db ingest --help`).",
 )
+@click.option(
+    "--record-consequences/--no-record-consequences",
+    default=True,
+    show_default=True,
+    help="Parse CSQ / ANN / BCSQ INFO fields into the consequences table "
+    "(see `db ingest --help`).",
+)
 def db_ingest_batch(
     name: str,
     from_dir: Path | None,
     manifest: Path | None,
     cohort: str | None,
     record_missing: bool,
+    record_consequences: bool,
 ) -> None:
     """Ingest many per-sample VCFs into NAME as one cohort."""
     from storage import db_path
@@ -173,6 +181,7 @@ def db_ingest_batch(
                 cohort=entry.cohort,
                 ingest_id=entry.ingest_id,
                 record_missing=record_missing,
+                record_consequences=record_consequences,
             )
             successes.append(entry)
         except Exception as e:

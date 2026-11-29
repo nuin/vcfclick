@@ -68,7 +68,7 @@ def test_worker_reports_each_flushed_batch(tmp_path, tiny_vcf):
     q = queue.Queue()
     parallel_worker.init_progress(q)
     try:
-        _, n, n_batches, _ = parallel_worker._worker(
+        _, n, n_batches, *_ = parallel_worker._worker(
             (
                 "chr1:1-1000000000",
                 str(tiny_vcf),
@@ -77,6 +77,7 @@ def test_worker_reports_each_flushed_batch(tmp_path, tiny_vcf):
                 [],
                 2,
                 False,
+                True,
                 True,
             )
         )

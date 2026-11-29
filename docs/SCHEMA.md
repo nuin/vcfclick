@@ -12,6 +12,7 @@ mind. The authoritative sources are the SQL files in
   | [`samples`](#samples) | one row per `(ingest_id, sample_id)` | `(ingest_id, sample_id)` |
   | [`ingestions`](#ingestions) | one row per VCF upload | `ingest_id` |
   | [`missing_genotypes`](#missing_genotypes) | one row per fully missing (`./.`) call | `(ingest_id, chrom, pos, ref, alt, sample_id)` |
+  | [`consequences`](#consequences) | one row per VEP `CSQ` / SnpEff `ANN` / bcftools `BCSQ` entry that belongs to the variant's ALT | `(ingest_id, chrom, pos, ref, alt, source, entry)` |
   | [`pedigree`](#pedigree-and-populations) | one row per `(ingest_id, sample_id)`, loaded by `db ped` | `(ingest_id, sample_id)` |
   | [`populations`](#pedigree-and-populations) | one row per `(ingest_id, sample_id)`, loaded by `db panel` | `(ingest_id, sample_id)` |
 
@@ -305,6 +306,10 @@ Read a key:
 SELECT info_extra['CSQ'] FROM variants WHERE pos = 43044295;
 ```
 
+The same string, parsed into one row per transcript entry for the
+variant's ALT, is in [`consequences`](#consequences). The raw string
+stays here as well, because `db export` rebuilds `INFO` from this map.
+
 Numeric Map values are stored as strings; cast at query time:
 
 ```sql
@@ -463,6 +468,62 @@ GROUP BY m.chrom, m.pos, p.population;
 
 ---
 
+## `consequences`
+
+One row per entry of a record's VEP `CSQ`, SnpEff `ANN` or bcftools
+`BCSQ` INFO field that belongs to the row's ALT. A record has one entry
+per transcript, so the entries do not fit a `variants` column. Written
+at ingest by default (`db ingest --no-record-consequences` skips it); a
+VCF with none of the three fields leaves the table empty, and a database
+ingested before the table existed gets it, empty, at the next ingest.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `ingest_id`, `chrom`, `pos`, `ref`, `alt` | as in `variants` | the variant the entry belongs to |
+| `source` | `LowCardinality(String)` | `CSQ`, `ANN` or `BCSQ` |
+| `entry` | `UInt16` | 0-based index of the entry in the record's original comma list; empty and skipped entries keep theirs |
+| `allele` | `Nullable(String)` | the entry's own allele (`-` for a VEP deletion); NULL for `BCSQ`, which has none |
+| `consequence` | `Array(LowCardinality(String))` | Sequence Ontology terms, split on `&` and normalised (`BCSQ` short names and SnpEff-only names map to the VEP term) |
+| `worst_consequence` | `LowCardinality(String)` | the term of `consequence` that is first in VEP's severity order; an unknown term ranks last |
+| `impact` | `LowCardinality(String)` | `HIGH`, `MODERATE`, `LOW` or `MODIFIER`, never NULL: the annotator's own value, else the highest impact of the terms (all of `BCSQ`) |
+| `gene_symbol`, `gene_id`, `feature_type`, `feature_id`, `biotype` | `Nullable(String)` | `SYMBOL`, `Gene`, `Feature_type`, `Feature`, `BIOTYPE` for `CSQ`; `Gene_Name`, `Gene_ID`, `Feature_Type`, `Feature_ID`, `Transcript_BioType` for `ANN`; `gene`, none, `Transcript`, `transcript`, `biotype` for `BCSQ` |
+| `hgvsc`, `hgvsp` | `Nullable(String)` | `HGVSc` / `HGVSp` (`CSQ`), `HGVS.c` / `HGVS.p` (`ANN`); NULL for `BCSQ` |
+| `canonical` | `Nullable(UInt8)` | `CSQ` only: 1 for `CANONICAL=YES`, else 0; NULL when the field is absent |
+| `ingested_at` | `DateTime` | |
+
+An empty field is NULL. `CSQ` fields are percent-decoded (`%3D`, `%2C`,
+`%3B`, `%7C`). The `entry` column is part of the sort key, so two
+entries on one transcript, or with an empty `Feature`, are kept apart.
+
+Allele matching. A record is single-ALT, but an annotator that ran
+before `bcftools norm -m -` writes entries for every ALT of the original
+site. An entry is kept only when its allele is the row's ALT (`ANN`), or
+the row's ALT or VEP's trimmed form of it (`CSQ`: `A>AT` is `T`, `AT>A`
+is `-`, `A>G` is `G`). `BCSQ` entries have no allele and are all kept.
+Dropped entries are counted in the ingest log (`consequences: N entries
+(CSQ), M for other alleles dropped`); a large M means the VCF was
+annotated before it was split.
+
+Terms live in an array. On chDB test them with `hasAny`, on DuckDB with
+`list_has_any`:
+
+```sql
+-- chDB
+SELECT chrom, pos, ref, alt, gene_symbol, hgvsp
+FROM consequences FINAL
+WHERE ingest_id = 'trio1' AND hasAny(consequence, ['stop_gained', 'frameshift_variant']);
+
+-- DuckDB
+SELECT chrom, pos, ref, alt, gene_symbol, hgvsp
+FROM consequences
+WHERE ingest_id = 'trio1' AND list_has_any(consequence, ['stop_gained', 'frameshift_variant']);
+```
+
+A site has several rows, one per transcript. Count sites with
+`count(DISTINCT (chrom, pos, ref, alt))`, not rows.
+
+---
+
 ## `pedigree` and `populations`
 
 Both are loaded separately from VCF ingest and survive a re-ingest
@@ -580,8 +641,9 @@ vcfclick db ingest-parquet cohort_b dump_dir/ \
 
 ### What gets written by `db dump`
 
-One file per table present in the database (`missing_genotypes` and
-`populations` are skipped on a database too old to have them). The
+One file per table present in the database (`missing_genotypes`,
+`populations` and `consequences` are skipped on a database too old to
+have them). The
 core three:
 
 - `variants.parquet` — every variant row, including the
@@ -591,8 +653,8 @@ core three:
 - `samples.parquet` — `(ingest_id, sample_id, cohort, sex,
   ingested_at)`.
 
-Plus `missing_genotypes.parquet`, `populations.parquet` and
-`pedigree.parquet`. The ingestions-catalog table is *also* exported as
+Plus `missing_genotypes.parquet`, `populations.parquet`,
+`consequences.parquet` and `pedigree.parquet`. The ingestions-catalog table is *also* exported as
 `ingestions.parquet` for inspection but not consumed by
 `ingest-parquet` — provenance for the imported data is
 re-created against the new ingest_id at import time.
@@ -601,10 +663,10 @@ re-created against the new ingest_id at import time.
 
 The same directory layout `db dump` produces, with the same column
 schemas. The required file is `variants.parquet`. `genotypes.parquet`,
-`samples.parquet`, `missing_genotypes.parquet` and
-`populations.parquet` are optional (the last two get their `ingest_id`
-rewritten like the others; the panel rows for that `ingest_id` are
-replaced). A `variants.parquet` without the `n_called` / `an_called` /
+`samples.parquet`, `missing_genotypes.parquet`, `consequences.parquet`
+and `populations.parquet` are optional (the last three get their
+`ingest_id` rewritten like the others; the panel rows for that
+`ingest_id` are replaced). A `variants.parquet` without the `n_called` / `an_called` /
 `ac_called` columns — a dump from an older vcfclick — is accepted and
 loads them as NULL. `db pull` likewise imports whatever columns and
 tables an older bundle has.

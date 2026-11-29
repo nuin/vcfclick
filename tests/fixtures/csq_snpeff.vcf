@@ -1,0 +1,13 @@
+##fileformat=VCFv4.2
+##contig=<ID=1,length=100000>
+##FILTER=<ID=PASS,Description="All filters passed">
+##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+##INFO=<ID=ANN,Number=.,Type=String,Description="Functional annotations: 'Allele | Annotation | Annotation_Impact | Gene_Name | Gene_ID | Feature_Type | Feature_ID | Transcript_BioType | Rank | HGVS.c | HGVS.p | cDNA.pos / cDNA.length | CDS.pos / CDS.length | AA.pos / AA.length | Distance | ERRORS / WARNINGS / INFO' ">
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	S1	S2	S3
+1	100	.	A	G	50	PASS	ANN=G|missense_variant|MODERATE|GENEA|ENSG01|transcript|ENST01|protein_coding|1/5|c.1A>G|p.Met1Val|10/100|10/90|4/30||,G|splice_region_variant&intron_variant|LOW|GENEA|ENSG01|transcript|ENST02|protein_coding|1/5|c.1+3A>G||10/100|10/90|4/30||,G|downstream_gene_variant|MODIFIER|GENEB|ENSG02|transcript|ENST03|protein_coding|1/5|n.*100A>G||10/100|10/90|4/30||	GT	0/1	0/0	0/1
+1	200	.	A	AT	50	PASS	ANN=AT|frameshift_variant|HIGH|GENEC|ENSG03|transcript|ENST04|protein_coding|1/5|c.5dupT|p.Leu2fs|10/100|10/90|4/30||	GT	0/1	0/0	0/1
+1	300	.	AT	A	50	PASS	ANN=A|disruptive_inframe_deletion|MODERATE|GENEC|ENSG03|transcript|ENST04|protein_coding|1/5|c.9delT|p.Ile3del|10/100|10/90|4/30||	GT	0/1	0/0	0/1
+1	400	.	C	T	50	PASS	ANN=T|missense_variant|MODERATE|GENEA|ENSG01|transcript|ENST01|protein_coding|1/5|c.10C>T|p.Pro4Leu|10/100|10/90|4/30||,G|stop_gained|HIGH|GENEA|ENSG01|transcript|ENST01|protein_coding|1/5|c.10C>G|p.Pro4*|10/100|10/90|4/30||	GT	0/1	0/0	0/1
+1	400	.	C	G	50	PASS	ANN=T|missense_variant|MODERATE|GENEA|ENSG01|transcript|ENST01|protein_coding|1/5|c.10C>T|p.Pro4Leu|10/100|10/90|4/30||,G|stop_gained|HIGH|GENEA|ENSG01|transcript|ENST01|protein_coding|1/5|c.10C>G|p.Pro4*|10/100|10/90|4/30||	GT	0/1	0/0	0/1
+1	500	.	G	A	50	PASS	.	GT	0/1	0/0	0/1
+1	600	.	T	C	50	PASS	ANN=C|intergenic_region|MODIFIER|GENED-GENEE|ENSG04-ENSG05|intergenic_region|ENSG04-ENSG05||1/5|n.600T>C||10/100|10/90|4/30||	GT	0/1	0/0	0/1

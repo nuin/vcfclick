@@ -286,6 +286,14 @@ Options:
                                   it can outgrow the genotypes table; skip it
                                   if you will not run `db popgen`.  [default:
                                   record-missing]
+  --record-consequences / --no-record-consequences
+                                  Parse the VEP CSQ, SnpEff ANN and bcftools
+                                  csq BCSQ INFO fields into the consequences
+                                  table (one row per entry for the variant's
+                                  ALT; the raw string stays in info_extra
+                                  either way). Annotate after `bcftools norm
+                                  -m -`; see docs/CONSEQUENCES.md.  [default:
+                                  record-consequences]
   --help                          Show this message and exit.
 ```
 
@@ -319,6 +327,10 @@ Options:
                                   Record fully missing calls (./.) in
                                   missing_genotypes (see `db ingest --help`).
                                   [default: record-missing]
+  --record-consequences / --no-record-consequences
+                                  Parse CSQ / ANN / BCSQ INFO fields into the
+                                  consequences table (see `db ingest --help`).
+                                  [default: record-consequences]
   --help                          Show this message and exit.
 ```
 

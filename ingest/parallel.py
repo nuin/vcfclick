@@ -60,6 +60,7 @@ from ingest._arrow import (
     INGESTIONS_ARROW_SCHEMA,
     SAMPLES_ARROW_SCHEMA,
 )
+from ingest.consequence import consequence_layouts
 from ingest.parallel_split import DEFAULT_BUCKET_SIZE, plan_by_variant_count
 from ingest.parallel_worker import _worker, init_progress
 from ingest.progress import IngestProgress
@@ -108,6 +109,7 @@ def ingest_parallel(
     batch_size: int = BATCH_SIZE,
     keep_reference: bool = False,
     record_missing: bool = True,
+    record_consequences: bool = True,
 ) -> str:
     if ingest_id is None:
         ingest_id = str(uuid.uuid4())
@@ -130,6 +132,7 @@ def ingest_parallel(
                 batch_size=batch_size,
                 keep_reference=keep_reference,
                 record_missing=record_missing,
+                record_consequences=record_consequences,
             ),
         )
 
@@ -144,6 +147,7 @@ class ParallelOptions:
     batch_size: int
     keep_reference: bool = False
     record_missing: bool = True
+    record_consequences: bool = True
 
 
 def _ingest_parallel_locked(
@@ -163,6 +167,7 @@ def _ingest_parallel_locked(
     classification = classify_header(vcf)
     extra_format_fields = classification["extra_format"]
     samples = list(vcf.samples)
+    layouts = consequence_layouts(vcf) if options.record_consequences else {}
 
     regions, expected, split_elapsed = _plan_regions(vcf_path, options)
     staging = _make_staging_dir(options)
@@ -182,7 +187,13 @@ def _ingest_parallel_locked(
         # under this ingest_id stays intact. Matches the stage-then-
         # commit contract documented in ingest.vcf_load.ingest.
         total, parse_elapsed = _stage_regions(
-            vcf_path, staging, regions, extra_format_fields, options, expected
+            vcf_path,
+            staging,
+            regions,
+            extra_format_fields,
+            options,
+            expected,
+            tuple(layouts),
         )
         _check_staged_count(total, expected, vcf_path)
 
@@ -305,6 +316,7 @@ def _stage_regions(
     extra_format_fields,
     options: ParallelOptions,
     expected: int | None = None,
+    consequence_sources: tuple[str, ...] = (),
 ):
     args_list = [
         (
@@ -316,6 +328,7 @@ def _stage_regions(
             options.batch_size,
             options.keep_reference,
             options.record_missing,
+            options.record_consequences,
         )
         for r in regions
     ]
@@ -323,6 +336,8 @@ def _stage_regions(
     started_parse = time.time()
     total = 0
     clamped = 0
+    entries = 0
+    dropped = 0
     progress = IngestProgress("[parallel-ingest]", expected)
     # Each worker puts the size of every batch it flushes on this queue
     # (ingest.parallel_worker.init_progress); the loop below drains it
@@ -353,9 +368,11 @@ def _stage_regions(
         # In region order, as pool.map gave them; the first failed
         # region raises here.
         for future in futures:
-            region, n, n_batches, n_clamped = future.result()
+            region, n, n_batches, n_clamped, n_entries, n_dropped = future.result()
             total += n
             clamped += n_clamped
+            entries += n_entries
+            dropped += n_dropped
             if n > 0:
                 log.info(
                     "[parallel-ingest]   %s: %s variants (%d batches)",
@@ -366,6 +383,14 @@ def _stage_regions(
     queue.close()
     parse_elapsed = time.time() - started_parse
     log_clamp_count(clamped, "parallel-ingest")
+    if consequence_sources:
+        log.info(
+            "[parallel-ingest] consequences: %d entries (%s), "
+            "%d for other alleles dropped",
+            entries,
+            ",".join(consequence_sources),
+            dropped,
+        )
 
     return total, parse_elapsed
 
@@ -397,6 +422,7 @@ def _commit_parallel(staging, vcf_path, cohort, ingest_id, samples, total):
     # ingest.vcf_load._import_parquet: immune to either engine ever shifting
     # Parquet imports from name-based to positional mapping.
     from ingest._arrow import (
+        CONSEQUENCES_COLUMNS,
         GENOTYPES_COLUMNS,
         MISSING_GENOTYPES_COLUMNS,
         VARIANTS_COLUMNS,
@@ -406,6 +432,7 @@ def _commit_parallel(staging, vcf_path, cohort, ingest_id, samples, total):
     v_cols = column_list_sql(VARIANTS_COLUMNS)
     g_cols = column_list_sql(GENOTYPES_COLUMNS)
     m_cols = column_list_sql(MISSING_GENOTYPES_COLUMNS)
+    c_cols = column_list_sql(CONSEQUENCES_COLUMNS)
     # SQL-quote the glob paths — `staging_dir` can come from user
     # input (the ingest_parallel public API exposes it), so a
     # single quote in the path would otherwise close the file()
@@ -413,6 +440,7 @@ def _commit_parallel(staging, vcf_path, cohort, ingest_id, samples, total):
     v_expr = parquet_file_expr(f"{staging}/variants_*.parquet")
     g_expr = parquet_file_expr(f"{staging}/genotypes_*.parquet")
     m_expr = parquet_file_expr(f"{staging}/missing_*.parquet")
+    c_expr = parquet_file_expr(f"{staging}/consequences_*.parquet")
     # A VCF with no records stages no Parquet at all (a worker flushes
     # only non-empty batches, and an empty file plans no regions). Both
     # engines raise on a glob that matches no file, and by this point
@@ -423,6 +451,7 @@ def _commit_parallel(staging, vcf_path, cohort, ingest_id, samples, total):
         ("variants", "variants_", v_cols, v_expr),
         ("genotypes", "genotypes_", g_cols, g_expr),
         ("missing_genotypes", "missing_", m_cols, m_expr),
+        ("consequences", "consequences_", c_cols, c_expr),
     ):
         files = list(staging.glob(f"{prefix}*.parquet"))
         if not files:

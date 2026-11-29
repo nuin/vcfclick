@@ -8,12 +8,15 @@ import pyarrow as pa
 from cyvcf2 import VCF
 
 from ingest._arrow import (
+    CONSEQUENCES_ARROW_SCHEMA,
     GENOTYPES_ARROW_SCHEMA,
     MISSING_GENOTYPES_ARROW_SCHEMA,
     VARIANTS_ARROW_SCHEMA,
     write_parquet,
+    write_parquet_columns,
     write_parquet_parts,
 )
+from ingest.consequence import ConsequenceColumns, consequence_layouts
 from ingest.vcf_rows import (
     MAX_BATCH_ROWS,
     build_record_parts,
@@ -99,13 +102,15 @@ class _Rows:
         )
 
 
-def _worker(args: tuple) -> tuple[str, int, int, int]:
+def _worker(args: tuple) -> tuple[str, int, int, int, int, int]:
     """Parse one region, emit Parquet files in BATCH_SIZE batches.
 
-    Returns (region, n_variants, n_batches, n_clamped). n_batches is
-    informational, used to log per-worker progress in the main process
-    log; n_clamped counts FORMAT values clamped to their column range,
-    which the parent logs as one total.
+    Returns (region, n_variants, n_batches, n_clamped, n_entries,
+    n_dropped). n_batches is informational, used to log per-worker
+    progress in the main process log; n_clamped counts FORMAT values
+    clamped to their column range, which the parent logs as one total;
+    n_entries and n_dropped count the consequence entries kept and the
+    ones dropped for another allele, which the parent logs as one line.
 
     A region query returns every record that overlaps the region, so a
     deletion (or a gVCF block with INFO/END) that starts before the
@@ -122,10 +127,14 @@ def _worker(args: tuple) -> tuple[str, int, int, int]:
         batch_size,
         keep_reference,
         record_missing,
+        record_consequences,
     ) = args
     take_clamp_count()  # a reused pool process starts from 0
     vcf = VCF(vcf_path)
     samples = list(vcf.samples)
+    layouts = (
+        consequence_layouts(vcf, log_unparsable=False) if record_consequences else {}
+    )
     region_start, region_end = region_bounds(region)
 
     safe_region = region.replace(":", "_").replace("-", "_")
@@ -138,6 +147,7 @@ def _worker(args: tuple) -> tuple[str, int, int, int]:
     # count, its sample indices) and expanded to columns when written.
     genotypes = _Rows()
     missing = _Rows()
+    consequences = ConsequenceColumns()
     genotype_rest: list[list] = [[] for _ in GENOTYPES_ARROW_SCHEMA][6:]
     total_variants = 0
     batch_idx = 0
@@ -166,9 +176,13 @@ def _worker(args: tuple) -> tuple[str, int, int, int]:
             sample_dictionary,
             *missing.parts(),
         )
+        if consequences.n_rows:
+            c_path = staging / f"consequences_{safe_region}_{batch_idx:04d}.parquet"
+            write_parquet_columns(consequences.cols, CONSEQUENCES_ARROW_SCHEMA, c_path)
         variants_batch.clear()
         genotypes.clear()
         missing.clear()
+        consequences.clear()
         for col in genotype_rest:
             col.clear()
         batch_idx += 1
@@ -194,12 +208,21 @@ def _worker(args: tuple) -> tuple[str, int, int, int]:
                 col.extend(new)
         if missing_idx:
             missing.add(variant, np.asarray(missing_idx, dtype=np.int32))
+        if layouts:
+            consequences.add(variant, layouts, ingest_id)
         total_variants += 1
         if (
             len(variants_batch) >= batch_size
-            or genotypes.n_rows + missing.n_rows >= MAX_BATCH_ROWS
+            or genotypes.n_rows + missing.n_rows + consequences.n_rows >= MAX_BATCH_ROWS
         ):
             flush()
 
     flush()
-    return region, total_variants, batch_idx, take_clamp_count()
+    return (
+        region,
+        total_variants,
+        batch_idx,
+        take_clamp_count(),
+        consequences.kept,
+        consequences.dropped,
+    )

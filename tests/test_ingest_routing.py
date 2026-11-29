@@ -102,6 +102,22 @@ def test_classify_header_splits_typed_vs_extra():
     assert set(cls["typed_format"]) == {"GT", "GQ", "DP", "AD", "PL"}
     # Overflow FORMAT: just MYCUSTOM
     assert set(cls["extra_format"]) == {"MYCUSTOM"}
+    # CSQ stays in the overflow, but this one declares no layout, so it is
+    # not parsed into the consequences table.
+    assert cls["consequence_info"] == []
+
+
+def test_classify_header_names_the_parsable_consequence_fields(tmp_path):
+    from cyvcf2 import VCF
+
+    from ingest.routing import classify_header
+    from tests.conftest import FIXTURES
+
+    for name, field in (("vep", "CSQ"), ("snpeff", "ANN"), ("bcsq", "BCSQ")):
+        cls = classify_header(VCF(str(FIXTURES / f"csq_{name}.vcf")))
+        assert cls["consequence_info"] == [field]
+        assert field in cls["extra_info"]
+        assert cls["typed_info"] == []
 
 
 # --- INFO column routing ---

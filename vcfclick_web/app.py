@@ -24,6 +24,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
 from ingest._arrow import (
+    CONSEQUENCES_ARROW_SCHEMA,
     GENOTYPES_ARROW_SCHEMA,
     INGESTIONS_ARROW_SCHEMA,
     MISSING_GENOTYPES_ARROW_SCHEMA,
@@ -57,6 +58,7 @@ _TABLES = [
     ("pedigree", PEDIGREE_ARROW_SCHEMA),
     ("missing_genotypes", MISSING_GENOTYPES_ARROW_SCHEMA),
     ("populations", POPULATIONS_ARROW_SCHEMA),
+    ("consequences", CONSEQUENCES_ARROW_SCHEMA),
 ]
 
 
