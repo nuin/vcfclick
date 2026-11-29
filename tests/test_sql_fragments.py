@@ -97,3 +97,15 @@ def test_db_qc_uses_the_shared_x_names():
     assert not hasattr(db_qc, "_CHRX")
     sql = db_qc._qc_sql()
     assert "chrom IN ('chrX', 'X', 'chr23', '23')" in sql
+
+
+def test_bulk_insert_settings_only_on_chdb(monkeypatch):
+    monkeypatch.setenv("VCFCLICK_BACKEND", "duckdb")
+    assert sql.bulk_insert_settings_sql() == ""
+    monkeypatch.setenv("VCFCLICK_BACKEND", "chdb")
+    monkeypatch.setattr("os.cpu_count", lambda: 64)
+    assert sql.bulk_insert_settings_sql() == (
+        " SETTINGS max_insert_threads = 8, max_threads = 8"
+    )
+    monkeypatch.setattr("os.cpu_count", lambda: 2)
+    assert "max_insert_threads = 2," in sql.bulk_insert_settings_sql()

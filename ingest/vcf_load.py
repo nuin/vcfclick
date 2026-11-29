@@ -65,7 +65,7 @@ log = logging.getLogger(__name__)
 def _import_parquet(table: str, parquet_path: Path) -> None:
     """Bulk-import a Parquet file (or a glob of them) into a table."""
     from ingest._arrow import TABLE_COLUMNS, column_list_sql
-    from storage import parquet_file_expr
+    from storage import bulk_insert_settings_sql, parquet_file_expr
 
     sess = get_session()
     cols = column_list_sql(TABLE_COLUMNS[table])
@@ -77,6 +77,7 @@ def _import_parquet(table: str, parquet_path: Path) -> None:
     sess.query(
         f"INSERT INTO {table} ({cols}) "
         f"SELECT {cols} FROM {parquet_file_expr(str(parquet_path))}"
+        f"{bulk_insert_settings_sql()}"
     )
 
 
