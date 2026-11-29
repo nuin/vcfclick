@@ -254,3 +254,14 @@ def write_parquet(rows: Iterable[list], schema: pa.Schema, path: Path) -> int:
     table = pa.Table.from_arrays(arrays, schema=schema)
     pq.write_table(table, path)
     return len(rows)
+
+
+def write_parquet_columns(columns: list[list], schema: pa.Schema, path: Path) -> int:
+    """`write_parquet` for rows already held as one list per column.
+
+    Skips the row-to-column transpose, which copies every cell of a batch
+    once more. Returns the row count.
+    """
+    arrays = [pa.array(col, type=field.type) for col, field in zip(columns, schema)]
+    pq.write_table(pa.Table.from_arrays(arrays, schema=schema), path)
+    return len(columns[0]) if columns else 0

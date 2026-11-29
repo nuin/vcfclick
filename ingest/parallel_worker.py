@@ -9,10 +9,11 @@ from ingest._arrow import (
     MISSING_GENOTYPES_ARROW_SCHEMA,
     VARIANTS_ARROW_SCHEMA,
     write_parquet,
+    write_parquet_columns,
 )
 from ingest.vcf_rows import (
     MAX_BATCH_ROWS,
-    build_record_rows,
+    build_record_columns,
     require_single_alt,
     take_clamp_count,
 )
@@ -70,8 +71,8 @@ def _worker(args: tuple) -> tuple[str, int, int, int]:
     staging = Path(staging_dir)
 
     variants_batch: list[list] = []
-    genotypes_batch: list[list] = []
-    missing_batch: list[list] = []
+    genotypes_batch: list[list] = [[] for _ in GENOTYPES_ARROW_SCHEMA]
+    missing_batch: list[list] = [[] for _ in MISSING_GENOTYPES_ARROW_SCHEMA]
     total_variants = 0
     batch_idx = 0
 
@@ -84,11 +85,13 @@ def _worker(args: tuple) -> tuple[str, int, int, int]:
         g_path = staging / f"genotypes_{safe_region}_{batch_idx:04d}.parquet"
         m_path = staging / f"missing_{safe_region}_{batch_idx:04d}.parquet"
         write_parquet(variants_batch, VARIANTS_ARROW_SCHEMA, v_path)
-        write_parquet(genotypes_batch, GENOTYPES_ARROW_SCHEMA, g_path)
-        write_parquet(missing_batch, MISSING_GENOTYPES_ARROW_SCHEMA, m_path)
+        write_parquet_columns(genotypes_batch, GENOTYPES_ARROW_SCHEMA, g_path)
+        write_parquet_columns(missing_batch, MISSING_GENOTYPES_ARROW_SCHEMA, m_path)
         variants_batch.clear()
-        genotypes_batch.clear()
-        missing_batch.clear()
+        for col in genotypes_batch:
+            col.clear()
+        for col in missing_batch:
+            col.clear()
         batch_idx += 1
         if _progress_queue is not None:
             _progress_queue.put(n_batch)
@@ -97,7 +100,7 @@ def _worker(args: tuple) -> tuple[str, int, int, int]:
         if not region_start <= variant.POS <= region_end:
             continue
         require_single_alt(variant, vcf_path)
-        variant_row, genotype_rows, missing_rows = build_record_rows(
+        variant_row, genotype_cols, missing_cols = build_record_columns(
             variant,
             samples,
             extra_format_fields,
@@ -106,12 +109,16 @@ def _worker(args: tuple) -> tuple[str, int, int, int]:
             record_missing,
         )
         variants_batch.append(variant_row)
-        genotypes_batch.extend(genotype_rows)
-        missing_batch.extend(missing_rows)
+        if genotype_cols:
+            for col, new in zip(genotypes_batch, genotype_cols):
+                col.extend(new)
+        if missing_cols:
+            for col, new in zip(missing_batch, missing_cols):
+                col.extend(new)
         total_variants += 1
         if (
             len(variants_batch) >= batch_size
-            or len(genotypes_batch) + len(missing_batch) >= MAX_BATCH_ROWS
+            or len(genotypes_batch[0]) + len(missing_batch[0]) >= MAX_BATCH_ROWS
         ):
             flush()
 
