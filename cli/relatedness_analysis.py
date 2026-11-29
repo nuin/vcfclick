@@ -33,7 +33,10 @@ def _pair(stats, samples, classify_pairs: bool, i: int, j: int) -> dict:
     n = int(stats["n_sites"][i, j])
     k = float(stats["kinship"][i, j])
     frac = stats["ibs0"][i, j] / n if n else float("nan")
-    hets = int(stats["het_pair"][i, j])
+    # The estimate divides by the smaller het count of the pair, so that
+    # count is the one that must not be tiny: 3 hets against 10,000
+    # would give a kinship near -833.
+    hets = int(stats["het_min"][i, j])
     if hets < _MIN_PAIR_HETS:
         k = float("nan")
     return {
@@ -56,7 +59,7 @@ def _related_pairs(stats, samples, pair, include_all, classify_pairs, min_kinshi
             # Select in numpy first: building a record for every one of n^2/2
             # pairs just to drop almost all of them is the slow part.
             keep = (stats["kinship"] >= min_kinship) & (
-                stats["het_pair"] >= _MIN_PAIR_HETS
+                stats["het_min"] >= _MIN_PAIR_HETS
             )
             candidates = [tuple(ij) for ij in np.argwhere(np.triu(keep, 1))]
         else:
@@ -166,6 +169,7 @@ def king_robust(
         )
     return {
         "het_pair": denom.astype(np.int64),
+        "het_min": small.astype(np.int64),
         "kinship": kinship,
         "ibs0": ibs0.astype(np.int64),
         "hethet": hethet.astype(np.int64),
@@ -457,8 +461,25 @@ def relatedness(
     }
     warning = None
     if span < _MIN_SPAN_BP or total < _MIN_SITES:
+        from storage.sql import sql_quote_str
+
+        unfiltered = int(
+            query_rows(
+                sess,
+                "SELECT count(*) FROM variants v WHERE "
+                + _site_where(sess, sql_quote_str(ingest_id), False),
+            )[0][0]
+        )
+        # When the FILTER and MAF rules removed the sites, the data may be
+        # genome-wide after all: name the flags that bring them back.
+        removed = (
+            f" ({unfiltered - total:,} of {unfiltered:,} SNVs removed by the "
+            "FILTER and MAF rules; --all-filters and --min-maf 0 keep them)"
+            if unfiltered > total
+            else ""
+        )
         warning = (
-            f"only {total:,} SNVs spanning {span / 1e6:.2f} Mb; kinship needs genome-wide markers "
+            f"only {total:,} SNVs spanning {span / 1e6:.2f} Mb{removed}; kinship needs genome-wide markers "
             f"(at least {_MIN_SITES:,} SNVs over {_MIN_SPAN_BP // 1_000_000} Mb). Within a small region, "
             "unrelated people sharing a common haplotype look related"
             + (

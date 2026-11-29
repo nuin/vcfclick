@@ -96,11 +96,14 @@ class RelatednessOptions:
 )
 @click.option(
     "--min-maf",
-    type=click.FloatRange(0.0, 0.5),
+    type=click.FloatRange(0.0, 0.05),
     default=DEFAULT_MIN_MAF,
     show_default=True,
     help="Count only sites whose cohort minor-allele frequency is at least "
-    "this (0 counts every site, monomorphic ones included).",
+    "this (0 counts every site, monomorphic ones included). At most 0.05: "
+    "the IBS0 cut that tells parent-child from siblings assumes most "
+    "sites are kept, and at 0.2 a true parent-child pair reads as "
+    "siblings.",
 )
 @click.option(
     "--force",

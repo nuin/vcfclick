@@ -657,3 +657,66 @@ def test_sites_without_allele_counts_are_kept_and_reported(vcfclick_home, run_py
     m = json.loads(line.removeprefix("RESULT "))
     assert m["n_sites"] == 3003 and m["excluded_by_maf"] == 0
     assert m["maf_unknown_sites"] == 3003 and "3,003 sites" in m["note"]
+
+
+def test_pair_with_few_hets_on_one_side_has_no_kinship():
+    """The estimate divides by the smaller het count. 3 hets against 300
+    would give a kinship far below -1, so such a pair gets none."""
+    from cli.relatedness_analysis import _pair, king_robust
+
+    a = [1] * 3 + [0] * 297
+    b = [1] * 300
+    g = np.array([a, b], dtype=np.int8).T
+    stats = king_robust(g)
+    assert stats["het_pair"][0, 1] >= 20 and stats["het_min"][0, 1] == 3
+    p = _pair(stats, ["a", "b"], True, 0, 1)
+    assert p["kinship"] is None
+
+
+def test_min_maf_above_005_is_a_usage_error(vcfclick_home):
+    """Above 0.05 the fixed IBS0 cut turns parent-child into siblings."""
+    _setup(vcfclick_home, ped=False)
+    r = _vc(vcfclick_home, "db", "relatedness", "r", "--min-maf", "0.2", ok=False)
+    assert r.returncode == 2, r.stderr
+    assert "--min-maf" in r.stderr
+
+
+def test_small_set_warning_names_the_filters(vcfclick_home, tiny_vcf, tmp_path):
+    """When the FILTER rule removes sites, the warning says how many and
+    which flags keep them."""
+    import gzip
+
+    from tests.conftest import bgzip_vcf
+
+    lines = gzip.open(tiny_vcf, "rt").read().splitlines()
+    body = [ln.split("\t") for ln in lines if not ln.startswith("#")]
+    for rec in body[:3]:
+        rec[6] = "LowQual"
+    head = [ln for ln in lines if ln.startswith("#")]
+    head.insert(1, '##FILTER=<ID=LowQual,Description="low">')
+    src = tmp_path / "f.vcf"
+    src.write_text("\n".join(head + ["\t".join(r) for r in body]) + "\n")
+    vcf = bgzip_vcf(src, tmp_path / "f.vcf.gz")
+    _vc(vcfclick_home, "db", "create", "t")
+    _vc(vcfclick_home, "db", "ingest", "t", str(vcf), "--serial")
+    res = json.loads(
+        _vc(vcfclick_home, "db", "relatedness", "t", "--format", "json").stdout
+    )[0]
+    assert res["n_sites"] == 2
+    assert "3 of 5 SNVs removed" in res["warning"]
+    assert "--all-filters and --min-maf 0" in res["warning"]
+    plain = json.loads(
+        _vc(
+            vcfclick_home,
+            "db",
+            "relatedness",
+            "t",
+            "--format",
+            "json",
+            "--all-filters",
+            "--min-maf",
+            "0",
+        ).stdout
+    )[0]
+    assert plain["n_sites"] == 5
+    assert "removed by the FILTER and MAF rules" not in plain["warning"]

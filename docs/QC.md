@@ -110,6 +110,10 @@ Two limits come from the data:
   `--min-maf 0` counts every site, monomorphic ones included. Sites with no
   allele counts (a database ingested before those columns existed) are
   kept and counted in `markers.maf_unknown_sites`.
+  The floor stops at 0.05: parent-child and full siblings are told apart
+  by the share of sites where the pair shares no allele (IBS0 below
+  0.005), and a higher floor removes so many sites that this share rises
+  past the cut for a true parent-child pair.
 
 Thinning to `--max-sites` runs after these filters. Earlier releases
 counted all FILTER values with no MAF floor; `--all-filters --min-maf 0`

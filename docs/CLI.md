@@ -1360,8 +1360,11 @@ Options:
                                [default: pass-only]
   --min-maf FLOAT RANGE        Count only sites whose cohort minor-allele
                                frequency is at least this (0 counts every
-                               site, monomorphic ones included).  [default:
-                               0.01; 0.0<=x<=0.5]
+                               site, monomorphic ones included). At most 0.05:
+                               the IBS0 cut that tells parent-child from
+                               siblings assumes most sites are kept, and at
+                               0.2 a true parent-child pair reads as siblings.
+                               [default: 0.01; 0.0<=x<=0.05]
   --force                      Classify pairs even when the data covers too
                                small a region.
   --format [table|json]        [default: table]
