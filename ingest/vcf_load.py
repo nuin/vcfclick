@@ -217,7 +217,14 @@ def _stage_vcf(vcf, options: StageOptions, staging_path: Path, started: float) -
     # none, and its lines carry no percentage or ETA.
     from ingest._tabix import tbi_record_count
 
-    progress = IngestProgress("[ingest]", tbi_record_count(options.vcf_path))
+    try:
+        expected = tbi_record_count(options.vcf_path)
+    except Exception as err:  # a stale or truncated .tbi must not stop the parse
+        log.warning(
+            "[ingest] cannot read the tabix index for a progress total: %s", err
+        )
+        expected = None
+    progress = IngestProgress("[ingest]", expected)
 
     for variant in vcf:
         require_single_alt(variant, options.vcf_path)

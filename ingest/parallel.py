@@ -49,7 +49,7 @@ import shutil
 import tempfile
 import time
 import uuid
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from dataclasses import dataclass
 from pathlib import Path
 from queue import Empty
@@ -335,14 +335,20 @@ def _stage_regions(
     ) as pool:
         futures = [pool.submit(_worker, a) for a in args_list]
         pending = set(futures)
+        cancelled = False
         while pending:
-            _drain_progress(queue, progress, timeout=0.5)
-            pending = {f for f in pending if not f.done()}
-            # A failed region fails the ingest: stop waiting for the
-            # others to drain (the pool still joins them on exit).
-            if any(f.exception() is not None for f in futures if f.done()):
-                break
-        _drain_progress(queue, progress, timeout=0)
+            _, pending = wait(pending, timeout=0.5, return_when=FIRST_COMPLETED)
+            _drain_progress(queue, progress)
+            # A failed region fails the ingest: regions not yet started
+            # are cancelled, and the loop keeps draining the queue until
+            # the running ones finish, so no worker waits on a full pipe.
+            if not cancelled and any(
+                f.done() and not f.cancelled() and f.exception() is not None
+                for f in futures
+            ):
+                pool.shutdown(wait=False, cancel_futures=True)
+                cancelled = True
+        _drain_progress(queue, progress)
         # In region order, as pool.map gave them; the first failed
         # region raises here.
         for future in futures:
@@ -363,12 +369,9 @@ def _stage_regions(
     return total, parse_elapsed
 
 
-def _drain_progress(queue, progress: IngestProgress, timeout: float) -> None:
-    """Add every batch size waiting on `queue`; wait up to `timeout`
-    for the first one."""
+def _drain_progress(queue, progress: IngestProgress) -> None:
+    """Add every batch size waiting on `queue`, without blocking."""
     try:
-        if timeout > 0:
-            progress.add(queue.get(timeout=timeout))
         while True:
             progress.add(queue.get_nowait())
     except Empty:

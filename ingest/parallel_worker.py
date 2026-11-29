@@ -1,6 +1,7 @@
 """Parse one indexed VCF region into independent Parquet batches."""
 
 from pathlib import Path
+from queue import Full
 
 from cyvcf2 import VCF
 
@@ -29,6 +30,28 @@ _progress_queue = None
 def init_progress(queue) -> None:
     global _progress_queue
     _progress_queue = queue
+    # Progress counts are expendable. Without this a worker whose
+    # batch sizes nobody reads (the main process stopped draining after
+    # a failure or Ctrl-C) blocks at exit flushing the queue's pipe,
+    # and the pool never finishes joining it.
+    if queue is not None and hasattr(queue, "cancel_join_thread"):
+        queue.cancel_join_thread()
+
+
+def report_batch(n: int) -> None:
+    """Put one flushed batch's variant count on the progress queue.
+
+    put_nowait: a queue holds at most 32,767 items on macOS, and once
+    the main process stops reading (a failed region, Ctrl-C) a blocking
+    put would hang this worker. A dropped count only makes the progress
+    line low.
+    """
+    if _progress_queue is None:
+        return
+    try:
+        _progress_queue.put_nowait(n)
+    except Full:
+        pass
 
 
 def region_bounds(region: str) -> tuple[int, int]:
@@ -93,8 +116,7 @@ def _worker(args: tuple) -> tuple[str, int, int, int]:
         for col in missing_batch:
             col.clear()
         batch_idx += 1
-        if _progress_queue is not None:
-            _progress_queue.put(n_batch)
+        report_batch(n_batch)
 
     for variant in vcf(region):
         if not region_start <= variant.POS <= region_end:

@@ -87,3 +87,44 @@ def test_worker_reports_each_flushed_batch(tmp_path, tiny_vcf):
         sizes.append(q.get_nowait())
     assert len(sizes) == n_batches
     assert sum(sizes) == n
+
+
+_UNREAD_QUEUE_SCRIPT = """
+import multiprocessing, sys
+from concurrent.futures import ProcessPoolExecutor
+sys.path.insert(0, sys.argv[1])
+from ingest import parallel_worker
+
+def put_many(n):
+    for i in range(n):
+        parallel_worker.report_batch(i)
+    return n
+
+if __name__ == "__main__":
+    ctx = multiprocessing.get_context("spawn")
+    q = ctx.Queue()
+    with ProcessPoolExecutor(2, mp_context=ctx, initializer=parallel_worker.init_progress, initargs=(q,)) as pool:
+        print(sum(pool.map(put_many, [30000, 30000])))
+"""
+
+
+def test_unread_progress_queue_does_not_block_worker_exit(tmp_path):
+    # After a failed region or Ctrl-C nobody reads the queue. 60,000
+    # unread counts pass the 32,767-item cap on macOS and fill the pipe;
+    # the workers must still finish and exit.
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    script = tmp_path / "unread.py"
+    script.write_text(_UNREAD_QUEUE_SCRIPT)
+    repo = str(Path(__file__).resolve().parents[1])
+    out = subprocess.run(
+        [sys.executable, str(script), repo],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        cwd=tmp_path,
+    )
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.strip() == "60000"
