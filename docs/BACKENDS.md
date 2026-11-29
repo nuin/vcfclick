@@ -187,6 +187,42 @@ VCFCLICK_BACKEND=duckdb vcfclick db pull study study.tar.gz
 That makes bundles suitable for sharing demo cohorts, moving data
 between machines, and migrating between backends.
 
+## Ingest Time
+
+Measured on a 16-core Mac (macOS 27) on 1000 Genomes chr22, one run each,
+with the code in the Unreleased changelog. Dataset B has 100 samples and
+625,481 records and was ingested with `--keep-reference`. Dataset A has
+3,202 samples and 2,204,789 records and was ingested with default flags.
+Parse is the VCF to Parquet step in the worker processes; import is the
+Parquet to INSERT step. The machine ran other jobs. Load average at the
+start was 3.8 (A chDB 8 workers), 10.4 (A DuckDB 8), 23.2 (A chDB 4),
+8.6 (B chDB) and 9.1 (B DuckDB), so times can move by a factor of 1.5.
+
+| Data | Backend | Workers | Wall | Parse | Import | Store | Peak RSS |
+|---|---|---|---|---|---|---|---|
+| B | DuckDB | 6 | 31 s | 18 s | 13 s | 720 MB | 4.3 GB |
+| B | chDB | 6 | 26 s | 19 s | 8 s | 1.4 GB | 9.0 GB |
+| A | DuckDB | 8 | 160 s | 100 s | 60 s | 2.5 GB | 12.3 GB |
+| A | chDB | 8 | 145 s | 102 s | 43 s | 3.7 GB | 12.9 GB |
+| A | chDB | 4 | 234 s | 193 s | 41 s | 3.8 GB | 12.7 GB |
+
+- The genotypes table decides the import time. On A it took 23 s on
+  DuckDB and 36 to 38 s on chDB, which now inserts on 8 threads.
+- Parse does the same work on both backends. A parse took 100 s on
+  DuckDB and 102 s on chDB with 8 workers.
+- chDB peak memory rose with the 8 insert threads, from 5.3 GB to
+  12.9 GB on A and from 4.1 GB to 9.0 GB on B. The thread count is the
+  CPU count, capped at 8 and at one thread per 4 GB of memory, so a
+  16 GB machine imports on 4 threads (8.5 GB peak on A). Set
+  `VCFCLICK_CHDB_INSERT_THREADS` to choose it; `1` is the single-thread
+  import of earlier releases.
+- Before the Unreleased changes, A took 620 s (4 workers) and 319 s
+  (8 workers) on DuckDB and 609 s (4) and 492 s (8) on chDB. B took
+  63 s on DuckDB and 87 s on chDB. Earlier still, B took 110 s on
+  DuckDB and 149 s on chDB on a quiet machine. An earlier benchmark
+  reported 1,076 s for B on DuckDB at load average 17 to 32, and runs
+  of A stopped after 30 to 51 min.
+
 ## Choosing For A Lab
 
 For individual labs and core facilities, the practical default is:
@@ -196,3 +232,30 @@ For individual labs and core facilities, the practical default is:
 - share data as Parquet bundles, not backend directories;
 - set `VCFCLICK_HOME` explicitly on shared workstations so users know
   where cohort data is stored.
+
+### Ingesting a cohort of thousands of samples
+
+For a cohort like A (3,202 samples), use `--workers 8` and no
+`--keep-reference`. That run took 145 s on chDB and 160 s on DuckDB.
+
+- Backend: the two ingest in about the same time now. chDB imported A's
+  genotypes in 38 s against 23 s on DuckDB. The DuckDB store was 2.5 GB
+  against 3.7 GB. Query speed on the finished store is a separate
+  question that this table does not measure.
+- `--workers`: going from 4 to 8 cut the chDB run from 234 s to 145 s.
+  Each worker holds one batch of at most 250,000 rows. Both backends
+  peaked at 12 to 13 GB on A, so plan for 16 GB of memory.
+- `--keep-reference` stores every confident 0/0 call, so the genotypes
+  table grows with samples times records. Use it only when the analysis
+  needs proof that a sample is 0/0, as `db trio` de novo calls on a
+  family VCF do.
+- `--no-record-missing`: on the first 2,000 records of A, no-calls made
+  1,110,997 `missing_genotypes` rows against 143,267 genotype rows.
+  Pass the flag when `db popgen` is not needed, since popgen reads
+  those rows.
+- Disk: the staged Parquet files sit next to the store until the
+  import ends. Their size was not measured; an earlier run of A on
+  chDB filled a disk with 21 GB free during its genotypes import.
+- Progress: `db ingest` logs staged records out of the total, the rate
+  and an ETA at most every 5 s while it parses, then each table's
+  import time.

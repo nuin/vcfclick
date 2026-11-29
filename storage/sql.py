@@ -42,6 +42,63 @@ def delete_where_sql(table: str, where: str) -> str:
     return f"ALTER TABLE {table} DELETE WHERE {where} SETTINGS mutations_sync = 2"
 
 
+def bulk_insert_settings_sql() -> str:
+    """Return the ` SETTINGS ...` tail for a Parquet `INSERT ... SELECT`.
+
+      * chDB:    `max_insert_threads` / `max_threads` set to the core count
+                 (at most 8; memory grows about 1.4 GB per thread). chDB's default of one insert thread sorts and
+                 compresses every row of a large genotypes import, and
+                 builds the sample-major projection, on one core. The
+                 settings change who does the work, not what is stored.
+      * DuckDB:  empty.
+
+    The ReplacingMergeTree dedup on insert (`optimize_on_insert`) stays at
+    its default, so rows of a block that share a sorting key still collapse
+    at insert as before.
+    """
+
+    from storage.db import backend
+
+    if backend() == "duckdb":
+        return ""
+    n = chdb_insert_threads()
+    return f" SETTINGS max_insert_threads = {n}, max_threads = {n}"
+
+
+def _physical_memory_gb() -> float | None:
+    import os
+
+    try:
+        return os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") / 2**30
+    except (AttributeError, OSError, ValueError):
+        return None
+
+
+def chdb_insert_threads() -> int:
+    """Threads for a chDB bulk import.
+
+    `VCFCLICK_CHDB_INSERT_THREADS` sets it (1 is the single-thread import
+    of earlier releases). Otherwise the CPU count, capped at 8 and at one
+    thread per 4 GB of memory: on the 3,202-sample chr22 import, peak
+    memory was 4.8 GB with 1 thread, 8.5 GB with 4 and 12.9 GB with 8.
+    """
+    import os
+
+    raw = os.environ.get("VCFCLICK_CHDB_INSERT_THREADS", "").strip()
+    if raw:
+        try:
+            return max(1, int(raw))
+        except ValueError:
+            raise ValueError(
+                f"VCFCLICK_CHDB_INSERT_THREADS must be a whole number, got {raw!r}"
+            ) from None
+    n = min(os.cpu_count() or 1, 8)
+    mem = _physical_memory_gb()
+    if mem is not None:
+        n = min(n, int(mem // 4))
+    return max(1, n)
+
+
 def parquet_file_expr(path: str) -> str:
     """Return the backend-specific SQL fragment for reading a Parquet file.
 

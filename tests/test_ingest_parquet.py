@@ -464,3 +464,37 @@ def test_ingest_parquet_validates_ingest_id_format(vcfclick_home, tmp_path):
     assert "ingest_id" in (r.stderr + r.stdout).lower(), (
         f"expected an ingest_id validation error, got:\nSTDOUT:{r.stdout}\nSTDERR:{r.stderr}"
     )
+
+
+def test_int_list_nulls_negatives_and_clamps():
+    import numpy as np
+
+    from ingest import vcf_rows
+
+    vcf_rows.take_clamp_count()
+    vals = np.array([5, -2147483648, -2147483647, 65535, 70000, 2**31 - 1], np.int32)
+    out = vcf_rows._int_list(vals, 65535)
+    assert out == [5, None, None, 65535, 65535, 65535]
+    assert vcf_rows.take_clamp_count() == 2
+
+
+def test_write_parquet_columns_matches_write_parquet(tmp_path):
+    import pyarrow.parquet as pq
+
+    from ingest._arrow import (
+        MISSING_GENOTYPES_ARROW_SCHEMA,
+        write_parquet,
+        write_parquet_columns,
+    )
+
+    rows = [["i", "chr1", 10, "A", "C", "s1"], ["i", "chr1", 11, "G", "T", "s2"]]
+    write_parquet(rows, MISSING_GENOTYPES_ARROW_SCHEMA, tmp_path / "r.parquet")
+    n = write_parquet_columns(
+        [list(c) for c in zip(*rows)],
+        MISSING_GENOTYPES_ARROW_SCHEMA,
+        tmp_path / "c.parquet",
+    )
+    assert n == 2
+    assert pq.read_table(tmp_path / "r.parquet").equals(
+        pq.read_table(tmp_path / "c.parquet")
+    )
