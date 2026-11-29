@@ -68,6 +68,7 @@ from ingest.routing import classify_header
 from ingest.vcf_load import BATCH_SIZE
 from ingest.vcf_rows import log_clamp_count
 from storage import (
+    bulk_insert_settings_sql,
     apply_schema,
     db_path,
     get_session,
@@ -431,7 +432,10 @@ def _commit_parallel(staging, vcf_path, cohort, ingest_id, samples, total):
         # on a large cohort shows as a step, not a stall.
         log.info("[parallel-ingest] importing %s from %d files", table, len(files))
         table_started = time.time()
-        sess.query(f"INSERT INTO {table} ({cols}) SELECT {cols} FROM {expr}")
+        sess.query(
+            f"INSERT INTO {table} ({cols}) SELECT {cols} FROM {expr}"
+            f"{bulk_insert_settings_sql()}"
+        )
         log.info(
             "[parallel-ingest] import %s: %.1fs", table, time.time() - table_started
         )

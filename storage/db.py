@@ -44,6 +44,7 @@ from pathlib import Path
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from storage.sql import bulk_insert_settings_sql as bulk_insert_settings_sql
 from storage.sql import count_expr as count_expr
 from storage.sql import delete_where_sql as delete_where_sql
 from storage.sql import map_keys_from as map_keys_from
