@@ -103,9 +103,27 @@ def test_bulk_insert_settings_only_on_chdb(monkeypatch):
     monkeypatch.setenv("VCFCLICK_BACKEND", "duckdb")
     assert sql.bulk_insert_settings_sql() == ""
     monkeypatch.setenv("VCFCLICK_BACKEND", "chdb")
+    monkeypatch.delenv("VCFCLICK_CHDB_INSERT_THREADS", raising=False)
+    monkeypatch.setattr(sql, "_physical_memory_gb", lambda: 128.0)
     monkeypatch.setattr("os.cpu_count", lambda: 64)
     assert sql.bulk_insert_settings_sql() == (
         " SETTINGS max_insert_threads = 8, max_threads = 8"
     )
     monkeypatch.setattr("os.cpu_count", lambda: 2)
     assert "max_insert_threads = 2," in sql.bulk_insert_settings_sql()
+
+
+def test_chdb_insert_threads_follow_memory_and_env(monkeypatch):
+    monkeypatch.delenv("VCFCLICK_CHDB_INSERT_THREADS", raising=False)
+    monkeypatch.setattr("os.cpu_count", lambda: 16)
+    monkeypatch.setattr(sql, "_physical_memory_gb", lambda: 16.0)
+    assert sql.chdb_insert_threads() == 4  # one thread per 4 GB
+    monkeypatch.setattr(sql, "_physical_memory_gb", lambda: 2.0)
+    assert sql.chdb_insert_threads() == 1
+    monkeypatch.setattr(sql, "_physical_memory_gb", lambda: None)
+    assert sql.chdb_insert_threads() == 8
+    monkeypatch.setenv("VCFCLICK_CHDB_INSERT_THREADS", "1")
+    assert sql.chdb_insert_threads() == 1
+    monkeypatch.setenv("VCFCLICK_CHDB_INSERT_THREADS", "x")
+    with pytest.raises(ValueError, match="whole number"):
+        sql.chdb_insert_threads()

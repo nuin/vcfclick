@@ -261,9 +261,10 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- chDB inserts the genotypes with 8 threads (`max_insert_threads` and
-  `max_threads` set to the CPU count, capped at 8) in the ingest
-  import. The genotypes import of the 100-sample set with
+- chDB inserts the genotypes with up to 8 threads (`max_insert_threads`
+  and `max_threads` set to the CPU count, capped at 8 and at one thread
+  per 4 GB of memory; `VCFCLICK_CHDB_INSERT_THREADS` overrides it) in
+  the ingest import. The genotypes import of the 100-sample set with
   `--keep-reference` takes 7 s, down from 46 s. On the 3,202-sample set
   it takes 38 s, down from 246 s. The projection, the schema and the
   stored rows are unchanged. Peak memory on the 3,202-sample set rises

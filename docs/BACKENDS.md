@@ -211,7 +211,11 @@ start was 3.8 (A chDB 8 workers), 10.4 (A DuckDB 8), 23.2 (A chDB 4),
 - Parse does the same work on both backends. A parse took 100 s on
   DuckDB and 102 s on chDB with 8 workers.
 - chDB peak memory rose with the 8 insert threads, from 5.3 GB to
-  12.9 GB on A and from 4.1 GB to 9.0 GB on B.
+  12.9 GB on A and from 4.1 GB to 9.0 GB on B. The thread count is the
+  CPU count, capped at 8 and at one thread per 4 GB of memory, so a
+  16 GB machine imports on 4 threads (8.5 GB peak on A). Set
+  `VCFCLICK_CHDB_INSERT_THREADS` to choose it; `1` is the single-thread
+  import of earlier releases.
 - Before the Unreleased changes, A took 620 s (4 workers) and 319 s
   (8 workers) on DuckDB and 609 s (4) and 492 s (8) on chDB. B took
   63 s on DuckDB and 87 s on chDB. Earlier still, B took 110 s on
