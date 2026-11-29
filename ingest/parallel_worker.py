@@ -1,7 +1,10 @@
 """Parse one indexed VCF region into independent Parquet batches."""
 
 from pathlib import Path
+from queue import Full
 
+import numpy as np
+import pyarrow as pa
 from cyvcf2 import VCF
 
 from ingest._arrow import (
@@ -9,13 +12,48 @@ from ingest._arrow import (
     MISSING_GENOTYPES_ARROW_SCHEMA,
     VARIANTS_ARROW_SCHEMA,
     write_parquet,
+    write_parquet_parts,
 )
 from ingest.vcf_rows import (
     MAX_BATCH_ROWS,
-    build_record_rows,
+    build_record_parts,
     require_single_alt,
     take_clamp_count,
 )
+
+
+# Set in each pool process by `init_progress` (the pool initializer).
+# A worker puts the variant count of every batch it flushes, and the
+# main process turns the counts into progress lines. None when the
+# worker runs without a pool (tests call `_worker` directly).
+_progress_queue = None
+
+
+def init_progress(queue) -> None:
+    global _progress_queue
+    _progress_queue = queue
+    # Progress counts are expendable. Without this a worker whose
+    # batch sizes nobody reads (the main process stopped draining after
+    # a failure or Ctrl-C) blocks at exit flushing the queue's pipe,
+    # and the pool never finishes joining it.
+    if queue is not None and hasattr(queue, "cancel_join_thread"):
+        queue.cancel_join_thread()
+
+
+def report_batch(n: int) -> None:
+    """Put one flushed batch's variant count on the progress queue.
+
+    put_nowait: a queue holds at most 32,767 items on macOS, and once
+    the main process stops reading (a failed region, Ctrl-C) a blocking
+    put would hang this worker. A dropped count only makes the progress
+    line low.
+    """
+    if _progress_queue is None:
+        return
+    try:
+        _progress_queue.put_nowait(n)
+    except Full:
+        pass
 
 
 def region_bounds(region: str) -> tuple[int, int]:
@@ -23,6 +61,42 @@ def region_bounds(region: str) -> tuple[int, int]:
     _, span = region.rsplit(":", 1)
     start, end = span.split("-")
     return int(start), int(end)
+
+
+class _Rows:
+    """The rows of one staged table for the records of a batch: per
+    record its site, its row count and the indices of its samples."""
+
+    def __init__(self) -> None:
+        self.clear()
+
+    def clear(self) -> None:
+        self.n_rows = 0
+        self.counts: list[int] = []
+        self.chrom: list[str] = []
+        self.pos: list[int] = []
+        self.ref: list[str] = []
+        self.alt: list[str] = []
+        self.sample_idx: list[np.ndarray] = []
+
+    def add(self, variant, idx: np.ndarray) -> None:
+        self.n_rows += len(idx)
+        self.counts.append(len(idx))
+        self.chrom.append(variant.CHROM)
+        self.pos.append(variant.POS)
+        self.ref.append(variant.REF)
+        self.alt.append(variant.ALT[0])
+        self.sample_idx.append(idx)
+
+    def parts(self) -> tuple:
+        return (
+            self.counts,
+            self.chrom,
+            self.pos,
+            self.ref,
+            self.alt,
+            self.sample_idx,
+        )
 
 
 def _worker(args: tuple) -> tuple[str, int, int, int]:
@@ -57,9 +131,14 @@ def _worker(args: tuple) -> tuple[str, int, int, int]:
     safe_region = region.replace(":", "_").replace("-", "_")
     staging = Path(staging_dir)
 
+    sample_dictionary = pa.array(samples, type=pa.string())
+
     variants_batch: list[list] = []
-    genotypes_batch: list[list] = []
-    missing_batch: list[list] = []
+    # Genotype and missing rows are held per record (its site, its row
+    # count, its sample indices) and expanded to columns when written.
+    genotypes = _Rows()
+    missing = _Rows()
+    genotype_rest: list[list] = [[] for _ in GENOTYPES_ARROW_SCHEMA][6:]
     total_variants = 0
     batch_idx = 0
 
@@ -67,22 +146,39 @@ def _worker(args: tuple) -> tuple[str, int, int, int]:
         nonlocal batch_idx
         if not variants_batch:
             return
+        n_batch = len(variants_batch)
         v_path = staging / f"variants_{safe_region}_{batch_idx:04d}.parquet"
         g_path = staging / f"genotypes_{safe_region}_{batch_idx:04d}.parquet"
         m_path = staging / f"missing_{safe_region}_{batch_idx:04d}.parquet"
         write_parquet(variants_batch, VARIANTS_ARROW_SCHEMA, v_path)
-        write_parquet(genotypes_batch, GENOTYPES_ARROW_SCHEMA, g_path)
-        write_parquet(missing_batch, MISSING_GENOTYPES_ARROW_SCHEMA, m_path)
+        write_parquet_parts(
+            GENOTYPES_ARROW_SCHEMA,
+            g_path,
+            ingest_id,
+            sample_dictionary,
+            *genotypes.parts(),
+            genotype_rest,
+        )
+        write_parquet_parts(
+            MISSING_GENOTYPES_ARROW_SCHEMA,
+            m_path,
+            ingest_id,
+            sample_dictionary,
+            *missing.parts(),
+        )
         variants_batch.clear()
-        genotypes_batch.clear()
-        missing_batch.clear()
+        genotypes.clear()
+        missing.clear()
+        for col in genotype_rest:
+            col.clear()
         batch_idx += 1
+        report_batch(n_batch)
 
     for variant in vcf(region):
         if not region_start <= variant.POS <= region_end:
             continue
         require_single_alt(variant, vcf_path)
-        variant_row, genotype_rows, missing_rows = build_record_rows(
+        variant_row, genotype_parts, missing_idx = build_record_parts(
             variant,
             samples,
             extra_format_fields,
@@ -91,12 +187,17 @@ def _worker(args: tuple) -> tuple[str, int, int, int]:
             record_missing,
         )
         variants_batch.append(variant_row)
-        genotypes_batch.extend(genotype_rows)
-        missing_batch.extend(missing_rows)
+        if genotype_parts is not None and len(genotype_parts[0]):
+            idx, rest = genotype_parts
+            genotypes.add(variant, idx)
+            for col, new in zip(genotype_rest, rest):
+                col.extend(new)
+        if missing_idx:
+            missing.add(variant, np.asarray(missing_idx, dtype=np.int32))
         total_variants += 1
         if (
             len(variants_batch) >= batch_size
-            or len(genotypes_batch) + len(missing_batch) >= MAX_BATCH_ROWS
+            or genotypes.n_rows + missing.n_rows >= MAX_BATCH_ROWS
         ):
             flush()
 

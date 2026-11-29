@@ -246,6 +246,9 @@ Ingest one normalized VCF into a database.
 vcfclick db ingest trio joint.vcf.gz --cohort trio
 ```
 
+Timings, store sizes and advice for cohorts of thousands of samples are in
+[Ingest Time](BACKENDS.md#ingest-time).
+
 <details><summary>options</summary>
 
 ```

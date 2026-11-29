@@ -40,6 +40,7 @@ from ingest._arrow import (
 )
 from ingest._rollback import handle_ingest_failure
 from ingest.routing import classify_header
+from ingest.progress import IngestProgress
 from ingest.vcf_rows import (
     MAX_BATCH_ROWS,
     build_record_rows,
@@ -64,7 +65,7 @@ log = logging.getLogger(__name__)
 def _import_parquet(table: str, parquet_path: Path) -> None:
     """Bulk-import a Parquet file (or a glob of them) into a table."""
     from ingest._arrow import TABLE_COLUMNS, column_list_sql
-    from storage import parquet_file_expr
+    from storage import bulk_insert_settings_sql, parquet_file_expr
 
     sess = get_session()
     cols = column_list_sql(TABLE_COLUMNS[table])
@@ -76,6 +77,7 @@ def _import_parquet(table: str, parquet_path: Path) -> None:
     sess.query(
         f"INSERT INTO {table} ({cols}) "
         f"SELECT {cols} FROM {parquet_file_expr(str(parquet_path))}"
+        f"{bulk_insert_settings_sql()}"
     )
 
 
@@ -212,6 +214,18 @@ def _stage_vcf(vcf, options: StageOptions, staging_path: Path, started: float) -
     missing_batch: list[list] = []
     n_variants = 0
     take_clamp_count()
+    # The tabix index gives the record count for free; a plain VCF has
+    # none, and its lines carry no percentage or ETA.
+    from ingest._tabix import tbi_record_count
+
+    try:
+        expected = tbi_record_count(options.vcf_path)
+    except Exception as err:  # a stale or truncated .tbi must not stop the parse
+        log.warning(
+            "[ingest] cannot read the tabix index for a progress total: %s", err
+        )
+        expected = None
+    progress = IngestProgress("[ingest]", expected)
 
     for variant in vcf:
         require_single_alt(variant, options.vcf_path)
@@ -239,12 +253,7 @@ def _stage_vcf(vcf, options: StageOptions, staging_path: Path, started: float) -
                 genotypes_batch,
                 missing_batch,
             )
-            elapsed = time.time() - started
-            log.info(
-                "[ingest] %s variants (%s/s)",
-                f"{n_variants:>10,}",
-                f"{n_variants / elapsed:>8,.0f}",
-            )
+            progress.add(n_variants - progress.done)
 
     _write_stage_batch(
         staging_path, n_variants, variants_batch, genotypes_batch, missing_batch
@@ -279,8 +288,16 @@ def _commit_staged_ingest(
         ("genotypes", "g_"),
         ("missing_genotypes", "m_"),
     ):
-        if any(staging_path.glob(f"{prefix}*.parquet")):
+        files = sorted(staging_path.glob(f"{prefix}*.parquet"))
+        if files:
+            table_started = time.time()
             _import_parquet(table, staging_path / f"{prefix}*.parquet")
+            log.info(
+                "[ingest] import %s: %d files in %.1fs",
+                table,
+                len(files),
+                time.time() - table_started,
+            )
 
     from ingest.panel import prune_stale_labels
 

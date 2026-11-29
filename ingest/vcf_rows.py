@@ -51,6 +51,9 @@ def _stringify_numpy(arr: np.ndarray) -> str:
 
 
 def _stringify(value) -> str:
+    t = type(value)
+    if t is float or t is int or t is str:
+        return str(value)
     if isinstance(value, np.ndarray):
         return _stringify_numpy(value)
     if isinstance(value, np.generic):
@@ -60,8 +63,15 @@ def _stringify(value) -> str:
     return str(value)
 
 
-def _format_arr(variant, field):
-    """Read a FORMAT field as a per-sample array via cyvcf2, or None."""
+def _format_arr(variant, field, present=None):
+    """Read a FORMAT field as a per-sample array via cyvcf2, or None.
+
+    `present` is the record's FORMAT key set. A field outside it is
+    absent, which cyvcf2 reports by raising KeyError, so the call (and
+    the raise) is skipped.
+    """
+    if present is not None and field not in present:
+        return None
     try:
         arr = variant.format(field)
     except KeyError:
@@ -209,6 +219,86 @@ NOT_RECORDED = CalledCounts(None, None, None, ())
 MAX_BATCH_ROWS = 250_000
 
 
+def genotype_matrix(variant):
+    """cyvcf2's per-sample allele matrix with the phase flag as its last
+    column, or None when the record carries no GT. One read per record:
+    `variant.genotype.array()` copies n_samples rows each time it is
+    called."""
+    try:
+        genotype = variant.genotype
+    except Exception:  # cyvcf2 raises when GT is absent from the record
+        return None
+    if genotype is None:
+        return None
+    return genotype.array()
+
+
+def allele_array(variant):
+    """`genotype_matrix` without the phase column, or None."""
+    matrix = genotype_matrix(variant)
+    return None if matrix is None else matrix[:, :-1]
+
+
+def types_and_phases(matrix):
+    """`variant.gt_types` and `variant.gt_phases` computed from the allele
+    matrix, or None when the matrix is not plain diploid.
+
+    Reading them from cyvcf2 decodes the GT field a second time, about 60
+    microseconds per 3,202-sample record. The rule is what cyvcf2 returns
+    for every two-allele pair, including its quirks: a half-missing call
+    is HOM_REF when the called allele is 0 and HET otherwise, and a phase
+    flag on a call whose first allele is missing reads as unphased.
+    tests/test_gt_decode.py pins it against cyvcf2 for every combination.
+    A matrix with a ploidy-1 row (second allele -2) or a ploidy above 2
+    returns None and the caller reads cyvcf2.
+    """
+    if matrix.shape[1] != 3:
+        return None
+    a = matrix[:, 0]
+    b = matrix[:, 1]
+    if (b == -2).any():
+        return None
+    hi = np.maximum(a, b)
+    types = np.where(a == b, np.where(a > 0, 3, 0), 1)
+    types = np.where((a < 0) | (b < 0), np.where(hi == 0, 0, 1), types)
+    types = np.where(hi < 0, 2, types).astype(np.int8)
+    phases = (matrix[:, 2] != 0) & (a >= 0)
+    return types, phases
+
+
+def _has_missing_allele(alleles) -> np.ndarray:
+    """Per-sample flag: any allele is -1 (a missing allele)."""
+    if alleles.shape[1] == 2:
+        return (alleles[:, 0] == -1) | (alleles[:, 1] == -1)
+    return (alleles == -1).any(axis=1)
+
+
+def counts_from_alleles(alleles) -> CalledCounts:
+    if alleles.shape[1] == 2:
+        # Diploid at most. Two 1-D column passes, about 7 times faster
+        # than the axis=1 reductions over the strided (n, 2) view.
+        a = np.ascontiguousarray(alleles.T)
+        ca = a[0] >= 0
+        cb = a[1] >= 0
+        any_called = ca | cb
+        any_missing = (a[0] == -1) | (a[1] == -1)
+        return CalledCounts(
+            n_called=int(np.count_nonzero(any_called & ~any_missing)),
+            an_called=int(np.count_nonzero(ca)) + int(np.count_nonzero(cb)),
+            ac_called=int(np.count_nonzero(a[0] > 0)) + int(np.count_nonzero(a[1] > 0)),
+            missing=tuple(np.flatnonzero(~any_called).tolist()),
+        )
+    called = alleles >= 0
+    any_called = called.any(axis=1)
+    any_missing = (alleles == -1).any(axis=1)
+    return CalledCounts(
+        n_called=int(np.count_nonzero(any_called & ~any_missing)),
+        an_called=int(np.count_nonzero(called)),
+        ac_called=int(np.count_nonzero(alleles > 0)),
+        missing=tuple(int(i) for i in np.flatnonzero(~any_called)),
+    )
+
+
 def called_counts(variant, n_samples: int) -> CalledCounts:
     """Count called samples/alleles from cyvcf2's per-sample allele array.
 
@@ -219,22 +309,10 @@ def called_counts(variant, n_samples: int) -> CalledCounts:
     """
     if n_samples == 0:
         return NOT_RECORDED
-    try:
-        genotype = variant.genotype
-    except Exception:  # cyvcf2 raises when GT is absent from the record
+    alleles = allele_array(variant)
+    if alleles is None:
         return NOT_RECORDED
-    if genotype is None:
-        return NOT_RECORDED
-    alleles = genotype.array()[:, :-1]
-    called = alleles >= 0
-    any_called = called.any(axis=1)
-    any_missing = (alleles == -1).any(axis=1)
-    return CalledCounts(
-        n_called=int(np.count_nonzero(any_called & ~any_missing)),
-        an_called=int(np.count_nonzero(called)),
-        ac_called=int(np.count_nonzero(alleles > 0)),
-        missing=tuple(int(i) for i in np.flatnonzero(~any_called)),
-    )
+    return counts_from_alleles(alleles)
 
 
 def require_single_alt(variant, vcf_path: str) -> None:
@@ -271,6 +349,10 @@ def build_missing_rows(
     ]
 
 
+_ROUTED_INFO = frozenset(INFO_SCALAR) | frozenset(INFO_PAIR) | frozenset(INFO_FLAG)
+_PLAIN_TYPES = frozenset((int, float, str))
+
+
 def build_variant_row(
     variant, ingest_id: str, counts: CalledCounts = NOT_RECORDED
 ) -> list:
@@ -289,7 +371,13 @@ def build_variant_row(
 
     extra: dict[str, str] = {}
     for field, value in info.items():
-        if field in INFO_SCALAR:
+        if field not in _ROUTED_INFO:
+            # Most INFO fields of a population-scale file land here.
+            if value is not None:
+                extra[field] = (
+                    str(value) if type(value) in _PLAIN_TYPES else _stringify(value)
+                )
+        elif field in INFO_SCALAR:
             # A header may declare a routed field with Number=4 (GATK's
             # SB) or Number=. and carry several values; a scalar column
             # cannot hold them, so the tuple goes to info_extra instead.
@@ -337,6 +425,22 @@ GT_ENCODE = {1: 1, 3: 2}
 GT_ENCODE_KEEP_REF = {0: 0, 1: 1, 3: 2}
 
 
+# gt_types is 0..3; a lookup table marks the stored classes.
+_KEEP_LUT = np.zeros(4, dtype=bool)
+_KEEP_LUT[list(GT_ENCODE)] = True
+_KEEP_LUT_REF = np.zeros(4, dtype=bool)
+_KEEP_LUT_REF[list(GT_ENCODE_KEEP_REF)] = True
+
+# gt_types -> stored gt, as lookup tables.
+_GT_LUT = np.zeros(4, dtype=np.int8)
+for _k, _v in GT_ENCODE.items():
+    _GT_LUT[_k] = _v
+_GT_LUT_REF = np.zeros(4, dtype=np.int8)
+for _k, _v in GT_ENCODE_KEEP_REF.items():
+    _GT_LUT_REF[_k] = _v
+# Columns before `gt`: ingest_id, chrom, pos, ref, alt, sample_id.
+_GENOTYPE_REST = GENOTYPES_COLUMNS.index("gt")
+
 _partial_mask_warned = False
 
 
@@ -366,6 +470,212 @@ def _partial_calls(variant, n_samples: int):
         return np.ones(n_samples, dtype=bool)
 
 
+def _int_list(vals: np.ndarray, max_value: int) -> list:
+    """Python ints from an int array, with `_bounded` applied in bulk:
+    negative (missing, end-of-vector) -> None, above `max_value` ->
+    `max_value`, each clamp counted."""
+    global _clamped
+    vals = vals.astype(np.int64, copy=False)
+    over = int(np.count_nonzero(vals > max_value))
+    if over:
+        _clamped += over
+        vals = np.minimum(vals, max_value)
+    out = vals.tolist()
+    bad = vals < 0
+    if bad.any():
+        for j in np.flatnonzero(bad).tolist():
+            out[j] = None
+    return out
+
+
+def _is_int_array(arr) -> bool:
+    return isinstance(arr, np.ndarray) and arr.dtype.kind in "iu"
+
+
+def _scalar_col(arr, idx, idx_list, max_value: int) -> list:
+    m = len(idx_list)
+    if arr is None:
+        return [None] * m
+    if _is_int_array(arr):
+        if arr.ndim == 1:
+            return _int_list(arr[idx], max_value)
+        if arr.ndim == 2:
+            if arr.shape[1] == 1:
+                return _int_list(arr[idx, 0], max_value)
+            return [None] * m  # int() of a vector raised TypeError
+    return [_scalar_int(arr, i, max_value) for i in idx_list]
+
+
+def _vector_cols(arr, idx, idx_list, width: int, per_sample) -> list[list]:
+    """`width` column lists from a per-sample vector field. Int arrays
+    (floats for GL) take the bulk path; any other dtype goes through
+    `per_sample`, the row-at-a-time reader that defines the semantics."""
+    m = len(idx_list)
+    if arr is None:
+        return [[None] * m for _ in range(width)]
+    if per_sample is not _triple_float and _is_int_array(arr):
+        if arr.ndim != 2 or arr.shape[1] < width:
+            return [[None] * m for _ in range(width)]
+        sub = arr[idx]
+        return [_int_list(sub[:, k], _UINT16_MAX) for k in range(width)]
+    if (
+        per_sample is _triple_float
+        and isinstance(arr, np.ndarray)
+        and arr.dtype.kind == "f"
+    ):
+        if arr.ndim != 2 or arr.shape[1] < width:
+            return [[None] * m for _ in range(width)]
+        sub = arr[idx][:, :width].astype(np.float64)
+        nan = np.isnan(sub)
+        cols = []
+        for k in range(width):
+            col = sub[:, k].tolist()
+            if nan[:, k].any():
+                for j in np.flatnonzero(nan[:, k]).tolist():
+                    col[j] = None
+            cols.append(col)
+        return cols
+    rows = [per_sample(arr, i) for i in idx_list]
+    return [list(c) for c in zip(*rows)] if rows else [[] for _ in range(width)]
+
+
+def build_genotype_parts(
+    variant,
+    samples: list[str],
+    extra_format_fields: list[str],
+    keep_reference: bool = False,
+    alleles=None,
+    matrix=None,
+) -> tuple[np.ndarray, list[list]] | None:
+    """The stored samples of one record and its `genotypes` columns from
+    `gt` on (GENOTYPES_COLUMNS[6:]), or None when the record carries no GT.
+    The first six columns are the record's constants and the sample
+    names, which the caller derives from the returned sample indices.
+    `alleles` is the record's
+    `allele_array`, passed when the caller already read it; `matrix` is
+    its `genotype_matrix`, from which gt_types and gt_phases are
+    computed instead of decoded again."""
+    derived = types_and_phases(matrix) if matrix is not None else None
+    try:
+        if derived is not None:
+            gt_types, gt_phases = derived
+        else:
+            gt_types = variant.gt_types
+            gt_phases = variant.gt_phases
+    except Exception:
+        # cyvcf2 raises when GT is absent from the record (FORMAT without
+        # GT, or a sites-only record among called ones). called_counts
+        # reports the same record as NOT_RECORDED; there is nothing to
+        # store per sample.
+        return None
+    partial = None
+    if keep_reference:
+        if alleles is not None:
+            partial = _has_missing_allele(alleles)
+        else:
+            partial = _partial_calls(variant, len(samples))
+
+    # Select the stored samples with numpy before building anything:
+    # on a large cohort most calls are hom-ref and stored nowhere.
+    gt_arr = np.asarray(gt_types)
+    keep = _KEEP_LUT_REF[gt_arr] if keep_reference else _KEEP_LUT[gt_arr]
+    if partial is not None:
+        # A partial call ('./0') is HOM_REF to cyvcf2 but proves nothing.
+        keep &= ~((gt_arr == 0) & partial)
+    idx = np.flatnonzero(keep)
+    idx_list = idx.tolist()
+    m = len(idx_list)
+
+    present = set(variant.FORMAT)
+    cols: dict[str, list] = {}
+    lut = _GT_LUT_REF if keep_reference else _GT_LUT
+    cols["gt"] = lut[gt_arr[idx]].tolist()
+    cols["phased"] = (np.asarray(gt_phases)[idx] != 0).astype(np.int8).tolist()
+
+    for src, col in FORMAT_SCALAR.items():
+        arr = _format_arr(variant, src, present)
+        if col == "ft":
+            ft = [None] * m
+            if arr is not None:
+                for j, i in enumerate(idx_list):
+                    try:
+                        v = _cell(arr, i)
+                        if isinstance(v, bytes):
+                            v = v.decode()
+                        s = str(v).strip() if v is not None else ""
+                        if s and s != ".":
+                            ft[j] = s
+                    except (IndexError, TypeError):
+                        pass
+            cols[col] = ft
+        else:
+            cols[col] = _scalar_col(
+                arr, idx, idx_list, _COLUMN_MAX.get(col, _UINT16_MAX)
+            )
+
+    for src, names in FORMAT_PAIR.items():
+        out = _vector_cols(
+            _format_arr(variant, src, present), idx, idx_list, 2, _pair_int
+        )
+        for name, c in zip(names, out):
+            cols[name] = c
+    for src, names in FORMAT_TRIPLE.items():
+        per = _triple_float if src == "GL" else _triple_int
+        out = _vector_cols(_format_arr(variant, src, present), idx, idx_list, 3, per)
+        for name, c in zip(names, out):
+            cols[name] = c
+
+    extra_arrays: dict[str, object] = {}
+    for f in extra_format_fields:
+        arr = _format_arr(variant, f, present)
+        if arr is not None:
+            extra_arrays[f] = arr
+    if extra_arrays:
+        fe = []
+        for i in idx_list:
+            extra: dict[str, str] = {}
+            for f, arr in extra_arrays.items():
+                try:
+                    extra[f] = _stringify(arr[i])
+                except (IndexError, TypeError):
+                    continue
+            fe.append(extra)
+        cols["format_extra"] = fe
+    else:
+        cols["format_extra"] = [{} for _ in range(m)]
+
+    return idx, [cols[c] for c in GENOTYPES_COLUMNS[_GENOTYPE_REST:]]
+
+
+def build_genotype_columns(
+    variant,
+    samples: list[str],
+    extra_format_fields: list[str],
+    ingest_id: str,
+    keep_reference: bool = False,
+    alleles=None,
+    matrix=None,
+) -> list[list] | None:
+    """`genotypes` rows as one list per column (GENOTYPES_COLUMNS order),
+    or None when the record carries no GT."""
+    parts = build_genotype_parts(
+        variant, samples, extra_format_fields, keep_reference, alleles, matrix
+    )
+    if parts is None:
+        return None
+    idx, rest = parts
+    m = len(idx)
+    return [
+        [ingest_id] * m,
+        [variant.CHROM] * m,
+        [variant.POS] * m,
+        [variant.REF] * m,
+        [variant.ALT[0]] * m,
+        [samples[i] for i in idx.tolist()],
+        *rest,
+    ]
+
+
 def build_genotype_rows(
     variant,
     samples: list[str],
@@ -373,83 +683,79 @@ def build_genotype_rows(
     ingest_id: str,
     keep_reference: bool = False,
 ) -> list[list]:
-    encode = GT_ENCODE_KEEP_REF if keep_reference else GT_ENCODE
-    try:
-        gt_types = variant.gt_types
-        gt_phases = variant.gt_phases
-    except Exception:
-        # cyvcf2 raises when GT is absent from the record (FORMAT without
-        # GT, or a sites-only record among called ones). called_counts
-        # reports the same record as NOT_RECORDED; there is nothing to
-        # store per sample.
+    columns = build_genotype_columns(
+        variant, samples, extra_format_fields, ingest_id, keep_reference
+    )
+    if columns is None:
         return []
-    partial = _partial_calls(variant, len(samples)) if keep_reference else None
-    scalar_arrs = {f: _format_arr(variant, f) for f in FORMAT_SCALAR}
-    pair_arrs = {f: _format_arr(variant, f) for f in FORMAT_PAIR}
-    triple_arrs = {f: _format_arr(variant, f) for f in FORMAT_TRIPLE}
+    return [list(r) for r in zip(*columns)]
 
-    extra_arrays: dict[str, object] = {}
-    for f in extra_format_fields:
-        arr = _format_arr(variant, f)
-        if arr is not None:
-            extra_arrays[f] = arr
 
-    rows = []
-    for i, sample_id in enumerate(samples):
-        encoded = encode.get(int(gt_types[i]))
-        if encoded is None:
-            continue
-        if encoded == 0 and partial is not None and partial[i]:
-            continue
+def build_record_parts(
+    variant,
+    samples: list[str],
+    extra_format_fields: list[str],
+    ingest_id: str,
+    keep_reference: bool = False,
+    record_missing: bool = True,
+) -> tuple[list, tuple[np.ndarray, list[list]] | None, tuple[int, ...]]:
+    """One record as (variant row, genotype parts, missing sample indices).
 
-        row: dict = {col: None for col in GENOTYPES_COLUMNS}
-        row["ingest_id"] = ingest_id
-        row["chrom"] = variant.CHROM
-        row["pos"] = variant.POS
-        row["ref"] = variant.REF
-        row["alt"] = variant.ALT[0]
-        row["sample_id"] = sample_id
-        row["gt"] = encoded
-        row["phased"] = 1 if gt_phases[i] else 0
+    The genotype parts are `build_genotype_parts` (None for a record with
+    no GT). The missing indices are empty unless `record_missing`. The
+    allele matrix is read once. The staging worker builds its Arrow
+    columns from these; `build_record_columns` expands them to lists.
+    """
+    matrix = genotype_matrix(variant) if len(samples) else None
+    alleles = None if matrix is None else matrix[:, :-1]
+    counts = NOT_RECORDED if alleles is None else counts_from_alleles(alleles)
+    variant_row = build_variant_row(variant, ingest_id, counts)
+    genotype_parts = build_genotype_parts(
+        variant, samples, extra_format_fields, keep_reference, alleles, matrix
+    )
+    return variant_row, genotype_parts, counts.missing if record_missing else ()
 
-        for src, col in FORMAT_SCALAR.items():
-            if col != "ft":
-                row[col] = _scalar_int(
-                    scalar_arrs[src], i, _COLUMN_MAX.get(col, _UINT16_MAX)
-                )
 
-        ft_arr = scalar_arrs.get("FT")
-        if ft_arr is not None:
-            try:
-                v = _cell(ft_arr, i)
-                if isinstance(v, bytes):
-                    v = v.decode()
-                s = str(v).strip() if v is not None else ""
-                if s and s != ".":
-                    row["ft"] = s
-            except (IndexError, TypeError):
-                pass
-
-        for src, (ref_col, alt_col) in FORMAT_PAIR.items():
-            row[ref_col], row[alt_col] = _pair_int(pair_arrs[src], i)
-
-        for src, (c1, c2, c3) in FORMAT_TRIPLE.items():
-            if src == "GL":
-                row[c1], row[c2], row[c3] = _triple_float(triple_arrs[src], i)
-            else:
-                row[c1], row[c2], row[c3] = _triple_int(triple_arrs[src], i)
-
-        extra: dict[str, str] = {}
-        for f, arr in extra_arrays.items():
-            try:
-                extra[f] = _stringify(arr[i])
-            except (IndexError, TypeError):
-                continue
-        row["format_extra"] = extra
-
-        rows.append([row[c] for c in GENOTYPES_COLUMNS])
-
-    return rows
+def build_record_columns(
+    variant,
+    samples: list[str],
+    extra_format_fields: list[str],
+    ingest_id: str,
+    keep_reference: bool = False,
+    record_missing: bool = True,
+) -> tuple[list, list[list] | None, list[list] | None]:
+    """The `build_record_rows` result with the genotype and missing rows
+    as column lists (None for no rows), and the allele matrix read once."""
+    variant_row, parts, missing = build_record_parts(
+        variant, samples, extra_format_fields, ingest_id, keep_reference, record_missing
+    )
+    genotype_cols = None
+    if parts is not None:
+        idx, rest = parts
+        m = len(idx)
+        genotype_cols = [
+            [ingest_id] * m,
+            [variant.CHROM] * m,
+            [variant.POS] * m,
+            [variant.REF] * m,
+            [variant.ALT[0]] * m,
+            [samples[i] for i in idx.tolist()],
+            *rest,
+        ]
+    n = len(missing)
+    missing_cols = (
+        [
+            [ingest_id] * n,
+            [variant.CHROM] * n,
+            [variant.POS] * n,
+            [variant.REF] * n,
+            [variant.ALT[0]] * n,
+            [samples[i] for i in missing],
+        ]
+        if n
+        else None
+    )
+    return variant_row, genotype_cols, missing_cols
 
 
 def build_record_rows(
@@ -463,14 +769,9 @@ def build_record_rows(
     """All rows one decomposed record contributes: (variant row,
     genotype rows, missing-genotype rows). Shared by the serial and
     parallel loaders so both stay byte-identical."""
-    counts = called_counts(variant, len(samples))
-    variant_row = build_variant_row(variant, ingest_id, counts)
-    genotype_rows = build_genotype_rows(
-        variant, samples, extra_format_fields, ingest_id, keep_reference
+    variant_row, gcols, mcols = build_record_columns(
+        variant, samples, extra_format_fields, ingest_id, keep_reference, record_missing
     )
-    missing_rows = (
-        build_missing_rows(variant, samples, counts, ingest_id)
-        if record_missing
-        else []
-    )
+    genotype_rows = [list(r) for r in zip(*gcols)] if gcols else []
+    missing_rows = [list(r) for r in zip(*mcols)] if mcols else []
     return variant_row, genotype_rows, missing_rows

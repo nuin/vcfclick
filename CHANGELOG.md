@@ -8,6 +8,13 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `db ingest` logs progress while it parses: variants staged out of the
+  total in the tabix index, the rate, and an ETA, at most every 5 s
+  (`[parallel-ingest] 250,000 / 625,481 variants (40%), 6,500/s, ETA 58s`).
+  Workers report each flushed batch to the main process. The import
+  step logs each table before and after its INSERT. A plain VCF on the
+  serial path has no record count, so its lines carry no ETA.
+
 - `combine --gatk3` reproduces GATK 3.8-1 `CombineVariants` record for record:
   no normalisation, records merged by position and split by variant type,
   `--min-callsets` as GATK's `--minimumN` (records at the position minus
@@ -242,6 +249,16 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   `regions`, `exclude_regions`, `regions_build`); `preset save --gene-file`
   embeds the symbols. No built-in preset changes.
 
+### Docs
+
+- docs/BACKENDS.md gains an "Ingest Time" table and advice for cohorts
+  of thousands of samples. The 3,202-sample chr22 set ingests in 145 s
+  on chDB and 160 s on DuckDB with `--workers 8`, and in 234 s on chDB
+  with 4. Before these changes the same runs took 492 s on chDB, 319 s
+  on DuckDB and 609 s on chDB with 4. The 100-sample set with
+  `--keep-reference` takes 26 s on chDB and 31 s on DuckDB, down from
+  87 s and 63 s.
+
 ### Changed
 
 - **`db relatedness` counts a common-SNP marker set (behaviour change).**
@@ -260,6 +277,32 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   near 0.25, so the classification thresholds and the IBS0 cut are
   unchanged. A pair where either sample has no het site is `n/a`. Values
   match `plink2 --make-king-table` on the same sites.
+- chDB inserts the genotypes with up to 8 threads (`max_insert_threads`
+  and `max_threads` set to the CPU count, capped at 8 and at one thread
+  per 4 GB of memory; `VCFCLICK_CHDB_INSERT_THREADS` overrides it) in
+  the ingest import. The genotypes import of the 100-sample set with
+  `--keep-reference` takes 7 s, down from 46 s. On the 3,202-sample set
+  it takes 38 s, down from 246 s. The projection, the schema and the
+  stored rows are unchanged. Peak memory on the 3,202-sample set rises
+  from 5.3 GB to 12.9 GB. DuckDB is unchanged.
+- Parse speed on a cohort of thousands of samples: a worker reads the
+  genotype types and phases from the allele matrix it already holds,
+  counts alleles with 1-D column passes, skips FORMAT fields the VCF
+  does not declare, and writes the staging Parquet from dictionary
+  arrays without column statistics. A worker takes 0.58 of the base
+  time on 20,000 records of the 3,202-sample set (9.0 s against 15.5 s).
+  The staged tables are equal in 30 of 30 comparisons, and the stored
+  rows match in 12 of 12 ingests. A haploid or polyploid genotype matrix
+  uses the cyvcf2 path.
+
+- Parsing a large cohort is faster: the genotype builder selects samples
+  with numpy, reads the integer FORMAT fields (GQ, DP, AD, PL and others)
+  in bulk, reads each record's allele matrix once, and writes batches
+  from column lists. A worker parses 2,000 records of the 3,202-sample
+  1000 Genomes chr22 VCF in 1.58 s, down from 2.25 s; 100,000 records
+  of the 100-sample file with `--keep-reference` take 23.7 s, down from
+  56.9 s. The staged rows are identical in 12 of 12 tables. See the
+  Docs entry for whole-ingest times.
 - **`db qc` Ti/Tv over A/C/G/T SNVs only (behaviour change).** Any
   one-base ALT that was not a transition counted as a transversion,
   including a `*` spanning deletion from `bcftools norm -m -` and N bases,
