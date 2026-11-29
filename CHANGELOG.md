@@ -249,13 +249,23 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   `regions`, `exclude_regions`, `regions_build`); `preset save --gene-file`
   embeds the symbols. No built-in preset changes.
 
+### Docs
+
+- docs/BACKENDS.md gains an "Ingest Time" table (B: DuckDB 110 s, chDB
+  149 s; A: DuckDB 644 s, chDB failed on a full disk) and advice for
+  cohorts of thousands of samples.
+
 ### Changed
 
-- Parsing a large cohort is faster: the genotype builder selects the
-  samples it stores with numpy before its per-sample loop, where it
-  tested every sample in Python. A worker parses 2,000 records of the
-  3,202-sample 1000 Genomes chr22 VCF in 2.9 s, down from 4.2 s; the
-  staged rows are identical.
+- Parsing a large cohort is faster: the genotype builder selects samples
+  with numpy, reads the integer FORMAT fields (GQ, DP, AD, PL and others)
+  in bulk, reads each record's allele matrix once, and writes batches
+  from column lists. A worker parses 2,000 records of the 3,202-sample
+  1000 Genomes chr22 VCF in 1.58 s, down from 2.25 s; 100,000 records
+  of the 100-sample file with `--keep-reference` take 23.7 s, down from
+  56.9 s. The staged rows are identical in 12 of 12 tables. The full
+  3,202-sample chr22 ingest on DuckDB takes 644 s (parse 583 s, import
+  61 s), measured before the last of these changes.
 
 - **`db qc` Ti/Tv over A/C/G/T SNVs only (behaviour change).** Any
   one-base ALT that was not a transition counted as a transversion,
