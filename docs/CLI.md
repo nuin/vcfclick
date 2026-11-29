@@ -1068,8 +1068,8 @@ Options:
                                   restores the unguarded models.  [default:
                                   x-guard]
   --format [text|json]            json: every model's count and candidates
-                                  (with gene, gnomAD and ClinVar when loaded)
-                                  in one document; without --proband, a
+                                  (with gene, gnomAD, ClinVar and
+                                  consequence when loaded) in one document; without --proband, a
                                   `trios` list with one document per proband,
                                   and the `families` they are in.  [default:
                                   text]

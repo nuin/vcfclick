@@ -13,6 +13,10 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   the row's ALT (SO terms, worst term, impact, gene, transcript, HGVS). The
   raw string stays in `info_extra`. Databases ingested earlier get the empty
   table at the next ingest. See `docs/CONSEQUENCES.md`.
+- `db info` shows a `consequences:` row. `db push`/`pull` bundles and
+  `db export` parquet carry the `consequences` table. `db ingest` and
+  `db batch` log extra `importing consequences` lines. The `total:` line is
+  unchanged.
 - `db ingest` and `db batch` take `--no-record-consequences` to skip the
   table.
 - `db trio --consequence TERMS` and `--min-impact LEVEL` keep a site with a

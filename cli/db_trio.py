@@ -188,8 +188,8 @@ class TrioOptions:
     type=click.Choice(["text", "json"]),
     default="text",
     show_default=True,
-    help="json: every model's count and candidates (with gene, gnomAD and "
-    "ClinVar when loaded) in one document; without --proband, a `trios` "
+    help="json: every model's count and candidates (with gene, gnomAD, "
+    "ClinVar and consequence when loaded) in one document; without --proband, a `trios` "
     "list with one document per proband, and the `families` they are in.",
 )
 @click.option(

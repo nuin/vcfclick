@@ -413,3 +413,67 @@ def test_rollback_skips_an_absent_table(vcfclick_home, vcfs, run_python, backend
     )
     out = run_python(home, code, VCFCLICK_BACKEND=backend, VCFCLICK_DB_NAME="c")
     assert out.strip() == "False"
+
+
+_VEP_HEADER = (
+    "##fileformat=VCFv4.2\n##contig=<ID=1,length=100000>\n"
+    '##FILTER=<ID=PASS,Description="All filters passed">\n'
+    '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">\n'
+    '##INFO=<ID={field},Number=.,Type=String,Description="VEP. Format: '
+    "Allele|Consequence|IMPACT|SYMBOL|Gene|Feature_type|Feature|BIOTYPE|HGVSc|"
+    'HGVSp|CANONICAL">\n'
+    "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS1\n"
+)
+
+
+def _vep_vcf(tmp_path, field, rows) -> Path:
+    plain = tmp_path / f"{field}.vcf"
+    plain.write_text(_VEP_HEADER.replace("{field}", field) + rows)
+    return bgzip_vcf(plain, tmp_path / f"{field}.vcf.gz")
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_presplit_snv_and_insertion_keep_their_own_entries(
+    vcfclick_home, tmp_path, backend
+):
+    csq = (
+        "T|missense_variant|MODERATE|G|ENSG1|Transcript|ENST1|protein_coding|||,"
+        "AT|frameshift_variant|HIGH|G|ENSG1|Transcript|ENST1|protein_coding|||"
+    )
+    rows = "".join(
+        f"1\t100\t.\tA\t{alt}\t50\tPASS\tCSQ={csq}\tGT\t0/1\n" for alt in ("T", "AT")
+    )
+    vcf = _vep_vcf(tmp_path, "CSQ", rows)
+    for serial in (True, False):
+        _ingest(vcfclick_home, backend, vcf, serial=serial, ingest_id=f"i{serial}")
+    got = _rows(
+        vcfclick_home,
+        backend,
+        "c",
+        f"SELECT ingest_id, alt, entry, allele, impact FROM {_table(backend)} "
+        "ORDER BY ingest_id, alt, entry",
+    )
+    for iid in ("iTrue", "iFalse"):
+        assert [r[1:] for r in got if r[0] == iid] == [
+            ["AT", 1, "AT", "HIGH"],
+            ["T", 0, "T", "MODERATE"],
+        ]
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_vep_written_into_ann_keeps_hgvs_columns(vcfclick_home, tmp_path, backend):
+    entry = (
+        "G|missense_variant|MODERATE|GENEA|ENSG1|Transcript|ENST1|protein_coding|"
+        "ENST1:c.1A>G|ENSP1:p.Met1Val|YES"
+    )
+    vcf = _vep_vcf(
+        tmp_path, "ANN", f"1\t100\t.\tA\tG\t50\tPASS\tANN={entry}\tGT\t0/1\n"
+    )
+    _ingest(vcfclick_home, backend, vcf)
+    (row,) = _rows(
+        vcfclick_home,
+        backend,
+        "c",
+        f"SELECT source, hgvsc, hgvsp, canonical, biotype FROM {_table(backend)}",
+    )
+    assert row == ["ANN", "ENST1:c.1A>G", "ENSP1:p.Met1Val", 1, "protein_coding"]

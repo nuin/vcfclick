@@ -8,7 +8,7 @@ CREATE TABLE consequences (
     ref                VARCHAR NOT NULL,
     alt                VARCHAR NOT NULL,
     source             VARCHAR NOT NULL,
-    entry              USMALLINT NOT NULL,
+    entry              UINTEGER NOT NULL,
     allele             VARCHAR,
     consequence        VARCHAR[],
     worst_consequence  VARCHAR NOT NULL,

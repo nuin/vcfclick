@@ -203,7 +203,7 @@ CONSEQUENCES_ARROW_SCHEMA = pa.schema(
         _f("ref", pa.string(), False),
         _f("alt", pa.string(), False),
         _f("source", pa.string(), False),
-        _f("entry", pa.uint16(), False),
+        _f("entry", pa.uint32(), False),
         _f("allele", pa.string()),
         _f("consequence", pa.list_(pa.string())),
         _f("worst_consequence", pa.string(), False),

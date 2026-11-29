@@ -22,7 +22,7 @@ CREATE TABLE consequences (
     alt               String,
 
     source            LowCardinality(String),
-    entry             UInt16,
+    entry             UInt32,
     allele            Nullable(String),
     consequence       Array(LowCardinality(String)),
     worst_consequence LowCardinality(String),

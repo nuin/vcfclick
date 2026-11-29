@@ -89,8 +89,6 @@ _ANN_SPEC = (
     "ERRORS / WARNINGS / INFO",
 )
 
-MAX_ENTRY = 0xFFFF  # the `entry` column is a UInt16
-
 
 @dataclass(frozen=True)
 class Layout:
@@ -99,19 +97,22 @@ class Layout:
     source: str
     names: tuple[str, ...]
     index: dict[str, int]
+    vep: bool = False  # VEP-style entries (CSQ, or VEP written into ANN)
 
     @classmethod
     def from_names(cls, source: str, names: tuple[str, ...]) -> "Layout | None":
         """None when the names lack the consequence field."""
         position = {n: i for i, n in enumerate(names)}
-        index = {
-            col: position[field]
-            for col, field in _FIELDS[source].items()
-            if field in position
-        }
+        vep = source == "CSQ" or (
+            source == "ANN"
+            and "Consequence" in position
+            and "Annotation" not in position
+        )
+        fields = _CSQ_FIELDS if vep else _FIELDS[source]
+        index = {col: position[f] for col, f in fields.items() if f in position}
         if "terms" not in index:
             return None
-        return cls(source, names, index)
+        return cls(source, names, index, vep)
 
 
 def _description(header) -> str:
@@ -134,6 +135,10 @@ def _ann_names(text: str) -> tuple[str, ...]:
         names = tuple(n.strip() for n in m.group(1).split("|"))
         if "Allele" in names and "Annotation" in names:
             return names
+    # VEP writing into INFO/ANN (--vcf_info_field ANN) gives a "Format:" list.
+    named = _names_after_format(text)
+    if named and "Allele" in named and "Consequence" in named:
+        return named
     return _ANN_SPEC
 
 
@@ -193,13 +198,13 @@ def vep_alleles(ref: str, alt: str) -> frozenset[str]:
     return frozenset(out)
 
 
-def _clean_terms(source: str, value: str) -> list[str]:
+def _clean_terms(source: str, value: str, vep: bool = False) -> list[str]:
     terms: list[str] = []
     for term in value.split("&"):
         term = term.strip()
         if source == "BCSQ":
             term = BCSQ_TERMS.get(term.lstrip("*"), term.lstrip("*"))
-        elif source == "ANN":
+        elif source == "ANN" and not vep:
             term = SNPEFF_ALIASES.get(term, term)
         if term and term not in terms:
             terms.append(term)
@@ -219,8 +224,21 @@ def parse_entries(
     """
     idx = layout.index
     n_fields = len(layout.names)
-    accept = vep_alleles(ref, alt) if source == "CSQ" else frozenset((alt,))
-    decode = unquote if source == "CSQ" else str
+    decode = unquote if layout.vep else str
+    accept = frozenset((alt,))
+    if layout.vep:
+        accept = vep_alleles(ref, alt)
+        if "allele" in idx and len(accept) > 1:
+            # VEP writes the untrimmed ALT when the original site had
+            # alleles that do not share a first base. An entry that names
+            # this ALT exactly settles it; the trimmed form 'T' of A>AT
+            # is then another row's SNV allele.
+            i = idx["allele"]
+            for text in raw.split(","):
+                parts = text.split("|")
+                if i < len(parts) and decode(parts[i]).strip() == alt:
+                    accept = frozenset((alt,))
+                    break
     rows: list[tuple] = []
     dropped = 0
     for entry, text in enumerate(raw.split(",")):
@@ -242,10 +260,7 @@ def parse_entries(
         if "allele" in idx and allele not in accept:
             dropped += 1
             continue
-        if entry > MAX_ENTRY:
-            dropped += 1
-            continue
-        terms = _clean_terms(source, field("terms") or "")
+        terms = _clean_terms(source, field("terms") or "", layout.vep)
         if not terms:
             continue
         impact = (field("impact") or "").upper()

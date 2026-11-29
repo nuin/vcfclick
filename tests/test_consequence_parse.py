@@ -248,12 +248,15 @@ def test_vep_alleles(ref, alt, expected):
 
 
 def test_csq_matches_alt_or_vep_trimmed_allele():
-    insertion = ",".join([entry(allele="T"), entry(allele="AT"), entry(allele="G")])
+    insertion = ",".join([entry(allele="T"), entry(allele="G")])
     rows, dropped = parse_entries("CSQ", insertion, layout(), "A", "AT")
-    assert [r[1] for r in rows] == [0, 1] and dropped == 1
-    deletion = ",".join([entry(allele="-"), entry(allele="A"), entry(allele="T")])
+    assert [r[1] for r in rows] == [0] and dropped == 1
+    deletion = ",".join([entry(allele="-"), entry(allele="T")])
     rows, dropped = parse_entries("CSQ", deletion, layout(), "AT", "A")
-    assert [r[1] for r in rows] == [0, 1] and dropped == 1
+    assert [r[1] for r in rows] == [0] and dropped == 1
+    untrimmed = ",".join([entry(allele="A"), entry(allele="T")])
+    rows, dropped = parse_entries("CSQ", untrimmed, layout(), "AT", "A")
+    assert [r[1] for r in rows] == [0] and dropped == 1
 
 
 def test_csq_snv_keeps_only_its_alt():
@@ -424,3 +427,39 @@ def test_builder_reads_each_declared_source():
     cols = ConsequenceColumns()
     assert cols.add(variant(info=info), lays, "ing") == (2, 0)
     assert cols.cols[5] == ["CSQ", "BCSQ"]
+
+
+def test_csq_untrimmed_alt_entry_beats_a_sibling_snv_allele():
+    # pre-split A>T,A>AT: VEP does not trim, so 'T' is the SNV's entry
+    raw = ",".join(
+        [entry(allele="T", impact="MODERATE"), entry(allele="AT", impact="HIGH")]
+    )
+    rows, dropped = parse_entries("CSQ", raw, layout(), "A", "AT")
+    assert [(r[1], r[2], r[5]) for r in rows] == [(1, "AT", "HIGH")]
+    assert dropped == 1
+    rows, dropped = parse_entries("CSQ", raw, layout(), "A", "T")
+    assert [(r[1], r[2]) for r in rows] == [(0, "T")] and dropped == 1
+
+
+def test_entries_past_65535_are_kept():
+    raw = ",".join(entry(allele="G") for _ in range(70000))
+    rows, dropped = parse_entries("CSQ", raw, layout(), "A", "G")
+    assert len(rows) == 70000 and dropped == 0
+    assert rows[-1][1] == 69999
+
+
+def test_vep_written_into_ann_uses_the_vep_names():
+    vep_format = "Allele|Consequence|IMPACT|SYMBOL|Gene|Feature_type|Feature|BIOTYPE|HGVSc|HGVSp|CANONICAL"
+    lay = consequence_layouts(
+        FakeVCF(ANN=f"Consequence annotations from Ensembl VEP. Format: {vep_format}")
+    )["ANN"]
+    assert lay.vep
+    raw = entry(hgvsc="c.1A>G", hgvsp="p.M1V%3D", canonical="YES")
+    (row,), _ = parse_entries("ANN", raw, lay, "A", "G")
+    assert row[11:14] == ("c.1A>G", "p.M1V=", 1)
+    assert row[3] == ["missense_variant"]
+
+
+def test_snpeff_ann_is_not_vep_style():
+    lay = consequence_layouts(FakeVCF(ANN="x"))["ANN"]
+    assert not lay.vep

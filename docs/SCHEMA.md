@@ -481,7 +481,7 @@ ingested before the table existed gets it, empty, at the next ingest.
 |---|---|---|
 | `ingest_id`, `chrom`, `pos`, `ref`, `alt` | as in `variants` | the variant the entry belongs to |
 | `source` | `LowCardinality(String)` | `CSQ`, `ANN` or `BCSQ` |
-| `entry` | `UInt16` | 0-based index of the entry in the record's original comma list; empty and skipped entries keep theirs |
+| `entry` | `UInt32` | 0-based index of the entry in the record's original comma list; empty and skipped entries keep theirs |
 | `allele` | `Nullable(String)` | the entry's own allele (`-` for a VEP deletion); NULL for `BCSQ`, which has none |
 | `consequence` | `Array(LowCardinality(String))` | Sequence Ontology terms, split on `&` and normalised (`BCSQ` short names and SnpEff-only names map to the VEP term) |
 | `worst_consequence` | `LowCardinality(String)` | the term of `consequence` that is first in VEP's severity order; an unknown term ranks last |

@@ -1164,8 +1164,19 @@ def build_report(
                 )
             )
             continue
-        bound[key] = True
         have = variants.with_consequence
+        if have == 0 and variants.n > 0:
+            bound[key] = False
+            warnings.append(
+                warning(
+                    "consequence_not_loaded",
+                    key,
+                    f"{key} removes every site: none of the {variants.n} "
+                    f"variants {variants.where} has a consequence entry",
+                )
+            )
+            continue
+        bound[key] = True
         if have is not None and 0 < have < variants.n:
             warnings.append(
                 warning(

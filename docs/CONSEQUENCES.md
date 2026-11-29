@@ -87,12 +87,27 @@ An entry is kept only when it belongs to the row's ALT.
 
 - `ANN`: the entry's allele equals ALT.
 - `CSQ`: the entry's allele equals ALT or VEP's trimmed form of it. `A>AT` is
-  `T`, `AT>A` is `-`, `A>G` is `G`.
+  `T`, `AT>A` is `-`, `A>G` is `G`. When some entry names ALT untrimmed
+  (`AT` for `A>AT`), only untrimmed entries match, because `T` then belongs to
+  an `A>T` row.
+- A VEP layout written into `INFO/ANN` (`--vcf_info_field ANN`) is read with
+  the field names of its `Format:` header, like `CSQ`.
 - `BCSQ` has no allele field, so every entry is kept.
 
 If the VCF was annotated before it was split, an entry can still be assigned
-to the wrong row. Example: `ATT>A,AT` split and trimmed gives `AT>A`, which
-matches the `-` entry of the other allele. Annotate after `bcftools norm -m -`.
+to the wrong row. Examples: `ATT>A,AT` split and trimmed gives `AT>A`, which
+matches the `-` entry of the other allele. With `A>T,AT` VEP does not trim
+(the alleles share no first base), but a lone `A>AT` entry `T` still matches
+a sibling. Every `BCSQ` entry attaches to every split row of the site.
+Annotate after `bcftools norm -m -`.
+
+Terms not in the 49 Sequence Ontology terms the gate knows (SnpEff-only
+names such as `3_prime_UTR_truncation`, `gene_variant`) are stored but
+`--consequence` refuses them. `--min-impact` and SQL still reach them.
+
+Parsing costs ingest time on annotation-heavy input: 100,000 records with 5
+`CSQ` entries each took 6.9 s serial (4.0 s without parsing) and 3.2 s with 4
+workers (1.9 s). `--no-record-consequences` skips it.
 
 ## Filtering a trio
 

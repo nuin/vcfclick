@@ -123,7 +123,10 @@ the field before ingest.
   remaining variants only.
 - A database with no consequence rows for the ingest applies nothing. The run
   prints a `consequence_not_loaded` warning, lists the candidates it would list
-  without the flag, and `--require-bound-gates` refuses.
+  without the flag, and `--require-bound-gates` refuses. Without that flag the
+  run exits 0 with an unfiltered list, so a script that reads only the
+  candidates must check `effective.warnings` or pass `--require-bound-gates`.
+  The same applies when no variant inside the run's scope has an entry.
 - A variant with no entry is removed by the gate. When some variants have none,
   a `gate_partial` note says how many.
 - `genes` on a candidate come from the GENCODE table by position, and compound

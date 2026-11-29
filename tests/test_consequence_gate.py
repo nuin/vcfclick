@@ -276,3 +276,19 @@ def test_the_x_model_reads_the_site_gate(monkeypatch, backend):
     assert "c.impact IN ('HIGH')" in text
     off = site_gate_sql(gates._replace(consequence_present=False))
     assert "consequences" not in " ".join(off)
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_a_scope_without_any_entry_is_not_bound(vcfclick_home, tmp_path, backend):
+    _build(vcfclick_home, backend, tmp_path)
+    # site 400 is the one unannotated variant: the gate would remove it
+    r = _trio(
+        vcfclick_home, backend, "--category", "denovo", "--min-impact", "HIGH",
+        "--region", "1:400-400",
+    )  # fmt: skip
+    doc = _doc(r)
+    assert _positions(doc) == []
+    (w,) = [
+        w for w in doc["effective"]["warnings"] if w["code"] == "consequence_not_loaded"
+    ]
+    assert "removes every site" in w["message"]
