@@ -56,6 +56,10 @@ def _setup(home: Path, *, keep_reference: bool = False, ped: bool = True) -> Non
 
 
 def _run(home: Path, *extra: str) -> dict:
+    """JSON of `db relatedness --all` over every fixture site: the fixture
+    has monomorphic sites, so the MAF floor is off unless the test sets it."""
+    if "--min-maf" not in extra:
+        extra = ("--min-maf", "0", *extra)
     out = _vc(
         home, "db", "relatedness", "r", "--format", "json", "--all", *extra
     ).stdout
@@ -145,8 +149,8 @@ def test_default_hides_unrelated_pairs(vcfclick_home):
 
 
 def test_min_kinship_below_third_degree_reports_unrelated_pairs(vcfclick_home):
-    """--min-kinship 0.01 reports F,M (0.0144, unrelated) and leaves out
-    M,U1 (0.0077); the classification no longer drops them a second time."""
+    """--min-kinship 0.01 reports F,U2 (0.0182, unrelated) and leaves out
+    M,U1 (0.0046); the classification no longer drops them a second time."""
     _setup(vcfclick_home, ped=False)
     out = _vc(
         vcfclick_home,
@@ -157,9 +161,11 @@ def test_min_kinship_below_third_degree_reports_unrelated_pairs(vcfclick_home):
         "json",
         "--min-kinship",
         "0.01",
+        "--min-maf",
+        "0",
     ).stdout
     res = json.loads(out)[0]
-    fm = _pair(res, "F", "M")
+    fm = _pair(res, "F", "U2")
     assert fm["relationship"] == "unrelated" and fm["kinship"] >= 0.01
     assert all(p["kinship"] >= 0.01 for p in res["pairs"])
     names = {frozenset((p["sample_a"], p["sample_b"])) for p in res["pairs"]}
@@ -254,8 +260,11 @@ def _king_single_pass(g: np.ndarray) -> dict[str, np.ndarray]:
     ibs0 = ibs0 + ibs0.T
     hgc = het.T @ called
     denom = hgc + hgc.T
+    small = np.minimum(hgc, hgc.T)
     with np.errstate(divide="ignore", invalid="ignore"):
-        kinship = np.where(denom > 0, (hethet - 2 * ibs0) / denom, np.nan)
+        kinship = np.where(
+            small > 0, 0.5 - (denom - 2 * hethet + 4 * ibs0) / (4 * small), np.nan
+        )
     return {
         "het_pair": denom,
         "kinship": kinship,
@@ -457,9 +466,9 @@ def test_kinship_uses_autosomes_and_optionally_pass_sites(vcfclick_home, tmp_pat
     _vc(vcfclick_home, "db", "create", "r")
     vcf = _with_extra_contigs(tmp_path)
     _vc(vcfclick_home, "db", "ingest", "r", str(vcf), "--ingest-id", "i1", "--serial")
-    res = _run(vcfclick_home)
+    res = _run(vcfclick_home, "--all-filters")
     assert res["n_sites"] == 3003 + 20 and res["pass_only"] is False
-    strict = _run(vcfclick_home, "--pass-only")
+    strict = _run(vcfclick_home)
     assert strict["n_sites"] == 3003 and strict["pass_only"] is True
 
     home2 = vcfclick_home / "plain"
@@ -482,3 +491,232 @@ def test_sample_cap_is_checked_before_the_matrix_is_built(vcfclick_home, run_pyt
     _setup(vcfclick_home, ped=False)
     out = run_python(vcfclick_home, _SAMPLE_GUARD, VCFCLICK_DB_NAME="r")
     assert "REFUSED 7 samples" in out, out
+
+
+# --- marker set: PASS sites, A/C/G/T SNVs, cohort MAF -----------------------------
+
+_N_COHORT = 120
+_N_COMMON = 2000
+_N_RARE = 500
+_N_FAILED = 300
+
+
+def _marker_cohort_vcf(path: Path) -> Path:
+    """A 120-sample unrelated cohort on chr1 (100 kb spacing, 260 Mb span)
+    where A and B share 500 rare alleles (cohort MAF 0.8%, both het), C is
+    the child of P (one allele of P at every site, the other from the
+    cohort), and 300 FILTER-failed sites carry an excess of hets."""
+    rng = np.random.default_rng(7)
+    names = ["A", "B", "P", "C"] + [f"S{i:03d}" for i in range(_N_COHORT - 4)]
+    ia, ib, ip, ic = (names.index(n) for n in ("A", "B", "P", "C"))
+    lines = [
+        "##fileformat=VCFv4.2",
+        '##FILTER=<ID=LowQual,Description="low quality">',
+        '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">',
+        "##contig=<ID=chr1,length=248956422>",
+        "\t".join(
+            ["#CHROM", "POS", "ID", "REF", "ALT", "QUAL", "FILTER", "INFO", "FORMAT"]
+            + names
+        ),
+    ]
+    pos = 0
+
+    def emit(gts: list[str], filt: str, alt: str = "G") -> None:
+        nonlocal pos
+        pos += 100_000
+        lines.append(
+            "\t".join(["chr1", str(pos), ".", "A", alt, "50", filt, ".", "GT", *gts])
+        )
+
+    def draw(p: float) -> np.ndarray:
+        return (rng.random((len(names), 2)) < p).astype(int)
+
+    def fmt(a: np.ndarray) -> list[str]:
+        return [f"{x}/{y}" if x <= y else f"{y}/{x}" for x, y in a]
+
+    for _ in range(_N_COMMON):
+        a = draw(0.3)
+        a[ic, 0] = a[ip, rng.integers(2)]
+        emit(fmt(a), "PASS")
+    for _ in range(_N_RARE):
+        a = np.zeros((len(names), 2), dtype=int)
+        a[ia, 0] = a[ib, 0] = 1
+        emit(fmt(a), "PASS")
+    for _ in range(_N_FAILED):
+        a = draw(0.3)
+        a[:, 1] = np.where(rng.random(len(names)) < 0.6, 1 - a[:, 0], a[:, 1])
+        emit(fmt(a), "LowQual")
+    path.write_text("\n".join(lines) + "\n")
+    return path
+
+
+@pytest.fixture
+def marker_vcf(tmp_path) -> Path:
+    return _marker_cohort_vcf(tmp_path / "markers.vcf")
+
+
+def _rel(home: Path, backend: str, *extra: str) -> dict:
+    from tests.conftest import run_cli
+
+    out = run_cli(
+        home, backend, "db", "relatedness", "m", "--all", "--format", "json", *extra
+    ).stdout
+    return json.loads(out)[0]
+
+
+@pytest.mark.parametrize("backend", ["duckdb", "chdb"])
+def test_maf_floor_removes_rare_shared_alleles(vcfclick_home, marker_vcf, backend):
+    """500 rare alleles shared by unrelated A and B read as first-degree
+    kinship; the default marker set (cohort MAF >= 1%, PASS) puts them
+    near 0 and keeps P-C a parent-child pair. --min-maf 0 --all-filters
+    restores the earlier marker set."""
+    from tests.conftest import run_cli
+
+    run_cli(vcfclick_home, backend, "db", "create", "m")
+    run_cli(
+        vcfclick_home,
+        backend,
+        "db",
+        "ingest",
+        "m",
+        str(marker_vcf),
+        "--ingest-id",
+        "i1",
+        "--serial",
+    )
+
+    old = _rel(vcfclick_home, backend, "--min-maf", "0", "--pass-only")
+    assert _pair(old, "A", "B")["kinship"] > 0.15
+    assert old["markers"]["min_maf"] == 0.0
+    assert old["n_sites"] == _N_COMMON + _N_RARE
+
+    new = _rel(vcfclick_home, backend)
+    ab = _pair(new, "A", "B")
+    assert abs(ab["kinship"]) < 0.05, ab
+    assert ab["relationship"] == "unrelated"
+    pc = _pair(new, "P", "C")
+    assert 0.2 < pc["kinship"] < 0.3 and pc["relationship"] == "parent-child", pc
+    m = new["markers"]
+    assert m["min_maf"] == 0.01 and m["pass_only"] is True
+    assert m["excluded_by_maf"] == _N_RARE and m["maf_unknown_sites"] == 0
+    assert new["n_sites"] == m["n_sites"] == _N_COMMON
+    assert new["pass_only"] is True
+
+    # FILTER-failed het-excess sites push unrelated pairs up when counted.
+    failed = _rel(vcfclick_home, backend, "--all-filters")
+    assert failed["n_sites"] == _N_COMMON + _N_FAILED
+    assert failed["markers"]["pass_only"] is False
+    assert _pair(failed, "A", "B")["kinship"] > _pair(new, "A", "B")["kinship"]
+
+
+def test_table_output_names_the_marker_set(vcfclick_home):
+    _setup(vcfclick_home, ped=False)
+    out = _vc(vcfclick_home, "db", "relatedness", "r").stdout
+    assert "markers: A/C/G/T autosomal SNVs, FILTER PASS only, MAF >= 0.01" in out
+    out = _vc(
+        vcfclick_home, "db", "relatedness", "r", "--min-maf", "0", "--all-filters"
+    ).stdout
+    assert "all FILTER values, no MAF floor" in out
+
+
+_NULL_COUNTS = """
+import json
+import cli.main  # noqa: F401  (registers the command modules)
+import cli.relatedness_analysis as ra
+from storage import get_session
+
+sess = get_session("r")
+sess.query("UPDATE variants SET an_called = NULL, ac_called = NULL")
+res = ra.relatedness(sess, "i1", max_sites=200000, include_all=True, min_kinship=0.0)
+print("RESULT " + json.dumps(res["markers"]))
+"""
+
+
+def test_sites_without_allele_counts_are_kept_and_reported(vcfclick_home, run_python):
+    """A database ingested before an_called / ac_called existed has NULLs
+    there: the MAF floor cannot judge those sites, so it keeps them and
+    the markers block says how many."""
+    from tests.conftest import run_cli
+
+    run_cli(vcfclick_home, "duckdb", "db", "create", "r")
+    run_cli(
+        vcfclick_home,
+        "duckdb",
+        "db",
+        "ingest",
+        "r",
+        str(REL_VCF),
+        "--ingest-id",
+        "i1",
+        "--serial",
+    )
+    out = run_python(
+        vcfclick_home, _NULL_COUNTS, VCFCLICK_DB_NAME="r", VCFCLICK_BACKEND="duckdb"
+    )
+    line = [ln for ln in out.splitlines() if ln.startswith("RESULT ")][-1]
+    m = json.loads(line.removeprefix("RESULT "))
+    assert m["n_sites"] == 3003 and m["excluded_by_maf"] == 0
+    assert m["maf_unknown_sites"] == 3003 and "3,003 sites" in m["note"]
+
+
+def test_pair_with_few_hets_on_one_side_has_no_kinship():
+    """The estimate divides by the smaller het count. 3 hets against 300
+    would give a kinship far below -1, so such a pair gets none."""
+    from cli.relatedness_analysis import _pair, king_robust
+
+    a = [1] * 3 + [0] * 297
+    b = [1] * 300
+    g = np.array([a, b], dtype=np.int8).T
+    stats = king_robust(g)
+    assert stats["het_pair"][0, 1] >= 20 and stats["het_min"][0, 1] == 3
+    p = _pair(stats, ["a", "b"], True, 0, 1)
+    assert p["kinship"] is None
+
+
+def test_min_maf_above_005_is_a_usage_error(vcfclick_home):
+    """Above 0.05 the fixed IBS0 cut turns parent-child into siblings."""
+    _setup(vcfclick_home, ped=False)
+    r = _vc(vcfclick_home, "db", "relatedness", "r", "--min-maf", "0.2", ok=False)
+    assert r.returncode == 2, r.stderr
+    assert "--min-maf" in r.stderr
+
+
+def test_small_set_warning_names_the_filters(vcfclick_home, tiny_vcf, tmp_path):
+    """When the FILTER rule removes sites, the warning says how many and
+    which flags keep them."""
+    import gzip
+
+    from tests.conftest import bgzip_vcf
+
+    lines = gzip.open(tiny_vcf, "rt").read().splitlines()
+    body = [ln.split("\t") for ln in lines if not ln.startswith("#")]
+    for rec in body[:3]:
+        rec[6] = "LowQual"
+    head = [ln for ln in lines if ln.startswith("#")]
+    head.insert(1, '##FILTER=<ID=LowQual,Description="low">')
+    src = tmp_path / "f.vcf"
+    src.write_text("\n".join(head + ["\t".join(r) for r in body]) + "\n")
+    vcf = bgzip_vcf(src, tmp_path / "f.vcf.gz")
+    _vc(vcfclick_home, "db", "create", "t")
+    _vc(vcfclick_home, "db", "ingest", "t", str(vcf), "--serial")
+    res = json.loads(
+        _vc(vcfclick_home, "db", "relatedness", "t", "--format", "json").stdout
+    )[0]
+    assert res["n_sites"] == 2
+    assert "3 of 5 SNVs removed" in res["warning"]
+    assert "--all-filters and --min-maf 0" in res["warning"]
+    plain = json.loads(
+        _vc(
+            vcfclick_home,
+            "db",
+            "relatedness",
+            "t",
+            "--format",
+            "json",
+            "--all-filters",
+            "--min-maf",
+            "0",
+        ).stdout
+    )[0]
+    assert plain["n_sites"] == 5
+    assert "removed by the FILTER and MAF rules" not in plain["warning"]

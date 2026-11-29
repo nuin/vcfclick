@@ -1,4 +1,5 @@
-"""KING-robust kinship calculation and pedigree checks."""
+"""Kinship calculation (KING-robust numerator, PLINK 2 denominator) and
+pedigree checks."""
 
 from functools import partial
 
@@ -21,6 +22,9 @@ _MIN_SPAN_BP = 10_000_000
 _MIN_SITES = 1000
 # A pair needs this many heterozygous sites between them to be estimable.
 _MIN_PAIR_HETS = 20
+# Default minor-allele-frequency floor of the marker set (--min-maf).
+DEFAULT_MIN_MAF = 0.01
+_ACGT = "('A', 'C', 'G', 'T')"
 # Sites per chunk in king_robust: bounds the float32 indicator matrices.
 _CHUNK_SITES = 10_000
 
@@ -29,7 +33,10 @@ def _pair(stats, samples, classify_pairs: bool, i: int, j: int) -> dict:
     n = int(stats["n_sites"][i, j])
     k = float(stats["kinship"][i, j])
     frac = stats["ibs0"][i, j] / n if n else float("nan")
-    hets = int(stats["het_pair"][i, j])
+    # The estimate divides by the smaller het count of the pair, so that
+    # count is the one that must not be tiny: 3 hets against 10,000
+    # would give a kinship near -833.
+    hets = int(stats["het_min"][i, j])
     if hets < _MIN_PAIR_HETS:
         k = float("nan")
     return {
@@ -52,7 +59,7 @@ def _related_pairs(stats, samples, pair, include_all, classify_pairs, min_kinshi
             # Select in numpy first: building a record for every one of n^2/2
             # pairs just to drop almost all of them is the slow part.
             keep = (stats["kinship"] >= min_kinship) & (
-                stats["het_pair"] >= _MIN_PAIR_HETS
+                stats["het_min"] >= _MIN_PAIR_HETS
             )
             candidates = [tuple(ij) for ij in np.argwhere(np.triu(keep, 1))]
         else:
@@ -116,6 +123,12 @@ def king_robust(
 ) -> dict[str, np.ndarray]:
     """Pairwise KING-robust statistics.
 
+    kinship = 0.5 - (het_i + het_j - 2 * hethet + 4 * ibs0) / (4 * min(het_i,
+    het_j)), the form PLINK 2 --make-king-table uses, with het_i counted over
+    the sites where both samples are called. The earlier denominator
+    (het_i + het_j) read about 0.02 higher for a pair whose heterozygosities
+    differ, such as samples from different ancestries.
+
     `g` is a (sites x samples) int8 matrix of alt-allele counts: 0, 1, 2,
     or -1 for a no-call. Returns samples x samples matrices: kinship, ibs0
     (count), hethet (count) and n_sites (sites where both are called).
@@ -147,10 +160,16 @@ def king_robust(
         del het, homref, homalt
     ibs0 = ibs0 + ibs0.T
     denom = het_given_called + het_given_called.T
+    # het count of each sample over the sites where both are called; the
+    # smaller one scales the estimate, as in PLINK 2 --make-king-table.
+    small = np.minimum(het_given_called, het_given_called.T)
     with np.errstate(divide="ignore", invalid="ignore"):
-        kinship = np.where(denom > 0, (hethet - 2 * ibs0) / denom, np.nan)
+        kinship = np.where(
+            small > 0, 0.5 - (denom - 2 * hethet + 4 * ibs0) / (4 * small), np.nan
+        )
     return {
         "het_pair": denom.astype(np.int64),
+        "het_min": small.astype(np.int64),
         "kinship": kinship,
         "ibs0": ibs0.astype(np.int64),
         "hethet": hethet.astype(np.int64),
@@ -279,16 +298,31 @@ def _mark_no_calls(sess, q: str, cte: str, g: np.ndarray, samples: list[str]) ->
     )
 
 
-def _site_where(sess, q: str, pass_only: bool) -> str:
+def _maf_sql(min_maf: float) -> str:
+    """Predicate on `variants v`: the minor-allele count among the called
+    alleles (`ac_called`, `an_called`) is at least `min_maf` of them. A site
+    whose counts are NULL (ingested before those columns existed) passes."""
+    from storage.sql import to_int64
+
+    ac, an = to_int64("v.ac_called"), to_int64("v.an_called")
+    return (
+        f"(v.an_called IS NULL OR v.ac_called IS NULL OR "
+        f"(v.an_called > 0 AND least({ac}, {an} - {ac}) >= {float(min_maf)!r} * {an}))"
+    )
+
+
+def _site_where(sess, q: str, pass_only: bool, min_maf: float = 0.0) -> str:
     """The SNV sites kinship is counted on, as a predicate on `variants v`:
-    autosomes only, by the rule db popgen uses (sex chromosomes and chrM
-    carry haploid calls stored as diploid), and with `pass_only` FILTER
-    PASS or unset."""
+    A/C/G/T-only SNVs (a `*` spanning-deletion ALT is no SNV), autosomes
+    only by the rule db popgen uses (sex chromosomes and chrM carry haploid
+    calls stored as diploid), with `pass_only` FILTER PASS or unset, and
+    with `min_maf` above 0 a cohort minor-allele frequency of at least
+    that."""
     from cli.trio_analysis import PASS_ONLY_SQL
     from popgen.analysis import is_autosome
     from storage.sql import chrom_in_sql
 
-    where = f"v.ingest_id = {q} AND length(v.ref) = 1 AND length(v.alt) = 1"
+    where = f"v.ingest_id = {q} AND upper(v.ref) IN {_ACGT} AND upper(v.alt) IN {_ACGT}"
     chroms = [
         r[0]
         for r in query_rows(
@@ -299,11 +333,43 @@ def _site_where(sess, q: str, pass_only: bool) -> str:
     where += " AND " + (chrom_in_sql("v.chrom", autosomes) if autosomes else "1 = 0")
     if pass_only:
         where += f" AND {PASS_ONLY_SQL}"
+    if min_maf > 0:
+        where += f" AND {_maf_sql(min_maf)}"
     return where
 
 
+def _marker_counts(sess, ingest_id: str, pass_only: bool, min_maf: float) -> dict:
+    """Sites the MAF floor removed, and sites it could not judge (NULL
+    allele counts, kept)."""
+    from storage.sql import sql_quote_str
+
+    if min_maf <= 0:
+        return {"excluded_by_maf": 0, "maf_unknown_sites": 0}
+    q = sql_quote_str(ingest_id)
+    base = _site_where(sess, q, pass_only)
+    kept = _site_where(sess, q, pass_only, min_maf)
+    n_base = int(
+        query_rows(sess, f"SELECT count(*) FROM variants v WHERE {base}")[0][0]
+    )
+    n_kept = int(
+        query_rows(sess, f"SELECT count(*) FROM variants v WHERE {kept}")[0][0]
+    )
+    unknown = int(
+        query_rows(
+            sess,
+            f"SELECT count(*) FROM variants v WHERE {base} "
+            "AND (v.an_called IS NULL OR v.ac_called IS NULL)",
+        )[0][0]
+    )
+    return {"excluded_by_maf": n_base - n_kept, "maf_unknown_sites": unknown}
+
+
 def _load(
-    sess, ingest_id: str, max_sites: int, pass_only: bool = False
+    sess,
+    ingest_id: str,
+    max_sites: int,
+    pass_only: bool = False,
+    min_maf: float = 0.0,
 ) -> tuple[list[str], np.ndarray, str, int, int]:
     """Samples, (sites x samples) matrix, mode, total SNV sites, genomic span.
 
@@ -325,7 +391,7 @@ def _load(
             "samples needs more memory than this command uses."
         )
     keep_ref = has_reference_rows(sess, ingest_id)
-    where = _site_where(sess, q, pass_only)
+    where = _site_where(sess, q, pass_only, min_maf)
     total = int(
         query_rows(sess, f"SELECT count(*) FROM variants v WHERE {where}")[0][0]
     )
@@ -370,13 +436,50 @@ def relatedness(
     include_all: bool,
     min_kinship: float,
     force: bool = False,
-    pass_only: bool = False,
+    pass_only: bool = True,
+    min_maf: float = DEFAULT_MIN_MAF,
 ) -> dict:
-    samples, g, mode, total, span = _load(sess, ingest_id, max_sites, pass_only)
+    samples, g, mode, total, span = _load(
+        sess, ingest_id, max_sites, pass_only, min_maf
+    )
+    counts = _marker_counts(sess, ingest_id, pass_only, min_maf)
+    markers = {
+        "snvs": "acgt",
+        "autosomes_only": True,
+        "pass_only": pass_only,
+        "min_maf": min_maf,
+        "n_sites": total,
+        "sites_used": int(g.shape[0]),
+        **counts,
+        "note": (
+            f"{counts['maf_unknown_sites']:,} sites have no allele counts "
+            "(ingested before an_called / ac_called existed) and were kept "
+            "without a MAF check"
+            if counts["maf_unknown_sites"]
+            else None
+        ),
+    }
     warning = None
     if span < _MIN_SPAN_BP or total < _MIN_SITES:
+        from storage.sql import sql_quote_str
+
+        unfiltered = int(
+            query_rows(
+                sess,
+                "SELECT count(*) FROM variants v WHERE "
+                + _site_where(sess, sql_quote_str(ingest_id), False),
+            )[0][0]
+        )
+        # When the FILTER and MAF rules removed the sites, the data may be
+        # genome-wide after all: name the flags that bring them back.
+        removed = (
+            f" ({unfiltered - total:,} of {unfiltered:,} SNVs removed by the "
+            "FILTER and MAF rules; --all-filters and --min-maf 0 keep them)"
+            if unfiltered > total
+            else ""
+        )
         warning = (
-            f"only {total:,} SNVs spanning {span / 1e6:.2f} Mb; kinship needs genome-wide markers "
+            f"only {total:,} SNVs spanning {span / 1e6:.2f} Mb{removed}; kinship needs genome-wide markers "
             f"(at least {_MIN_SITES:,} SNVs over {_MIN_SPAN_BP // 1_000_000} Mb). Within a small region, "
             "unrelated people sharing a common haplotype look related"
             + (
@@ -403,6 +506,7 @@ def relatedness(
         "sites_used": int(g.shape[0]),
         "span_bp": span,
         "pass_only": pass_only,
+        "markers": markers,
         "warning": warning,
         "pairs": pairs,
         "pedigree_checks": checks,
