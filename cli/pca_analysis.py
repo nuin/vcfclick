@@ -139,15 +139,50 @@ def pca(
     sites_out: str | None = None,
 ) -> dict:
     """PCA for one ingestion. `selected` limits the samples."""
+    from storage import query_rows
+    from storage.sql import sql_quote_str
+
+    # The cap is checked before _load builds the sites x samples matrix.
+    if selected is not None:
+        n_req = len(selected)
+    else:
+        n_req = int(
+            query_rows(
+                sess,
+                "SELECT count(DISTINCT sample_id) FROM samples "
+                f"WHERE ingest_id = {sql_quote_str(ingest_id)}",
+            )[0][0]
+        )
+    if n_req > MAX_PCA_SAMPLES:
+        raise click.ClickException(
+            f"{n_req:,} samples in {ingest_id!r}; PCA by full eigen-decomposition "
+            f"is limited to {MAX_PCA_SAMPLES:,} (select fewer with --samples)."
+        )
+    # Open --sites-out first: a bad path fails before the slow part.
+    try:
+        sites_fh = open(sites_out, "w") if sites_out else None
+    except OSError as e:
+        raise click.ClickException(
+            f"cannot write --sites-out {sites_out!r}: {e.strerror}"
+        ) from None
+    try:
+        return _pca(
+            sess, ingest_id, n_pcs, max_sites, pass_only, min_maf, selected,
+            families, sites_fh,
+        )  # fmt: skip
+    finally:
+        if sites_fh is not None:
+            sites_fh.close()
+
+
+def _pca(
+    sess, ingest_id, n_pcs, max_sites, pass_only, min_maf, selected, families,
+    sites_fh,
+) -> dict:  # fmt: skip
     samples, g, mode, total, _span, n_cohort = _load(
         sess, ingest_id, max_sites, pass_only, min_maf, selected
     )
     n = len(samples)
-    if n > MAX_PCA_SAMPLES:
-        raise click.ClickException(
-            f"{n:,} samples in {ingest_id!r}; PCA by full eigen-decomposition "
-            f"is limited to {MAX_PCA_SAMPLES:,} (select fewer with --samples)."
-        )
     if n < 3:
         raise click.ClickException(f"PCA needs at least 3 samples; have {n}.")
     k = min(n_pcs, n - 1)
@@ -156,12 +191,11 @@ def pca(
     if m < 1:
         raise click.ClickException("no polymorphic sites left for PCA.")
     w, v, trace = eigen(gm, k)
-    if sites_out:
+    if sites_fh is not None:
         sites = _kept_sites(sess, ingest_id, pass_only, min_maf, max_sites)
-        with open(sites_out, "w") as fh:
-            for use, (c, p, r, a) in zip(keep, sites, strict=True):
-                if use:
-                    fh.write(f"{c}\t{p}\t{r}\t{a}\n")
+        for use, (c, p, r, a) in zip(keep, sites, strict=True):
+            if use:
+                sites_fh.write(f"{c}\t{p}\t{r}\t{a}\n")
     panel = _panel(sess, ingest_id)
     rows = []
     for i, s in enumerate(samples):

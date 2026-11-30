@@ -15,7 +15,7 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   `--samples` / `--family`, `--sites-out`, `--format table|tsv|json`; panel
   labels are added when loaded. On 1000 Genomes chr22 (100 and 3,202
   samples) the scores match plink2 at |r| >= 0.999999 and the eigenvalues
-  at ratio 1.0000000 for PC1 to PC10.
+  at ratio 1.00000 (5 digits) for PC1 to PC10.
 - `db relatedness --format json`: `markers` gains `autosomes` (how many
   autosomes the markers come from) and `first_degree_note`, set when there
   are fewer than 10. On one chromosome full siblings can share an allele at

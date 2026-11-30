@@ -328,7 +328,7 @@ Genomes chr22, PASS SNVs with MAF >= 0.05:
 | Cohort | Samples | Sites | |r| per PC, PC1 to PC10 | Eigenvalue ratio, PC1 to PC10 |
 |---|---|---|---|---|
 | 100 samples | 100 | 114,597 | >= 0.999999 | 1.0000000 |
-| 3,202 samples, `--max-sites 100000` | 3,202 | 100,000 | >= 0.999999 | 1.0000000 |
+| 3,202 samples, `--max-sites 100000` | 3,202 | 100,000 | >= 0.999999 | 1.00000 |
 
 Per-site denominators give a ~1% lower eigenvalue than plink2 (mean
 missingness 0.8%); the pairwise `n_ij` removes the gap.

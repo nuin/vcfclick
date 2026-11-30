@@ -242,3 +242,21 @@ def test_too_few_samples_refused(homes, backend):
         ok=False,
     )
     assert "at least 3 samples" in r.stderr + r.stdout
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_unwritable_sites_out_fails_before_the_pca(homes, backend, tmp_path):
+    r = run_cli(
+        homes[backend],
+        backend,
+        "db",
+        "popgen",
+        "pca",
+        "pc",
+        "--sites-out",
+        str(tmp_path / "missing_dir" / "s.tsv"),
+        ok=False,
+    )
+    out = r.stderr + r.stdout
+    assert "cannot write --sites-out" in out
+    assert "Traceback" not in out
