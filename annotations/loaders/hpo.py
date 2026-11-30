@@ -24,6 +24,7 @@ from __future__ import annotations
 import datetime
 import gzip
 import logging
+import math
 import re
 from pathlib import Path
 
@@ -139,3 +140,51 @@ def term_genes(conn, terms: list[str]) -> list[tuple[str, int, list[str]]]:
     out = [(g, len(ts), sorted(ts, key=order.__getitem__)) for g, ts in by_gene.items()]
     out.sort(key=lambda r: (-r[1], r[0]))
     return out
+
+
+def term_ic(conn, terms: list[str]) -> dict[str, float]:
+    """Information content of each of `terms` the store has genes for:
+    IC(t) = -ln(n_genes(t) / N), N the distinct genes in the store. A term
+    annotated to every gene (the root) carries 0."""
+    total = conn.execute(
+        "SELECT count(DISTINCT gene_symbol) FROM hpo_gene_terms"
+    ).fetchone()[0]
+    if not total:
+        return {}
+    rows = conn.execute(
+        "SELECT hpo_id, count(DISTINCT gene_symbol) FROM hpo_gene_terms "
+        "WHERE hpo_id IN (SELECT unnest(?)) GROUP BY hpo_id",
+        [terms],
+    ).fetchall()
+    return {t: -math.log(n / total) for t, n in rows}
+
+
+def gene_scores(conn, terms: list[str]) -> dict[str, tuple[float, list[str]]]:
+    """{gene_symbol: (score, matched terms in request order)} for the genes
+    annotated to any of `terms`.
+
+    score = sum of IC(t) over the matched terms / sum of IC(t) over the
+    requested terms the store knows, so 0..1. Unknown terms are ignored. When
+    every known term has IC 0 (each lists every gene) all scores are 0."""
+    ic = term_ic(conn, terms)
+    denominator = sum(ic.values())
+    out = {}
+    for gene, _, matched in term_genes(conn, [t for t in terms if t in ic]):
+        hit = sum(ic[t] for t in matched)
+        out[gene] = (hit / denominator if denominator > 0 else 0.0, matched)
+    return out
+
+
+def ranked_genes(conn, terms: list[str]) -> list[tuple[str, int, list[str], float]]:
+    """(gene_symbol, n_terms, [terms], score) for the genes annotated to any
+    of `terms`: highest score first, then most terms, then symbol."""
+    scores = gene_scores(conn, terms)
+    out = [(g, len(ts), ts, s) for g, (s, ts) in scores.items()]
+    out.sort(key=lambda r: (-r[3], -r[1], r[0]))
+    return out
+
+
+def releases(conn) -> list[str]:
+    """The releases in hpo_meta, in load order (one unless --keep-existing)."""
+    rows = conn.execute("SELECT release FROM hpo_meta").fetchall()
+    return list(dict.fromkeys(r[0] for r in rows))

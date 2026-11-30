@@ -6,6 +6,22 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `db trio --hpo TERMS` scores each candidate by the phenotype match of its
+  gene: `phenotype_score` (0..1) and `phenotype_terms` on every JSON
+  candidate and compound-het gene, `phenotype=` on every text line, and each
+  model ordered by score. The score is the information content
+  (-ln(n_genes / N)) of the matched terms over that of all the known query
+  terms, read from the `annotations load-hpo` table. `--hpo-min-score` drops
+  what scores below it. The JSON gains a top-level `phenotype` object
+  (`terms`, `unknown_terms`, `hpo_release`, `min_score`). Terms are comma
+  lists, repeats or `@file`; unknown terms are noted and ignored. Without
+  `--hpo` the output is unchanged; presets never store either option.
+- `annotations hpo-genes` ranks by the same score, then term count, then
+  symbol; `--format tsv` gains a `score` column and `--format json` is new.
+  Gene-level only, no ontology similarity (docs/PHENOTYPE.md).
+
 ## [0.15.0]
 
 ### Added

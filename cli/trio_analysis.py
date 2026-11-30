@@ -705,6 +705,11 @@ class TrioAnalysis:
     # The genes and regions the run looks at (cli/scope.Scope), None for all.
     # Pushed into every model's SQL and re-applied to every row returned.
     scope: Any = None
+    # `db trio --hpo` (cli/trio_phenotype.Phenotype), None without it: the
+    # public row and gene accessors come back ranked by phenotype score and
+    # cut at --hpo-min-score; the counts the X guard and strict_missing
+    # report are taken before that.
+    phenotype: Any = None
     # Answers computed once per analysis (the X context, its rows), private.
     _cache: dict = field(default_factory=dict, compare=False, repr=False)
     # Answers that depend on the ingest only (cli/xlinked.build_context), one
@@ -796,7 +801,13 @@ class TrioAnalysis:
 
     def x_rows(self) -> list:
         """The X-linked candidates (cli/xlinked.XRow), gnomAD-filtered, empty
-        when the context blocks the model."""
+        when the context blocks the model; ranked under --hpo."""
+        rows = self._raw_x_rows()
+        if self.phenotype is None:
+            return rows
+        return self.phenotype.rank_rows(rows, lambda r: (r.chrom, r.pos))
+
+    def _raw_x_rows(self) -> list:
         if "x_rows" not in self._cache:
             from cli.xlinked import decode_rows, xlinked_sql
 
@@ -826,7 +837,11 @@ class TrioAnalysis:
         return self._cache["x_excluded"]
 
     def x_genes(self) -> dict:
-        """Female compound het on non-PAR X: {gene: {paternal, maternal}}."""
+        """Female compound het on non-PAR X: {gene: {paternal, maternal}},
+        without the genes under --hpo-min-score."""
+        return self._phenotype_genes(self._raw_x_genes())
+
+    def _raw_x_genes(self) -> dict:
         if "x_genes" not in self._cache:
             from cli.xlinked import comphet_x_sql
 
@@ -861,7 +876,7 @@ class TrioAnalysis:
             plain = self._genes_in_scope(self._comphet_rows(sql), "_unguarded")
             self.stats.get("scope_genes_dropped", {}).pop("_unguarded", None)
             self.stats.get("scope_outside", {}).pop("_unguarded", None)
-            return len(plain) - len(self.comphet_genes())
+            return len(plain) - len(self._raw_comphet_genes())
         if self._count_in_sql():
             sql = trio_sql(
                 category, self.trio, self.gates, count_only=True, scope=self.scope
@@ -872,13 +887,20 @@ class TrioAnalysis:
                 category, self.trio, self.gates, count_only=False, scope=self.scope
             )
             unguarded = len(self._scoped(query_rows(self.session, sql)))
-        return unguarded - int(self.count(category))
+        return unguarded - int(self._unranked_count(category))
 
     # ─────────────────────── classic models ───────────────────────
 
     def detail_rows(self, category: str) -> list:
         """The model's candidate rows, fetched once per gates (a copy made
-        with other gates shares `_cache`, so the gates are in the key)."""
+        with other gates shares `_cache`, so the gates are in the key);
+        ranked by phenotype score under --hpo."""
+        rows = self._raw_detail_rows(category)
+        if self.phenotype is None:
+            return rows
+        return self.phenotype.rank_rows(rows, lambda r: (r[0], r[1]))
+
+    def _raw_detail_rows(self, category: str) -> list:
         key = ("detail_rows", category, self.gates)
         if key not in self._cache:
             sql = trio_sql(
@@ -895,11 +917,16 @@ class TrioAnalysis:
     def count(self, category: str) -> int:
         """The model's candidate count: the length of the rows when they were
         already fetched, else one SQL count (or the rows, when the count
-        cannot be SQL)."""
+        cannot be SQL). Under --hpo-min-score, the rows that pass it."""
+        if self.phenotype is not None and self.phenotype.min_score is not None:
+            return len(self.detail_rows(category))
+        return self._unranked_count(category)
+
+    def _unranked_count(self, category: str) -> int:
         if ("detail_rows", category, self.gates) in self._cache or (
             not self._count_in_sql()
         ):
-            return len(self.detail_rows(category))
+            return len(self._raw_detail_rows(category))
         key = ("count", category, self.gates)
         if key not in self._cache:
             sql = trio_sql(
@@ -997,11 +1024,28 @@ class TrioAnalysis:
         rows = self._scoped(decode_rows(query_rows(self.session, sql), ctx.affected))
         if self.gnomad_max_af is not None:
             rows = _gnomad_filter(rows, self.gnomad_max_af)
-        return len(rows) - len(self.x_rows())
+        return len(rows) - len(self._raw_x_rows())
 
     def comphet_genes(self) -> dict:
         """The compound-het genes, grouped once per gates; the scope stats
-        `_genes_in_scope` records are written on that first call only."""
+        `_genes_in_scope` records are written on that first call only.
+        Without the genes under --hpo-min-score."""
+        return self._phenotype_genes(self._raw_comphet_genes())
+
+    def gene_order(self, genes) -> list[str]:
+        """The order compound-het genes are listed in: by symbol, or by
+        phenotype score (then symbol) under --hpo."""
+        if self.phenotype is None:
+            return sorted(genes)
+        return self.phenotype.rank_genes(genes)
+
+    def _phenotype_genes(self, genes: dict) -> dict:
+        if self.phenotype is None or self.phenotype.min_score is None:
+            return genes
+        keep = set(self.phenotype.rank_genes(genes))
+        return {g: v for g, v in genes.items() if g in keep}
+
+    def _raw_comphet_genes(self) -> dict:
         key = ("comphet_genes", self.gates)
         if key not in self._cache:
             sql = _comphet_sql(

@@ -65,6 +65,7 @@ from cli.trio_analysis import trio_sql as trio_sql
 from cli.trio_gate_output import show_parent_reads
 from cli.trio_gate_report import attach_gate_reports, needs_report
 from cli.trio_output import _trio_json, omitted_models, trio_text
+from cli.trio_phenotype import _phenotype_candidate as _phenotype_candidate
 from cli.trio_select import make_pick, select_trios
 from cli.xchrom import BUILD_CHOICES
 
@@ -110,6 +111,8 @@ class TrioOptions:
     preset_skip_unavailable: bool
     consequence: tuple[str, ...] | None = None
     min_impact: str | None = None
+    hpo: tuple[str, ...] = ()
+    hpo_min_score: float | None = None
 
     @property
     def gates(self) -> Gates:
@@ -199,6 +202,21 @@ class TrioOptions:
     show_default=True,
     help="json: at most this many candidates per model.",
 )
+@click.option(
+    "--hpo",
+    multiple=True,
+    help="The proband's HPO terms (HP:0001250): comma lists, repeated, or "
+    "@FILE with one term per line. Each candidate gains phenotype_score (0..1) "
+    "and phenotype_terms for its gene, and each model is ordered by score. "
+    "Needs `annotations load-hpo`; terms with no genes are reported and "
+    "ignored.",
+)
+@click.option(
+    "--hpo-min-score",
+    type=click.FloatRange(0.0, 1.0),
+    default=None,
+    help="With --hpo: drop candidates (compound-het genes) scoring below this.",
+)
 @preset_option()
 @command_options(TrioOptions)
 def db_trio(options: TrioOptions) -> None:
@@ -270,6 +288,7 @@ def db_trio(options: TrioOptions) -> None:
         # loaded); the report warns, and --require-bound-gates refuses
         gates = gates._replace(consequence_present=bool(consequence_sources))
     scope = _build_scope(ctx, options, sess, ingest_id)
+    phenotype = _phenotype(options)
     cohort_cache: dict = {}
     analyses = [
         TrioAnalysis(
@@ -283,6 +302,7 @@ def db_trio(options: TrioOptions) -> None:
             x_guard=options.x_guard,
             scope=scope,
             cohort_cache=cohort_cache,
+            phenotype=phenotype,
         )
         for p in picks
     ]
@@ -327,6 +347,13 @@ def db_trio(options: TrioOptions) -> None:
     if scope is not None:
         for analysis in analyses:
             _attach_scope(analysis, scope)
+    if phenotype is not None:
+        for analysis in analyses:
+            stats = analysis.stats
+            stats["text_header"] = [
+                *stats.get("text_header", ()),
+                _phenotype_header(phenotype),
+            ]
     if options.out_format == "json":
         docs = [_trio_json(a, options.category, options.limit) for a in analyses]
         if options.proband is not None:
@@ -389,6 +416,24 @@ def _build_scope(
     for note in scope.notes:
         click.echo(f"note: {note}", err=True)
     return scope
+
+
+def _phenotype(options: TrioOptions):
+    """The run's cli.trio_phenotype.Phenotype under --hpo, else None."""
+    if not options.hpo:
+        if options.hpo_min_score is not None:
+            raise click.UsageError("--hpo-min-score needs --hpo.")
+        return None
+    from cli.trio_phenotype import load_phenotype
+
+    return load_phenotype(options.hpo, options.hpo_min_score)
+
+
+def _phenotype_header(phenotype) -> str:
+    line = f"  phenotype: {', '.join(phenotype.terms)} (HPO {phenotype.release})"
+    if phenotype.min_score is not None:
+        line += f"; min score {phenotype.min_score:g}"
+    return line
 
 
 def _database_build(options: TrioOptions, sess, ingest_id: str) -> str:

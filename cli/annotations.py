@@ -6,6 +6,7 @@ at import time.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import click
@@ -185,10 +186,11 @@ def _hpo_terms(values: tuple[str, ...]) -> list[str]:
 @click.option(
     "--format",
     "fmt",
-    type=click.Choice(["list", "tsv"]),
+    type=click.Choice(["list", "tsv", "json"]),
     default="list",
     show_default=True,
-    help="list: one gene symbol per line; tsv: gene_symbol, n_terms, terms.",
+    help="list: one gene symbol per line; tsv: gene_symbol, n_terms, terms, "
+    "score; json: a list of objects with those keys.",
 )
 @click.option(
     "--ignore-unknown",
@@ -202,13 +204,15 @@ def annotations_hpo_genes(
 
     TERMS are HP ids (HP:0001250): comma lists, repeated arguments, or
     @FILE with one term per line. A term includes its descendants' genes.
-    Genes are ordered by how many of the requested terms they carry, then
-    symbol, so the output is ready for `db trio --gene-file`. Needs
+    Genes are ordered by score (the information content of the terms they
+    carry over that of all the known terms, 0..1), then by how many of the
+    terms they carry, then symbol, so the output is ready for `db trio
+    --gene-file`. Needs
     `vcfclick annotations load-hpo`. HPO spells genes as NCBI does; a symbol
     GENCODE retired resolves after `annotations load-hgnc`.
     """
     from annotations.db import AnnotationStoreUnavailable, read_connection
-    from annotations.loaders.hpo import known_terms, term_genes
+    from annotations.loaders.hpo import known_terms, ranked_genes
 
     wanted = _hpo_terms(terms)
     try:
@@ -231,15 +235,21 @@ def annotations_hpo_genes(
             )
         if unknown:
             click.echo(f"skipped unknown terms: {', '.join(unknown)}", err=True)
-        rows = [r for r in term_genes(conn, wanted) if r[1] >= min_terms]
+        rows = [r for r in ranked_genes(conn, wanted) if r[1] >= min_terms]
     finally:
         conn.close()
     if fmt == "tsv":
-        click.echo("gene_symbol\tn_terms\tterms")
-        for gene, n, ts in rows:
-            click.echo(f"{gene}\t{n}\t{','.join(ts)}")
+        click.echo("gene_symbol\tn_terms\tterms\tscore")
+        for gene, n, ts, score in rows:
+            click.echo(f"{gene}\t{n}\t{','.join(ts)}\t{score:.4f}")
+    elif fmt == "json":
+        doc = [
+            {"gene_symbol": g, "n_terms": n, "terms": ts, "score": round(s, 6)}
+            for g, n, ts, s in rows
+        ]
+        click.echo(json.dumps(doc, indent=2))
     else:
-        for gene, _, _ in rows:
+        for gene, _, _, _ in rows:
             click.echo(gene)
     if not rows:
         click.echo("no genes pass --min-terms", err=True)
