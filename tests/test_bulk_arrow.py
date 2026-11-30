@@ -35,7 +35,7 @@ from cli.relatedness_analysis import _load
 from export.vcf_context import ExportRequest
 from export.vcf_query import _window_calls, _windows, iter_records, prepare_export
 
-samples, g, mode, total, span = _load(Spy(), "i1", 10_000)
+samples, g, mode, total, span, _n_cohort = _load(Spy(), "i1", 10_000)
 json_genotypes = [s for s in via.get("JSONCompact", []) if "FROM genotypes" in s
                   and "LIMIT 1" not in s]
 arrow_genotypes = [s for s in via.get("arrow", []) + via.get("ArrowStream", [])
