@@ -421,13 +421,12 @@ starting points, not validated standards.
 ### The `--max-af` boundary
 
 `variants.info_AF` is a 32-bit float on chDB and a `REAL` on DuckDB. A site
-whose AF is exactly `--max-af` (say `0.001`) is stored as
-`0.0010000000474…`, which is greater than the double `0.001`, so the plain
-comparison `info_AF <= 0.001` dropped it on chDB and kept it on DuckDB. The
-gate now compares with `--max-af + 1e-7`: far below any real frequency
-step, above float32 rounding, so a site **at** the threshold is kept on both
-backends. This is the only change to the SQL of the four classic models; it
-can add a candidate sitting exactly on the threshold, never remove one.
+whose AF is exactly `--max-af` (say `0.01`) is stored as `0.0099999998`.
+The gate compares the column with `CAST(--max-af AS REAL)`, so both engines
+compare two 32-bit floats: a site **at** the threshold is kept (the gate is
+`AF <= --max-af`), a site one printed digit above it (`0.0101`) is dropped,
+on both backends. The Python-side gate of `db segregate` rounds both sides
+to 32 bits the same way.
 
 ### Cohort-derived `INFO/AF`
 

@@ -1,13 +1,12 @@
-"""The AF rarity gate treats a site AT --max-af as rare, on both backends.
+"""A threshold equal to a stored Float32 value behaves the same on both backends.
 
-`variants.info_AF` is Float32 on chDB and REAL on DuckDB, and the gate
-compares it with a double: Float32(0.001) is 0.0010000000474..., which is
-greater than the double 0.001, so on chDB `info_AF <= 0.001` was false for a
-site whose AF is exactly 0.001 while DuckDB kept it. The gate adds 1e-7
-(storage.sql.AF_EPSILON) to the threshold, far below any real frequency
-step and above float32 rounding at every AF a VCF carries, so both engines
-agree. This is the one deliberate change to the legacy SQL text, made in its
-own commit.
+`variants.info_AF` (and `qual`, `info_MQ`, ...) is Float32 on chDB and REAL
+on DuckDB. A VCF "0.01" is stored as 0.0099999998. chDB compares the column
+with a plain decimal literal as a Float64, so a stored 0.01 sorts below
+0.01 there; DuckDB casts the literal to REAL, so it compares equal. The
+gates compare against `CAST(x AS REAL)` (storage.sql.float32_literal), so
+both engines compare two Float32 values: a site AT --max-af is kept, a site
+above it by one printed digit (0.0101) is not, on both.
 """
 
 from __future__ import annotations
@@ -47,6 +46,8 @@ SITES = {
     4000: "0.002",  # clearly above 0.001
     5000: "0.02",  # clearly above 0.01
     6000: "0.3",  # exactly at --max-af 0.3
+    7000: "0.0099",  # just under 0.01
+    8000: "0.0101",  # just over 0.01
 }
 
 
@@ -82,25 +83,49 @@ def test_a_site_exactly_at_max_af_is_kept_on_both_backends(
 ):
     af_store(backend)
     assert _positions(vcfclick_home, backend, "0.001") == {1000, 2000}
-    assert _positions(vcfclick_home, backend, "0.01") == {1000, 2000, 3000, 4000}
+    assert _positions(vcfclick_home, backend, "0.01") == {1000, 2000, 3000, 4000, 7000}
     assert _positions(vcfclick_home, backend, "0.3") == set(SITES)
     # still a gate: nothing above the threshold gets through
     assert _positions(vcfclick_home, backend, "0.0004") == set()
     assert _positions(vcfclick_home, backend, "0.0009") == {1000}
 
 
-def test_the_gate_text_carries_the_epsilon(monkeypatch):
-    from cli.trio_analysis import Gates, Trio, trio_sql
-    from storage.sql import AF_EPSILON, af_gate_sql
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_the_boundary_site_is_in_or_out_by_direction_only(
+    backend, vcfclick_home, af_store
+):
+    """Hand-written SQL with a Float32 threshold: `<` leaves the 0.01 site
+    out and `<=` takes it in, the same on both engines."""
+    af_store(backend)
 
-    assert AF_EPSILON == 1e-7
+    def positions(op: str) -> set[int]:
+        r = run_cli(
+            vcfclick_home, backend, "db", "query", "t", "--format", "JSONCompact",
+            f"SELECT pos FROM variants WHERE info_AF {op} CAST(0.01 AS REAL)",
+        )  # fmt: skip
+        return {int(row[0]) for row in json.loads(r.stdout)["data"]}
+
+    assert positions("<") == {1000, 2000, 4000, 7000}
+    assert positions("<=") == {1000, 2000, 3000, 4000, 7000}
+    assert positions(">") == {5000, 6000, 8000}
+    assert positions(">=") == {3000, 5000, 6000, 8000}
+
+
+def test_the_gate_text_is_a_float32_comparison():
+    from cli.trio_analysis import Gates, Trio, trio_sql
+    from storage.sql import af_gate_sql, float32_literal, float32_round
+
+    assert float32_literal(0.01) == "CAST(0.01 AS REAL)"
     assert af_gate_sql("v.info_AF", 0.01) == (
-        "(v.info_AF IS NULL OR v.info_AF <= 0.01 + 1e-07)"
+        "(v.info_AF IS NULL OR v.info_AF <= CAST(0.01 AS REAL))"
     )
     sql = trio_sql(
         "denovo", Trio("i", "C", "F", "M"), Gates(20, 10, 0.001, 0.25, 0.75),
         count_only=False,
     )  # fmt: skip
-    assert "(v.info_AF IS NULL OR v.info_AF <= 0.001 + 1e-07)" in sql
+    assert "(v.info_AF IS NULL OR v.info_AF <= CAST(0.001 AS REAL))" in sql
     # NULL AF is still not filtered
     assert "v.info_AF IS NULL" in sql
+    # the Python twin rounds both sides the same way
+    assert float32_round(0.01) == float32_round(float32_round(0.01))
+    assert float32_round(0.0101) > float32_round(0.01)

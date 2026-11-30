@@ -41,7 +41,7 @@ from cli.segregation_sql import (
 from cli.trio_analysis import AF_GATE_SKIPPED, Gates, _gnomad_filter
 from storage import query_rows
 from storage.pedigree_graph import Pedigree
-from storage.sql import AF_EPSILON
+from storage.sql import float32_round
 
 MAX_CHILDREN = 12
 MAX_PAIRS_PER_GENE = 500
@@ -347,7 +347,7 @@ def af_passes(af: float | None, gates: Gates) -> bool:
     the cohort-AF probe says INFO/AF is the cohort's own frequency."""
     if gates.af_gate == AF_GATE_SKIPPED or af is None:
         return True
-    return af <= gates.max_af + AF_EPSILON
+    return float32_round(af) <= float32_round(gates.max_af)
 
 
 def children_of(sib: Sibship, site: Site) -> list[sv.Child]:

@@ -71,6 +71,26 @@ FROM variants;
 DuckDB also accepts `count(*)`; vcfclick examples use `count()` because
 that is the ClickHouse/chDB idiom.
 
+### Compare a Float32 column with a threshold
+
+`qual`, `info_AF`, `info_MQ` and the other `info_*` floats are 32-bit. The
+VCF text `0.01` is stored as `0.0099999998`. chDB compares a Float32 column
+with a plain decimal literal as a Float64, so a stored `0.01` is below `0.01`
+there. DuckDB casts the literal to `REAL`, so the same value is equal to it.
+On a chr22 cohort `WHERE filter IS NULL AND info_AF < 0.01` counted 208,313
+rows on DuckDB and 208,339 on chDB.
+
+Cast the threshold to `REAL` (Float32 on both engines) and both engines
+agree:
+
+```sql
+SELECT count() FROM variants WHERE info_AF < CAST(0.01 AS REAL);   -- excludes AF = 0.01
+SELECT count() FROM variants WHERE info_AF <= CAST(0.01 AS REAL);  -- includes AF = 0.01
+```
+
+`db trio` and `db segregate` do this for `--max-af` themselves. `db query`
+and `db export --where` run your SQL as written, so use the cast there.
+
 ### Scan a region
 
 ```sql
