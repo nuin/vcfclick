@@ -35,6 +35,7 @@ since only samples genotyped together share a site list.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 
 import click
@@ -58,6 +59,8 @@ class RelatednessOptions:
     min_maf: float
     force: bool
     out_format: str
+    samples: tuple[str, ...]
+    families: tuple[str, ...]
 
 
 @db.command(name="relatedness")
@@ -106,6 +109,21 @@ class RelatednessOptions:
     "siblings.",
 )
 @click.option(
+    "--samples",
+    multiple=True,
+    help="Score only these samples: comma-separated ids, repeatable; "
+    "@FILE reads one id per line (blank lines skipped; # after a space or at line start begins a comment). "
+    "Sites are still chosen over the whole cohort, so a pair's numbers "
+    "equal a full run's.",
+)
+@click.option(
+    "--family",
+    "families",
+    multiple=True,
+    help="Score only the samples of this pedigree family id (repeatable; "
+    "combines with --samples as a union).",
+)
+@click.option(
     "--force",
     is_flag=True,
     help="Classify pairs even when the data covers too small a region.",
@@ -139,6 +157,7 @@ def db_relatedness(options: RelatednessOptions) -> None:
                 f"no ingestion {options.ingest_id!r} in {options.name!r}; have: {', '.join(ingests) or 'none'}"
             )
         ingests = [options.ingest_id]
+    selection = _select(sess, ingests, options)
     results = [
         relatedness(
             sess,
@@ -149,6 +168,8 @@ def db_relatedness(options: RelatednessOptions) -> None:
             force=options.force,
             pass_only=options.pass_only,
             min_maf=options.min_maf,
+            selected=None if selection is None else selection[i],
+            families=list(dict.fromkeys(options.families)),
         )
         for i in ingests
     ]
@@ -158,6 +179,40 @@ def db_relatedness(options: RelatednessOptions) -> None:
         return
     for res in results:
         _print_table(res, options.include_all)
+
+
+def _parse_samples(values: tuple[str, ...]) -> list[str]:
+    """Ids from repeated --samples values: `a,b`, or `@path` (one id per
+    line; blank lines skipped, and a `#` at the start of a line or after a
+    space starts a comment, so an id such as `S#1` is kept). Order kept, duplicates
+    dropped."""
+    out: list[str] = []
+    for v in values:
+        v = v.strip()
+        if v.startswith("@"):
+            try:
+                with open(v[1:]) as fh:
+                    items = [
+                        re.split(r"(?:^|\s)#", ln, maxsplit=1)[0].strip() for ln in fh
+                    ]
+            except OSError as e:
+                raise click.ClickException(f"cannot read {v[1:]!r}: {e.strerror}")
+        else:
+            items = [x.strip() for x in v.split(",")]
+        out += [x for x in items if x]
+    return list(dict.fromkeys(out))
+
+
+def _select(sess, ingests: list[str], options: RelatednessOptions):
+    if not options.samples and not options.families:
+        return None
+    from cli.relatedness_analysis import resolve_selection
+
+    ids = _parse_samples(options.samples)
+    fams = list(dict.fromkeys(options.families))
+    if options.samples and not ids and not fams:
+        raise click.ClickException("--samples named no sample ids.")
+    return resolve_selection(sess, ingests, ids, fams)
 
 
 def _print_table(res: dict, include_all: bool) -> None:
@@ -170,6 +225,11 @@ def _print_table(res: dict, include_all: bool) -> None:
             else ""
         )
     )
+    sf = res.get("sample_filter")
+    if sf:
+        click.echo(
+            f"  {res['n_samples']:,} of {sf['n_cohort_samples']:,} samples selected"
+        )
     m = res["markers"]
     click.echo(
         "  markers: A/C/G/T autosomal SNVs, "
