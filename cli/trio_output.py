@@ -575,6 +575,7 @@ def _row_model(name: str, *, needs_reference: bool) -> ModelSpec:
                 f"  {chrom}:{pos} {ref}>{alt}  proband_gt={pgt} "
                 f"father_gt={fgt} mother_gt={mgt}  AF={af_s}"
                 + (extra[i] if extra else "")
+                + _phenotype_text(analysis, chrom, pos)
             )
 
     def scope_builder(trio, gates, scope) -> list[tuple[str, str, str]]:
@@ -618,6 +619,25 @@ def _comphet_entry(sym: str, sides: dict, scope=None) -> dict:
     return entry
 
 
+def phenotype_gene_keys(entry: dict, sym: str, analysis) -> dict:
+    """`phenotype_score` and `phenotype_terms` appended to a compound-het gene
+    entry under --hpo; the entry unchanged without it."""
+    phenotype = getattr(analysis, "phenotype", None)
+    if phenotype is not None:
+        entry.update(phenotype.keys(phenotype.gene(sym)))
+    return entry
+
+
+def phenotype_gene_text(analysis, sym: str) -> str:
+    phenotype = getattr(analysis, "phenotype", None)
+    return "" if phenotype is None else phenotype.text(phenotype.gene(sym))
+
+
+def _phenotype_text(analysis, chrom: str, pos) -> str:
+    phenotype = getattr(analysis, "phenotype", None)
+    return "" if phenotype is None else phenotype.text(phenotype.site(chrom, pos))
+
+
 def outside_note(analysis, chrom: str, pos) -> str:
     """`  (outside the scope)` for a compound-het partner the scope flags."""
     scope = getattr(analysis, "scope", None)
@@ -630,7 +650,10 @@ def _build_comphet(render: Render) -> dict:
     analysis, limit = render.analysis, render.limit
     genes = analysis.comphet_genes()
     entries = [
-        _comphet_entry(sym, genes[sym], analysis.scope) for sym in sorted(genes)[:limit]
+        phenotype_gene_keys(
+            _comphet_entry(sym, genes[sym], analysis.scope), sym, analysis
+        )
+        for sym in analysis.gene_order(genes)[:limit]
     ]
     blocked = _legacy_blocked(True, analysis)
     needs_genes = not render.have["genes"]
@@ -656,9 +679,9 @@ def _summary_comphet(analysis: TrioAnalysis) -> str:
 def _detail_comphet(analysis: TrioAnalysis) -> None:
     genes = analysis.comphet_genes()
     click.echo(f"\ncomphet candidate genes: {len(genes)}")
-    for sym in sorted(genes):
+    for sym in analysis.gene_order(genes):
         entry = genes[sym]
-        click.echo(f"  {sym}")
+        click.echo(f"  {sym}" + phenotype_gene_text(analysis, sym))
         for origin in ("paternal", "maternal"):
             for chrom, pos, ref, alt, af in entry[origin]:
                 af_s = "NA" if af is None else f"{af}"
@@ -822,6 +845,17 @@ def _scope_document(doc: dict, render: Render) -> dict:
 
 
 register_document_decorator(_scope_document)
+
+
+def _phenotype_document(doc: dict, render: Render) -> dict:
+    """The top-level `phenotype` object, for a run with --hpo."""
+    phenotype = getattr(render.analysis, "phenotype", None)
+    if phenotype is not None:
+        doc["phenotype"] = phenotype.document()
+    return doc
+
+
+register_document_decorator(_phenotype_document)
 
 
 def trio_text(analysis: TrioAnalysis, category: str | Sequence[str]) -> None:

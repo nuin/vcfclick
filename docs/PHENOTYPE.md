@@ -1,8 +1,9 @@
-# Phenotype: HPO gene lists and hand-off to Exomiser / LIRICAL
+# Phenotype: HPO gene lists, gene scores and hand-off to Exomiser / LIRICAL
 
-vcfclick does not score phenotype. It gives you two things: a gene list from
-HPO terms that `db trio` can scope to, and a recipe for passing the `db trio`
-candidates to Exomiser or LIRICAL, which do rank by phenotype.
+vcfclick scores phenotype at the gene level. It gives you three things: a
+ranked gene list from HPO terms that `db trio` can scope to, a phenotype score
+on every `db trio` candidate (`--hpo`), and a recipe for passing the `db trio`
+candidates to Exomiser or LIRICAL, which rank with the ontology itself.
 
 ## 1. HPO terms to a gene list
 
@@ -24,12 +25,13 @@ every seizure subtype. The disease column is dropped and rows are
 deduplicated (the 2026-09-01 file: 1,101,396 rows, 927,836 term-gene pairs,
 11,933 terms, 5,276 genes). The table lives in the shared annotation store.
 
-Genes for the proband's terms, ranked by how many of the terms each gene is
-annotated to, then by symbol:
+Genes for the proband's terms, ranked by score (below), then by how many of
+the terms each gene is annotated to, then by symbol:
 
 ```bash
 vcfclick annotations hpo-genes HP:0001250,HP:0001263 --min-terms 1 > hpo_genes.txt
-vcfclick annotations hpo-genes HP:0001250 HP:0001263 --format tsv   # gene_symbol, n_terms, terms
+vcfclick annotations hpo-genes HP:0001250 HP:0001263 --format tsv   # gene_symbol, n_terms, terms, score
+vcfclick annotations hpo-genes HP:0001250,HP:0001263 --format json  # the same keys, one object per gene
 vcfclick annotations hpo-genes @proband_terms.txt --min-terms 2      # one HP id per line
 ```
 
@@ -60,7 +62,70 @@ with [`annotations load-hgnc`](CLI.md#annotations-load-hgnc) so retired
 symbols and aliases resolve to the current symbol; what stays unresolved
 (non-coding loci, repeat-expansion sites) is reported by name.
 
-## 2. Candidates to Exomiser
+### How the score is computed
+
+Each term's information content is read from the loaded file:
+
+    IC(t) = -ln(n_genes(t) / N)
+
+`n_genes(t)` is the number of genes annotated to `t` (descendants included,
+since the file is propagated) and `N` is the number of distinct genes in the
+file (5,276 in the 2026-09-01 release). A gene's score for the query terms `Q`
+is
+
+    score(gene) = sum of IC(t) for t in Q annotated to the gene
+                  / sum of IC(t) for t in Q that are in the file
+
+so it runs from 0 (no term matches) to 1 (every known term matches). A rare
+term weighs more than a common one: in the 2026-09-01 file Seizure
+(HP:0001250, 2,112 genes) carries IC 0.92 and Focal-onset seizure
+(HP:0007359, 389 genes) carries 2.61. A term the file has no genes for is
+reported and left out of the denominator. A term annotated to every gene
+(HP:0000001) has IC 0; a query of only such terms scores every gene 0.
+
+No ontology file is needed because the file is already propagated. Checked
+on the 2026-09-01 file: HP:0000001 lists all 5,276 genes, and in six
+child-parent pairs the child's genes are a subset of the parent's
+(HP:0007359 and HP:0002069 of HP:0001250, HP:0001250 of HP:0012638,
+HP:0012638 of HP:0000707, HP:0000707 of HP:0000118, HP:0001263 of
+HP:0012758).
+
+## 2. Phenotype scores in db trio
+
+`--hpo` gives each candidate the score of its gene:
+
+```bash
+vcfclick db trio fam1 --proband PROBAND --hpo HP:0001250,HP:0001263
+vcfclick db trio fam1 --proband PROBAND --hpo @proband_terms.txt \
+    --hpo-min-score 0.3 --format json > trio.json
+```
+
+- Every de novo, recessive, dominant and X-linked candidate gains
+  `phenotype_score` (0..1, six decimals) and `phenotype_terms` (the matched
+  term ids, in query order). A compound-het gene entry gains the same two
+  keys. The text listing ends each line with `phenotype=0.734 [HP:...]`.
+- A variant inside several genes takes the best-scoring one. A variant in no
+  gene of the gene table (`annotations load`), or in a gene with no matching
+  term, scores 0 with `[]`.
+- Within each model the candidates are ordered by score, highest first;
+  equal scores keep the model's own order. Compound-het genes are ordered by
+  score, then symbol.
+- `--hpo-min-score` drops candidates, and compound-het genes, scoring below
+  it; `count` and the text summary count what is left.
+- The JSON document gains a top-level `phenotype` object: `terms` (the query),
+  `unknown_terms`, `hpo_release` (from the load; comma-joined when several
+  files were loaded with `--keep-existing`) and `min_score`.
+- A term with no genes is a note on stderr and is ignored. A query with no
+  known term, or no HPO data loaded, is an error naming
+  `annotations load-hpo`.
+- Without `--hpo` the output is the same as before. `--hpo` and
+  `--hpo-min-score` are patient-specific, so a preset never stores them.
+
+The score ranks; it does not filter unless `--hpo-min-score` is given. It
+reads the same table as `--gene-file`, so the two combine: scope to a panel
+with `--gene-file`, then rank within it with `--hpo`.
+
+## 3. Candidates to Exomiser
 
 Checked against the Exomiser documentation at exomiser.readthedocs.io
 (version 15.1.1; the latest GitHub release tag read was 15.1.0) and the
@@ -150,7 +215,7 @@ Keep `frequencyFilter` in the steps: without it every variant has no
 frequency data. `genomeAssembly` must match the build of the VCF and of the
 installed data (`hg19` or `hg38`).
 
-## 3. Candidates to LIRICAL
+## 4. Candidates to LIRICAL
 
 Checked against the LIRICAL documentation (lirical.readthedocs.io, `running`
 page; release v2.4.2). LIRICAL ranks diseases, with or without a VCF. Its
@@ -181,5 +246,14 @@ exome.
 
 - Exomiser and LIRICAL release often; options above are those of the versions
   named. Check their pages before scripting.
-- The HPO file is a table of gene annotations. It does not rank genes by
-  specificity (no information content), only counts terms.
+- The score is gene-level only: it says how well a gene's annotations match
+  the terms, nothing about the variant (its consequence, frequency or
+  pathogenicity are the gates' job).
+- No ontology similarity: a query term matches a gene only when the gene is
+  annotated to that term or a descendant. A gene annotated to a sibling or a
+  parent of the term (Focal-onset seizure against a query of Generalized-onset
+  seizure) scores nothing for it. Resnik best-match, Phenomizer and the
+  Exomiser / LIRICAL scores use the ontology graph and do credit near
+  misses; vcfclick reads no ontology file.
+- Genes are matched by symbol, case ignored. A symbol HPO and GENCODE spell
+  differently (25 of 5,276 genes in the 2026-09-01 file) scores 0.

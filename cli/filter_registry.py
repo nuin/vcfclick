@@ -195,6 +195,11 @@ NEVER_PRESET: dict[str, str] = {
         _PRESET,
     ),
     **dict.fromkeys(("attest_affected", "attest_affected_from_pedigree"), _ATTEST),
+    **dict.fromkeys(
+        ("hpo", "hpo_min_score"),
+        "a patient's phenotype (HPO terms) and the cut on its score; a preset "
+        "is shared between patients",
+    ),
     "calling": _EVIDENCE + " (it declares how the cohort was called)",
     "absent": _EVIDENCE + " (absent=called infers reference from absence)",
     "max_unaffected_carriers": _EVIDENCE + " (it tolerates unaffected carriers)",

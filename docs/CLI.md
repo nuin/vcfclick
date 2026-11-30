@@ -919,6 +919,21 @@ older rule, every child with both parents declared. `--format json` adds
 
 `--preset NAME` applies a [filter preset](PRESETS.md): the built-in starting points `broad-first-pass`, `strict-denovo`, `rare-recessive` and `rare-dominant`, or your own. A flag typed next to it wins. A run with a preset says, on stdout, which of its gates cannot bind in this data (a `strict-denovo` run refuses instead). `--category` takes a comma list (`recessive,comphet`). `--strict-missing`, `--pass-only`, `--parent-alt-screen`, `--consequence`, `--min-impact` and `--require-bound-gates` are opt-in gates; with none of them and no preset the output is what it always was. See [PRESETS.md](PRESETS.md).
 
+`--hpo HP:0001250,HP:0001263` (comma list, repeats or `@file`) scores each
+candidate by how well its gene matches the proband's terms: `phenotype_score`
+(0..1) and `phenotype_terms` (the matched term ids) on every JSON candidate
+and compound-het gene, `phenotype=` on every text line, and each model ordered
+by score, highest first. `--hpo-min-score 0.3` drops what scores below it. The
+JSON gains a top-level `phenotype` object (`terms`, `unknown_terms`,
+`hpo_release`, `min_score`). Needs [`annotations load-hpo`](#annotations-load-hpo);
+without `--hpo` the output is unchanged. See
+[PHENOTYPE.md](PHENOTYPE.md#2-phenotype-scores-in-db-trio).
+
+```bash
+vcfclick db trio fam1 --proband C1 --hpo HP:0001250,HP:0001263 --hpo-min-score 0.3
+vcfclick db trio fam1 --proband C1 --hpo @proband_terms.txt --format json
+```
+
 `--genes`, `--gene-file`, `--region`, `--region-file` and their `--exclude-*`
 twins limit a run to a gene panel or regions, for every model: gene symbols in
 any case (`C9orf72`), Ensembl ids and, after
@@ -1117,6 +1132,15 @@ Options:
                                   text]
   --limit INTEGER                 json: at most this many candidates per
                                   model.  [default: 1000]
+  --hpo TEXT                      The proband's HPO terms (HP:0001250): comma
+                                  lists, repeated, or @FILE with one term per
+                                  line. Each candidate gains phenotype_score
+                                  (0..1) and phenotype_terms for its gene, and
+                                  each model is ordered by score. Needs
+                                  `annotations load-hpo`; terms with no genes
+                                  are reported and ignored.
+  --hpo-min-score FLOAT RANGE     With --hpo: drop candidates (compound-het
+                                  genes) scoring below this.  [0.0<=x<=1.0]
   --preset NAME|PATH              Apply a filter preset (`vcfclick preset
                                   list`): its values are the defaults, and a
                                   flag typed here wins. NAME@FINGERPRINT fails
@@ -2127,8 +2151,9 @@ Options:
 
 ### annotations hpo-genes
 
-Gene symbols annotated to HPO terms, one per line, ranked by how many of the
-requested terms each gene carries. The output is a `db trio --gene-file`.
+Gene symbols annotated to HPO terms, one per line, ranked by phenotype score
+(see [PHENOTYPE.md](PHENOTYPE.md#how-the-score-is-computed)), then by how many
+of the requested terms each gene carries. The output is a `db trio --gene-file`.
 Needs `annotations load-hpo`. See [PHENOTYPE.md](PHENOTYPE.md).
 
 ```bash
@@ -2145,16 +2170,18 @@ Usage: vcfclick annotations hpo-genes [OPTIONS] TERMS...
 
   TERMS are HP ids (HP:0001250): comma lists, repeated arguments, or @FILE
   with one term per line. A term includes its descendants' genes. Genes are
-  ordered by how many of the requested terms they carry, then symbol, so the
-  output is ready for `db trio --gene-file`. Needs `vcfclick annotations load-
-  hpo`. HPO spells genes as NCBI does; a symbol GENCODE retired resolves after
-  `annotations load-hgnc`.
+  ordered by score (the information content of the terms they carry over that
+  of all the known terms, 0..1), then by how many of the terms they carry,
+  then symbol, so the output is ready for `db trio --gene-file`. Needs
+  `vcfclick annotations load-hpo`. HPO spells genes as NCBI does; a symbol
+  GENCODE retired resolves after `annotations load-hgnc`.
 
 Options:
   --min-terms INTEGER RANGE  Keep genes annotated to at least this many of the
                              requested terms.  [default: 1; x>=1]
-  --format [list|tsv]        list: one gene symbol per line; tsv: gene_symbol,
-                             n_terms, terms.  [default: list]
+  --format [list|tsv|json]   list: one gene symbol per line; tsv: gene_symbol,
+                             n_terms, terms, score; json: a list of objects
+                             with those keys.  [default: list]
   --ignore-unknown           Skip terms the loaded HPO file has no genes for
                              (default: error).
   --help                     Show this message and exit.

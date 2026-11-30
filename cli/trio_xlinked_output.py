@@ -20,8 +20,11 @@ from cli.trio_output import (
     Render,
     _comphet_entry,
     _num,
+    _phenotype_text,
     decorate_rows,
     outside_note,
+    phenotype_gene_keys,
+    phenotype_gene_text,
 )
 from cli.xlinked import (
     APPLICABLE,
@@ -133,6 +136,11 @@ def _build_xlinked(render: Render) -> dict:
     candidates = [
         _candidate_x(o, r, analysis) for o, r in zip(outs, shown, strict=True)
     ]
+    if analysis.phenotype is not None:
+        for c in candidates:
+            c.update(
+                analysis.phenotype.keys(analysis.phenotype.site(c["chrom"], c["pos"]))
+            )
     genes = analysis.x_genes() if not modes["comphet"]["blocked"] else {}
     runnable = [m for m, v in modes.items() if v["applicable"] and m != "comphet"]
     blocked = all(modes[m]["blocked"] for m in runnable)
@@ -146,8 +154,10 @@ def _build_xlinked(render: Render) -> dict:
         "modes": modes,
         "candidates": candidates,
         "genes": [
-            _comphet_entry(sym, genes[sym], analysis.scope)
-            for sym in sorted(genes)[:limit]
+            phenotype_gene_keys(
+                _comphet_entry(sym, genes[sym], analysis.scope), sym, analysis
+            )
+            for sym in analysis.gene_order(genes)[:limit]
         ],
     }
 
@@ -231,7 +241,9 @@ def _detail_xlinked(analysis) -> None:
         click.echo(
             f"  {r.chrom}:{r.pos} {r.ref}>{r.alt}  proband_gt={r.proband_gt} "
             f"father_gt={fgt} mother_gt={mgt}  AF={af}  mode={r.mode} "
-            f"pattern={r.pattern}" + (f" father={flag}" if flag else "")
+            f"pattern={r.pattern}"
+            + (f" father={flag}" if flag else "")
+            + _phenotype_text(analysis, r.chrom, r.pos)
         )
     if ctx.proband_sex == "female" and analysis.has_reference:
         from cli.trio_output import _annotation_status
@@ -246,8 +258,8 @@ def _detail_xlinked(analysis) -> None:
                 else "  (needs gene annotations: vcfclick annotations load)"
             )
         )
-        for sym in sorted(genes):
-            click.echo(f"  {sym}")
+        for sym in analysis.gene_order(genes):
+            click.echo(f"  {sym}" + phenotype_gene_text(analysis, sym))
             for origin in ("paternal", "maternal"):
                 for chrom, pos, ref, alt, af in genes[sym][origin]:
                     af_s = "NA" if af is None else f"{af}"
