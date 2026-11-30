@@ -340,20 +340,35 @@ def int_div_sql(expr: str, divisor: int) -> str:
     return f"intDiv({_ident(expr)}, {d})"
 
 
-# `variants.info_AF` is Float32 on chDB and REAL on DuckDB. A site whose AF
-# is exactly the threshold (0.001) is stored as 0.0010000000474..., which is
-# greater than the double 0.001, so `info_AF <= 0.001` kept it on DuckDB and
-# dropped it on chDB. The rarity gate adds this much to the threshold: far
-# below any real frequency step, above float32 rounding for every AF a VCF
-# carries (relative error 6e-8), so a site AT --max-af is kept on both.
-AF_EPSILON = 1e-7
+def float32_literal(x: float) -> str:
+    """A threshold as a 32-bit float literal, `CAST(x AS REAL)`.
+
+    Every Float32 column (`qual`, `info_AF`, `info_MQ`, ...) holds the VCF
+    text rounded to 32 bits: "0.01" is stored as 0.0099999998. chDB widens
+    the column to Float64 when the other side is a plain decimal literal, so
+    `info_AF < 0.01` is true for a stored 0.01 there. DuckDB casts the
+    literal down to REAL, so the same text is false. Rounding the threshold
+    to 32 bits as well makes both engines compare two Float32 values:
+    equal text is equal, and the inclusive or exclusive direction of the
+    comparison is the only thing that decides the boundary. `REAL` is
+    Float32 on chDB and on DuckDB, so one form serves both.
+    """
+    return f"CAST({float(x)!r} AS REAL)"
+
+
+def float32_round(x: float) -> float:
+    """`x` rounded to the nearest 32-bit float, for Python-side comparisons
+    with a value read from a Float32 column."""
+    import struct
+
+    return struct.unpack("f", struct.pack("f", float(x)))[0]
 
 
 def af_gate_sql(col: str, max_af: float) -> str:
     """The rarity gate: NULL AF passes (absence is not rarity evidence
-    either way), otherwise AF <= max_af + AF_EPSILON."""
+    either way), otherwise AF <= max_af, both as 32-bit floats."""
     c = _ident(col)
-    return f"({c} IS NULL OR {c} <= {float(max_af)!r} + {AF_EPSILON!r})"
+    return f"({c} IS NULL OR {c} <= {float32_literal(max_af)})"
 
 
 def consequence_site_sql(

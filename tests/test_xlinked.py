@@ -27,6 +27,15 @@ import pytest
 
 from tests.conftest import FIXTURES, bgzip_vcf, run_cli
 
+
+def _f32(x: float) -> float:
+    """x rounded to Float32, as the info_AF column stores it and the gate casts
+    the threshold."""
+    import struct
+
+    return struct.unpack("f", struct.pack("f", x))[0]
+
+
 BACKENDS = ("chdb", "duckdb")
 VCF = FIXTURES / "xlinked.vcf"
 PROBANDS = ("XSON", "XDAU", "YSON", "ZKID")
@@ -215,7 +224,7 @@ def reference(rows, proband, sex, build, o: Opts, has_ref=True):
     """(candidates {(pos, pattern)}, excluded counters) for one proband."""
     father, mother = PARENTS[proband]
     male_dp = o.min_male_x_dp if o.min_male_x_dp is not None else o.min_dp // 2
-    cap_af = min(o.max_af, o.max_af_x) + 1e-7
+    cap_af = _f32(min(o.max_af, o.max_af_x))
     found, excluded = set(), dict.fromkeys(
         ("male_het_calls", "father_het_calls", "ambiguous_band",
          "mendel_consistent_unpatterned", "mendel_error_other"), 0,
@@ -252,7 +261,7 @@ def reference(rows, proband, sex, build, o: Opts, has_ref=True):
         for role in DENOVO_CAP.get(cls, ()):
             c = {"f": f, "m": m}[role]
             ok = ok and (c.ad[1] is None or c.ad[1] <= o.max_parent_alt_reads)
-        ok = ok and r["af"] <= cap_af
+        ok = ok and _f32(r["af"]) <= cap_af
         if ok:
             found.add((r["pos"], cls))
     return found, excluded

@@ -542,6 +542,14 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- The `--max-af` gate compares `info_AF` with `CAST(x AS REAL)` instead of
+  `x + 1e-7`, and `db segregate` rounds both sides to 32 bits. A site at
+  exactly `--max-af` is kept and a site above it is dropped on chDB and
+  DuckDB, where the old margin also let through an AF up to 1e-7 above the
+  threshold. No built-in preset changes. Hand-written SQL on chDB still
+  compares a Float32 column with a plain decimal as a Float64
+  (`info_AF < 0.01` counts a stored 0.01): `docs/SCHEMA.md` shows the
+  `CAST(0.01 AS REAL)` form.
 - `combine --gatk3`: the `--filtered-are-uncalled` help said filtered records count toward `--min-callsets`; they never do. A record contig missing from the `--reference` index is now an error, as in GATK3. The conflict message names `--count-by site`.
 - `db trio` with a preset and 65 to 500 scope intervals: the effective-gate
   counts read the edge-bucket rows as Arrow and judge them a contig at a

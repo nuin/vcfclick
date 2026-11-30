@@ -96,14 +96,14 @@ def test_the_mcp_briefing_states_the_gates_the_cli_applies():
     generic convention drops those rows. Both are now stated, and the form
     quoted is the CLI's own."""
     from vcfclick_mcp.server import SCHEMA_DESCRIPTION
-    from storage.sql import AF_EPSILON
+    from storage.sql import float32_literal
 
     cli_form = _quality_gate("g", 20, 10).replace("g.", "")
     assert cli_form == "(gq IS NULL OR gq >= 20) AND (dp IS NULL OR dp >= 10)"
     assert cli_form in SCHEMA_DESCRIPTION
     assert "NULL-TOLERANT" in SCHEMA_DESCRIPTION
     assert "exactly these" not in SCHEMA_DESCRIPTION
-    assert f"info_AF <= {DEFAULT_MAX_AF:g} + {AF_EPSILON!r}" in SCHEMA_DESCRIPTION
+    assert f"info_AF <= {float32_literal(DEFAULT_MAX_AF)}" in SCHEMA_DESCRIPTION
     # the cohort-derived AF behaviour and its enum
     from cli.trio_analysis import AF_GATE_VALUES
 

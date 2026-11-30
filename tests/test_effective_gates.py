@@ -731,7 +731,7 @@ def test_the_sites_the_rarity_and_filter_gates_remove_are_not_candidates():
     assert join in sql and join in run
     for gate in site_gate_sql(trio_, gates, MODEL_PREDICATES["denovo"]):
         assert gate in sql and gate in run  # the very predicates the run applies
-    assert "v.info_AF IS NULL OR v.info_AF <= 0.001" in sql
+    assert "v.info_AF IS NULL OR v.info_AF <= CAST(0.001 AS REAL)" in sql
     assert "v.filter IS NULL OR v.filter IN ('PASS'" in sql
     assert "gq >=" not in sql and "dp >=" not in sql  # no quality gate
     assert sql.count(MODEL_PREDICATES["denovo"]) == 1

@@ -26,7 +26,7 @@ from cli.filter_registry import DEFAULTS as _FILTER_DEFAULTS
 from cli.trio_analysis import CATEGORY_CHOICES, DEFAULT_MAX_AF
 from cli.xchrom import GRCH37_CHRX_LENGTH, NPX_INTERVALS
 from storage import get_readonly_session, get_session
-from storage.sql import AF_EPSILON
+from storage.sql import float32_literal
 from storage.sql_guard import is_read_only
 
 mcp = FastMCP("vcfclick")
@@ -90,9 +90,9 @@ _TRIO_GATES = f"""\
        (gq IS NULL OR gq >= 20) AND (dp IS NULL OR dp >= 10)
    whereas convention 2's `gq >= 20 AND dp >= 10` drops those rows. To
    reproduce a `db trio` count in hand-written SQL use the NULL-tolerant
-   form, and compare the AF as info_AF <= {DEFAULT_MAX_AF:g} + {AF_EPSILON!r}
-   (info_AF is a 32-bit float, so a site exactly at the threshold may sit
-   just above it)."""
+   form, and compare the AF as info_AF <= {float32_literal(DEFAULT_MAX_AF)}
+   (info_AF is a 32-bit float; on chDB a plain decimal threshold is compared
+   as a double, so a stored 0.01 is below 0.01)."""
 
 _TRIO_COHORT_AF = f"""\
    COHORT-DERIVED AF: family VCFs from GATK-style joint callers carry the
