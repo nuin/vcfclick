@@ -117,6 +117,133 @@ def annotations_load_hgnc(tsv: str, keep_existing: bool) -> None:
     )
 
 
+@annotations.command(name="load-hpo")
+@click.argument("file", type=click.Path(exists=True, dir_okay=False))
+@click.option(
+    "--keep-existing",
+    is_flag=True,
+    help="Don't truncate hpo_gene_terms before loading (default: replace).",
+)
+def annotations_load_hpo(file: str, keep_existing: bool) -> None:
+    """Load the HPO phenotype-to-gene table for `annotations hpo-genes`.
+
+    Pass phenotype_to_genes.txt from a Human Phenotype Ontology release
+    (github.com/obophenotype/human-phenotype-ontology/releases; nothing is
+    downloaded). Its header must be hpo_id, hpo_name, ncbi_gene_id,
+    gene_symbol, disease_id. The release is read from a vYYYY-MM-DD in the
+    file name, else the load date is recorded.
+    """
+    from annotations.loaders.hpo import load
+
+    try:
+        n, release = load(Path(file), replace=not keep_existing)
+    except ValueError as e:
+        raise click.ClickException(str(e)) from None
+    click.echo(
+        f"\nloaded   {n:,} HPO term-gene rows ({release}) into the annotation store"
+    )
+
+
+def _hpo_terms(values: tuple[str, ...]) -> list[str]:
+    """The terms typed: comma lists, repeated options and `@file` (one term per
+    line, `#` starts a comment), in order, each once. Raises ClickException."""
+    from annotations.loaders.hpo import HPO_ID
+
+    tokens: list[str] = []
+    for value in values:
+        if value.startswith("@"):
+            try:
+                text = Path(value[1:]).read_text("utf-8")
+            except (OSError, UnicodeDecodeError) as e:
+                raise click.ClickException(f"cannot read {value[1:]!r} ({e})") from None
+            for line in text.splitlines():
+                tokens += [t for t in line.split("#", 1)[0].replace(",", " ").split()]
+        else:
+            tokens += [t for t in value.replace(",", " ").split()]
+    bad = [t for t in dict.fromkeys(tokens) if not HPO_ID.fullmatch(t)]
+    if bad:
+        raise click.ClickException(
+            f"not an HPO id (expected HP: and seven digits, e.g. HP:0001250): "
+            f"{', '.join(bad)}"
+        )
+    terms = list(dict.fromkeys(tokens))
+    if not terms:
+        raise click.ClickException("no HPO terms given")
+    return terms
+
+
+@annotations.command(name="hpo-genes")
+@click.argument("terms", nargs=-1, required=True)
+@click.option(
+    "--min-terms",
+    type=click.IntRange(min=1),
+    default=1,
+    show_default=True,
+    help="Keep genes annotated to at least this many of the requested terms.",
+)
+@click.option(
+    "--format",
+    "fmt",
+    type=click.Choice(["list", "tsv"]),
+    default="list",
+    show_default=True,
+    help="list: one gene symbol per line; tsv: gene_symbol, n_terms, terms.",
+)
+@click.option(
+    "--ignore-unknown",
+    is_flag=True,
+    help="Skip terms the loaded HPO file has no genes for (default: error).",
+)
+def annotations_hpo_genes(
+    terms: tuple[str, ...], min_terms: int, fmt: str, ignore_unknown: bool
+) -> None:
+    """Genes annotated to HPO terms, one symbol per line.
+
+    TERMS are HP ids (HP:0001250): comma lists, repeated arguments, or
+    @FILE with one term per line. A term includes its descendants' genes.
+    Genes are ordered by how many of the requested terms they carry, then
+    symbol, so the output is ready for `db trio --gene-file`. Needs
+    `vcfclick annotations load-hpo`. HPO spells genes as NCBI does; a symbol
+    GENCODE retired resolves after `annotations load-hgnc`.
+    """
+    from annotations.db import AnnotationStoreUnavailable, read_connection
+    from annotations.loaders.hpo import known_terms, term_genes
+
+    wanted = _hpo_terms(terms)
+    try:
+        conn = read_connection()
+    except AnnotationStoreUnavailable as e:
+        raise click.ClickException(str(e)) from None
+    try:
+        loaded = conn.execute("SELECT 1 FROM hpo_gene_terms LIMIT 1").fetchone()
+        if loaded is None:
+            raise click.ClickException(
+                "no HPO data loaded; run `vcfclick annotations load-hpo "
+                "phenotype_to_genes.txt` first (the file is on the HPO releases page)"
+            )
+        known = known_terms(conn, wanted)
+        unknown = [t for t in wanted if t not in known]
+        if unknown and not ignore_unknown:
+            raise click.ClickException(
+                f"no genes for {', '.join(unknown)} in the loaded HPO file "
+                "(unknown or obsolete term; --ignore-unknown skips them)"
+            )
+        if unknown:
+            click.echo(f"skipped unknown terms: {', '.join(unknown)}", err=True)
+        rows = [r for r in term_genes(conn, wanted) if r[1] >= min_terms]
+    finally:
+        conn.close()
+    if fmt == "tsv":
+        click.echo("gene_symbol\tn_terms\tterms")
+        for gene, n, ts in rows:
+            click.echo(f"{gene}\t{n}\t{','.join(ts)}")
+    else:
+        for gene, _, _ in rows:
+            click.echo(gene)
+    if not rows:
+        click.echo("no genes pass --min-terms", err=True)
+
+
 @annotations.command(name="load-transcripts")
 @click.option(
     "--gff",
