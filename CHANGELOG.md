@@ -14,6 +14,11 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   every site and read as parent-child (1000 Genomes chr22: HG00658 and
   HG00702 at IBS0 0.0021, the trios there at 0.0006 to 0.0020). The table
   output prints the note. Labels are unchanged.
+- `db relatedness --samples` (comma-separated ids, repeatable, or `@file`) and
+  `--family` score only the chosen samples. Sites are selected over the whole
+  cohort and only those samples' genotype rows are read, so each pair's
+  numbers equal a full run's. JSON results gain `sample_filter` (`null` when
+  unfiltered).
 - `db ingest` parses VEP `CSQ`, SnpEff `ANN` and bcftools csq `BCSQ` INFO
   fields into a new `consequences` table, one row per entry that belongs to
   the row's ALT (SO terms, worst term, impact, gene, transcript, HGVS). The
