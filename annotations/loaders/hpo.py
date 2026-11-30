@@ -73,7 +73,12 @@ def iter_rows(path: Path):
 def load(
     path: Path, replace: bool = True, today: datetime.date | None = None
 ) -> tuple[int, str]:
-    """Fill `hpo_gene_terms` from the file. Returns (rows read, release)."""
+    """Fill `hpo_gene_terms` from the file. Returns (rows added, release).
+
+    With replace=False (--keep-existing) only (term, gene) pairs not stored
+    yet are added, and hpo_meta keeps a row for each file loaded."""
+    import pyarrow as pa
+
     rows = list(dict.fromkeys(iter_rows(path)))
     if not rows:
         raise ValueError(f"{path.name}: no data rows")
@@ -82,22 +87,33 @@ def load(
     with store_transaction() as conn:
         if replace:
             conn.execute("DELETE FROM hpo_gene_terms")
-        conn.execute(
-            "CREATE TEMP TABLE _hpo_new (hpo_id VARCHAR, hpo_name VARCHAR, "
-            "gene_symbol VARCHAR, ncbi_gene_id VARCHAR)"
+            conn.execute("DELETE FROM hpo_meta")
+        cols = list(zip(*rows))
+        new = pa.table(
+            {
+                k: pa.array(cols[i], pa.string())
+                for i, k in enumerate(
+                    ("hpo_id", "hpo_name", "gene_symbol", "ncbi_gene_id")
+                )
+            }
         )
-        conn.executemany("INSERT INTO _hpo_new VALUES (?, ?, ?, ?)", rows)
-        # --keep-existing: a (term, gene) pair already stored is not doubled
-        conn.execute(
-            "INSERT INTO hpo_gene_terms SELECT n.* FROM _hpo_new n "
-            "WHERE NOT EXISTS (SELECT 1 FROM hpo_gene_terms t "
-            "WHERE t.hpo_id = n.hpo_id AND t.gene_symbol = n.gene_symbol)"
-        )
-        conn.execute("DROP TABLE _hpo_new")
-        conn.execute("DELETE FROM hpo_meta")
+        conn.register("_hpo_new", new)
+        try:
+            before = conn.execute("SELECT count(*) FROM hpo_gene_terms").fetchone()[0]
+            # --keep-existing: a (term, gene) pair already stored is not doubled
+            conn.execute(
+                "INSERT INTO hpo_gene_terms SELECT n.hpo_id, n.hpo_name, "
+                "n.gene_symbol, n.ncbi_gene_id FROM _hpo_new n "
+                "WHERE NOT EXISTS (SELECT 1 FROM hpo_gene_terms t "
+                "WHERE t.hpo_id = n.hpo_id AND t.gene_symbol = n.gene_symbol)"
+            )
+            added = conn.execute("SELECT count(*) FROM hpo_gene_terms").fetchone()[0]
+            added -= before
+        finally:
+            conn.unregister("_hpo_new")
         conn.execute("INSERT INTO hpo_meta VALUES (?, ?, ?)", [release, path.name, on])
-    log.info("[hpo] loaded %s term-gene rows (%s)", f"{len(rows):,}", release)
-    return len(rows), release
+    log.info("[hpo] added %s term-gene rows (%s)", f"{added:,}", release)
+    return added, release
 
 
 def known_terms(conn, terms: list[str]) -> set[str]:

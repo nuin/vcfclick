@@ -82,8 +82,14 @@ def test_load_replaces_unless_keep_existing(hpo_loaded, tmp_path):
         finally:
             conn.close()
 
-    _run("load-hpo", str(other), "--keep-existing")
+    out = _run("load-hpo", str(other), "--keep-existing")
     assert n() == 9  # 8 + A1BG; the C9orf72 pair is not doubled
+    assert "loaded   1 HPO" in out.output
+    conn = read_connection()
+    try:
+        assert conn.execute("SELECT count(*) FROM hpo_meta").fetchone()[0] == 2
+    finally:
+        conn.close()
     _run("load-hpo", str(other))
     assert n() == 2
 

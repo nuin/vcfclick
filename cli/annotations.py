@@ -141,6 +141,7 @@ def annotations_load_hpo(file: str, keep_existing: bool) -> None:
         raise click.ClickException(str(e)) from None
     click.echo(
         f"\nloaded   {n:,} HPO term-gene rows ({release}) into the annotation store"
+        + ("" if not keep_existing else " (pairs already stored are skipped)")
     )
 
 

@@ -76,6 +76,10 @@ JSON lists both.
 vcfclick db trio fam1 --proband PROBAND --gene-file hpo_genes.txt \
     --build GRCh38 --format json > trio.json
 
+# trio.json lists at most --limit candidates per model (default 1000) and
+# sets "truncated": true on a model that hit it; raise --limit if any did:
+jq '[.models[] | select(.truncated)] | length' trio.json   # must print 0
+
 # 2. their positions: de novo, recessive, dominant and X-linked candidates are in
 #    models.<name>.candidates, compound-het partners in models.comphet.genes[]
 jq -r '.models[] | ((.candidates // [])[],
@@ -93,9 +97,10 @@ original records instead, `bcftools view -R candidates.tsv original.vcf.gz -Oz
 -o candidates.vcf.gz` takes the same positions (`-R` reads a two-column
 chrom, pos file).
 
-Exomiser needs the PED of the family (the file you gave `vcfclick db ped`) and annotates the VCF itself, so the VCF needs no annotation.
-`analysis.yml`, with the sample and the HPO terms in the `analysis` block, as
-in Exomiser's `test-analysis-multisample.yml`:
+Exomiser needs the PED of the family (the file given to `vcfclick db ped`).
+It annotates the VCF itself, so the VCF needs no annotation. The
+`analysis.yml` below puts the sample and the HPO terms in the `analysis`
+block, as in Exomiser's `test-analysis-multisample.yml`:
 
 ```yaml
 analysis:
