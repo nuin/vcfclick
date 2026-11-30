@@ -100,6 +100,23 @@ CREATE TABLE IF NOT EXISTS gene_aliases (
     kind    VARCHAR NOT NULL,        -- approved | previous | alias | hgnc_id | entrez
     symbol  VARCHAR NOT NULL         -- the current approved symbol
 );
+
+-- Optional (`vcfclick annotations load-hpo`): HPO phenotype_to_genes.txt with
+-- the disease column dropped and the rows deduplicated. A term carries its
+-- descendants' genes (the file is already propagated). Empty unless loaded.
+CREATE TABLE IF NOT EXISTS hpo_gene_terms (
+    hpo_id       VARCHAR NOT NULL,   -- HP:0001250
+    hpo_name     VARCHAR NOT NULL,
+    gene_symbol  VARCHAR NOT NULL,   -- as the HPO file spells it (NCBI symbol)
+    ncbi_gene_id VARCHAR NOT NULL    -- NCBI Gene id, '' when the file has none
+);
+
+-- One row: where the hpo_gene_terms rows came from.
+CREATE TABLE IF NOT EXISTS hpo_meta (
+    release   VARCHAR NOT NULL,      -- vYYYY-MM-DD from the file name, else load date
+    source    VARCHAR NOT NULL,      -- the file name that was loaded
+    loaded_on VARCHAR NOT NULL       -- ISO date of the load
+);
 """
 
 
