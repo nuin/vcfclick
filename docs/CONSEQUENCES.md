@@ -34,12 +34,29 @@ SnpEff:
 snpEff ann -noStats <db> split.vcf.gz | bgzip > annot.vcf.gz
 ```
 
-bcftools csq (checked against `bcftools csq -h` of 1.25):
+bcftools csq (bcftools 1.25, run on 1000 Genomes chr22 with GENCODE v50):
 
 ```bash
 bcftools csq -f ref.fa -g genes.gff3.gz --local-csq --phase a split.vcf.gz \
     -Oz -o annot.vcf.gz
 ```
+
+bcftools reads a transcript's biotype from `biotype=`, as Ensembl GFF3
+writes it. GENCODE GFF3 writes `transcript_type=` instead, and bcftools then
+stops with `No usable transcripts found` (exit 255; `--force` does not
+help). Copy the type into `biotype=` on transcript lines first:
+
+```bash
+gunzip -c gencode.gff3.gz \
+  | awk -F'\t' -v OFS='\t' '$3=="transcript"{match($9,/transcript_type=[^;]*/);
+      $9=$9";biotype="substr($9,RSTART+16,RLENGTH-16)} {print}' \
+  | bgzip > genes.gff3.gz
+```
+
+On chr22 this indexes 8,199 transcripts and annotates 368,738 of 625,481
+records in 32 s. With GENCODE input `BCSQ` names the gene by its versioned
+Ensembl ID (`ENSG00000211637.2`), so `consequence.gene` in `db trio` JSON is
+that ID while `genes` lists symbols.
 
 `--local-csq` makes each record carry its own consequences. Without it
 bcftools writes a `@` back-reference for the later records of a haplotype,

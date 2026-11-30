@@ -69,6 +69,16 @@ cohort); the new values equal PLINK 2's to 5 decimals on the same sites.
 | 0.044 – 0.088 | third degree |
 | below | unrelated |
 
+The IBS0 cut needs markers on many chromosomes. Full siblings share no
+allele IBD on about a quarter of the genome, but on one chromosome they
+can share at least one allele everywhere and then look like parent and
+child. On 1000 Genomes chr22 alone the siblings HG00658 and HG00702 have
+IBS0 0.0021 and kinship 0.322, inside the parent-child range of the four
+trios there (IBS0 0.0006 to 0.0020); plink2 `--make-king-table` gives the
+same values. When the markers come from fewer than 10 autosomes,
+`markers.first_degree_note` says so (the table prints it as a NOTE) and
+`markers.autosomes` gives the count.
+
 By default only related pairs are listed; `--all` lists every pair, and a
 `--min-kinship` below the third-degree cutoff (0.0442) lists every pair at
 or above it, `unrelated` ones included. When a

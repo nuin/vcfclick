@@ -179,6 +179,8 @@ def _print_table(res: dict, include_all: bool) -> None:
     )
     if m["note"]:
         click.echo(f"  NOTE: {m['note']}")
+    if m.get("first_degree_note"):
+        click.echo(f"  NOTE: {m['first_degree_note']}")
     if res["warning"]:
         click.echo(f"  WARNING: {res['warning']}")
     if res["mode"] == "sparse":
