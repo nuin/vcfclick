@@ -8,7 +8,7 @@ Run `vcfclick --help` or `vcfclick <command> --help` any time for the same infor
 
 - **Databases** — [`db create`](#db-create) · [`db list`](#db-list) · [`db info`](#db-info) · [`db path`](#db-path) · [`db rm`](#db-rm) · [`db query`](#db-query) · [`db stats`](#db-stats) · [`db diff`](#db-diff) · [`db gene`](#db-gene)
 - **Ingesting variants** — [`db ingest`](#db-ingest) · [`db ingest-batch`](#db-ingest-batch) · [`merge`](#merge) · [`combine`](#combine) · [`discover`](#discover)
-- **Population genetics** — [`db panel`](#db-panel) · [`db popgen`](#db-popgen) ([`summary`](#db-popgen-summary) · [`sfs`](#db-popgen-sfs) · [`fst`](#db-popgen-fst) · [`windows`](#db-popgen-windows))
+- **Population genetics** — [`db panel`](#db-panel) · [`db popgen`](#db-popgen) ([`summary`](#db-popgen-summary) · [`sfs`](#db-popgen-sfs) · [`fst`](#db-popgen-fst) · [`windows`](#db-popgen-windows) · [`pca`](#db-popgen-pca))
 - **Family / trio analysis** — [`db ped`](#db-ped) · [`db families`](#db-families) · [`db trio`](#db-trio) · [`db segregate`](#db-segregate) · [`db qc`](#db-qc) · [`db relatedness`](#db-relatedness)
 - **Filter presets** — [`preset list`](#preset-list) · [`preset show`](#preset-show) · [`preset save`](#preset-save) · [`preset set` / `unset` / `edit` / `rename` / `rm`](#preset-set-unset-edit-rename-rm) · [`preset export` / `import`](#preset-export-import) · [`preset validate`](#preset-validate) · [`preset path`](#preset-path)
 - **Benchmarking** — [`benchmark`](#benchmark) · [`benchmark-cohort`](#benchmark-cohort)
@@ -506,6 +506,7 @@ Options:
 
 Commands:
   fst      Pairwise Hudson F_ST between groups (Bhatia et al.
+  pca      Principal components (plink2 --pca model) of the SNV genotype...
   sfs      Per group site-frequency spectrum, projected for missing data.
   summary  Per group: S, θ_W, π, Tajima's D, Fay & Wu's H, Ho/He/F.
   windows  Sliding-window S, θ_W, π, Tajima's D per group (+ F_ST).
@@ -735,6 +736,47 @@ Options:
   --step INTEGER RANGE            Window step (bp; default = window).  [x>=1]
   --fst                           Add pairwise Hudson F_ST columns.
   --help                          Show this message and exit.
+```
+
+</details>
+
+
+### db popgen pca
+
+Principal components of the genotype matrix with the `plink2 --pca` model: standardised biallelic autosomal SNVs, a sample x sample relationship matrix, unit-norm eigenvectors with the largest score per PC positive. Method, scaling and the plink2 comparison are in [POPGEN.md](POPGEN.md#pca).
+
+<details><summary>options</summary>
+
+```
+Usage: vcfclick db popgen pca [OPTIONS] NAME
+
+  Principal components (plink2 --pca model) of the SNV genotype matrix.
+
+Options:
+  --ingest-id TEXT             Ingestion to analyse (required when NAME has
+                               several).
+  --n-pcs INTEGER RANGE        Number of components (at most samples - 1).
+                               [default: 10; 1<=x<=100]
+  --max-sites INTEGER RANGE    Thin to at most this many SNVs (evenly spread)
+                               to bound memory.  [default: 200000;
+                               1<=x<=16000000]
+  --min-maf FLOAT RANGE        Keep sites whose cohort minor-allele frequency
+                               is at least this. 0.05: rare variants add noise
+                               to the leading PCs.  [default: 0.05;
+                               0.0<=x<=0.5]
+  --pass-only / --all-filters  Keep only sites whose FILTER is PASS or
+                               missing.  [default: pass-only]
+  --samples TEXT               Use only these samples: comma-separated ids,
+                               repeatable; @FILE reads one id per line. Allele
+                               frequencies are then those of the selected
+                               samples; sites are still chosen over the whole
+                               cohort.
+  --family TEXT                Use only the samples of this pedigree family id
+                               (repeatable; union with --samples).
+  --sites-out FILE             Write the sites used (chrom, pos, ref, alt;
+                               tab-separated) here.
+  --format [table|tsv|json]    [default: table]
+  --help                       Show this message and exit.
 ```
 
 </details>
