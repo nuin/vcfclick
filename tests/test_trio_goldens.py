@@ -442,12 +442,11 @@ def test_goldens_agree_across_backends():
 
 
 def test_no_golden_candidate_sits_on_an_af_gate_boundary():
-    """The AF epsilon commit (1e-7 on `info_AF <= --max-af`) must not move
-    a golden. That holds when no fixture site has AF strictly between a
-    pinned --max-af and --max-af + 1e-7, or exactly 0.001 (the value whose
-    Float32 round-up the epsilon exists for). AF == 0.01 is present in
-    trio.vcf.gz; Float32(0.01) < 0.01, so it passes the gate both with and
-    without the epsilon."""
+    """The goldens predate the exact Float32 gate (`info_AF <= CAST(max_af
+    AS REAL)`, which replaced a 1e-7 epsilon). They hold under both when no
+    fixture site has AF strictly between a pinned --max-af and --max-af +
+    1e-7, or exactly 0.001. AF == 0.01 is in trio.vcf.gz and passes both:
+    the stored Float32(0.01) equals the cast threshold."""
     afs: set[float] = set()
     for store in STORES:
         if store.vcf.suffix == ".gz":

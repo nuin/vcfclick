@@ -21,6 +21,15 @@ import pytest
 
 from tests.conftest import FIXTURES, bgzip_vcf, run_cli
 
+
+def _f32(x: float) -> float:
+    """x rounded to Float32, as the info_AF column stores it and the gate casts
+    the threshold."""
+    import struct
+
+    return struct.unpack("f", struct.pack("f", x))[0]
+
+
 sys.path.insert(0, str(FIXTURES))
 import make_segregation_vcf as plant  # noqa: E402
 
@@ -973,7 +982,7 @@ def _vcf_calls() -> dict[int, list[dict]]:
 def _oracle(pos: int, calls: list[dict], af: float, model: str) -> bool:
     """`consistent` for one site, derived from the VCF text with no SQL and no
     verdict function: the rules of cli/segregation_verdict.py written again."""
-    if af > 0.01 + 1e-7:
+    if _f32(af) > _f32(0.01):
         return False
     if any("." in c["gt"] and c["gt"] != "./." for c in calls):
         return False  # a partial call anywhere: reference is not proven
