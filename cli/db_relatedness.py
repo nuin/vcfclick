@@ -35,6 +35,7 @@ since only samples genotyped together share a site list.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 
 import click
@@ -111,7 +112,7 @@ class RelatednessOptions:
     "--samples",
     multiple=True,
     help="Score only these samples: comma-separated ids, repeatable; "
-    "@FILE reads one id per line (blank lines and # comments skipped). "
+    "@FILE reads one id per line (blank lines skipped; # after a space or at line start begins a comment). "
     "Sites are still chosen over the whole cohort, so a pair's numbers "
     "equal a full run's.",
 )
@@ -168,7 +169,7 @@ def db_relatedness(options: RelatednessOptions) -> None:
             pass_only=options.pass_only,
             min_maf=options.min_maf,
             selected=None if selection is None else selection[i],
-            families=list(options.families),
+            families=list(dict.fromkeys(options.families)),
         )
         for i in ingests
     ]
@@ -182,7 +183,8 @@ def db_relatedness(options: RelatednessOptions) -> None:
 
 def _parse_samples(values: tuple[str, ...]) -> list[str]:
     """Ids from repeated --samples values: `a,b`, or `@path` (one id per
-    line, blank lines and `#` comments skipped). Order kept, duplicates
+    line; blank lines skipped, and a `#` at the start of a line or after a
+    space starts a comment, so an id such as `S#1` is kept). Order kept, duplicates
     dropped."""
     out: list[str] = []
     for v in values:
@@ -190,7 +192,9 @@ def _parse_samples(values: tuple[str, ...]) -> list[str]:
         if v.startswith("@"):
             try:
                 with open(v[1:]) as fh:
-                    items = [ln.split("#", 1)[0].strip() for ln in fh]
+                    items = [
+                        re.split(r"(?:^|\s)#", ln, maxsplit=1)[0].strip() for ln in fh
+                    ]
             except OSError as e:
                 raise click.ClickException(f"cannot read {v[1:]!r}: {e.strerror}")
         else:

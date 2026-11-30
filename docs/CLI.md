@@ -1402,9 +1402,10 @@ Options:
                                [default: 0.01; 0.0<=x<=0.05]
   --samples TEXT               Score only these samples: comma-separated ids,
                                repeatable; @FILE reads one id per line (blank
-                               lines and # comments skipped). Sites are still
-                               chosen over the whole cohort, so a pair's
-                               numbers equal a full run's.
+                               lines skipped; # after a space or at line start
+                               begins a comment). Sites are still chosen over
+                               the whole cohort, so a pair's numbers equal a
+                               full run's.
   --family TEXT                Score only the samples of this pedigree family
                                id (repeatable; combines with --samples as a
                                union).

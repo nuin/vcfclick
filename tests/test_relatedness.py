@@ -803,6 +803,20 @@ def test_samples_file_form(vcfclick_home, tmp_path):
     assert len(res["pairs"]) == 1
 
 
+def test_samples_file_keeps_a_hash_inside_an_id(vcfclick_home, tmp_path):
+    _setup(vcfclick_home)
+    f = tmp_path / "ids.txt"
+    f.write_text("C1\nS#1\n")
+    err = _fail(vcfclick_home, "--samples", f"@{f}")
+    assert "S#1" in err
+
+
+def test_repeated_family_is_listed_once(vcfclick_home):
+    _setup(vcfclick_home)
+    res = _run(vcfclick_home, "--family", "fam1", "--family", "fam1")
+    assert res["sample_filter"]["families"] == ["fam1"]
+
+
 def test_unknown_sample_and_family_are_errors(vcfclick_home):
     _setup(vcfclick_home)
     err = _fail(vcfclick_home, "--samples", "C1,NOPE,GONE")

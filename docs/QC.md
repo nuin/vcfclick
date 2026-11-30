@@ -77,7 +77,8 @@ genotypes, and a declared parent who isn't a first-degree `parent-child`
 match is flagged `mismatch` (sample swap, mislabel or non-paternity).
 
 **Scoring some samples.** On a large cohort, `--samples a,b,c` (repeatable;
-`@ids.txt` reads one id per line, `#` comments and blank lines skipped) and
+`@ids.txt` reads one id per line; a `#` at line start or after a space begins
+a comment, so `S#1` stays an id) and
 `--family FAMID` (repeatable; the samples of that pedigree family) score only
 those samples, and a union of both is used when both are given. The marker
 set, MAF floor and `--max-sites` thinning are still computed over the whole
