@@ -138,6 +138,8 @@ Start here:
 - [Trio / family analysis](docs/TRIO.md) - merge per-sample VCFs, load
   a pedigree, and report de-novo / recessive / dominant / compound-het
   candidates.
+- [Phenotype](docs/PHENOTYPE.md) - HPO terms to a `db trio --gene-file`
+  list, and a recipe for Exomiser and LIRICAL.
 - [Filter presets](docs/PRESETS.md) - named, shareable `db trio` filter
   sets (built-in starting points or your own), and a report of which
   gates actually bind in your data.

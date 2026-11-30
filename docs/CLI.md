@@ -12,7 +12,7 @@ Run `vcfclick --help` or `vcfclick <command> --help` any time for the same infor
 - **Family / trio analysis** — [`db ped`](#db-ped) · [`db families`](#db-families) · [`db trio`](#db-trio) · [`db segregate`](#db-segregate) · [`db qc`](#db-qc) · [`db relatedness`](#db-relatedness)
 - **Filter presets** — [`preset list`](#preset-list) · [`preset show`](#preset-show) · [`preset save`](#preset-save) · [`preset set` / `unset` / `edit` / `rename` / `rm`](#preset-set-unset-edit-rename-rm) · [`preset export` / `import`](#preset-export-import) · [`preset validate`](#preset-validate) · [`preset path`](#preset-path)
 - **Benchmarking** — [`benchmark`](#benchmark) · [`benchmark-cohort`](#benchmark-cohort)
-- **Annotations** — [`annotations load`](#annotations-load) · [`annotations load-clinvar`](#annotations-load-clinvar) · [`annotations load-transcripts`](#annotations-load-transcripts) · [`annotations load-gnomad`](#annotations-load-gnomad) · [`annotations load-hgnc`](#annotations-load-hgnc)
+- **Annotations** — [`annotations load`](#annotations-load) · [`annotations load-clinvar`](#annotations-load-clinvar) · [`annotations load-transcripts`](#annotations-load-transcripts) · [`annotations load-gnomad`](#annotations-load-gnomad) · [`annotations load-hgnc`](#annotations-load-hgnc) · [`annotations load-hpo`](#annotations-load-hpo) · [`annotations hpo-genes`](#annotations-hpo-genes)
 - **Export & sharing** — [`db export`](#db-export) · [`db dump`](#db-dump) · [`db ingest-parquet`](#db-ingest-parquet) · [`db push`](#db-push) · [`db pull`](#db-pull)
 - **Interactive UIs** — [`tui`](#tui) · [`web`](#web)
 
@@ -2048,6 +2048,74 @@ Options:
   --keep-existing  Don't truncate gene_aliases before loading (default:
                    replace).
   --help           Show this message and exit.
+```
+
+</details>
+
+### annotations load-hpo
+
+Optional: the HPO phenotype-to-gene table behind `annotations hpo-genes`. Pass
+`phenotype_to_genes.txt` from a Human Phenotype Ontology release; nothing is
+fetched. A file with another header is refused. See [PHENOTYPE.md](PHENOTYPE.md).
+
+```bash
+vcfclick annotations load-hpo phenotype_to_genes.txt
+```
+
+<details><summary>options</summary>
+
+```
+Usage: vcfclick annotations load-hpo [OPTIONS] FILE
+
+  Load the HPO phenotype-to-gene table for `annotations hpo-genes`.
+
+  Pass phenotype_to_genes.txt from a Human Phenotype Ontology release
+  (github.com/obophenotype/human-phenotype-ontology/releases; nothing is
+  downloaded). Its header must be hpo_id, hpo_name, ncbi_gene_id, gene_symbol,
+  disease_id. The release is read from a vYYYY-MM-DD in the file name, else
+  the load date is recorded.
+
+Options:
+  --keep-existing  Don't truncate hpo_gene_terms before loading (default:
+                   replace).
+  --help           Show this message and exit.
+```
+
+</details>
+
+### annotations hpo-genes
+
+Gene symbols annotated to HPO terms, one per line, ranked by how many of the
+requested terms each gene carries. The output is a `db trio --gene-file`.
+Needs `annotations load-hpo`. See [PHENOTYPE.md](PHENOTYPE.md).
+
+```bash
+vcfclick annotations hpo-genes HP:0001250,HP:0001263 --min-terms 2 > hpo_genes.txt
+vcfclick db trio fam1 --proband PROBAND --gene-file hpo_genes.txt
+```
+
+<details><summary>options</summary>
+
+```
+Usage: vcfclick annotations hpo-genes [OPTIONS] TERMS...
+
+  Genes annotated to HPO terms, one symbol per line.
+
+  TERMS are HP ids (HP:0001250): comma lists, repeated arguments, or @FILE
+  with one term per line. A term includes its descendants' genes. Genes are
+  ordered by how many of the requested terms they carry, then symbol, so the
+  output is ready for `db trio --gene-file`. Needs `vcfclick annotations load-
+  hpo`. HPO spells genes as NCBI does; a symbol GENCODE retired resolves after
+  `annotations load-hgnc`.
+
+Options:
+  --min-terms INTEGER RANGE  Keep genes annotated to at least this many of the
+                             requested terms.  [default: 1; x>=1]
+  --format [list|tsv]        list: one gene symbol per line; tsv: gene_symbol,
+                             n_terms, terms.  [default: list]
+  --ignore-unknown           Skip terms the loaded HPO file has no genes for
+                             (default: error).
+  --help                     Show this message and exit.
 ```
 
 </details>
