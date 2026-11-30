@@ -158,9 +158,11 @@ def test_min_terms_keeps_genes_with_enough_terms(hpo_loaded):
 def test_tsv_adds_counts_and_terms(hpo_loaded):
     out = _run("hpo-genes", "HP:0001263,HP:0001250", "--format", "tsv").stdout
     lines = [ln.split("\t") for ln in out.splitlines()]
-    assert lines[0] == ["gene_symbol", "n_terms", "terms"]
-    assert lines[1] == ["C19orf12", "2", "HP:0001263,HP:0001250"]  # request order
-    assert lines[-1] == ["NOTINGENCODE", "1", "HP:0001250"]
+    assert lines[0] == ["gene_symbol", "n_terms", "terms", "score"]
+    # request order; score: both terms of the two known
+    assert lines[1] == ["C19orf12", "2", "HP:0001263,HP:0001250", "1.0000"]
+    # ln(5/4) / (ln(5/4) + ln(5/3)) = 0.3040
+    assert lines[-1] == ["NOTINGENCODE", "1", "HP:0001250", "0.3040"]
 
 
 def test_unknown_terms_error_naming_them_unless_ignored(hpo_loaded):
