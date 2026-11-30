@@ -111,7 +111,9 @@ vcfclick db trio fam1 --proband PROBAND --hpo @proband_terms.txt \
   equal scores keep the model's own order. Compound-het genes are ordered by
   score, then symbol.
 - `--hpo-min-score` drops candidates, and compound-het genes, scoring below
-  it; `count` and the text summary count what is left.
+  it; `count` and the text summary count what is left. The comparison uses
+  the score at the 6 decimals the JSON shows, so a row printed as `0.5`
+  passes `--hpo-min-score 0.5`.
 - The JSON document gains a top-level `phenotype` object: `terms` (the query),
   `unknown_terms`, `hpo_release` (from the load; comma-joined when several
   files were loaded with `--keep-existing`) and `min_score`.

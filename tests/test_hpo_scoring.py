@@ -248,3 +248,129 @@ def test_output_without_hpo_does_not_depend_on_the_hpo_store(world, fmt):
     without = _trio(world, "--format", fmt, store=world[3]).stdout
     assert with_hpo == without
     assert "phenotype" not in with_hpo
+
+
+def test_dominant_candidates_are_ranked_by_score(world):
+    plain = _json(world, "--category", "dominant")["models"]["dominant"]
+    doc = _json(world, "--category", "dominant", "--hpo", QUERY)
+    ranked = doc["models"]["dominant"]["candidates"]
+    scores = [c["phenotype_score"] for c in ranked]
+    assert scores == sorted(scores, reverse=True)
+    assert scores[0] == 1.0 and scores[-1] == 0.0
+    # the same rows, reordered; equal scores keep the model's own order
+    order = [c["pos"] for c in plain["candidates"]]
+    assert sorted(c["pos"] for c in ranked) == sorted(order)
+    for s in set(scores):
+        tied = [c["pos"] for c in ranked if c["phenotype_score"] == s]
+        assert tied == [p for p in order if p in tied]
+
+
+def test_a_repeated_term_counts_once(world):
+    doc = _json(world, "--hpo", "HP:0001263,HP:0000252,HP:0001263")
+    assert doc["phenotype"]["terms"] == ["HP:0001263", "HP:0000252"]
+    assert doc["models"] == _json(world, "--hpo", QUERY)["models"]
+
+
+def test_min_score_compares_the_score_as_printed():
+    from cli.trio_phenotype import Phenotype
+
+    p = Phenotype([], [], "", 0.5, {}, genes_loaded=False)
+    assert p.keys((0.4999996, ()))["phenotype_score"] == 0.5
+    assert p.keep(0.4999996)
+    assert not p.keep(0.499999)
+
+
+# ─────────────────── X-linked: rows, female compound het ───────────────────
+
+# The X-linked trio of tests/test_xlinked.py, proband XDAU (female). Genes
+# XCH1..3 on chrX; HPO: HP:0000001 on XCH1, HP:0000002 on xch2 (lower case,
+# as GENCODE and HPO may disagree on case), XCH3 and XHPOONLY. N = 4, so
+# IC1 = ln 4, IC2 = ln(4/3), and for the query HP:0000001,HP:0000002:
+X_GENES = (("XCH1", 50_000_000, 50_999_999), ("XCH2", 51_000_000, 51_999_999),
+           ("XCH3", 52_000_000, 52_999_999))  # fmt: skip
+X_QUERY = "HP:0000001,HP:0000002"
+XCH1 = math.log(4) / (math.log(4) + math.log(4 / 3))
+XCH2 = math.log(4 / 3) / (math.log(4) + math.log(4 / 3))
+
+
+@pytest.fixture(scope="module", params=BACKENDS)
+def xworld(request, tmp_path_factory):
+    from annotations.db import get_connection
+    from annotations.loaders import hpo
+
+    base = tmp_path_factory.mktemp(f"hposcore-x-{request.param}")
+    home = base / "home"
+    home.mkdir()
+    store = base / "ann.duckdb"
+    p2g = base / "p2g.txt"
+    p2g.write_text(
+        "hpo_id\thpo_name\tncbi_gene_id\tgene_symbol\tdisease_id\n"
+        "HP:0000001\tA\t1\tXCH1\tOMIM:1\n"
+        "HP:0000002\tB\t2\txch2\tOMIM:2\n"
+        "HP:0000002\tB\t3\tXCH3\tOMIM:3\n"
+        "HP:0000002\tB\t4\tXHPOONLY\tOMIM:4\n"
+    )
+    with mock.patch.dict(os.environ, {"VCFCLICK_ANNOTATIONS_DB": str(store)}):
+        conn = get_connection()  # in-process DuckDB, never a chDB session
+        for sym, start, end in X_GENES:
+            conn.execute(
+                "INSERT INTO refseq_genes VALUES "
+                "(?, 'chrX', ?, ?, '+', 'id', 'protein_coding')",
+                [sym, start, end],
+            )
+        conn.close()
+        hpo.load(p2g)
+    run_cli(home, request.param, "db", "create", "k")
+    run_cli(
+        home, request.param, "db", "ingest", "k",
+        str(FIXTURES / "xlinked.vcf"), "--ingest-id", "i1", "--serial",
+        "--keep-reference",
+    )  # fmt: skip
+    run_cli(home, request.param, "db", "ped", "k", str(FIXTURES / "xlinked.ped"))
+    return home, request.param, store
+
+
+def _xl(xworld, *args) -> dict:
+    home, backend, store = xworld
+    with mock.patch.dict(os.environ, {"VCFCLICK_ANNOTATIONS_DB": str(store)}):
+        out = run_cli(
+            home, backend, "db", "trio", "k", "--proband", "XDAU",
+            "--format", "json", *args,
+        ).stdout  # fmt: skip
+    return json.loads(out)["models"]["xlinked"]
+
+
+def test_xlinked_rows_are_scored_and_ranked(xworld):
+    plain = _xl(xworld)
+    ranked = _xl(xworld, "--hpo", X_QUERY)
+    got = [(c["pos"], c["phenotype_score"], c["phenotype_terms"])
+           for c in ranked["candidates"][:5]]  # fmt: skip
+    assert got == [
+        (50000001, pytest.approx(XCH1, abs=1e-6), ["HP:0000001"]),
+        (50100001, pytest.approx(XCH1, abs=1e-6), ["HP:0000001"]),
+        (51000001, pytest.approx(XCH2, abs=1e-6), ["HP:0000002"]),  # xch2
+        (51100001, pytest.approx(XCH2, abs=1e-6), ["HP:0000002"]),
+        (10100001, 0.0, []),
+    ]
+    assert ranked["count"] == plain["count"]
+    assert [c["pos"] for c in plain["candidates"]][:2] != [50000001, 50100001]
+    assert sorted(c["pos"] for c in ranked["candidates"]) == sorted(
+        c["pos"] for c in plain["candidates"]
+    )
+    gene = ranked["genes"][0]
+    assert gene["gene"] == "XCH1"
+    assert gene["phenotype_score"] == pytest.approx(XCH1, abs=1e-6)
+
+
+def test_xlinked_min_score_drops_rows_and_genes(xworld):
+    kept = _xl(xworld, "--hpo", X_QUERY, "--hpo-min-score", "0.5")
+    assert [c["pos"] for c in kept["candidates"]] == [50000001, 50100001]
+    assert kept["count"] == 2
+    assert {m: v["count"] for m, v in kept["modes"].items() if v["count"]} == {
+        "female_het": 2,
+        "comphet": 1,
+    }
+    assert [g["gene"] for g in kept["genes"]] == ["XCH1"]
+    none = _xl(xworld, "--hpo", X_QUERY, "--hpo-min-score", "0.9")
+    assert none["count"] == 0 and none["candidates"] == [] and none["genes"] == []
+    assert none["modes"]["comphet"]["count"] == 0

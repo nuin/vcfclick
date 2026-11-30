@@ -21,6 +21,7 @@ import click
 
 from cli.trio_output import register_candidate_decorator
 
+SCORE_DECIMALS = 6  # phenotype_score in JSON, and the --hpo-min-score test
 NO_MATCH: tuple[float, tuple[str, ...]] = (0.0, ())
 
 
@@ -62,7 +63,9 @@ class Phenotype:
         return best
 
     def keep(self, score: float) -> bool:
-        return self.min_score is None or score >= self.min_score
+        """At or above --hpo-min-score, compared at the 6 decimals the JSON
+        shows, so a row printed as 0.5 survives `--hpo-min-score 0.5`."""
+        return self.min_score is None or round(score, SCORE_DECIMALS) >= self.min_score
 
     def rank_rows(self, rows: Iterable, site: Callable[[object], tuple]) -> list:
         """`rows` ordered by score (stable), those below --hpo-min-score
@@ -79,7 +82,10 @@ class Phenotype:
 
     def keys(self, score_terms: tuple[float, Sequence[str]]) -> dict:
         score, terms = score_terms
-        return {"phenotype_score": round(score, 6), "phenotype_terms": list(terms)}
+        return {
+            "phenotype_score": round(score, SCORE_DECIMALS),
+            "phenotype_terms": list(terms),
+        }
 
     def document(self) -> dict:
         return {
