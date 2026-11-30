@@ -1365,11 +1365,13 @@ Options:
 
 ### db relatedness
 
-Pairwise kinship between the samples of an ingestion (KING-robust): finds duplicates, parent/child and sibling pairs, and checks a loaded pedigree against the genotypes. Needs genome-wide data: on a single gene or small region it warns instead of classifying, because unrelated people sharing a haplotype would look related. See [QC.md](QC.md#relatedness).
+Pairwise kinship between the samples of an ingestion (KING-robust): finds duplicates, parent/child and sibling pairs, and checks a loaded pedigree against the genotypes. Needs genome-wide data: on a single gene or small region it warns instead of classifying, because unrelated people sharing a haplotype would look related. `--samples` and `--family` score only some samples; see [QC.md](QC.md#relatedness).
 
 ```bash
 vcfclick db relatedness cohort
 vcfclick db relatedness trio --all --format json
+vcfclick db relatedness cohort --samples HG00096,HG00097 --family 1463
+vcfclick db relatedness cohort --samples @ids.txt
 ```
 
 <details><summary>options</summary>
@@ -1398,6 +1400,14 @@ Options:
                                siblings assumes most sites are kept, and at
                                0.2 a true parent-child pair reads as siblings.
                                [default: 0.01; 0.0<=x<=0.05]
+  --samples TEXT               Score only these samples: comma-separated ids,
+                               repeatable; @FILE reads one id per line (blank
+                               lines and # comments skipped). Sites are still
+                               chosen over the whole cohort, so a pair's
+                               numbers equal a full run's.
+  --family TEXT                Score only the samples of this pedigree family
+                               id (repeatable; combines with --samples as a
+                               union).
   --force                      Classify pairs even when the data covers too
                                small a region.
   --format [table|json]        [default: table]

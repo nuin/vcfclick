@@ -76,6 +76,25 @@ pedigree is loaded, every declared parent is checked against the
 genotypes, and a declared parent who isn't a first-degree `parent-child`
 match is flagged `mismatch` (sample swap, mislabel or non-paternity).
 
+**Scoring some samples.** On a large cohort, `--samples a,b,c` (repeatable;
+`@ids.txt` reads one id per line, `#` comments and blank lines skipped) and
+`--family FAMID` (repeatable; the samples of that pedigree family) score only
+those samples, and a union of both is used when both are given. The marker
+set, MAF floor and `--max-sites` thinning are still computed over the whole
+cohort and only the selected samples' genotype rows are read, so a pair's
+kinship, IBS0 and site count equal the same pair's numbers in a full run, at
+a fraction of the time and memory. Pedigree checks cover only parent-child
+pairs with both members selected. With several ingestions, each is restricted
+to the requested ids it has; an id found in none of them, or a family in no
+pedigree, is an error, and an ingestion left with fewer than two samples
+reports no pairs. JSON results carry `sample_filter` (`null` when unfiltered,
+else `samples`, `families` and `n_cohort_samples`); `n_samples` counts the
+selected samples.
+
+```bash
+vcfclick db relatedness cohort --family 1463 --samples HG00096,HG00097
+```
+
 Two limits come from the data:
 
 - **It needs genome-wide markers.** Within one gene or a small region,

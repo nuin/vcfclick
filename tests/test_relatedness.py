@@ -720,3 +720,134 @@ def test_small_set_warning_names_the_filters(vcfclick_home, tiny_vcf, tmp_path):
     )[0]
     assert plain["n_sites"] == 5
     assert "removed by the FILTER and MAF rules" not in plain["warning"]
+
+
+# --- --samples / --family: a subset run reads the same numbers ----------------
+
+
+def _fail(home: Path, *extra: str) -> str:
+    r = _vc(
+        home,
+        "db",
+        "relatedness",
+        "r",
+        "--min-maf",
+        "0",
+        "--format",
+        "json",
+        *extra,
+        ok=False,
+    )
+    assert r.returncode != 0 and "Traceback" not in r.stderr, r.stderr
+    return r.stderr
+
+
+def test_sample_subset_matches_full_run_bit_for_bit(vcfclick_home):
+    _setup(vcfclick_home)
+    full = _run(vcfclick_home)
+    sub = _run(vcfclick_home, "--samples", "C1,D", "--samples", "U2,F")
+    assert sub["n_samples"] == 4
+    assert sub["n_sites"] == full["n_sites"]
+    assert sub["sites_used"] == full["sites_used"]
+    assert sub["markers"] == full["markers"]
+    assert len(sub["pairs"]) == 6
+    for p in sub["pairs"]:
+        assert p == _pair(full, p["sample_a"], p["sample_b"])
+    assert sub["sample_filter"] == {
+        "samples": ["C1", "D", "F", "U2"],
+        "families": [],
+        "n_cohort_samples": 7,
+    }
+    # a pedigree check needs both members selected: only F -> C1 here
+    assert [(c["parent"], c["child"]) for c in sub["pedigree_checks"]] == [("F", "C1")]
+
+
+def test_sample_subset_with_thinning_matches_full_run(vcfclick_home):
+    _setup(vcfclick_home)
+    full = _run(vcfclick_home, "--max-sites", "7")
+    sub = _run(vcfclick_home, "--max-sites", "7", "--samples", "C1,C2,U1")
+    assert sub["sites_used"] == full["sites_used"] == 7
+    for p in sub["pairs"]:
+        assert p == _pair(full, p["sample_a"], p["sample_b"])
+
+
+def test_sample_subset_keep_reference_matches_full_run(vcfclick_home):
+    _setup(vcfclick_home, keep_reference=True)
+    full = _run(vcfclick_home)
+    sub = _run(vcfclick_home, "--samples", "U1,U2,C2")
+    assert len(sub["pairs"]) == 3
+    for p in sub["pairs"]:
+        assert p == _pair(full, p["sample_a"], p["sample_b"])
+
+
+def test_family_selects_the_pedigree_members(vcfclick_home):
+    _setup(vcfclick_home)
+    res = _run(vcfclick_home, "--family", "fam1")
+    assert res["n_samples"] == 5
+    assert res["sample_filter"] == {
+        "samples": ["C1", "C2", "F", "M", "U1"],
+        "families": ["fam1"],
+        "n_cohort_samples": 7,
+    }
+    assert len(res["pedigree_checks"]) == 6
+    res = _run(vcfclick_home, "--family", "fam1", "--samples", "D")
+    assert res["n_samples"] == 6
+
+
+def test_samples_file_form(vcfclick_home, tmp_path):
+    _setup(vcfclick_home)
+    f = tmp_path / "ids.txt"
+    f.write_text("# siblings\nC1\n\n  C2  # second\n")
+    res = _run(vcfclick_home, "--samples", f"@{f}")
+    assert res["sample_filter"]["samples"] == ["C1", "C2"]
+    assert len(res["pairs"]) == 1
+
+
+def test_unknown_sample_and_family_are_errors(vcfclick_home):
+    _setup(vcfclick_home)
+    err = _fail(vcfclick_home, "--samples", "C1,NOPE,GONE")
+    assert "NOPE" in err and "GONE" in err and "C1," not in err
+    err = _fail(vcfclick_home, "--family", "famX")
+    assert "famX" in err
+    err = _fail(vcfclick_home, "--samples", "@/no/such/file")
+    assert "cannot read" in err
+
+
+def test_sample_filter_is_null_when_unfiltered(vcfclick_home):
+    _setup(vcfclick_home)
+    res = _run(vcfclick_home)
+    assert "sample_filter" in res and res["sample_filter"] is None
+    assert res["n_samples"] == 7
+
+
+def test_table_says_how_many_samples_are_selected(vcfclick_home):
+    _setup(vcfclick_home)
+    out = _vc(
+        vcfclick_home, "db", "relatedness", "r", "--min-maf", "0", "--samples", "C1,C2"
+    ).stdout
+    assert "2 of 7 samples selected" in out
+
+
+_SUBSET_FETCH = """
+import json
+import cli.main  # noqa: F401
+import cli.relatedness_analysis as ra
+from storage import get_session
+seen = []
+real = ra._arrow
+def spy(sess, sql):
+    seen.append(sql)
+    return real(sess, sql)
+ra._arrow = spy
+ra.relatedness(get_session("r"), "i1", max_sites=200000, include_all=True,
+               min_kinship=0.0, force=True, min_maf=0.0, selected=["C1", "C2"])
+print("RESULT " + json.dumps(seen))
+"""
+
+
+def test_subset_restricts_the_genotype_queries(vcfclick_home, run_python):
+    _setup(vcfclick_home, ped=False)
+    out = run_python(vcfclick_home, _SUBSET_FETCH, VCFCLICK_DB_NAME="r")
+    line = [ln for ln in out.splitlines() if ln.startswith("RESULT ")][-1]
+    seen = json.loads(line.removeprefix("RESULT "))
+    assert seen and all("sample_id IN ('C1', 'C2')" in q for q in seen), seen

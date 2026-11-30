@@ -254,11 +254,29 @@ def _fill(g: np.ndarray, table, samples: list[str], value: int | None) -> None:
     g[rows[ok], cols[ok]] = vals[ok].astype(np.int8)
 
 
+def _in_samples(alias: str, samples: list[str] | None) -> str:
+    """` AND alias.sample_id IN (...)` for a restricted run, else nothing."""
+    from storage.sql import sql_quote_str
+
+    if samples is None:
+        return ""
+    ids = ", ".join(sql_quote_str(s) for s in samples) or "NULL"
+    return f" AND {alias}.sample_id IN ({ids})"
+
+
 def _genotype_matrix(
-    sess, q: str, cte: str, n_sites: int, samples: list[str], keep_ref: bool
+    sess,
+    q: str,
+    cte: str,
+    n_sites: int,
+    samples: list[str],
+    keep_ref: bool,
+    restrict: bool = False,
 ) -> np.ndarray:
     """(sites x samples) int8 alt-allele counts over the kept sites, -1 for a
-    no-call. Only the kept sites' rows leave the database."""
+    no-call. Only the kept sites' rows leave the database; with `restrict`
+    only the rows of `samples`."""
+    only = samples if restrict else None
     g = np.full((n_sites, len(samples)), -1 if keep_ref else 0, dtype=np.int8)
     min_gt = 0 if keep_ref else 1
     _fill(
@@ -267,17 +285,24 @@ def _genotype_matrix(
             sess,
             f"{cte}SELECT kept.i AS i, g.sample_id AS sample_id, g.gt AS gt "
             f"FROM genotypes g INNER JOIN kept ON {_kept_join('g')} "
-            f"WHERE g.ingest_id = {q} AND g.gt >= {min_gt}",
+            f"WHERE g.ingest_id = {q} AND g.gt >= {min_gt}{_in_samples('g', only)}",
         ),
         samples,
         None,
     )
     if not keep_ref:
-        _mark_no_calls(sess, q, cte, g, samples)
+        _mark_no_calls(sess, q, cte, g, samples, only)
     return g
 
 
-def _mark_no_calls(sess, q: str, cte: str, g: np.ndarray, samples: list[str]) -> None:
+def _mark_no_calls(
+    sess,
+    q: str,
+    cte: str,
+    g: np.ndarray,
+    samples: list[str],
+    only: list[str] | None = None,
+) -> None:
     """Sparse mode reads an absent genotype as 0/0; the full no-calls an
     ingest recorded in missing_genotypes are set to -1 so they are skipped
     for every pair. An ingest made with --no-record-missing has none."""
@@ -291,7 +316,7 @@ def _mark_no_calls(sess, q: str, cte: str, g: np.ndarray, samples: list[str]) ->
             sess,
             f"{cte}SELECT kept.i AS i, m.sample_id AS sample_id "
             f"FROM missing_genotypes m INNER JOIN kept ON {_kept_join('m')} "
-            f"WHERE m.ingest_id = {q}",
+            f"WHERE m.ingest_id = {q}{_in_samples('m', only)}",
         ),
         samples,
         -1,
@@ -370,10 +395,16 @@ def _load(
     max_sites: int,
     pass_only: bool = False,
     min_maf: float = 0.0,
-) -> tuple[list[str], np.ndarray, str, int, int]:
-    """Samples, (sites x samples) matrix, mode, total SNV sites, genomic span.
+    selected: list[str] | None = None,
+) -> tuple[list[str], np.ndarray, str, int, int, int]:
+    """Samples, (sites x samples) matrix, mode, total SNV sites, genomic span,
+    cohort sample count.
 
-    Refuses a cohort above _MAX_SAMPLES before anything is allocated.
+    With `selected`, only those samples (those the ingestion has) are in the
+    matrix and only their genotype rows are read. The sites are chosen over
+    the whole cohort either way, so a pair's numbers do not depend on who
+    else is selected. Refuses more than _MAX_SAMPLES samples before anything
+    is allocated.
     """
     from storage.sql import sql_quote_str, to_int64
 
@@ -385,6 +416,10 @@ def _load(
             f"SELECT DISTINCT sample_id FROM samples WHERE ingest_id = {q} ORDER BY sample_id",
         )
     ]
+    n_cohort = len(samples)
+    if selected is not None:
+        want = set(selected)
+        samples = [x for x in samples if x in want]
     if len(samples) > _MAX_SAMPLES:
         raise click.ClickException(
             f"{len(samples):,} samples in {ingest_id!r}; pairwise kinship above {_MAX_SAMPLES:,} "
@@ -405,8 +440,11 @@ def _load(
     )
     n_sites = min(total, max_sites)
     cte = _kept_sites_cte(where, total, max_sites)
-    g = _genotype_matrix(sess, q, cte, n_sites, samples, keep_ref)
-    return samples, g, "keep-reference" if keep_ref else "sparse", total, span
+    g = _genotype_matrix(
+        sess, q, cte, n_sites, samples, keep_ref, restrict=selected is not None
+    )
+    mode = "keep-reference" if keep_ref else "sparse"
+    return samples, g, mode, total, span, n_cohort
 
 
 def _pedigree(sess, ingest_id: str) -> list[tuple[str, str, str]]:
@@ -428,6 +466,58 @@ def _pedigree(sess, ingest_id: str) -> list[tuple[str, str, str]]:
     return out
 
 
+def resolve_selection(
+    sess, ingests: list[str], samples: list[str], families: list[str]
+) -> dict[str, list[str]]:
+    """Per ingestion, the requested sample ids it has (sorted), for --samples
+    and --family together (union).
+
+    Rule: a request is restricted to each ingestion's own samples. An id is
+    an error only when none of `ingests` has it, a family only when none of
+    them has it in the pedigree. An ingestion left with fewer than two
+    samples is still reported, with no pairs.
+    """
+    from storage import table_exists
+    from storage.sql import sql_quote_str
+
+    have: dict[str, set[str]] = {}
+    fam: dict[str, set[str]] = {}
+    fam_found: set[str] = set()
+    for i in ingests:
+        q = sql_quote_str(i)
+        have[i] = {
+            r[0]
+            for r in query_rows(
+                sess, f"SELECT DISTINCT sample_id FROM samples WHERE ingest_id = {q}"
+            )
+        }
+        fam[i] = set()
+        if families and table_exists("pedigree"):
+            for sid, fid in query_rows(
+                sess,
+                f"SELECT sample_id, family_id FROM pedigree WHERE ingest_id = {q}",
+            ):
+                if fid in families:
+                    fam[i].add(sid)
+                    fam_found.add(fid)
+    missing_ids = [s for s in samples if not any(s in have[i] for i in ingests)]
+    if missing_ids:
+        shown = ", ".join(missing_ids[:10])
+        more = f" (and {len(missing_ids) - 10} more)" if len(missing_ids) > 10 else ""
+        raise click.ClickException(
+            f"unknown sample id(s): {shown}{more}; not in "
+            + ", ".join(repr(i) for i in ingests)
+        )
+    missing_fams = [f for f in families if f not in fam_found]
+    if missing_fams:
+        raise click.ClickException(
+            f"unknown family: {', '.join(missing_fams)}; not in the pedigree of "
+            + ", ".join(repr(i) for i in ingests)
+        )
+    want = set(samples)
+    return {i: sorted((want | fam[i]) & have[i]) for i in ingests}
+
+
 def relatedness(
     sess,
     ingest_id: str,
@@ -438,9 +528,14 @@ def relatedness(
     force: bool = False,
     pass_only: bool = True,
     min_maf: float = DEFAULT_MIN_MAF,
+    selected: list[str] | None = None,
+    families: list[str] | None = None,
 ) -> dict:
-    samples, g, mode, total, span = _load(
-        sess, ingest_id, max_sites, pass_only, min_maf
+    """Kinship for one ingestion. `selected` limits the samples scored (and
+    the genotype rows read); sites and marker counts still come from the
+    whole cohort, so each pair's numbers match a full run."""
+    samples, g, mode, total, span, n_cohort = _load(
+        sess, ingest_id, max_sites, pass_only, min_maf, selected
     )
     counts = _marker_counts(sess, ingest_id, pass_only, min_maf)
     markers = {
@@ -496,7 +591,21 @@ def relatedness(
         stats, samples, pair, include_all, classify_pairs, min_kinship
     )
 
-    checks = _pedigree_checks(_pedigree(sess, ingest_id), samples, stats, pair)
+    declared = _pedigree(sess, ingest_id)
+    if selected is not None:
+        # Only parent-child pairs with both members selected are checked.
+        chosen = set(samples)
+        declared = [d for d in declared if d[0] in chosen and d[1] in chosen]
+    checks = _pedigree_checks(declared, samples, stats, pair)
+    sample_filter = (
+        None
+        if selected is None
+        else {
+            "samples": list(samples),
+            "families": list(families or []),
+            "n_cohort_samples": n_cohort,
+        }
+    )
 
     return {
         "ingest_id": ingest_id,
@@ -510,4 +619,5 @@ def relatedness(
         "warning": warning,
         "pairs": pairs,
         "pedigree_checks": checks,
+        "sample_filter": sample_filter,
     }
