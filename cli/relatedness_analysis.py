@@ -20,6 +20,11 @@ _MAX_SAMPLES = 20000
 # common haplotype look identical. Below these, pairs are not classified.
 _MIN_SPAN_BP = 10_000_000
 _MIN_SITES = 1000
+# Below this many autosomes a full-sibling pair can share at least one
+# allele IBD over every marker (on 1000 Genomes chr22 alone, HG00658 and
+# HG00702 show IBS0 0.0021, inside the parent-child range 0.0006-0.0020),
+# so the parent-child / full-siblings split is reported as uncertain.
+_MIN_AUTOSOMES_FOR_PO_SPLIT = 10
 # A pair needs this many heterozygous sites between them to be estimable.
 _MIN_PAIR_HETS = 20
 # Default minor-allele-frequency floor of the marker set (--min-maf).
@@ -336,6 +341,12 @@ def _maf_sql(min_maf: float) -> str:
     )
 
 
+def _quote(ingest_id: str) -> str:
+    from storage.sql import sql_quote_str
+
+    return sql_quote_str(ingest_id)
+
+
 def _site_where(sess, q: str, pass_only: bool, min_maf: float = 0.0) -> str:
     """The SNV sites kinship is counted on, as a predicate on `variants v`:
     A/C/G/T-only SNVs (a `*` spanning-deletion ALT is no SNV), autosomes
@@ -554,6 +565,23 @@ def relatedness(
             else None
         ),
     }
+    n_autosomes = int(
+        query_rows(
+            sess,
+            "SELECT count(DISTINCT v.chrom) FROM variants v WHERE "
+            + _site_where(sess, _quote(ingest_id), pass_only, min_maf),
+        )[0][0]
+    )
+    markers["autosomes"] = n_autosomes
+    markers["first_degree_note"] = (
+        f"markers come from {n_autosomes} autosome"
+        + ("" if n_autosomes == 1 else "s")
+        + f" (fewer than {_MIN_AUTOSOMES_FOR_PO_SPLIT}); full siblings can share "
+        "an allele at every site there and read as parent-child, so treat "
+        "parent-child against full-siblings as uncertain"
+        if 0 < n_autosomes < _MIN_AUTOSOMES_FOR_PO_SPLIT
+        else None
+    )
     warning = None
     if span < _MIN_SPAN_BP or total < _MIN_SITES:
         from storage.sql import sql_quote_str

@@ -8,6 +8,12 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `db relatedness --format json`: `markers` gains `autosomes` (how many
+  autosomes the markers come from) and `first_degree_note`, set when there
+  are fewer than 10. On one chromosome full siblings can share an allele at
+  every site and read as parent-child (1000 Genomes chr22: HG00658 and
+  HG00702 at IBS0 0.0021, the trios there at 0.0006 to 0.0020). The table
+  output prints the note. Labels are unchanged.
 - `annotations load-hpo FILE` loads the HPO `phenotype_to_genes.txt` into the
   annotation store. `annotations hpo-genes HP:...` prints the genes of the
   given terms (comma list, repeats or `@file`), ranked by how many terms each
@@ -282,6 +288,11 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Docs
 
+- `docs/CONSEQUENCES.md`: the bcftools csq recipe failed on GENCODE GFF3
+  (`No usable transcripts found`, exit 255), because bcftools reads
+  `biotype=` and GENCODE writes `transcript_type=`. The recipe now copies
+  the type into `biotype=` first, and says that `BCSQ` then names genes by
+  Ensembl ID.
 - docs/BACKENDS.md gains an "Ingest Time" table and advice for cohorts
   of thousands of samples. The 3,202-sample chr22 set ingests in 145 s
   on chDB and 160 s on DuckDB with `--workers 8`, and in 234 s on chDB

@@ -722,6 +722,53 @@ def test_small_set_warning_names_the_filters(vcfclick_home, tiny_vcf, tmp_path):
     assert "removed by the FILTER and MAF rules" not in plain["warning"]
 
 
+def test_one_autosome_flags_the_parent_child_split(vcfclick_home):
+    # related.vcf covers chr1 only: full siblings may share an allele at
+    # every site of one chromosome, so the split is flagged.
+    _setup(vcfclick_home, ped=False)
+    res = _run(vcfclick_home)
+    m = res["markers"]
+    assert m["autosomes"] == 1
+    assert "full siblings" in m["first_degree_note"]
+    out = _vc(vcfclick_home, "db", "relatedness", "r").stdout
+    assert "NOTE: markers come from 1 autosome (fewer than 10)" in out
+
+
+def test_ten_autosomes_have_no_first_degree_note(vcfclick_home, tmp_path):
+    lines = REL_VCF.read_text().splitlines()
+    head = [x for x in lines if x.startswith("#")]
+    body = [x for x in lines if not x.startswith("#")]
+    out = []
+    for i, x in enumerate(body):
+        f = x.split("\t")
+        f[0] = f"chr{i % 10 + 1}"
+        out.append(f)
+    out.sort(key=lambda f: (int(f[0][3:]), int(f[1])))
+    contigs = [f"##contig=<ID=chr{k}>" for k in range(1, 11)]
+    head = [h for h in head if not h.startswith("##contig")]
+    vcf = tmp_path / "ten.vcf"
+    vcf.write_text(
+        "\n".join(head[:-1] + contigs + head[-1:] + ["\t".join(f) for f in out]) + "\n"
+    )
+    _vc(vcfclick_home, "db", "create", "t")
+    _vc(vcfclick_home, "db", "ingest", "t", str(vcf), "--serial")
+    res = json.loads(
+        _vc(
+            vcfclick_home,
+            "db",
+            "relatedness",
+            "t",
+            "--format",
+            "json",
+            "--min-maf",
+            "0",
+        ).stdout
+    )
+    (res,) = res
+    assert res["markers"]["autosomes"] == 10
+    assert res["markers"]["first_degree_note"] is None
+
+
 # --- --samples / --family: a subset run reads the same numbers ----------------
 
 
