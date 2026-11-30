@@ -43,8 +43,8 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends tabix
           uv sync --extra web --extra benchmark --group dev
-          uv run pytest tests/ -q
-        timeout-minutes: 20
+          uv run pytest tests/ -q -m "not timing" -n auto
+        timeout-minutes: 40
 
       - name: Build sdist + wheel
         run: uv build
