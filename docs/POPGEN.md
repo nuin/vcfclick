@@ -273,6 +273,69 @@ for that, use an all-sites VCF (with invariant records) or a
 callability mask, as in pixy (Korunes & Samuk 2021). The totals (θ_W,
 π) and the ratio statistics (D, H, F_ST) do not depend on this.
 
+### pca
+
+`vcfclick db popgen pca NAME` returns the top principal components of the
+cohort's genotype matrix, with the model of `plink2 --pca` (Patterson,
+Price & Reich 2006).
+
+- **Matrix.** The one `db relatedness` builds: biallelic autosomal A/C/G/T
+  SNVs, FILTER PASS (`--all-filters` lifts it), a cohort minor-allele
+  frequency of at least `--min-maf`, thinned evenly to `--max-sites`.
+  Sparse ingests read an absent genotype as 0/0 and skip the recorded
+  no-calls; `--keep-reference` ingests treat an absent row as a no-call.
+- **Standardisation.** Per site, `z = (x - 2p) / sqrt(2p(1-p))`, with `p`
+  the alternate-allele frequency among the called selected samples. A
+  no-call gets `z = 0`. Sites with `p` of 0 or 1 are dropped
+  (`markers.monomorphic_dropped`).
+- **GRM and PCs.** `GRM_ij = sum_s z_si z_sj / n_ij`, `n_ij` the number of
+  sites where both samples are called (plink2's normalisation). The PCs
+  are its eigenvectors, found by full eigen-decomposition, so the command
+  stops at 10,000 samples. `eigenvalues` are the GRM's eigenvalues, as in
+  plink2's `.eigenval`; `variance_explained` is each divided by the GRM's
+  trace.
+- **Scaling.** Scores are the unit-norm eigenvectors (sum of squares 1 per
+  PC), as in plink2's `.eigenvec`. For loadings-scaled scores multiply PC
+  `k` by `sqrt(eigenvalue_k)`.
+- **Sign.** The sign of an eigenvector is arbitrary. vcfclick makes the
+  sample with the largest absolute score on each PC positive (the first in
+  sample-id order on a tie); plink2 does not fix it, so compare PCs up to
+  sign.
+- **Subsets.** `--samples` / `--family` select samples as in
+  `db relatedness`. Sites are chosen over the whole cohort; `p` comes from
+  the selected samples only.
+- **`--min-maf` default 0.05.** Rare variants carry little of the
+  population structure and add noise to the leading PCs; 0.05 is a common
+  PCA cut-off (plink2 guides use 0.01 to 0.05). `--min-maf 0` keeps every
+  site.
+- **No LD pruning.** Close sites are correlated and a long haplotype block
+  can dominate a PC. For one chromosome, or a region with strong LD,
+  restrict `--max-sites` or prune outside vcfclick; `--sites-out FILE`
+  writes the sites used (chrom, pos, ref, alt) so the same set can be given
+  to another tool.
+- **Panel labels.** When `db panel` has loaded labels, each sample row
+  carries `population` and `super_population` (null otherwise).
+
+Output (`--format json`): `ingest_id`, `n_samples`, `n_sites`,
+`sites_used`, `n_pcs`, `eigenvalues`, `variance_explained`,
+`samples: [{sample_id, population, super_population, pcs}]`, `markers`
+and `sample_filter`.
+
+Agreement with plink2 (2.0.0-b.1.4), same sites and samples
+(`--sites-out`, then `plink2 --pfile ... --extract ... --pca 10`), 1000
+Genomes chr22, PASS SNVs with MAF >= 0.05:
+
+| Cohort | Samples | Sites | |r| per PC, PC1 to PC10 | Eigenvalue ratio, PC1 to PC10 |
+|---|---|---|---|---|
+| 100 samples | 100 | 114,597 | >= 0.999999 | 1.0000000 |
+| 3,202 samples, `--max-sites 100000` | 3,202 | 100,000 | >= 0.999999 | 1.00000 |
+
+Per-site denominators give a ~1% lower eigenvalue than plink2 (mean
+missingness 0.8%); the pairwise `n_ij` removes the gap.
+Run time on the 3,202-sample set: 15.8 s, peak memory 15.5 GB (the
+site query, as in `db relatedness`; the PCA step itself holds 100,000 x
+3,202 int8 plus a 5,000-site float64 block).
+
 ## Output conventions
 
 Chromosome names in every output are the names **as stored** in the
