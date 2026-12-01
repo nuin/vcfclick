@@ -142,3 +142,70 @@ def test_session_is_closed_at_exit(tmp_path):
         "?tables_loader_foreground_pool_size=1&tables_loader_background_pool_size=1"
     )
     assert lines[1:] == ["body done", "closed"]
+
+
+def test_watchdog_survives_ctrl_c(tmp_path):
+    """A terminal Ctrl-C (SIGINT to the whole process group) leaves the
+    watchdog running and silent, so it still kills an open that ignores
+    the interrupt."""
+    import os
+
+    proc = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            _FAKE_CHDB + "import signal, sys, storage._chdb as sc\n"
+            # A Python handler, unlike SIG_IGN, is not inherited by the
+            # watchdog child, so the child sees the default SIGINT.
+            "signal.signal(signal.SIGINT, lambda *a: None)\n"
+            "sc.open_session(sys.argv[1])\n"
+            "print('after open', flush=True)\n",
+            str(tmp_path / "db"),
+        ],
+        cwd=REPO,
+        env={**os.environ, "VCFCLICK_CHDB_OPEN_TIMEOUT": "2", "FAKE_OPEN_S": "30"},
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    )
+    try:
+        assert proc.stdout.readline().startswith("open ")
+        os.killpg(proc.pid, signal.SIGINT)
+        out, err = proc.communicate(timeout=25)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+    assert proc.returncode == -signal.SIGKILL, (proc.returncode, out, err)
+    assert "after open" not in out
+    assert "KeyboardInterrupt" not in err
+    assert "did not finish opening" in err
+
+
+def test_watchdog_is_reaped_after_the_open(monkeypatch, tmp_path):
+    """Stopping the watchdog waits for the child, so no zombie stays
+    behind until exit."""
+    monkeypatch.setenv(sc.OPEN_TIMEOUT_ENV, "30")
+    child = sc._start_open_watchdog(tmp_path)
+    assert child is not None and child in sc._watchdogs
+    sc._stop_open_watchdog(child)
+    assert child.returncode == 0
+    assert child not in sc._watchdogs
+
+
+def test_real_chdb_session_loads_tables_on_one_thread(vcfclick_home, run_python):
+    """chDB applies the connection-string settings: the engine reports a
+    table-loader pool of 1, and the bare path keeps its default of 0."""
+    pytest.importorskip("chdb")
+    code = (
+        "import sys, storage._chdb as sc\n"
+        "s = sc.open_session(sys.argv[1])\n"
+        'print(s.query("SELECT value FROM system.server_settings WHERE name '
+        "LIKE 'tables_loader_%_pool_size' ORDER BY name\", 'TSV'))\n"
+    )
+    serial = run_python(vcfclick_home, code, str(vcfclick_home / "a"))
+    assert serial.split() == ["1", "1"]
+    bare = run_python(
+        vcfclick_home, code, str(vcfclick_home / "b"), VCFCLICK_CHDB_SERIAL_LOAD="0"
+    )
+    assert bare.split() == ["0", "0"]

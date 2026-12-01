@@ -12,10 +12,13 @@ with SIGABRT, so a crash shows up as a 5-minute hang:
 
 - The session loads its tables on one thread (`_SERIAL_LOAD_PARAMS`).
   Parallel table-loader threads corrupt the heap at open on chDB 26.5 /
-  macOS 27 (about 1.5% of opens); one loader thread avoids it.
+  macOS 27: 9 of 600 bare opens crashed with the default settings, 0 of
+  1,400 with one loader thread.
 - An `atexit` handler closes every session this module opened. A session
   left open is torn down by C++ static destructors while its thread pools
-  still run, and a pool thread crashes (chdb-io/chdb#738, #775).
+  still run (chdb-io/chdb#738, #775). That crash was reproduced only with
+  a live Python daemon thread at exit, which the vcfclick CLI does not
+  start; the close is a precaution.
 - A watchdog child process kills this process (SIGKILL) when a session
   open has not returned after `VCFCLICK_CHDB_OPEN_TIMEOUT` seconds
   (default 60; 0 turns it off). The open holds the GIL, so a Python
@@ -59,9 +62,12 @@ _OPEN_TIMEOUT_DEFAULT_S = 60.0
 
 # The watchdog child waits for EOF on stdin: the parent closes the pipe once
 # the open returns, and the kernel closes it if the parent dies. On a timeout
-# it prints the message and SIGKILLs the parent.
+# it prints the message and SIGKILLs the parent. It ignores SIGINT and runs
+# in its own session, so a Ctrl-C at the terminal neither kills it nor
+# prints its traceback; the parent's death still ends it through EOF.
 _WATCHDOG_CODE = """\
 import os, select, signal, sys
+signal.signal(signal.SIGINT, signal.SIG_IGN)
 pid, limit, msg = int(sys.argv[1]), float(sys.argv[2]), sys.argv[3]
 ready, _, _ = select.select([sys.stdin], [], [], limit)
 if not ready:
@@ -127,7 +133,8 @@ def _start_open_watchdog(path: Path) -> subprocess.Popen | None:
     msg = (
         f"vcfclick: the chDB engine did not finish opening {path} in "
         f"{limit:g} s, so the process was stopped (SIGKILL). This is a "
-        "known chDB start-up crash; the command did not run. Run it again. "
+        "known chDB start-up crash. Work done before this open completed; "
+        "nothing after it ran. Run the command again. "
         f"{OPEN_TIMEOUT_ENV}=0 turns this watchdog off.\n"
     )
     # Output already printed reaches its file before a possible kill.
@@ -142,6 +149,7 @@ def _start_open_watchdog(path: Path) -> subprocess.Popen | None:
             + [str(os.getpid()), str(limit), msg],
             stdin=subprocess.PIPE,
             stdout=subprocess.DEVNULL,
+            start_new_session=True,
         )
     except OSError as exc:
         log.warning("[storage] chDB open watchdog not started: %s", exc)
@@ -156,6 +164,15 @@ def _stop_open_watchdog(watchdog: subprocess.Popen | None) -> None:
     try:
         watchdog.stdin.close()  # EOF: the child exits at once
     except OSError:
+        pass
+    # Reap it now, so one open leaves no zombie until exit.
+    try:
+        watchdog.wait(timeout=2)
+    except subprocess.TimeoutExpired:
+        return  # the atexit handler reaps it
+    try:
+        _watchdogs.remove(watchdog)
+    except ValueError:
         pass
 
 
