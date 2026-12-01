@@ -16,6 +16,17 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `db optimize NAME` merges each table's data parts into one per partition
+  on chDB (`OPTIMIZE TABLE ... FINAL`), so later commands attach fewer
+  parts at start-up. It reports parts and rows before and after and the
+  seconds per table (`--format table|json`), warns when the
+  ReplacingMergeTree merge collapses rows, limits itself to `--table T`
+  (repeatable), and waits up to `--cleanup-wait` seconds (default 120)
+  for chDB to delete the replaced parts. On DuckDB it runs `CHECKPOINT`
+  and reports nothing to merge. It is refused while an ingest holds a
+  lock on the database. On a 100-sample chr22 store it merged 57
+  genotypes parts into 1 in 158 s and cut `db query` from 0.38 s to
+  0.28 s and `db trio` from 1.0 s to 0.6 s (docs/BACKENDS.md).
 - `db trio --hpo TERMS` scores each candidate by the phenotype match of its
   gene: `phenotype_score` (0..1) and `phenotype_terms` on every JSON
   candidate and compound-het gene, `phenotype=` on every text line, and each

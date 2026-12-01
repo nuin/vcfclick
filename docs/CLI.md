@@ -6,7 +6,7 @@ Run `vcfclick --help` or `vcfclick <command> --help` any time for the same infor
 
 ## Commands
 
-- **Databases** — [`db create`](#db-create) · [`db list`](#db-list) · [`db info`](#db-info) · [`db path`](#db-path) · [`db rm`](#db-rm) · [`db query`](#db-query) · [`db stats`](#db-stats) · [`db diff`](#db-diff) · [`db gene`](#db-gene)
+- **Databases** — [`db create`](#db-create) · [`db list`](#db-list) · [`db info`](#db-info) · [`db path`](#db-path) · [`db rm`](#db-rm) · [`db query`](#db-query) · [`db stats`](#db-stats) · [`db diff`](#db-diff) · [`db gene`](#db-gene) · [`db optimize`](#db-optimize)
 - **Ingesting variants** — [`db ingest`](#db-ingest) · [`db ingest-batch`](#db-ingest-batch) · [`merge`](#merge) · [`combine`](#combine) · [`discover`](#discover)
 - **Population genetics** — [`db panel`](#db-panel) · [`db popgen`](#db-popgen) ([`summary`](#db-popgen-summary) · [`sfs`](#db-popgen-sfs) · [`fst`](#db-popgen-fst) · [`windows`](#db-popgen-windows) · [`pca`](#db-popgen-pca))
 - **Family / trio analysis** — [`db ped`](#db-ped) · [`db families`](#db-families) · [`db trio`](#db-trio) · [`db segregate`](#db-segregate) · [`db qc`](#db-qc) · [`db relatedness`](#db-relatedness)
@@ -234,6 +234,65 @@ Options:
 
 </details>
 
+### db optimize
+
+Merge each table's data parts into one per partition (chDB). Every chDB
+command is a new process that attaches each part at start-up, about 8 ms a
+part, and a parallel ingest leaves many (57 genotypes parts on a 100-sample
+chr22 store). Run it once after the last ingest; numbers are in
+[BACKENDS.md](BACKENDS.md#part-count-and-db-optimize).
+
+```bash
+vcfclick db optimize trio
+vcfclick db optimize trio --table genotypes --format json
+```
+
+- A table already at one part per partition, or empty, is not rewritten.
+- The tables are ReplacingMergeTree: a merge collapses rows sharing a
+  sorting key. A normal store has none, so the row counts match. A
+  difference is printed as a `warning:` on stderr and listed in `warnings`.
+- chDB deletes the replaced parts from a background thread that runs 30
+  to 40 s after a process opens the database. The command closes its
+  session and waits in a new process, up to `--cleanup-wait` seconds.
+  Parts left behind keep their disk space and slow every start; a rerun
+  merges nothing and deletes them.
+- On DuckDB there are no parts: it runs `CHECKPOINT`, `parts_*` and
+  `partitions` are `null`, and `note` says there is nothing to merge.
+- Refused (exit 1) while another process holds an ingest or schema lock
+  on the database.
+
+<details><summary>options</summary>
+
+```
+Usage: vcfclick db optimize [OPTIONS] NAME
+
+  Merge the data parts of NAME's tables into one per partition.
+
+  On chDB every command attaches each table part at start-up (about 8 ms a
+  part), and a parallel ingest leaves many. Merging them makes later commands
+  start faster; the merge rewrites the tables and can take minutes on a large
+  store. On DuckDB it runs CHECKPOINT and reports nothing to merge. Refused
+  while an ingest holds a lock on NAME.
+
+Options:
+  --table TEXT                Table to merge (repeatable). Default: every
+                              table of the database.
+  --cleanup-wait FLOAT RANGE  Seconds to wait after a merge for chDB to delete
+                              the replaced parts from disk (it does so 30 to
+                              40 s after a process opens the database; the
+                              wait runs in a new process). Until deleted they
+                              keep their disk space and slow every start. 0:
+                              do not wait.  [default: 120.0; x>=0]
+  --format [table|json]       json: {db, backend, tables: [{table,
+                              parts_before, parts_after, partitions,
+                              rows_before, rows_after, merged, seconds}],
+                              seconds, outdated_parts, cleanup_seconds, note,
+                              warnings}.  [default: table]
+  --help                      Show this message and exit.
+```
+
+</details>
+
 ## Ingesting variants
 
 Get VCFs into a database. Multi-allelics must be decomposed first (`bcftools norm -m -`).
@@ -248,6 +307,9 @@ vcfclick db ingest trio joint.vcf.gz --cohort trio
 
 Timings, store sizes and advice for cohorts of thousands of samples are in
 [Ingest Time](BACKENDS.md#ingest-time).
+On chDB, run [`db optimize`](#db-optimize) after the last ingest: the
+parallel import leaves many table parts, and each one adds to the start-up
+time of every later command.
 
 <details><summary>options</summary>
 

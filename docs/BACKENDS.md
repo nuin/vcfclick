@@ -288,6 +288,47 @@ start was 3.8 (A chDB 8 workers), 10.4 (A DuckDB 8), 23.2 (A chDB 4),
   reported 1,076 s for B on DuckDB at load average 17 to 32, and runs
   of A stopped after 30 to 51 min.
 
+## Part Count And db optimize
+
+Every vcfclick command on chDB is a new process, and opening a database
+attaches every active part of every table, about 8 ms a part. The
+8-thread import writes many parts: 57 genotypes parts on store B above,
+273 on store A. `vcfclick db optimize NAME` merges each table into one
+part per partition with `OPTIMIZE TABLE ... FINAL`, then waits for chDB
+to delete the replaced parts.
+
+Measured on store B (100 samples, 625,481 records, `--keep-reference`,
+61,183,630 genotypes rows) with chdb 4.5.1 / chdb-core 26.11.1 on a
+16-core Mac, load average 5 to 8, 3 runs each:
+
+| | before | after |
+|---|---|---|
+| genotypes parts | 57 | 1 |
+| missing_genotypes parts | 2 | 1 |
+| store on disk | 1.4 GB | 1.3 GB |
+| `db query` (Q2, PASS and AF < 0.01) | 0.38 to 0.44 s | 0.28 to 0.29 s |
+| `db trio --category denovo` (T1) | 1.01 to 1.07 s | 0.59 to 0.61 s |
+
+- `db optimize` took 158 s: 119 s merging genotypes on one core, 0.2 s
+  for missing_genotypes, 37 s waiting for the cleanup. Peak RSS was
+  1.9 GB. Row counts and the trio output were identical before and
+  after.
+- chDB deletes merged-away parts from a background thread that first
+  runs 30 to 40 s after a process opens the database, then backs off to
+  every 300 s. Left on disk they doubled the store (3.1 GB) and kept
+  `db query` at 0.35 to 0.38 s and `db trio` at 0.66 s. The command
+  therefore closes its session and waits in a new process, up to
+  `--cleanup-wait` seconds (default 120). A rerun merges nothing and
+  finishes the cleanup.
+- Larger insert blocks give fewer parts at import (B with 4M-row blocks:
+  15 parts) but raised import peak memory from 8.8 GB to 13.2 GB, so the
+  import default stays and the merge is a separate, opt-in step.
+- The tables are ReplacingMergeTree. A merge collapses rows sharing a
+  sorting key; a store written by `db ingest` has none, and the command
+  warns with the count if any rows go.
+- DuckDB stores no parts. `db optimize` runs `CHECKPOINT` there and
+  reports nothing to merge.
+
 ## Choosing For A Lab
 
 For individual labs and core facilities, the practical default is:
