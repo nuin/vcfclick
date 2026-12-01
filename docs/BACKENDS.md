@@ -112,6 +112,61 @@ core). Linux is unaffected and tracks `chdb>=4.1.8` as before.
 **Lift the pin** once upstream links the string table aligned: drop the
 two `sys_platform == 'darwin'` entries from `pyproject.toml`.
 
+### Stuck chDB processes
+
+On chdb 4.2.0 / chdb-core 26.5.0 (macOS 27), a vcfclick process could
+sit for about 304 s, burning CPU or idle, then die with SIGABRT (rc -6)
+or SIGTRAP (rc -5) and print nothing. The command itself is not at
+fault: a chDB engine thread crashes, and chDB's fatal-signal handler
+parks that thread for about 300 s before the process aborts. Other
+engine threads waiting on the allocator lock the crashed thread holds
+spin meanwhile, which shows up as several cores of system time.
+
+Two places can crash:
+
+| where | cause | crashes without the guard | with the guard | guard |
+|---|---|---|---|---|
+| session open | the parallel table loader (`AsyncTblLoader` threads) frees memory it does not own; libmalloc aborts | 9 / 600 bare opens (1.5%); 4 / 600 with `async_load_databases=0`; 3 / 400 CLI runs | 0 / 1,400 bare opens; 0 / 400 CLI runs | tables load on one thread |
+| process exit | an open session is torn down by C++ static destructors while its thread pools still run ([chdb#738](https://github.com/chdb-io/chdb/issues/738)) | 20 / 20 exits with a live Python daemon thread | not measured | sessions are closed at exit |
+
+The bare-open loop separates the two settings (13 crashes vs 0). The
+CLI loop alone does not: 3 / 400 vs 0 / 400 gives Fisher p of about
+0.12. The exit crash needs a Python daemon thread alive at exit; the
+vcfclick CLI starts none (`db relatedness` and `db qc` end with only the
+main thread), and none of the observed 304 s hangs was traced to it.
+
+What vcfclick does (`storage/_chdb.py`):
+
+- Every chDB session loads its tables on one thread
+  (`tables_loader_foreground_pool_size=1`,
+  `tables_loader_background_pool_size=1` in the connection string).
+  Open time and output on a 100-sample chr22 cohort did not change
+  (`db relatedness`, 0.95 s). `VCFCLICK_CHDB_SERIAL_LOAD=0` turns it off.
+- An `atexit` handler closes every chDB session before the interpreter
+  exits (the upstream fix in chdb#775). It is a precaution; exit codes
+  are unchanged.
+- A watchdog child process stops a session open that has not returned
+  in 60 s: it prints `vcfclick: the chDB engine did not finish
+  opening …` on stderr and kills the process with SIGKILL (rc -9, 137
+  in a shell). Normal opens take well under 2 s. What the kill loses
+  depends on when the open happens. A CLI command opens its database
+  before any query, and `db ingest` opens it before parsing, so neither
+  has done work yet; rerun the command. `vcfclick web` and the MCP
+  server open a database on the first request for it, so a stuck open
+  stops the whole server; without the watchdog the same crash ends it
+  with SIGABRT after about 300 s. Callers that drive vcfclick should
+  retry once on that exit. `VCFCLICK_CHDB_OPEN_TIMEOUT=<seconds>`
+  changes the limit and `0` turns the watchdog off. The watchdog
+  ignores Ctrl-C, so an interrupted open is still stopped at the limit.
+
+A crash that happens while a query runs is not covered; it still ends
+in SIGABRT after about 300 s. `sample <pid> 5` on a stuck process shows
+which case it is: `AsyncTblLoader` threads with
+`___BUG_IN_CLIENT_OF_LIBMALLOC_POINTER_BEING_FREED_WAS_NOT_ALLOCATED`
+for the open, `exit` → `__cxa_finalize_ranges` on the main thread for
+the exit. `PYTHONFAULTHANDLER=1` prints nothing here, because chDB's
+signal handler replaces Python's.
+
 ## DuckDB
 
 DuckDB is selected explicitly:

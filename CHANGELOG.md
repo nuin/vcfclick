@@ -22,6 +22,18 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   symbol; `--format tsv` gains a `score` column and `--format json` is new.
   Gene-level only, no ontology similarity (docs/PHENOTYPE.md).
 
+### Fixed
+
+- A chDB session open no longer hangs for about 304 s and then dies
+  with SIGABRT. chDB 26.5's parallel table loader crashed at open (9 of
+  600 bare opens, 3 of 400 CLI runs), and its signal handler parked the
+  crashed thread for 300 s. Sessions now load tables on one thread (0 of
+  1,400 bare opens, 0 of 400 CLI runs). A session open that takes over
+  60 s is stopped with a message and SIGKILL (`VCFCLICK_CHDB_OPEN_TIMEOUT`,
+  `VCFCLICK_CHDB_SERIAL_LOAD`; docs/BACKENDS.md, "Stuck chDB processes").
+  Sessions are also closed at exit, a precaution against a chDB exit
+  crash that was reproduced only with a live Python daemon thread.
+
 ## [0.15.0]
 
 ### Added
