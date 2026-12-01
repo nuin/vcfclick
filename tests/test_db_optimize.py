@@ -1,0 +1,259 @@
+"""`vcfclick db optimize`: merges chDB parts, keeps every row, CHECKPOINTs
+DuckDB, and refuses while an ingest holds a lock.
+
+Everything runs through the CLI in subprocesses (`run_cli`): no chDB
+session is opened in the pytest process.
+"""
+
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+
+import pytest
+
+from tests.conftest import run_cli
+
+BACKENDS = ("chdb", "duckdb")
+
+# The DuckDB CI job skips chDB work (see conftest.pytest_collection_modifyitems).
+chdb_only = pytest.mark.skipif(
+    os.environ.get("VCFCLICK_BACKEND") == "duckdb",
+    reason="chDB test skipped under VCFCLICK_BACKEND=duckdb",
+)
+
+GENOTYPES_SQL = (
+    "SELECT ingest_id, chrom, pos, ref, alt, sample_id, gt "
+    "FROM genotypes ORDER BY ingest_id, chrom, pos, ref, alt, sample_id"
+)
+VARIANTS_SQL = (
+    "SELECT ingest_id, chrom, pos, ref, alt, n_called "
+    "FROM variants ORDER BY ingest_id, chrom, pos, ref, alt"
+)
+
+
+def _store(home, backend, vcf, ingests=("a", "b", "c")):
+    """A DB with one ingest per id: on chDB, one part per ingest per table."""
+    run_cli(home, backend, "db", "create", "c1")
+    for ingest_id in ingests:
+        run_cli(home, backend, "db", "ingest", "c1", str(vcf), "--ingest-id", ingest_id)
+
+
+def _csv(home, backend, sql):
+    return run_cli(home, backend, "db", "query", "c1", sql, "--format", "CSV").stdout
+
+
+def _optimize_json(home, backend, *args, wait="0"):
+    r = run_cli(
+        home,
+        backend,
+        "db",
+        "optimize",
+        "c1",
+        "--format",
+        "json",
+        "--cleanup-wait",
+        wait,
+        *args,
+    )
+    return json.loads(r.stdout)
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_optimize_keeps_rows_and_results(vcfclick_home, tiny_vcf, backend):
+    _store(vcfclick_home, backend, tiny_vcf)
+    before = [_csv(vcfclick_home, backend, q) for q in (GENOTYPES_SQL, VARIANTS_SQL)]
+
+    doc = _optimize_json(vcfclick_home, backend)
+
+    assert set(doc) == {
+        "db",
+        "backend",
+        "tables",
+        "seconds",
+        "outdated_parts",
+        "cleanup_seconds",
+        "note",
+        "warnings",
+    }
+    assert doc["db"] == "c1" and doc["backend"] == backend
+    assert doc["warnings"] == []
+    by_table = {t["table"]: t for t in doc["tables"]}
+    assert {"genotypes", "variants", "samples", "ingestions"} <= set(by_table)
+    for row in doc["tables"]:
+        assert set(row) == {
+            "table",
+            "parts_before",
+            "parts_after",
+            "partitions",
+            "rows_before",
+            "rows_after",
+            "merged",
+            "seconds",
+        }
+        assert row["rows_before"] == row["rows_after"]
+    assert by_table["genotypes"]["rows_after"] == 30
+    assert by_table["variants"]["rows_after"] == 15
+
+    after = [_csv(vcfclick_home, backend, q) for q in (GENOTYPES_SQL, VARIANTS_SQL)]
+    assert after == before
+
+
+@chdb_only
+def test_optimize_chdb_merges_to_one_part_per_partition(vcfclick_home, tiny_vcf):
+    _store(vcfclick_home, "chdb", tiny_vcf)
+
+    doc = _optimize_json(vcfclick_home, "chdb")
+
+    assert doc["note"] is None
+    by_table = {t["table"]: t for t in doc["tables"]}
+    for name in ("genotypes", "variants", "samples", "ingestions"):
+        row = by_table[name]
+        assert row["parts_before"] >= 3, row
+        assert row["partitions"] == 1, row
+        assert row["parts_after"] == 1, row
+        assert row["merged"] is True, row
+    # An empty table has no parts and is not rewritten.
+    assert by_table["pedigree"]["parts_before"] == 0
+    assert by_table["pedigree"]["merged"] is False
+
+    # A second run finds nothing to merge.
+    again = {t["table"]: t for t in _optimize_json(vcfclick_home, "chdb")["tables"]}
+    assert again["genotypes"]["parts_before"] == 1
+    assert again["genotypes"]["merged"] is False
+
+
+@chdb_only
+def test_optimize_chdb_table_option_limits_the_merge(vcfclick_home, tiny_vcf):
+    _store(vcfclick_home, "chdb", tiny_vcf)
+
+    doc = _optimize_json(vcfclick_home, "chdb", "--table", "genotypes")
+
+    assert [t["table"] for t in doc["tables"]] == ["genotypes"]
+    assert doc["tables"][0]["parts_after"] == 1
+    # variants was not touched: still one part per ingest.
+    rest = _optimize_json(
+        vcfclick_home, "chdb", "--table", "variants", "--table", "samples"
+    )
+    assert sorted(t["table"] for t in rest["tables"]) == ["samples", "variants"]
+    assert all(t["parts_before"] >= 3 for t in rest["tables"])
+
+
+def test_optimize_duckdb_checkpoints_and_reports_nothing_to_merge(
+    vcfclick_home, tiny_vcf
+):
+    _store(vcfclick_home, "duckdb", tiny_vcf)
+
+    doc = _optimize_json(vcfclick_home, "duckdb")
+
+    assert "CHECKPOINT" in doc["note"] and "nothing to merge" in doc["note"]
+    for row in doc["tables"]:
+        assert row["parts_before"] is None and row["parts_after"] is None
+        assert row["partitions"] is None
+        assert row["merged"] is False
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_optimize_table_format(vcfclick_home, tiny_vcf, backend):
+    _store(vcfclick_home, backend, tiny_vcf, ingests=("a",))
+
+    out = run_cli(
+        vcfclick_home, backend, "db", "optimize", "c1", "--cleanup-wait", "0"
+    ).stdout
+
+    assert out.splitlines()[0].split()[:3] == ["TABLE", "PARTS", "BEFORE"]
+    assert any(line.startswith("genotypes ") for line in out.splitlines())
+    assert "total" in out
+    if backend == "duckdb":
+        assert "note: DuckDB stores no parts" in out
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_optimize_unknown_table_is_refused(vcfclick_home, tiny_vcf, backend):
+    _store(vcfclick_home, backend, tiny_vcf, ingests=("a",))
+
+    r = run_cli(
+        vcfclick_home, backend, "db", "optimize", "c1", "--table", "nope", ok=False
+    )
+
+    assert "no such table" in r.stderr and "nope" in r.stderr
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_optimize_refused_while_ingest_lock_held(vcfclick_home, tiny_vcf, backend):
+    _store(vcfclick_home, backend, tiny_vcf, ingests=("a",))
+    lock = vcfclick_home / "dbs" / "c1" / "locks" / "busy.lock"
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        r = run_cli(vcfclick_home, backend, "db", "optimize", "c1", ok=False)
+    finally:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        os.close(fd)
+
+    assert "an ingest is running" in r.stderr and "busy" in r.stderr
+    # Once the lock is released the command runs.
+    run_cli(vcfclick_home, backend, "db", "optimize", "c1", "--cleanup-wait", "0")
+
+
+@chdb_only
+def test_optimize_chdb_waits_for_merged_parts_to_leave_disk(vcfclick_home, tiny_vcf):
+    """chDB deletes replaced parts from a background thread (every 30 to
+    40 s); the default run stays open until they are gone."""
+    _store(vcfclick_home, "chdb", tiny_vcf)
+
+    doc = _optimize_json(vcfclick_home, "chdb", wait="100")
+
+    assert doc["outdated_parts"] == 0
+    assert 0 < doc["cleanup_seconds"] <= 100
+
+
+def test_optimize_duckdb_has_no_outdated_parts(vcfclick_home, tiny_vcf):
+    _store(vcfclick_home, "duckdb", tiny_vcf, ingests=("a",))
+    doc = _optimize_json(vcfclick_home, "duckdb", wait="100")
+    assert doc["outdated_parts"] is None and doc["cleanup_seconds"] == 0
+
+
+def test_optimize_missing_db_is_refused(vcfclick_home):
+    r = run_cli(vcfclick_home, "duckdb", "db", "optimize", "nope", ok=False)
+    assert "does not exist" in r.stderr
+
+
+@chdb_only
+def test_optimize_chdb_reports_rows_collapsed_by_the_merge(vcfclick_home, tiny_vcf):
+    """Rows sharing a sorting key in two parts collapse when merged; the
+    command says how many, on stderr and in `warnings`."""
+    _store(vcfclick_home, "chdb", tiny_vcf, ingests=("a",))
+    run_cli(
+        vcfclick_home,
+        "chdb",
+        "db",
+        "query",
+        "c1",
+        "INSERT INTO samples SELECT * FROM samples",
+    )
+
+    r = run_cli(
+        vcfclick_home,
+        "chdb",
+        "db",
+        "optimize",
+        "c1",
+        "--table",
+        "samples",
+        "--format",
+        "json",
+        "--cleanup-wait",
+        "0",
+    )
+
+    doc = json.loads(r.stdout)
+    row = doc["tables"][0]
+    assert (row["rows_before"], row["rows_after"]) == (6, 3)
+    assert doc["warnings"] == [
+        "samples: 3 rows collapsed by the ReplacingMergeTree merge (rows "
+        "sharing a sorting key; the newest ingested_at was kept)"
+    ]
+    assert "warning: samples: 3 rows collapsed" in r.stderr

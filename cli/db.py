@@ -26,6 +26,7 @@ for _module in (
     "cli.db_panel",
     "cli.db_popgen",
     "cli.db_popgen_pca",
+    "cli.db_optimize",
 ):
     importlib.import_module(_module)
 
