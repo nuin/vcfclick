@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import time
 from dataclasses import dataclass
+from pathlib import Path
 
 import click
 
@@ -62,8 +63,13 @@ def _outdated_parts(sess) -> int | None:
 
 # Run in a fresh process: polls the outdated-part count once a second until
 # it is 0 or the limit passes, then prints [parts left, seconds waited].
+# argv: install root, db name, limit. The child runs with `-I` (no current
+# directory, PYTHONPATH or user site on sys.path) and imports vcfclick only
+# from the install root, which goes first on sys.path.
 _CLEANUP_CHILD = """\
-import json, sys, time
+import sys
+sys.path.insert(0, sys.argv.pop(1))
+import json, time
 from storage.db import get_session, query_rows
 from storage.sql import outdated_parts_sql
 sess = get_session(sys.argv[1])
@@ -92,12 +98,17 @@ def wait_for_cleanup(name: str, limit_s: float) -> tuple[int, float]:
     import subprocess
     import sys
 
+    import storage
     from storage.db import close_session
 
+    # The directory holding the `storage` package this process imported:
+    # the repo for an editable install, site-packages otherwise.
+    root = str(Path(storage.__file__).resolve().parent.parent)
     close_session(name)
     env = {**os.environ, "VCFCLICK_DB_NAME": name}
     r = subprocess.run(
-        [sys.executable, "-c", _CLEANUP_CHILD, name, str(limit_s)],
+        [sys.executable, "-I", "-c", _CLEANUP_CHILD, root, name, str(limit_s)],
+        cwd=root,
         env=env,
         capture_output=True,
         text=True,

@@ -10,10 +10,12 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import shutil
+import subprocess
 
 import pytest
 
-from tests.conftest import run_cli
+from tests.conftest import CLI_TIMEOUT_S, REPO, run_cli
 
 BACKENDS = ("chdb", "duckdb")
 
@@ -199,13 +201,40 @@ def test_optimize_refused_while_ingest_lock_held(vcfclick_home, tiny_vcf, backen
 
 
 @chdb_only
-def test_optimize_chdb_waits_for_merged_parts_to_leave_disk(vcfclick_home, tiny_vcf):
-    """chDB deletes replaced parts from a background thread (every 30 to
-    40 s); the default run stays open until they are gone."""
+def test_optimize_chdb_waits_for_merged_parts_to_leave_disk(
+    vcfclick_home, tiny_vcf, tmp_path
+):
+    """chDB deletes replaced parts from a background thread 30 to 40 s
+    after a process opens the database; the command waits for that in a
+    child process. Run from a directory holding planted `storage` and
+    `json` modules: the child must import neither."""
     _store(vcfclick_home, "chdb", tiny_vcf)
+    planted = tmp_path / "cwd"
+    marker = tmp_path / "planted-module-ran"
+    (planted / "storage").mkdir(parents=True)
+    payload = f"open({str(marker)!r}, 'w').close()\n"
+    (planted / "storage" / "__init__.py").write_text(payload)
+    (planted / "json.py").write_text(payload)
+    exe = shutil.which("vcfclick") or str(REPO / ".venv" / "bin" / "vcfclick")
+    env = {
+        **os.environ,
+        "VCFCLICK_HOME": str(vcfclick_home),
+        "VCFCLICK_BACKEND": "chdb",
+    }
+    env.pop("VCFCLICK_DB_NAME", None)
 
-    doc = _optimize_json(vcfclick_home, "chdb", wait="100")
+    r = subprocess.run(
+        [exe, "db", "optimize", "c1", "--format", "json", "--cleanup-wait", "100"],
+        cwd=planted,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=CLI_TIMEOUT_S,
+    )
 
+    assert r.returncode == 0, r.stderr
+    assert not marker.exists()
+    doc = json.loads(r.stdout)
     assert doc["outdated_parts"] == 0
     assert 0 < doc["cleanup_seconds"] <= 100
 
