@@ -54,7 +54,7 @@ Top-level packages (each is a wheel package listed in `pyproject.toml`; add new 
 
 ## Dependency pins (don't loosen casually)
 
-- macOS chDB is pinned to `chdb==4.2.0` + `chdb-core==26.5.0` because other builds fail to load on macOS 26+/Darwin 27 (misaligned LINKEDIT); see `docs/BACKENDS.md`.
+- macOS chDB is pinned to `chdb==4.5.1` + `chdb-core==26.11.1`: most other builds fail to load on macOS 26+/Darwin 27 (misaligned LINKEDIT), and 4.2.0 / 26.5.0 crashed at session open; see `docs/BACKENDS.md`.
 - `duckdb<2`: DuckDB 2.0 files can't be read by 1.x, which would break shared `db push`/`db pull` bundles.
 
 ## Conventions
