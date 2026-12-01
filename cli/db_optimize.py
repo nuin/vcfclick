@@ -52,35 +52,72 @@ def _row_count(sess, table: str) -> int:
     return int(query_rows(sess, f"SELECT {count_expr()} FROM {table}")[0][0])
 
 
-def _wait_for_cleanup(sess, limit_s: float) -> tuple[int | None, float]:
-    """Wait up to `limit_s` for chDB to delete the merged-away parts.
-
-    Returns (outdated parts still on disk, seconds waited); (None, 0) on
-    DuckDB. The parts go when chDB's background cleanup runs, about every
-    30 to 40 s; this process staying open is what lets it run.
-    """
+def _outdated_parts(sess) -> int | None:
     from storage.db import query_rows
     from storage.sql import outdated_parts_sql
 
     sql = outdated_parts_sql()
-    if sql is None:
-        return None, 0.0
-    t0 = time.perf_counter()
-    while True:
-        left = int(query_rows(sess, sql)[0][0])
-        waited = time.perf_counter() - t0
-        if left == 0 or waited >= limit_s:
-            return left, round(waited, 3)
-        time.sleep(min(1.0, max(0.0, limit_s - waited)))
+    return None if sql is None else int(query_rows(sess, sql)[0][0])
 
 
-def optimize_tables(sess, tables: list[str], cleanup_wait: float = 0.0) -> dict:
+# Run in a fresh process: polls the outdated-part count once a second until
+# it is 0 or the limit passes, then prints [parts left, seconds waited].
+_CLEANUP_CHILD = """\
+import json, sys, time
+from storage.db import get_session, query_rows
+from storage.sql import outdated_parts_sql
+sess = get_session(sys.argv[1])
+limit, t0 = float(sys.argv[2]), time.perf_counter()
+while True:
+    left = int(query_rows(sess, outdated_parts_sql())[0][0])
+    waited = time.perf_counter() - t0
+    if left == 0 or waited >= limit:
+        break
+    time.sleep(min(1.0, limit - waited))
+print(json.dumps([left, round(waited, 3)]))
+"""
+
+
+def wait_for_cleanup(name: str, limit_s: float) -> tuple[int, float]:
+    """Wait up to `limit_s` for chDB to delete the merged-away parts of
+    NAME; return (parts still on disk, seconds waited).
+
+    chDB deletes them from a background thread that first runs 30 to 40 s
+    after the engine starts, then backs off to every 300 s while it finds
+    nothing to do. A process that spent minutes merging has backed off,
+    so this closes the caller's session and waits in a new process.
+    """
+    import json
+    import os
+    import subprocess
+    import sys
+
+    from storage.db import close_session
+
+    close_session(name)
+    env = {**os.environ, "VCFCLICK_DB_NAME": name}
+    r = subprocess.run(
+        [sys.executable, "-c", _CLEANUP_CHILD, name, str(limit_s)],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=limit_s + 120,
+    )
+    if r.returncode != 0:
+        raise click.ClickException(
+            "waiting for the merged-away parts to be deleted failed: "
+            + (r.stderr.strip().splitlines() or ["(no message)"])[-1]
+        )
+    left, waited = json.loads(r.stdout.strip().splitlines()[-1])
+    return int(left), float(waited)
+
+
+def optimize_tables(sess, tables: list[str]) -> dict:
     """Merge the parts of each of `tables`; return the report document.
 
     A table already at one part per partition (or empty) is not rewritten:
-    `OPTIMIZE ... FINAL` would copy it again for no gain. After a merge,
-    waits up to `cleanup_wait` seconds for the replaced parts to be
-    deleted from disk.
+    `OPTIMIZE ... FINAL` would copy it again for no gain. `outdated_parts`
+    counts the replaced parts still on disk (None on DuckDB).
     """
     from storage.db import backend
     from storage.sql import checkpoint_sql, merge_parts_sql
@@ -120,9 +157,7 @@ def optimize_tables(sess, tables: list[str], cleanup_wait: float = 0.0) -> dict:
     for row in rows:
         if after is not None:
             row["parts_after"] = after.get(row["table"], (0, 0))[0]
-    outdated, cleanup_s = _wait_for_cleanup(
-        sess, cleanup_wait if any(r["merged"] for r in rows) else 0.0
-    )
+    outdated = _outdated_parts(sess)
     note = None
     ckpt = checkpoint_sql()
     if ckpt is not None:
@@ -133,7 +168,7 @@ def optimize_tables(sess, tables: list[str], cleanup_wait: float = 0.0) -> dict:
         "tables": rows,
         "seconds": round(time.perf_counter() - started, 3),
         "outdated_parts": outdated,
-        "cleanup_seconds": cleanup_s,
+        "cleanup_seconds": 0.0,
         "note": note,
         "warnings": warnings,
     }
@@ -158,8 +193,8 @@ def _text(doc: dict) -> str:
     if doc["outdated_parts"]:
         lines.append(
             f"{doc['outdated_parts']} merged-away parts still on disk; chDB "
-            "deletes them in a process that stays open 40 s or more "
-            "(run `db optimize` again, it merges nothing and waits)"
+            "deletes them 30 to 40 s after a process opens the database "
+            "(run `db optimize` again: it merges nothing and waits)"
         )
     if doc["note"]:
         lines.append(f"note: {doc['note']}")
@@ -180,7 +215,8 @@ def _text(doc: dict) -> str:
     default=120.0,
     show_default=True,
     help="Seconds to wait after a merge for chDB to delete the replaced "
-    "parts from disk (its cleanup runs every 30 to 40 s). Until deleted "
+    "parts from disk (it does so 30 to 40 s after a process opens the "
+    "database; the wait runs in a new process). Until deleted "
     "they keep their disk space and slow every start. 0: do not wait.",
 )
 @click.option(
@@ -224,10 +260,12 @@ def db_optimize(options: OptimizeOptions) -> None:
                 tables = [t for t in present if t in set(options.tables)]
             else:
                 tables = present
-            doc = {
-                "db": options.name,
-                **optimize_tables(sess, tables, options.cleanup_wait),
-            }
+            doc = {"db": options.name, **optimize_tables(sess, tables)}
+            if doc["outdated_parts"] and options.cleanup_wait > 0:
+                left, waited = wait_for_cleanup(options.name, options.cleanup_wait)
+                doc["outdated_parts"] = left
+                doc["cleanup_seconds"] = waited
+                doc["seconds"] = round(doc["seconds"] + waited, 3)
     except IngestInProgress as e:
         raise click.ClickException(str(e)) from None
     for w in doc["warnings"]:

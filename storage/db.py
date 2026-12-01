@@ -225,11 +225,30 @@ def drop_db(name: str) -> None:
     path = db_path(name)
     if not path.exists():
         raise FileNotFoundError(f"db {name!r} does not exist at {path}")
+    close_session(name)
+    shutil.rmtree(path)
+
+
+def close_session(name: str | None = None) -> None:
+    """Close and forget the cached session for `name`, if one is open.
+
+    Another process can then open the database: DuckDB holds a file lock
+    and chDB a directory lock for as long as a session is open.
+    """
     cache_key = f"{backend()}::{_resolve_name(name) or '_legacy'}"
-    session = _sessions.pop(cache_key, None)
+    with _sessions_lock:
+        session = _sessions.pop(cache_key, None)
+    if session is None:
+        return
+    if backend() != "duckdb":
+        from storage import _chdb
+
+        try:
+            _chdb._open_sessions.remove(session)  # no second close at exit
+        except ValueError:
+            pass
     if hasattr(session, "close"):
         session.close()
-    shutil.rmtree(path)
 
 
 def db_disk_size(name: str | None = None) -> int:
