@@ -6,6 +6,14 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- macOS uses chdb 4.5.1 with chdb-core 26.11.1 (was 4.2.0 with 26.5.0).
+  The new core loads on macOS 26+ and did not crash at session open in
+  2,600 bare opens; 4.2.0 / 26.5.0 crashed in 16 of 2,600 on the same
+  store. Stores written by 4.2.0 open unchanged. Linux still tracks
+  `chdb>=4.1.8`.
+
 ### Added
 
 - `db trio --hpo TERMS` scores each candidate by the phenotype match of its

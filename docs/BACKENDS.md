@@ -73,7 +73,7 @@ vcfclick db stats study
 
 ### macOS: why chDB is version-pinned
 
-On macOS, `pyproject.toml` pins `chdb==4.2.0` and `chdb-core==26.5.0`
+On macOS, `pyproject.toml` pins `chdb==4.5.1` and `chdb-core==26.11.1`
 rather than tracking the latest release. This is a workaround for an
 upstream packaging bug, not a preference.
 
@@ -101,18 +101,28 @@ Measured across published wheels (arm64):
 |---|---|---|
 | chdb 4.1.8 (bundled engine) | 4 | no |
 | chdb-core 26.3.0 | 4 | no |
-| **chdb-core 26.5.0** | **0** | **yes** |
+| chdb-core 26.5.0 | 0 | yes |
 | chdb-core 26.7.3 | 4 | no |
+| **chdb-core 26.11.1** (chdb 4.5.1) | **0** | **yes** |
 
-`chdb` 4.2+ ships no macOS wheel of its own — the engine comes from
-`chdb-core` — and 4.2.0 is the matching Python package (4.2.1 hits an
-unrelated circular import on Python 3.14; 4.3+ require a misaligned
-core). Linux is unaffected and tracks `chdb>=4.1.8` as before.
+`chdb` 4.2+ ships no macOS wheel of its own; the engine comes from
+`chdb-core`. vcfclick used chdb 4.2.0 with chdb-core 26.5.0 until
+2026-12-01, then moved to chdb 4.5.1 with chdb-core 26.11.1, which loads
+and does not crash at session open (see "Stuck chDB processes"). Linux
+is unaffected and tracks `chdb>=4.1.8` as before.
 
-**Lift the pin** once upstream links the string table aligned: drop the
-two `sys_platform == 'darwin'` entries from `pyproject.toml`.
+**Moving the pin**: check `stroff % 8` of the new core first, then rerun
+the bare-open loop below. Drop the two `sys_platform == 'darwin'`
+entries once every published core is aligned.
 
 ### Stuck chDB processes
+
+chdb 4.5.1 / chdb-core 26.11.1, the current macOS pin, did not crash at
+session open: 0 of 2,600 bare opens with the default loader, against 16
+of 2,600 for chdb 4.2.0 / chdb-core 26.5.0 on the same store, run
+alternately in blocks of 600 and 1,000 (Fisher p about 1.5e-5). The
+guards below stay on for Linux, which is not pinned, and for any later
+build. The rest of this section describes 4.2.0 / 26.5.0.
 
 On chdb 4.2.0 / chdb-core 26.5.0 (macOS 27), a vcfclick process could
 sit for about 304 s, burning CPU or idle, then die with SIGABRT (rc -6)
