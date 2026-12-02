@@ -225,11 +225,30 @@ def drop_db(name: str) -> None:
     path = db_path(name)
     if not path.exists():
         raise FileNotFoundError(f"db {name!r} does not exist at {path}")
+    close_session(name)
+    shutil.rmtree(path)
+
+
+def close_session(name: str | None = None) -> None:
+    """Close and forget the cached session for `name`, if one is open.
+
+    Another process can then open the database: DuckDB holds a file lock
+    and chDB a directory lock for as long as a session is open.
+    """
     cache_key = f"{backend()}::{_resolve_name(name) or '_legacy'}"
-    session = _sessions.pop(cache_key, None)
+    with _sessions_lock:
+        session = _sessions.pop(cache_key, None)
+    if session is None:
+        return
+    if backend() != "duckdb":
+        from storage import _chdb
+
+        try:
+            _chdb._open_sessions.remove(session)  # no second close at exit
+        except ValueError:
+            pass
     if hasattr(session, "close"):
         session.close()
-    shutil.rmtree(path)
 
 
 def db_disk_size(name: str | None = None) -> int:
@@ -322,6 +341,60 @@ def ingest_id_lock(ingest_id: str):
             fcntl.flock(fd, fcntl.LOCK_UN)
         finally:
             os.close(fd)
+
+
+class IngestInProgress(RuntimeError):
+    """An ingest (or schema upgrade) holds a lock on the database."""
+
+    def __init__(self, held: list[str]):
+        self.held = held
+        super().__init__(
+            "an ingest is running on this database (lock held: "
+            + ", ".join(held)
+            + "); wait for it to finish"
+        )
+
+
+@contextlib.contextmanager
+def no_ingest_running():
+    """Hold every ingest and schema lock of the active DB, without waiting.
+
+    Takes `fcntl.flock(LOCK_EX | LOCK_NB)` on each lockfile under
+    `<DB>/locks/` (the per-ingest_id locks of `ingest_id_lock` and the
+    `@schema.lock` of `upgrade_schema`). Raises `IngestInProgress` naming
+    the ones another process holds, and releases what it took. While the
+    block runs, an ingest under any of those ids waits at its lock. An
+    ingest under a new ingest_id creates a new lockfile and is not held
+    off; on both backends the engine's own file lock keeps a second
+    writing process out of the database.
+    """
+    lock_dir = db_path() / "locks"
+    paths = sorted(lock_dir.glob("*.lock")) if lock_dir.is_dir() else []
+    fcntl = _fcntl_module()
+    taken: list[int] = []
+    held: list[str] = []
+    try:
+        for path in paths:
+            try:
+                fd = os.open(path, os.O_RDWR)
+            except FileNotFoundError:
+                continue
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                os.close(fd)
+                held.append(path.stem)
+                continue
+            taken.append(fd)
+        if held:
+            raise IngestInProgress(held)
+        yield
+    finally:
+        for fd in taken:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+            finally:
+                os.close(fd)
 
 
 def rollback_ingest(ingest_id: str) -> None:

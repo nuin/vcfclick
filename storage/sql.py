@@ -136,6 +136,94 @@ def session_lockdown_sql() -> tuple[str, ...]:
     return ("SET readonly = 1",)
 
 
+def table_names_sql() -> str:
+    """SQL listing the active database's base tables, one `name` per row.
+
+    * chDB:    the MergeTree-family tables of `currentDatabase()` in
+               `system.tables` (views and table functions excluded).
+    * DuckDB:  the `BASE TABLE`s of the `main` schema.
+    """
+
+    from storage.db import backend
+
+    if backend() == "duckdb":
+        return (
+            "SELECT table_name FROM information_schema.tables "
+            "WHERE table_schema = 'main' AND table_type = 'BASE TABLE' "
+            "ORDER BY table_name"
+        )
+    return (
+        "SELECT name FROM system.tables WHERE database = currentDatabase() "
+        "AND engine LIKE '%MergeTree' ORDER BY name"
+    )
+
+
+def table_parts_sql() -> str | None:
+    """SQL giving (table, active parts, partitions) per table, or None on a
+    backend that stores no parts (DuckDB).
+
+    chDB attaches every active part of every table when a process opens
+    the database, so the part count sets the cost of each CLI start.
+    """
+
+    from storage.db import backend
+
+    if backend() == "duckdb":
+        return None
+    return (
+        "SELECT table, count() AS parts, uniqExact(partition_id) AS partitions "
+        "FROM system.parts WHERE database = currentDatabase() AND active "
+        "GROUP BY table"
+    )
+
+
+def outdated_parts_sql() -> str | None:
+    """SQL counting the inactive (merged-away) parts still on disk, or None
+    on DuckDB.
+
+    chDB deletes a part a merge replaced only from a background thread
+    that runs about every 30 to 40 s, so a short CLI process leaves them
+    behind. Until they go, they hold their disk space and each new
+    process still loads them (about 60 ms on a 100-sample chr22 store).
+    """
+
+    from storage.db import backend
+
+    if backend() == "duckdb":
+        return None
+    return (
+        "SELECT count() FROM system.parts "
+        "WHERE database = currentDatabase() AND NOT active"
+    )
+
+
+def merge_parts_sql(table: str) -> str | None:
+    """SQL merging every part of `table` into one per partition, or None on
+    a backend with nothing to merge (DuckDB).
+
+    chDB: `OPTIMIZE TABLE ... FINAL`. On a ReplacingMergeTree the merge
+    also collapses rows sharing a sorting key, as any merge eventually
+    would, so the caller compares row counts before and after.
+    """
+
+    from storage.db import backend
+
+    if not _TABLE_NAME_RE.match(table):
+        raise ValueError(f"Unsafe table name: {table!r}")
+    if backend() == "duckdb":
+        return None
+    return f"OPTIMIZE TABLE {table} FINAL"
+
+
+def checkpoint_sql() -> str | None:
+    """SQL writing the write-ahead log into the database file, or None on a
+    backend without one (chDB). DuckDB: `CHECKPOINT`."""
+
+    from storage.db import backend
+
+    return "CHECKPOINT" if backend() == "duckdb" else None
+
+
 def count_expr() -> str:
     """ClickHouse permits `count()`; DuckDB requires `count(*)`."""
 
