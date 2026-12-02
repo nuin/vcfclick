@@ -569,6 +569,25 @@ def test_sex_paths(world, tmp_path):
         vc(world, "db", "ped", "k", str(FIXTURES / "xlinked.ped"))
 
 
+def test_x_transmission_is_skipped_when_the_mother_has_no_stored_reference_rows(world):
+    """The check counts the child's 0/0 and het sites where the mother is 0/0,
+    so a mother (or child) without 0/0 rows would read every son as a
+    daughter. It is not run, and the run says so."""
+    ids = "XSON,XDAU,XDAD"  # kept: everyone but the mother XMUM
+    vc(world, "db", "create", "m")
+    vc(world, "db", "ingest", "m", str(VCF), "--ingest-id", "i1", "--serial",
+       "--keep-reference-samples", ids)  # fmt: skip
+    vc(world, "db", "ped", "m", str(FIXTURES / "xlinked_nosex.ped"))
+    docs = trios(world, "m")
+    ctx = xl(docs["XSON"])["context"]
+    assert (ctx["proband_sex"], ctx["proband_sex_source"]) == ("male", "inferred")
+    (warn,) = ctx["warnings"]
+    assert warn["code"] == "sex_ambiguous"
+    assert "X transmission not checked" in warn["message"] and "XMUM" in warn["message"]
+    # the store with every sample kept checks it and says nothing
+    assert xl(trios(world, "k")["XSON"])["context"]["warnings"] == []
+
+
 def test_db_ped_flags_never_make_dominant_and_sex_comes_from_chrx(world):
     """The desktop apps' path: `db ped` flags leave parents' phenotype unknown,
     so a het daughter stays female_het; her sex is inferred until --sex."""

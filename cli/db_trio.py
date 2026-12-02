@@ -56,7 +56,7 @@ from cli.trio_analysis import Trio as Trio
 from cli.trio_analysis import (
     AF_GATE_SKIPPED,
     TrioAnalysis,
-    _has_reference_rows,
+    parent_reference,
     _resolve_parents,
     _sole_ingest_id,
 )
@@ -259,7 +259,6 @@ def db_trio(options: TrioOptions) -> None:
         picks, notes = selection.picks, selection.notes
     for note in notes:
         click.echo(f"note: {note}", err=True)
-    has_ref = _has_reference_rows(sess)
     # Is INFO/AF this cohort's own frequency? Then --max-af would remove
     # every private candidate: say so, and skip the gate unless --max-af was
     # typed on the command line (an explicit threshold is always honoured).
@@ -290,22 +289,27 @@ def db_trio(options: TrioOptions) -> None:
     scope = _build_scope(ctx, options, sess, ingest_id)
     phenotype = _phenotype(options)
     cohort_cache: dict = {}
-    analyses = [
-        TrioAnalysis(
-            session=sess,
-            trio=Trio(ingest_id, p.child, p.father, p.mother, p.family_id),
-            gates=gates,
-            has_reference=has_ref,
-            gnomad_max_af=options.gnomad_max_af,
-            siblings=p.siblings,
-            build=options.build,
-            x_guard=options.x_guard,
-            scope=scope,
-            cohort_cache=cohort_cache,
-            phenotype=phenotype,
+    analyses = []
+    for p in picks:
+        # Each trio is judged on its own parents: a store can hold 0/0 rows
+        # for some samples only (--keep-reference-samples).
+        has_ref, lacking = parent_reference(sess, ingest_id, (p.father, p.mother))
+        analyses.append(
+            TrioAnalysis(
+                session=sess,
+                trio=Trio(ingest_id, p.child, p.father, p.mother, p.family_id),
+                gates=gates,
+                has_reference=has_ref,
+                parents_lacking_reference=lacking,
+                gnomad_max_af=options.gnomad_max_af,
+                siblings=p.siblings,
+                build=options.build,
+                x_guard=options.x_guard,
+                scope=scope,
+                cohort_cache=cohort_cache,
+                phenotype=phenotype,
+            )
         )
-        for p in picks
-    ]
     for analysis in analyses:
         for model in omitted_models(analysis, options.category):
             click.echo(

@@ -8,7 +8,7 @@ SQL returned, so the two cannot read different rules.
 A member's STATE at a candidate site says what the stored data proves about
 that sample:
 
-  0 hom_ref           stored gt=0 row that passes the gates (--keep-reference)
+  0 hom_ref           stored gt=0 row that passes the gates (stored for this sample)
   1 het, 2 hom_alt    stored row that passes the gates
   3 absent_called     no row anywhere and the site's call accounting is
                       complete: called, no ALT allele, but no GQ/DP evidence

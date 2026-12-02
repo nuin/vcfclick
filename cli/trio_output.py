@@ -508,9 +508,17 @@ def register_model(spec: ModelSpec) -> ModelSpec:
     return spec
 
 
+def reference_needs(analysis: TrioAnalysis) -> str:
+    """The summary-line note of a model that needs stored 0/0 rows, naming
+    the parents that have none."""
+    who = ", ".join(analysis.parents_lacking_reference)
+    tail = f": no 0/0 rows for {who}" if who else ""
+    return f"  (needs --keep-reference or --keep-reference-samples{tail})"
+
+
 def _legacy_blocked(needs_reference: bool, analysis: TrioAnalysis) -> bool:
-    """The `blocked` flag of the four classic models: no stored hom-ref rows
-    anywhere in the database (cli/trio_analysis._has_reference_rows)."""
+    """The `blocked` flag of the four classic models: a parent of this trio
+    has no stored hom-ref rows (cli/trio_analysis.parent_reference)."""
     return needs_reference and not analysis.has_reference
 
 
@@ -556,7 +564,7 @@ def _row_model(name: str, *, needs_reference: bool) -> ModelSpec:
         note = (
             ""
             if analysis.has_reference or not needs_reference
-            else "  (needs --keep-reference)"
+            else reference_needs(analysis)
         )
         return f"  {name:10s} {n:>6}{note}"
 
@@ -672,7 +680,7 @@ def _build_comphet(render: Render) -> dict:
 
 def _summary_comphet(analysis: TrioAnalysis) -> str:
     genes = analysis.comphet_genes()
-    note = "" if analysis.has_reference else "  (needs --keep-reference)"
+    note = "" if analysis.has_reference else reference_needs(analysis)
     return f"  {'comphet':10s} {len(genes):>6}{note}  genes"
 
 
@@ -870,10 +878,12 @@ def trio_text(analysis: TrioAnalysis, category: str | Sequence[str]) -> None:
     if not analysis.has_reference and (
         "all" in wanted or any(c in needs_reference for c in wanted)
     ):
+        who = ", ".join(analysis.parents_lacking_reference) or "the parents"
         click.echo(
-            "  note: this database has no stored hom-reference calls, so "
-            "de-novo/dominant/comphet cannot prove a parent is 0/0 (vs "
-            "no-call). Re-ingest with `--keep-reference` for those models.",
+            f"  note: no stored 0/0 rows for {who}, so de-novo/dominant/"
+            "comphet cannot prove a parent is 0/0 (vs no-call). Re-ingest "
+            "with `--keep-reference` (all samples) or `--keep-reference-"
+            "samples` (the parents) for those models.",
             err=True,
         )
 

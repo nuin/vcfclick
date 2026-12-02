@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
@@ -639,10 +640,37 @@ def _children(sess, ingest_id: str) -> list[tuple[str, str, str]]:
 
 
 def _has_reference_rows(sess) -> bool:
-    """Any stored 0/0 row anywhere in the database (storage.has_reference_rows)."""
+    """Any stored 0/0 row anywhere in the database (storage.has_reference_rows).
+    Legacy: a store can keep 0/0 rows for some samples only, so the models
+    that prove a parent 0/0 ask `parent_reference` about the parents."""
     from storage import has_reference_rows
 
     return has_reference_rows(sess)
+
+
+def parent_reference(
+    sess, ingest_id: str, parents: Iterable[str | None]
+) -> tuple[bool, tuple[str, ...]]:
+    """(have, lacking) for a family's parents: `have` is True when every
+    parent has stored 0/0 rows, `lacking` names the parents that do not. A
+    de novo / dominant / compound-het call needs a parent proven 0/0, which
+    only a stored row does; the proband needs none. With no parent listed
+    the ingestion-level probe answers."""
+    from storage import has_reference_rows, reference_samples
+
+    listed = [p for p in dict.fromkeys(parents) if p]
+    if not listed:
+        return has_reference_rows(sess, ingest_id), ()
+    kept = reference_samples(sess, ingest_id, listed)
+    lacking = tuple(p for p in listed if p not in kept)
+    return not lacking, lacking
+
+
+def keep_reference_hint(lacking: Iterable[str]) -> str:
+    """What to tell a user whose parents have no stored 0/0 rows."""
+    who = ", ".join(lacking)
+    prefix = f"no stored 0/0 rows for {who}: " if who else "no stored 0/0 rows: "
+    return prefix + "re-ingest with --keep-reference or --keep-reference-samples"
 
 
 def _gnomad_filter(rows: list, max_af: float, stats: dict | None = None) -> list:
@@ -686,6 +714,7 @@ class TrioAnalysis:
     session: Any
     trio: Trio
     gates: Gates
+    # True when both parents have stored 0/0 rows (see parent_reference).
     has_reference: bool
     gnomad_max_af: float | None
     # The proband's siblings as (sample, kind) pairs, kind being `full`,
@@ -698,6 +727,8 @@ class TrioAnalysis:
     # command and by the filter that has the fact, read by the document and
     # text decorators.
     stats: dict = field(default_factory=dict, compare=False)
+    # The parents without stored 0/0 rows (empty when has_reference).
+    parents_lacking_reference: tuple[str, ...] = ()
     # The chrX handling (cli/xchrom.py, cli/xlinked.py): the --build option
     # (auto | GRCh37 | GRCh38) and whether the X guard is on.
     build: str = "auto"

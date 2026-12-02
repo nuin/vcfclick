@@ -259,3 +259,20 @@ def test_render_stats_is_readable_text():
     assert "info_AF" in text and "%" in text
     assert "variants.info_extra - overflow keys (top 1 of 1)" in text
     assert "genotypes.format_extra - overflow keys: (none)" in text
+
+
+def test_locus_summary_counts_carriers_by_non_reference_calls(vcfclick_home):
+    from tests.conftest import run_cli
+    from tests.test_web import FIX
+
+    counts = {}
+    for name, flags in (("sparse", []), ("kept", ["--keep-reference"])):
+        run_cli(vcfclick_home, "duckdb", "db", "create", name)
+        run_cli(
+            vcfclick_home, "duckdb", "db", "ingest", name,
+            str(FIX / "trio.vcf.gz"), "--ingest-id", "i1", "--serial", *flags,
+        )  # fmt: skip
+        s = build_locus_summary(name, ResolvedLocus("chr1:1-1000000", "chr1", 1, 10**6))
+        counts[name] = dict(zip(s.counts.columns, s.counts.rows[0], strict=True))
+    assert counts["kept"] == counts["sparse"]
+    assert counts["kept"]["non_ref_genotype_rows"] > 0

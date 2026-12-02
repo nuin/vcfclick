@@ -229,8 +229,10 @@ def _detail_xlinked(analysis) -> None:
     )
     if not analysis.has_reference:
         click.echo(
-            "  note: no stored hom-reference calls: X de novo and female_het "
-            "need a --keep-reference ingest",
+            "  note: no stored 0/0 rows for "
+            + (", ".join(analysis.parents_lacking_reference) or "the parents")
+            + ": X de novo and female_het need a --keep-reference or "
+            "--keep-reference-samples ingest",
             err=True,
         )
     for r in rows:

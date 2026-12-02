@@ -20,6 +20,7 @@ from ingest.consequence import ConsequenceColumns, consequence_layouts
 from ingest.vcf_rows import (
     MAX_BATCH_ROWS,
     build_record_parts,
+    resolve_keep_reference,
     require_single_alt,
     take_clamp_count,
 )
@@ -132,6 +133,7 @@ def _worker(args: tuple) -> tuple[str, int, int, int, int, int]:
     take_clamp_count()  # a reused pool process starts from 0
     vcf = VCF(vcf_path)
     samples = list(vcf.samples)
+    keep_reference = resolve_keep_reference(samples, keep_reference)  # mask, built once
     layouts = (
         consequence_layouts(vcf, log_unparsable=False) if record_consequences else {}
     )

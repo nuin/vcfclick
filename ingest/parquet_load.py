@@ -76,7 +76,10 @@ _EXPECTED_SCHEMAS = {
 # Columns a conforming file may omit: they were added to the schema after
 # dumps were already in circulation. An omitted one loads as NULL ("not
 # recorded"), so an older dump still ingests.
-_OPTIONAL_COLUMNS = {"variants": frozenset(VARIANTS_CALLED_COLUMNS)}
+_OPTIONAL_COLUMNS = {
+    "variants": frozenset(VARIANTS_CALLED_COLUMNS),
+    "samples": frozenset({"ref_rows_kept"}),
+}
 
 # Server-side default column present on every ReplacingMergeTree table
 # (the version column, `DEFAULT now()` in the SQL DDL). `db dump`

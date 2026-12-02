@@ -26,6 +26,7 @@ import shutil
 import time
 import uuid
 from dataclasses import dataclass
+from collections.abc import Sequence
 from pathlib import Path
 
 from cyvcf2 import VCF
@@ -47,7 +48,10 @@ from ingest.progress import IngestProgress
 from ingest.vcf_rows import (
     MAX_BATCH_ROWS,
     build_record_rows,
+    combine_keep_reference,
     log_clamp_count,
+    resolve_keep_reference,
+    sample_rows,
     require_single_alt,
     take_clamp_count,
 )
@@ -105,8 +109,14 @@ def ingest(
     keep_reference: bool = False,
     record_missing: bool = True,
     record_consequences: bool = True,
+    keep_reference_samples: Sequence[str] | None = None,
 ) -> str:
     """Load a normalised VCF into the embedded chDB store.
+
+    `keep_reference` stores every sample's 0/0 calls as `gt = 0` rows;
+    `keep_reference_samples` stores them for the named samples only (the
+    others stay sparse). The two are exclusive. `samples.ref_rows_kept`
+    records which samples were kept.
 
     `record_missing` (default on) writes one `missing_genotypes` row per
     sample whose GT is fully missing, so per-population called counts can
@@ -146,12 +156,13 @@ def ingest(
     # finishes, so workflow runners firing parallel `vcfclick db
     # ingest` calls can't race on the staging dir, rollback, or
     # bulk-import. See storage.db.ingest_id_lock docstring.
+    keep = combine_keep_reference(keep_reference, keep_reference_samples)
     with ingest_id_lock(ingest_id):
         return _ingest_locked(
             vcf_path,
             cohort,
             ingest_id,
-            keep_reference,
+            keep,
             record_missing,
             record_consequences,
         )
@@ -222,7 +233,7 @@ class StageOptions:
     samples: list[str]
     extra_format_fields: list[str]
     ingest_id: str
-    keep_reference: bool = False
+    keep_reference: bool | tuple[str, ...] = False
     record_missing: bool = True
     record_consequences: bool = True
 
@@ -248,6 +259,7 @@ def _stage_vcf(vcf, options: StageOptions, staging_path: Path, started: float) -
         expected = None
     progress = IngestProgress("[ingest]", expected)
 
+    keep = resolve_keep_reference(options.samples, options.keep_reference)
     for variant in vcf:
         require_single_alt(variant, options.vcf_path)
         variant_row, genotype_rows, missing_rows = build_record_rows(
@@ -255,7 +267,7 @@ def _stage_vcf(vcf, options: StageOptions, staging_path: Path, started: float) -
             options.samples,
             options.extra_format_fields,
             options.ingest_id,
-            options.keep_reference,
+            keep,
             options.record_missing,
         )
         variants_batch.append(variant_row)
@@ -306,15 +318,13 @@ def _commit_staged_ingest(
     ingest_id: str,
     samples: list[str],
     n_variants: int,
+    keep_reference: bool | tuple[str, ...] = False,
 ) -> None:
     rollback_ingest(ingest_id)
     insert_via_parquet(
         "samples",
         SAMPLES_ARROW_SCHEMA,
-        [
-            {"ingest_id": ingest_id, "sample_id": s, "cohort": cohort, "sex": None}
-            for s in samples
-        ],
+        sample_rows(ingest_id, cohort, samples, keep_reference),
     )
 
     # One INSERT per table over a glob of the staged batches, as the
@@ -360,12 +370,13 @@ def _ingest_locked(
     vcf_path: str,
     cohort: str,
     ingest_id: str,
-    keep_reference: bool = False,
+    keep_reference: bool | tuple[str, ...] = False,
     record_missing: bool = True,
     record_consequences: bool = True,
 ) -> str:
     """Real ingest body — already holds the per-ingest_id file lock."""
     vcf, classification, samples = _prepare_vcf(vcf_path)
+    resolve_keep_reference(samples, keep_reference)  # unknown names fail here
     _log_ingest_plan(vcf_path, cohort, ingest_id, samples, classification)
 
     started = time.time()
@@ -401,7 +412,13 @@ def _ingest_locked(
             )
             commit_started = True
             _commit_staged_ingest(
-                staging_path, vcf_path, cohort, ingest_id, samples, n_variants
+                staging_path,
+                vcf_path,
+                cohort,
+                ingest_id,
+                samples,
+                n_variants,
+                keep_reference,
             )
         finally:
             shutil.rmtree(staging_path, ignore_errors=True)

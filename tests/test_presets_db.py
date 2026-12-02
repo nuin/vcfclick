@@ -918,8 +918,8 @@ def test_ad_on_the_inherited_reference_calls_and_not_on_the_de_novo_ones_refuses
 
 
 NO_REFERENCE = (
-    "denovo cannot run: this database has no stored hom-reference calls; "
-    "re-ingest with --keep-reference"
+    "denovo cannot run: a parent has no stored hom-reference calls; "
+    "re-ingest with --keep-reference or --keep-reference-samples"
 )
 
 
@@ -976,8 +976,8 @@ def test_a_warn_only_preset_names_each_selected_model_that_cannot_run(world):
     models that did not run are named, and the one that did is not."""
     r = trio(world, "r", "--preset", "rare-recessive")
     assert [x for x in warning_lines(r.stdout) if "cannot run" in x] == [
-        "  WARNING: comphet cannot run: this database has no stored hom-reference "
-        "calls; re-ingest with --keep-reference"
+        "  WARNING: comphet cannot run: a parent has no stored hom-reference "
+        "calls; re-ingest with --keep-reference or --keep-reference-samples"
     ]
     assert "denovo cannot run" not in r.stdout  # not selected: not mentioned
     doc = jtrio(world, "r", "--preset", "rare-recessive")

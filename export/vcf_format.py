@@ -143,7 +143,7 @@ def record(rec: dict[str, Any], site_calls: SiteCalls, context: ExportContext) -
 
 
 def _genotypes(site_calls: SiteCalls, context: ExportContext) -> list[str]:
-    cols = [context.absent_gt] * len(context.samples)
+    cols = list(context.absent_by_sample)
     for sid, values in site_calls.items():
         j = context.sample_index.get(sid)
         if j is None:
@@ -191,6 +191,19 @@ def header(context: ExportContext, used_fmt: list[str]) -> str:
             lines.append(
                 '##vcfclick_note="Ingested with --keep-reference: stored 0/0 calls are written 0/0; '
                 'absent genotypes are no-calls, written ./."'
+            )
+        elif context.mixed_ref:
+            lines.append(
+                '##vcfclick_note="Ingested with --keep-reference-samples: samples '
+                + ",".join(s for s in context.samples if s in context.ref_kept)
+                + " have stored 0/0 calls, so their absent genotypes are no-calls, written ./.; "
+                + "for every other sample only non-reference genotypes and "
+                + (
+                    f"recorded no-calls were stored: recorded no-calls are written ./. and every other absent genotype is written {context.absent_gt}"
+                    if context.missing_recorded
+                    else f"no no-calls were recorded: absent genotypes are written {context.absent_gt}"
+                )
+                + '. Phase is not preserved (all calls unphased)."'
             )
         elif context.missing_recorded:
             lines.append(

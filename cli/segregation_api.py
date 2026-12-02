@@ -37,7 +37,7 @@ def segregate_api(
     from cli.family_checks import trio_af_gate
     from cli.filter_registry import DEFAULT_MAX_AF
     from cli.pedigree_load import load_pedigree_graph
-    from cli.trio_analysis import Gates, _has_reference_rows, _sole_ingest_id
+    from cli.trio_analysis import Gates, _sole_ingest_id, parent_reference
     from cli.trio_output import open_render
     from storage import get_readonly_session
 
@@ -83,17 +83,20 @@ def segregate_api(
         max_unaffected_carriers=max_unaffected_carriers,
         limit=limit,
     )
-    has_ref = _has_reference_rows(sess)
     caps = seg.probe_caps()
     n_samples = seg.ingest_n_samples(sess, ingest_id)
     docs = []
     with open_render(None, limit) as render:
         for sib in sibships:
+            has_ref, lacking = parent_reference(
+                sess, ingest_id, (sib.father, sib.mother)
+            )
             ctx = seg.RunContext(
                 sess=sess,
                 sib=sib,
                 opts=opts,
                 has_reference=has_ref,
+                parents_lacking_reference=lacking,
                 caps=caps,
                 n_samples=n_samples,
             )

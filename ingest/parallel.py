@@ -49,6 +49,7 @@ import shutil
 import tempfile
 import time
 import uuid
+from collections.abc import Sequence
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from dataclasses import dataclass
 from pathlib import Path
@@ -67,7 +68,12 @@ from ingest.progress import IngestProgress
 from ingest._rollback import handle_ingest_failure
 from ingest.routing import classify_header
 from ingest.vcf_load import BATCH_SIZE
-from ingest.vcf_rows import log_clamp_count
+from ingest.vcf_rows import (
+    combine_keep_reference,
+    log_clamp_count,
+    resolve_keep_reference,
+    sample_rows,
+)
 from storage import (
     bulk_insert_settings_sql,
     apply_schema,
@@ -110,6 +116,7 @@ def ingest_parallel(
     keep_reference: bool = False,
     record_missing: bool = True,
     record_consequences: bool = True,
+    keep_reference_samples: Sequence[str] | None = None,
 ) -> str:
     if ingest_id is None:
         ingest_id = str(uuid.uuid4())
@@ -130,7 +137,9 @@ def ingest_parallel(
                 staging_dir=staging_dir,
                 bucket_size=bucket_size,
                 batch_size=batch_size,
-                keep_reference=keep_reference,
+                keep_reference=combine_keep_reference(
+                    keep_reference, keep_reference_samples
+                ),
                 record_missing=record_missing,
                 record_consequences=record_consequences,
             ),
@@ -145,7 +154,7 @@ class ParallelOptions:
     staging_dir: str | None
     bucket_size: int
     batch_size: int
-    keep_reference: bool = False
+    keep_reference: bool | tuple[str, ...] = False
     record_missing: bool = True
     record_consequences: bool = True
 
@@ -167,6 +176,7 @@ def _ingest_parallel_locked(
     classification = classify_header(vcf)
     extra_format_fields = classification["extra_format"]
     samples = list(vcf.samples)
+    resolve_keep_reference(samples, options.keep_reference)  # unknown names fail here
     layouts = consequence_layouts(vcf) if options.record_consequences else {}
 
     regions, expected, split_elapsed = _plan_regions(vcf_path, options)
@@ -204,7 +214,13 @@ def _ingest_parallel_locked(
         # of these still wipes prior data but the window is narrow.
         commit_started = True
         import_elapsed = _commit_parallel(
-            staging, vcf_path, cohort, options.ingest_id, samples, total
+            staging,
+            vcf_path,
+            cohort,
+            options.ingest_id,
+            samples,
+            total,
+            options.keep_reference,
         )
     except BaseException:
         handle_ingest_failure(commit_started, options.ingest_id, "parallel-ingest")
@@ -404,17 +420,16 @@ def _drain_progress(queue, progress: IngestProgress) -> None:
         pass
 
 
-def _commit_parallel(staging, vcf_path, cohort, ingest_id, samples, total):
+def _commit_parallel(
+    staging, vcf_path, cohort, ingest_id, samples, total, keep_reference=False
+):
     sess = get_session()
     rollback_ingest(ingest_id)
 
     insert_via_parquet(
         "samples",
         SAMPLES_ARROW_SCHEMA,
-        [
-            {"ingest_id": ingest_id, "sample_id": s, "cohort": cohort, "sex": None}
-            for s in samples
-        ],
+        sample_rows(ingest_id, cohort, samples, keep_reference),
     )
 
     started_import = time.time()

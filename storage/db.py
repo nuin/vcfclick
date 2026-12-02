@@ -39,6 +39,7 @@ import re
 import shutil
 import tempfile
 import threading
+from collections.abc import Iterable
 from pathlib import Path
 
 import pyarrow as pa
@@ -521,12 +522,13 @@ def _apply_schema_file(path: Path) -> None:
             sess.query(stmt)
 
 
-def table_columns(table: str) -> list[str]:
-    """Column names of `table` in the active database, in storage order
-    (empty when the table does not exist)."""
+def table_columns(table: str, sess=None) -> list[str]:
+    """Column names of `table` in the active database (or on `sess`), in
+    storage order (empty when the table does not exist)."""
     if not _TABLE_NAME_RE.match(table):
         raise ValueError(f"Unsafe table name: {table!r}")
-    sess = get_session()
+    if sess is None:
+        sess = get_session()
     if backend() == "duckdb":
         sql = (
             "SELECT column_name FROM information_schema.columns "
@@ -547,6 +549,7 @@ def table_columns(table: str) -> list[str]:
 # is deliberately not a migration framework — just the additive changes
 # a newer vcfclick needs to write into an older database.
 _ADDED_VARIANT_COLUMNS = ("n_called", "an_called", "ac_called")
+_ADDED_SAMPLE_COLUMNS = {"ref_rows_kept": ("UTINYINT", "Nullable(UInt8)")}
 _ADDED_TABLE_FILES = {
     "missing_genotypes": "05_missing_genotypes.sql",
     "populations": "06_populations.sql",
@@ -576,8 +579,8 @@ def _schema_lock():
 def upgrade_schema() -> list[str]:
     """Bring an older database up to the current schema, in place.
 
-    Adds the called-count columns to `variants` (NULL for existing rows,
-    meaning "not recorded") and creates any table that is newer than the
+    Adds the called-count columns to `variants` and `samples.ref_rows_kept`
+    (NULL for existing rows, meaning "not recorded") and creates any table that is newer than the
     database. Never rewrites or drops existing data. Returns what was
     added, e.g. ``["variants.n_called", "populations"]``.
 
@@ -606,6 +609,16 @@ def upgrade_schema() -> list[str]:
                     )
                 added.append(f"variants.{col}")
             previous = col
+        existing_samples = set(table_columns("samples"))
+        for col, (duck_type, ch_type) in _ADDED_SAMPLE_COLUMNS.items():
+            if existing_samples and col not in existing_samples:
+                # Nullable, no backfill: NULL means "written before this
+                # column" and reference_samples() probes for gt = 0 rows.
+                ddl_type = duck_type if backend() == "duckdb" else ch_type
+                sess.query(
+                    f"ALTER TABLE samples ADD COLUMN IF NOT EXISTS {col} {ddl_type}"
+                )
+                added.append(f"samples.{col}")
         for table, filename in _ADDED_TABLE_FILES.items():
             if table_exists(table):
                 continue
@@ -651,6 +664,51 @@ def has_reference_rows(sess, ingest_id: str | None = None) -> bool:
     if ingest_id is not None:
         where = f"ingest_id = {sql_quote_str(ingest_id)} AND {where}"
     return bool(query_rows(sess, f"SELECT 1 FROM genotypes WHERE {where} LIMIT 1"))
+
+
+def reference_samples(
+    sess,
+    ingest_id: str | None = None,
+    samples: Iterable[str] | None = None,
+) -> set[str]:
+    """The sample ids whose 0/0 calls are stored as `gt = 0` rows, in the
+    whole database or under `ingest_id`, limited to `samples` when given.
+
+    `samples.ref_rows_kept` = 1 says so. A sample written before that
+    column existed (NULL) falls back to a probe of its ingestion: those
+    ingestions kept every sample or none, so one `gt = 0` row under the
+    ingest_id makes all its NULL-flag samples count. A sample id kept
+    under any matching ingestion counts as kept.
+    """
+    where = []
+    if ingest_id is not None:
+        where.append(f"ingest_id = {sql_quote_str(ingest_id)}")
+    if samples is not None:
+        wanted = sorted(set(samples))
+        if not wanted:
+            return set()
+        where.append(f"sample_id IN ({', '.join(sql_quote_str(s) for s in wanted)})")
+    clause = f" WHERE {' AND '.join(where)}" if where else ""
+    flag = (
+        "ref_rows_kept" if "ref_rows_kept" in table_columns("samples", sess) else "NULL"
+    )
+    rows = query_rows(
+        sess,
+        f"SELECT DISTINCT ingest_id, sample_id, {flag} FROM samples{clause}",
+    )
+    kept: set[str] = set()
+    legacy: dict[str, set[str]] = {}
+    for ing, sid, f in rows:
+        if f is not None and int(f) == 1:
+            kept.add(sid)
+        elif f is None:
+            legacy.setdefault(ing, set()).add(sid)
+    for ing, sids in legacy.items():
+        if sids <= kept:
+            continue
+        if has_reference_rows(sess, ing):
+            kept |= sids
+    return kept
 
 
 def query_arrow(sql: str, sess=None) -> pa.Table:

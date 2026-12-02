@@ -282,8 +282,8 @@ def nl(body: NlBody) -> dict:
 
 
 _KEEP_REFERENCE_NOTE = (
-    "No stored hom-reference rows: re-ingest with --keep-reference "
-    "for defensible de-novo / dominant results."
+    "No stored 0/0 rows for {parents}: re-ingest with --keep-reference or "
+    "--keep-reference-samples for defensible de-novo / dominant results."
 )
 
 
@@ -368,8 +368,10 @@ def _xlinked_result(analysis) -> tuple[dict, list[str]]:
     result["row_count"] = len(rows)
     if not analysis.has_reference:
         notes.append(
-            "No stored hom-reference rows: X de novo and female_het need a "
-            "--keep-reference ingest."
+            "No stored 0/0 rows for "
+            + (", ".join(analysis.parents_lacking_reference) or "the parents")
+            + ": X de novo and female_het need a --keep-reference or "
+            "--keep-reference-samples ingest."
         )
     return result, notes
 
@@ -393,13 +395,12 @@ def trio(
         from cli.db_trio import (
             Gates,
             Trio,
-            _has_reference_rows,
             _resolve_parents,
             _sole_ingest_id,
             trio_sql,
         )
         from cli.family_checks import trio_af_gate
-        from cli.trio_analysis import TrioAnalysis
+        from cli.trio_analysis import TrioAnalysis, parent_reference
         from cli.trio_output import MODELS
 
         name = _db_name()
@@ -420,14 +421,16 @@ def trio(
             af_gate=af_gate
         )
         needs_reference = MODELS[category].needs_reference
-        has_reference = (
-            _has_reference_rows(sess)
+        has_reference, lacking = (
+            parent_reference(sess, ingest_id, (father, mother))
             if needs_reference or category == "xlinked"
-            else True
+            else (True, ())
         )
         notes: list[str] = []
         if needs_reference and not has_reference:
-            notes.append(_KEEP_REFERENCE_NOTE)
+            notes.append(
+                _KEEP_REFERENCE_NOTE.format(parents=", ".join(lacking) or "the parents")
+            )
         # The same X context as `db trio`: the X guard on the classic models,
         # and the X-linked model itself.
         analysis = TrioAnalysis(
@@ -435,6 +438,7 @@ def trio(
             trio=trio_ctx,
             gates=gates,
             has_reference=has_reference,
+            parents_lacking_reference=lacking,
             gnomad_max_af=None,
         )
         if category == "xlinked":

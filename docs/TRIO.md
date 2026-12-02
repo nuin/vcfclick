@@ -67,7 +67,7 @@ probands](#families-generations-and-probands).
 parent genotypes fit the pattern. Genotype encoding: `gt` 0 = hom-ref,
 1 = het, 2 = hom-alt.
 
-| Model | Pattern | Needs `--keep-reference`? |
+| Model | Pattern | Needs 0/0 rows for the parents? |
 |---|---|---|
 | `denovo` | proband carries; both parents provably hom-ref | yes |
 | `recessive` | proband hom-alt; both parents heterozygous carriers | no |
@@ -483,6 +483,19 @@ reference call — a no-call or half-called parent has no row, so that site is c
 Without `--keep-reference`, `db trio` still runs but de-novo and
 dominant return nothing (no stored parent reference rows) and print a
 note to re-ingest with the flag. Recessive works either way.
+
+`--keep-reference-samples IDS` stores `0/0` rows for the
+listed samples only, which is what a trio inside a large cohort needs. The
+check is per trio: a trio runs the 0/0 models when both parents have stored
+`0/0` rows, and is blocked (`needs_keep_reference`, count 0) when either
+parent has none, so two trios in one database can differ. The JSON key
+`keep_reference` stays a boolean and now says whether this trio's parents
+are kept. The note names the parents without `0/0` rows. The proband needs
+none. On the 3,202-sample chr22 20 to 36.3 Mb slice, `--keep-reference` adds
+about 808,600 rows per sample (1.45 billion for all trio members), while
+keeping 3 trio members adds 2,434,657 rows (119,352,757 genotype rows against
+116,918,100 sparse). `db segregate` applies the same test per sibship, on the
+parents only.
 
 Rigorous de-novo *calling* (PL-based Bayesian posteriors using genotype
 likelihoods) is future work; this is honest candidate filtering.
@@ -1003,7 +1016,7 @@ family](#declaring-a-family-without-a-ped-file) for the rest of the flags).
 
   | `blocked_reason` | Meaning | Reported by |
   |---|---|---|
-  | `needs_keep_reference` | no stored hom-ref rows to prove a parent is 0/0 (re-ingest with `--keep-reference`) | `denovo`, `dominant`, `comphet` |
+  | `needs_keep_reference` | a parent of this trio has no stored hom-ref rows to prove it is 0/0 (re-ingest with `--keep-reference` or `--keep-reference-samples`) | `denovo`, `dominant`, `comphet` |
   | `needs_genes` | gene annotations are not loaded (`vcfclick annotations load`) | `comphet` |
   | `no_x_data` | the trio has no chrX genotype rows | `xlinked` |
   | `needs_sex` | the proband's sex is neither declared nor inferable | `xlinked` |

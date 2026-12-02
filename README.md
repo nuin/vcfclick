@@ -261,7 +261,7 @@ the MCP tools.
   PED/FAM, or flags; several families and generations); vcfclick does not
   infer relationships from the VCF.
 - Trio analysis is candidate FILTERING, not variant calling; defensible
-  de-novo needs `db ingest --keep-reference`. See [Trio](docs/TRIO.md).
+  de-novo needs `db ingest --keep-reference` (or `--keep-reference-samples` for the parents). See [Trio](docs/TRIO.md).
 - `db popgen` analyses autosomes of one ingestion at a time; sex
   chromosomes (which need per-sample ploidy) are not supported yet.
 - DuckDB backend support is useful but not identical to chDB support;

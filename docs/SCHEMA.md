@@ -26,11 +26,19 @@ tables.
 
 ---
 
-## Three conventions you have to internalise
+## Four conventions you have to internalise
+
+**0. Absent rows are per sample.** For a sample with `samples.ref_rows_kept = 1`
+an absent row at a site is a no-call or a partial call, never `0/0`. For any
+other sample an absent row is `0/0` unless `missing_genotypes` records a
+no-call. A database can hold both kinds (`--keep-reference-samples`), so
+the rule is chosen per sample, not per database. `n_called`, `an_called`,
+`ac_called` and `missing_genotypes` cover every sample whether or not it is
+kept.
 
 1. **`genotypes` is sparse.** Only non-reference calls are stored.
    A sample absent from `genotypes` at `(chrom, pos, ref, alt)` is
-   `0/0` by convention. **Never write `LEFT JOIN … WHERE g.gt IS NULL`**
+   `0/0` by convention, unless `ref_rows_kept = 1` for that sample (see 0). **Never write `LEFT JOIN … WHERE g.gt IS NULL`**
    to find hom-ref samples — they're just not there. Derive hom-ref
    counts by subtraction:
    `hom_ref = total_samples_in_cohort − count(genotypes) − count(missing_genotypes)`.
@@ -361,7 +369,7 @@ Sparse: only non-reference calls. One row per
 | `ingest_id` | `LowCardinality(String)` | same as on `variants` |
 | `chrom`, `pos`, `ref`, `alt` | as in `variants` | |
 | `sample_id` | `LowCardinality(String)` | per-VCF sample name |
-| `gt` | `Int8` | alt-allele count: `1` = het (0/1 or 1/0) or a partial call with one ALT allele (`./1`), `2` = hom-alt (1/1) **or a haploid ALT call** (see below), `0` = hom-ref, stored only with `--keep-reference` and only for a fully called reference genotype (`0/0`, haploid `0`). **The encoder never writes a negative value** (there is no hemizygous code), and `./.` is never stored; without `--keep-reference` `0/0` is not stored either. |
+| `gt` | `Int8` | alt-allele count: `1` = het (0/1 or 1/0) or a partial call with one ALT allele (`./1`), `2` = hom-alt (1/1) **or a haploid ALT call** (see below), `0` = hom-ref, stored only for samples with `samples.ref_rows_kept = 1` (`--keep-reference` or `--keep-reference-samples`) and only for a fully called reference genotype (`0/0`, haploid `0`). **The encoder never writes a negative value** (there is no hemizygous code), and `./.` is never stored; for any other sample `0/0` is not stored either. |
 | `phased` | `UInt8 DEFAULT 0` | `1` if `|`-separated in the VCF, else `0`. A haploid call (a lone `1`) reads as phased. |
 | `ingested_at` | `DateTime` | |
 
@@ -431,6 +439,7 @@ multiple ingestions.
 | `sample_id` | `LowCardinality(String)` | as read from the VCF header |
 | `cohort` | `LowCardinality(String)` | the `--cohort` you passed at ingest |
 | `sex` | `LowCardinality(Nullable(String))` | not auto-populated by the ingester; reserved for a future PED loader |
+| `ref_rows_kept` | `Nullable(UInt8)` | `1`: this sample's `0/0` calls are stored as `gt = 0` rows (`--keep-reference`, or the sample is in `--keep-reference-samples`); `0`: sparse; `NULL`: written before this column existed (then `storage.reference_samples` falls back to a probe: older ingestions kept every sample or none, so one `gt = 0` row under the `ingest_id` makes all its `NULL` samples count as kept). `upgrade_schema` adds the column to an older database without rewriting rows. On DuckDB the column sits after `ingested_at`. |
 | `ingested_at` | `DateTime` | |
 
 Sample identity is `(ingest_id, sample_id)`. A sample named `S1` in

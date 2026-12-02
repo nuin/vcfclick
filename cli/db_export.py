@@ -83,8 +83,9 @@ class ExportOptions:
     default="ref",
     show_default=True,
     help="How to write samples with no stored genotype and no recorded no-call "
-    "(recorded no-calls are always ./.; ignored for --keep-reference ingestions, "
-    "where absent always means no-call).",
+    "(recorded no-calls are always ./.; ignored for samples whose 0/0 calls were "
+    "stored (--keep-reference, --keep-reference-samples), where absent always "
+    "means no-call).",
 )
 @command_options(ExportOptions)
 def db_export(options: ExportOptions) -> None:

@@ -8,7 +8,11 @@ CREATE TABLE samples (
     sample_id    VARCHAR NOT NULL,
     cohort       VARCHAR NOT NULL,
     sex          VARCHAR,
-    ingested_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    ingested_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    -- 1: 0/0 calls of this sample are stored as gt = 0 rows; 0: sparse;
+    -- NULL: ingested before this column (probe genotypes for gt = 0).
+    -- After ingested_at, where upgrade_schema appends it to older databases.
+    ref_rows_kept UTINYINT
 );
 
 CREATE TABLE ingestions (

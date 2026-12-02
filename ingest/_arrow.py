@@ -140,6 +140,10 @@ SAMPLES_ARROW_SCHEMA = pa.schema(
         _f("sample_id", pa.string(), False),
         _f("cohort", pa.string(), False),
         _f("sex", pa.string()),
+        # 1: this sample's 0/0 calls are stored as gt = 0 rows; 0: sparse;
+        # NULL: written before the column existed (see
+        # storage.db.reference_samples).
+        _f("ref_rows_kept", pa.uint8()),
     ]
 )
 

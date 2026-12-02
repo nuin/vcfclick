@@ -38,7 +38,12 @@ from cli.segregation_sql import (
     partial_sites_sql,
     skipped_sites_sql,
 )
-from cli.trio_analysis import AF_GATE_SKIPPED, Gates, _gnomad_filter
+from cli.trio_analysis import (
+    AF_GATE_SKIPPED,
+    Gates,
+    _gnomad_filter,
+    keep_reference_hint,
+)
 from storage import query_rows
 from storage.pedigree_graph import Pedigree
 from storage.sql import float32_round
@@ -404,6 +409,8 @@ class RunContext:
     scope: Any = None
     stats: dict = field(default_factory=dict)  # facts the effective report reads
     scope_stats: dict = field(default_factory=dict)
+    # The parents with no stored 0/0 rows (empty when has_reference).
+    parents_lacking_reference: tuple[str, ...] = ()
 
     @property
     def sql_options(self) -> SqlOptions:
@@ -822,6 +829,13 @@ def segregation_document(ctx: RunContext, render, notes: list[str]) -> dict:
         notes.append(
             "--max-unaffected-carriers is ignored for comphet: a pair carried "
             "by an unaffected child is excluded."
+        )
+    if not ctx.has_reference:
+        notes.append(
+            keep_reference_hint(ctx.parents_lacking_reference).replace(
+                "no stored", "this family has no stored", 1
+            )
+            + "; de novo, dominant and compound het are blocked without them."
         )
     if opts.absent_called:
         notes.append(

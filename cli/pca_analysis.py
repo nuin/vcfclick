@@ -2,7 +2,7 @@
 
 The matrix is the one `db relatedness` builds (biallelic autosomal A/C/G/T
 SNVs, FILTER PASS, cohort MAF floor, even thinning, sparse or keep-reference
-handling of absent genotypes). Each site is standardised with the allele
+handling of absent genotypes, per sample). Each site is standardised with the allele
 frequency p of the selected samples,
 
     z = (x - 2p) / sqrt(2p(1-p)),

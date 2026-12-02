@@ -112,8 +112,11 @@ Two limits come from the data:
   markers are inherited together, so unrelated people who share a common
   haplotype look like duplicates. Below 1,000 SNVs or a 10 Mb span, pairs
   are left unclassified with a warning (`--force` classifies anyway).
-- **No-calls.** For ingestions made with `--keep-reference`, an absent
-  genotype is a real no-call and is skipped for that pair. Otherwise only
+- **No-calls.** For a sample whose `0/0` calls are stored (`--keep-reference`,
+  or listed in `--keep-reference-samples`), an absent
+  genotype is a real no-call and is skipped for that pair. The JSON `mode` is
+  `keep-reference` when every sample is kept, `sparse` when none is and
+  `mixed` otherwise (each sample is read by its own rule). For any other sample only
   non-reference calls were stored, so absent is read as `0/0`, except the
   full no-calls (`./.`) that `db ingest` records in `missing_genotypes` by
   default: those are skipped too, so both modes give the same kinship. An
