@@ -22,7 +22,11 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   seconds per table (`--format table|json`), warns when the
   ReplacingMergeTree merge collapses rows, limits itself to `--table T`
   (repeatable), and waits up to `--cleanup-wait` seconds (default 120)
-  for chDB to delete the replaced parts. On DuckDB it runs `CHECKPOINT`
+  for chDB to delete the replaced parts. It first waits up to
+  `--merge-wait` seconds (default 1800) for chDB's own background merges
+  on each table, which chDB starts when it opens a store with many
+  parts, and retries when chDB declines the merge for one; it warns when
+  a table stays unmerged. On DuckDB it runs `CHECKPOINT`
   and reports nothing to merge. It is refused while an ingest holds a
   lock on the database. On a 100-sample chr22 store it merged 57
   genotypes parts into 1 in 158 s and cut `db query` from 0.38 s to

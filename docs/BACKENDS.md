@@ -320,6 +320,15 @@ Measured on store B (100 samples, 625,481 records, `--keep-reference`,
   therefore closes its session and waits in a new process, up to
   `--cleanup-wait` seconds (default 120). A rerun merges nothing and
   finishes the cleanup.
+- Opening a store with many parts starts a chDB background merge at
+  once. On a 3,202-sample chr22 store with 3 trio members' 0/0 calls kept
+  (119,352,757 genotypes rows, 112 parts) it merged 98 parts in about
+  120 s. `OPTIMIZE ... FINAL` waits 120 s for such a merge, then
+  declines without an error, which left 103 parts before the command
+  learned to wait. It waits for the table's running merges first (up to
+  `--merge-wait` seconds, default 1800), retries a decline that names a
+  running merge, and warns when a table is not merged or keeps more
+  than one part per partition.
 - Larger insert blocks give fewer parts at import (B with 4M-row blocks:
   15 parts) but raised import peak memory from 8.8 GB to 13.2 GB, so the
   import default stays and the merge is a separate, opt-in step.

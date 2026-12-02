@@ -201,7 +201,10 @@ def merge_parts_sql(table: str) -> str | None:
     """SQL merging every part of `table` into one per partition, or None on
     a backend with nothing to merge (DuckDB).
 
-    chDB: `OPTIMIZE TABLE ... FINAL`. On a ReplacingMergeTree the merge
+    chDB: `OPTIMIZE TABLE ... FINAL` with `optimize_throw_if_noop = 1`.
+    Without that setting a merge chDB declines (for instance after
+    waiting 120 s for one of its own background merges on the table)
+    returns as if it had succeeded. On a ReplacingMergeTree the merge
     also collapses rows sharing a sorting key, as any merge eventually
     would, so the caller compares row counts before and after.
     """
@@ -212,7 +215,28 @@ def merge_parts_sql(table: str) -> str | None:
         raise ValueError(f"Unsafe table name: {table!r}")
     if backend() == "duckdb":
         return None
-    return f"OPTIMIZE TABLE {table} FINAL"
+    return f"OPTIMIZE TABLE {table} FINAL SETTINGS optimize_throw_if_noop = 1"
+
+
+def running_merges_sql(table: str) -> str | None:
+    """SQL counting the background merges chDB is running on `table`, or
+    None on DuckDB.
+
+    Opening a store with many parts starts a background merge at once
+    (98 of 112 genotypes parts, about 120 s, on a 3,202-sample chr22
+    store), and `OPTIMIZE ... FINAL` waits at most 120 s for it.
+    """
+
+    from storage.db import backend
+
+    if not _TABLE_NAME_RE.match(table):
+        raise ValueError(f"Unsafe table name: {table!r}")
+    if backend() == "duckdb":
+        return None
+    return (
+        "SELECT count() FROM system.merges "
+        f"WHERE database = currentDatabase() AND table = {sql_quote_str(table)}"
+    )
 
 
 def checkpoint_sql() -> str | None:
