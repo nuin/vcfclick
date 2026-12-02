@@ -125,6 +125,8 @@ Start here:
   run first SQL queries, launch the TUI.
 - [CLI reference](docs/CLI.md) - every command, with a summary, an
   example, and its full option list.
+- [Interfaces](docs/API.md) - the JSON outputs, which of them are
+  stable, and the few Python functions usable as is.
 - [User guide](docs/USER_GUIDE.md) - create databases, ingest VCFs,
   query, inspect, compare, export, bundle, and restore.
 - [Backends](docs/BACKENDS.md) - chDB vs DuckDB, install paths, conda,
@@ -266,6 +268,12 @@ the MCP tools.
   some operations may be chDB-first.
 - The natural-language layer is meant to produce visible SQL, not to
   hide SQL from the user.
+- vcfclick computes no variant consequences. It reads the CSQ, ANN or
+  BCSQ fields that VEP, SnpEff or bcftools csq write; run one of them
+  before ingest ([recipe](docs/CONSEQUENCES.md)).
+- ACMG/AMP classification is out of scope for this research preview.
+- The interface is the CLI and its JSON output; there is no supported
+  Python API ([Interfaces](docs/API.md)).
 
 ## License
 
