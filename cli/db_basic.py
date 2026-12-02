@@ -23,6 +23,7 @@ class IngestOptions:
     workers: int
     serial: bool
     keep_reference: bool
+    keep_reference_samples: tuple[str, ...]
     record_missing: bool
     record_consequences: bool
 
@@ -144,6 +145,20 @@ def db_info(name: str) -> None:
     "(./.) are still not stored as genotypes (see --record-missing).",
 )
 @click.option(
+    "--keep-reference-samples",
+    "keep_reference_samples",
+    multiple=True,
+    metavar="IDS",
+    help="Store hom-reference (0/0) calls for these samples only; every "
+    "other sample stays sparse. IDS is a comma-separated list of sample "
+    "ids, or @FILE with one id per line; repeat the option to add more. "
+    "Use it for the trio members of a large cohort: de novo needs the "
+    "parents' 0/0 rows, and keeping three samples costs about 2.4 M rows "
+    "on a 3,202-sample chromosome slice, where --keep-reference costs "
+    "about 808,600 rows per sample. An id the VCF does not carry is an "
+    "error. Exclusive with --keep-reference.",
+)
+@click.option(
     "--record-missing/--no-record-missing",
     default=True,
     show_default=True,
@@ -174,6 +189,8 @@ def db_ingest(options: IngestOptions) -> None:
             f"db {options.name!r} does not exist. Run `vcfclick db create {options.name}` first."
         )
 
+    keep_samples = _keep_reference_samples(options)
+
     _set_db(options.name)
 
     if options.serial:
@@ -184,6 +201,7 @@ def db_ingest(options: IngestOptions) -> None:
             options.cohort,
             options.ingest_id,
             keep_reference=options.keep_reference,
+            keep_reference_samples=keep_samples,
             record_missing=options.record_missing,
             record_consequences=options.record_consequences,
         )
@@ -196,9 +214,62 @@ def db_ingest(options: IngestOptions) -> None:
             ingest_id=options.ingest_id,
             workers=options.workers,
             keep_reference=options.keep_reference,
+            keep_reference_samples=keep_samples,
             record_missing=options.record_missing,
             record_consequences=options.record_consequences,
         )
+
+
+def _parse_sample_ids(values: tuple[str, ...]) -> list[str]:
+    """Sample ids from `--keep-reference-samples` values: comma-separated
+    ids, or `@FILE` with one id per line."""
+    ids: list[str] = []
+    for value in values:
+        if value.startswith("@"):
+            path = Path(value[1:]).expanduser()
+            try:
+                text = path.read_text()
+            except OSError as err:
+                raise click.BadParameter(
+                    f"cannot read {path}: {err.strerror}",
+                    param_hint="--keep-reference-samples",
+                ) from err
+            tokens = text.splitlines()
+        else:
+            tokens = value.split(",")
+        ids.extend(t.strip() for t in tokens if t.strip())
+    return list(dict.fromkeys(ids))
+
+
+def _keep_reference_samples(options: IngestOptions) -> list[str] | None:
+    """The validated `--keep-reference-samples` ids (None when not given).
+    Fails before anything is staged on a conflict with --keep-reference or
+    an id the VCF header does not carry."""
+    if not options.keep_reference_samples:
+        return None
+    if options.keep_reference:
+        raise click.UsageError(
+            "--keep-reference-samples and --keep-reference are exclusive: "
+            "--keep-reference already keeps every sample"
+        )
+    ids = _parse_sample_ids(options.keep_reference_samples)
+    if not ids:
+        raise click.BadParameter(
+            "no sample ids given", param_hint="--keep-reference-samples"
+        )
+    from cyvcf2 import VCF
+
+    try:
+        header = set(VCF(options.vcf_path).samples)
+    except Exception as err:
+        raise click.ClickException(f"cannot read {options.vcf_path}: {err}") from err
+    unknown = [i for i in ids if i not in header]
+    if unknown:
+        raise click.BadParameter(
+            f"not in the VCF: {', '.join(unknown)}",
+            param_hint="--keep-reference-samples",
+        )
+    return ids
 
 
 @db.command(name="ingest-parquet")

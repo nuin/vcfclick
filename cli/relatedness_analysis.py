@@ -5,7 +5,7 @@ from functools import partial
 
 import click
 import numpy as np
-from storage import has_reference_rows, query_rows
+from storage import query_rows, reference_samples
 
 # KING kinship thresholds (powers of 2 between the expected values).
 _DUPLICATE = 0.354
@@ -275,15 +275,22 @@ def _genotype_matrix(
     cte: str,
     n_sites: int,
     samples: list[str],
-    keep_ref: bool,
+    kept: set[str],
     restrict: bool = False,
 ) -> np.ndarray:
     """(sites x samples) int8 alt-allele counts over the kept sites, -1 for a
     no-call. Only the kept sites' rows leave the database; with `restrict`
-    only the rows of `samples`."""
+    only the rows of `samples`.
+
+    `kept` holds the samples whose 0/0 rows are stored: for them an absent
+    genotype is a no-call (-1), for every other sample it is 0/0 unless
+    missing_genotypes records a no-call."""
     only = samples if restrict else None
-    g = np.full((n_sites, len(samples)), -1 if keep_ref else 0, dtype=np.int8)
-    min_gt = 0 if keep_ref else 1
+    g = np.full((n_sites, len(samples)), 0, dtype=np.int8)
+    unkept = [s for s in samples if s not in kept]
+    if len(unkept) < len(samples):
+        g[:, [i for i, s in enumerate(samples) if s in kept]] = -1
+    min_gt = 0 if kept else 1
     _fill(
         g,
         _arrow(
@@ -295,8 +302,8 @@ def _genotype_matrix(
         samples,
         None,
     )
-    if not keep_ref:
-        _mark_no_calls(sess, q, cte, g, samples, only)
+    if unkept:
+        _mark_no_calls(sess, q, cte, g, samples, unkept if kept else only)
     return g
 
 
@@ -436,7 +443,7 @@ def _load(
             f"{len(samples):,} samples in {ingest_id!r}; pairwise kinship above {_MAX_SAMPLES:,} "
             "samples needs more memory than this command uses."
         )
-    keep_ref = has_reference_rows(sess, ingest_id)
+    kept = reference_samples(sess, ingest_id, samples)
     where = _site_where(sess, q, pass_only, min_maf)
     total = int(
         query_rows(sess, f"SELECT count(*) FROM variants v WHERE {where}")[0][0]
@@ -452,9 +459,15 @@ def _load(
     n_sites = min(total, max_sites)
     cte = _kept_sites_cte(where, total, max_sites)
     g = _genotype_matrix(
-        sess, q, cte, n_sites, samples, keep_ref, restrict=selected is not None
+        sess, q, cte, n_sites, samples, kept, restrict=selected is not None
     )
-    mode = "keep-reference" if keep_ref else "sparse"
+    mode = (
+        "sparse"
+        if not kept
+        else "keep-reference"
+        if len(kept) == len(samples)
+        else "mixed"
+    )
     return samples, g, mode, total, span, n_cohort
 
 

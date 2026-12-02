@@ -11,7 +11,7 @@ from storage.sql import count_expr
 from storage.sql import sql_quote_str as _q
 
 from .vcf_context import ExportContext, ExportError, ExportRequest, Region, SiteCalls
-from storage import arrow_rows, has_reference_rows, query_json
+from storage import arrow_rows, has_reference_rows, query_json, reference_samples
 
 # A window is one variants query plus one genotypes query held in memory.
 # Its size follows the genotype rows it may return, n_variants x n_samples
@@ -134,7 +134,14 @@ def prepare_export(sess, request: ExportRequest) -> ExportContext:
 
     ingest_id = _select_ingestion(sess, request)
     samples = _select_samples(sess, ingest_id, request)
-    keep_ref = has_reference_rows(sess, ingest_id)
+    # Which samples store their 0/0 calls decides what an absent genotype
+    # means for each of them; a sites-only export has no sample to ask about.
+    if samples:
+        ref_kept = frozenset(reference_samples(sess, ingest_id, samples))
+        keep_ref = len(ref_kept) == len(samples)
+    else:
+        ref_kept = frozenset()
+        keep_ref = has_reference_rows(sess, ingest_id)
     absent_gt = "./." if (keep_ref or request.absent_as == "nocall") else "0/0"
     missing_recorded = bool(samples) and _missing_recorded(sess, ingest_id)
     variant_where = _variant_where(ingest_id, request)
@@ -154,6 +161,7 @@ def prepare_export(sess, request: ExportRequest) -> ExportContext:
         ingest_id=ingest_id,
         samples=samples,
         keep_ref=keep_ref,
+        ref_kept=ref_kept,
         absent_gt=absent_gt,
         variant_where=variant_where,
         info_cols=info_cols,

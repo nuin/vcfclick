@@ -60,7 +60,7 @@ Stop the server with `Ctrl-C`.
   `mode` and `pattern` columns and the response carries `proband_sex`; a
   blocked X model (no chrX data, sex unknown, a parent-sex or build conflict)
   says why in `note`. De-novo / dominant / comphet show a note if the cohort lacks
-  stored hom-reference rows (re-ingest with `--keep-reference`). Compound
+  stored hom-reference rows for the trio's parents (re-ingest with `--keep-reference` or `--keep-reference-samples`). Compound
   hets are listed one row per candidate variant under its gene and need the
   gene annotations loaded. Leave *max AF* blank for the default 0.01, which
   is skipped (with a note) when the VCF's `INFO/AF` is the cohort's own

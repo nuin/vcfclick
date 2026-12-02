@@ -59,7 +59,7 @@ FILTER label other than PASS or unset: `variants.filter` is NULL for both PASS a
 before it was ingested is all PASS and the gate is right to remove nothing.
 
 The proband's median depth is judged over its non-reference calls, not over every
-stored row (`thin_coverage`): a keep-reference database stores its 0/0 rows too.
+stored row (`thin_coverage`): a sample with stored 0/0 rows (--keep-reference) has them too.
 
 A strict_missing gate is judged only when it is asked for (min_gq > 0, min_dp
 > 0, an allele-balance band narrower than 0..1, the parent-allele screen on):
@@ -109,7 +109,7 @@ from storage import query_rows
 ENFORCEABLE_MIN = 0.90
 # The median depth of the proband's non-reference calls below this many times
 # min_dp: the gate is close to the assay's own depth, so the preset may be too
-# strict for it. (Not over all of its stored rows: a keep-reference database holds
+# strict for it. (Not over all of its stored rows: a sample with stored 0/0 rows holds
 # the 0/0 rows too, and the depth of an assay is the depth at its variants.)
 THIN_COVERAGE_FACTOR = 1.5
 # gnomAD binds only when it has a record for at least this share of a sample of
@@ -137,8 +137,8 @@ STRICT_KEYS = STRICT_GATE_KEYS
 # why a model cannot run (the `blocked_reason` values a run can have), said as
 # the end of "<model> cannot run: ..."
 _BLOCKED_WHY = {
-    "needs_keep_reference": "this database has no stored hom-reference calls; "
-    "re-ingest with --keep-reference",
+    "needs_keep_reference": "a parent has no stored hom-reference calls; "
+    "re-ingest with --keep-reference or --keep-reference-samples",
     "needs_genes": "no gene annotations are loaded (`vcfclick annotations load`)",
 }
 _NAMES_SHOWN = 4  # chromosome names listed in a message
@@ -1598,8 +1598,9 @@ _REMEDY = {
     "gnomad_no_coverage": _POPULATION_REMEDY,
     "no_population_frequency_filter": _POPULATION_REMEDY,
     "model_blocked": (
-        "re-ingest the cohort with --keep-reference (a de novo, dominant or "
-        "compound-het call needs the parents' stored 0/0), load gene annotations "
+        "re-ingest the cohort with --keep-reference, or the parents with "
+        "--keep-reference-samples (a de novo, dominant or compound-het call "
+        "needs the parents' stored 0/0), load gene annotations "
         "with `vcfclick annotations load` for compound het, or leave the model "
         "out with --category"
     ),

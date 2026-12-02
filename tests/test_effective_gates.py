@@ -1372,8 +1372,8 @@ def test_a_selected_model_that_cannot_run_is_a_warning_and_a_refusal_when_insist
     a quiet result. It is a warning, and an error for a run that insists."""
     rep = report(blocked_models=[NO_REF, NO_GENES])
     assert [w["message"] for w in by_code(rep, "model_blocked")] == [
-        "denovo cannot run: this database has no stored hom-reference calls; "
-        "re-ingest with --keep-reference",
+        "denovo cannot run: a parent has no stored hom-reference calls; "
+        "re-ingest with --keep-reference or --keep-reference-samples",
         "comphet cannot run: no gene annotations are loaded "
         "(`vcfclick annotations load`)",
     ]
@@ -1402,8 +1402,8 @@ def test_a_report_limited_to_one_gate_speaks_only_for_the_models_it_is_about():
     )
     (w,) = by_code(rep, "model_blocked")
     assert w["message"] == (
-        "denovo cannot run: this database has no stored hom-reference calls; "
-        "re-ingest with --keep-reference"
+        "denovo cannot run: a parent has no stored hom-reference calls; "
+        "re-ingest with --keep-reference or --keep-reference-samples"
     )
     assert (w["level"], w["key"]) == ("warning", "category")
     assert rep.document["warnings"] == list(rep.warnings) and rep.errors == ()

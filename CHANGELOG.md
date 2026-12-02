@@ -16,6 +16,29 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `db ingest --keep-reference-samples IDS` stores hom-reference (0/0) rows for
+  the listed samples only (comma-separated ids, `@FILE` with one id per line,
+  repeatable) and leaves every other sample sparse, on the serial and the
+  parallel path. An id the VCF does not carry, or the option together with
+  `--keep-reference`, is an error before anything is written. On the
+  3,202-sample chr22 20 to 36.3 Mb slice, `--keep-reference` adds about
+  808,600 rows per sample (1.45 billion for all trio members), while keeping
+  the 3 trio members adds 2,434,657 rows (119,352,757 genotype rows against
+  116,918,100 sparse). The new column `samples.ref_rows_kept` (1 kept, 0
+  sparse, NULL written before the column) records it; `upgrade_schema` adds
+  it to older databases without rewriting rows, and older bundles and
+  Parquet dumps load with it NULL. `storage.reference_samples` answers per
+  sample, falling back to a `gt = 0` probe for NULL. `db trio` and `db
+  segregate` now judge each trio or sibship on its own parents (a database
+  with one kept trio no longer unblocks every other trio into silent zero
+  counts), `db relatedness` and `db pca` read each sample by its own rule
+  (`mode` is `mixed` when only some are kept), `db export` writes `./.`
+  for a kept sample's absent genotype and `0/0` for the rest, and the X
+  transmission sex check is skipped, with a warning, when the mother or the
+  child has no stored 0/0 rows. The `db trio` JSON key `keep_reference`
+  keeps its name and type and now answers per trio. The text notes and the
+  `model_blocked` message name the parents without 0/0 rows.
+
 - `db optimize NAME` merges each table's data parts into one per partition
   on chDB (`OPTIMIZE TABLE ... FINAL`), so later commands attach fewer
   parts at start-up. It reports parts and rows before and after and the
@@ -59,6 +82,8 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- The TUI locus summary counted 0/0 rows as carriers and non-reference
+  genotype rows on a `--keep-reference` database; both now count `gt > 0`.
 - A chDB session open no longer hangs for about 304 s and then dies
   with SIGABRT. chDB 26.5's parallel table loader crashed at open (9 of
   600 bare opens, 3 of 400 CLI runs), and its signal handler parked the

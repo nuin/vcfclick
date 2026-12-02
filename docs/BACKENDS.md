@@ -363,7 +363,11 @@ For a cohort like A (3,202 samples), use `--workers 8` and no
 - `--keep-reference` stores every confident 0/0 call, so the genotypes
   table grows with samples times records. Use it only when the analysis
   needs proof that a sample is 0/0, as `db trio` de novo calls on a
-  family VCF do.
+  family VCF do. On the 3,202-sample chr22 20 to 36.3 Mb slice it adds
+  about 808,600 rows per sample (1.45 billion for all trio members).
+  `--keep-reference-samples IDS` stores them for the listed samples only:
+  keeping the 3 members of one trio adds 2,434,657 rows (119,352,757
+  genotype rows against 116,918,100 sparse).
 - `--no-record-missing`: on the first 2,000 records of A, no-calls made
   1,110,997 `missing_genotypes` rows against 143,267 genotype rows.
   Pass the flag when `db popgen` is not needed, since popgen reads

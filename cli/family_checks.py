@@ -18,43 +18,33 @@ from storage import query_rows
 def samples_with_reference(
     sess, ingest_id: str, samples: Iterable[str]
 ) -> dict[str, bool]:
-    """For each sample, does it have at least one stored hom-reference
-    (gt = 0) row in this ingestion?
+    """For each sample, are its hom-reference (gt = 0) calls stored in this
+    ingestion?
 
-    `genotypes` is sparse: unless the cohort was ingested with
-    --keep-reference there are no gt = 0 rows, and a sample absent at a site
-    is 0/0 or a no-call. A sample with no stored reference row can therefore
-    never be proven 0/0 at any site.
+    `genotypes` is sparse: a sample has gt = 0 rows only when it was ingested
+    with --keep-reference or named in --keep-reference-samples
+    (`samples.ref_rows_kept`; a database from before that column is read by
+    probing for gt = 0 rows). A sample absent at a site is otherwise 0/0 or a
+    no-call, so one without stored reference rows can never be proven 0/0 at
+    any site.
 
-    One statement for all the samples, however many (a 32-sample case is one
-    query, not 32). A sample with no stored reference row makes a per-sample
-    `LIMIT 1` scan all of that sample's rows before it can answer, so a
-    sparse store paid one scan per sample. `DISTINCT ... LIMIT n` asks for at
-    most the `n` samples listed, so an engine that can stops reading as soon
-    as each has shown a reference row. The result keeps the order the
-    samples were first listed in.
+    One statement for all the samples, however many (storage.reference_samples).
+    The result keeps the order the samples were first listed in.
     """
-    from storage import sql_quote_str
+    from storage import reference_samples
 
     wanted = list(dict.fromkeys(samples))
     if not wanted:
         return {}
-    listed = ", ".join(sql_quote_str(s) for s in wanted)
-    rows = query_rows(
-        sess,
-        "SELECT DISTINCT sample_id FROM genotypes WHERE ingest_id = "
-        f"{sql_quote_str(ingest_id)} AND sample_id IN ({listed}) AND gt = 0 "
-        f"LIMIT {len(wanted)}",
-    )
-    have = {r[0] for r in rows}
+    have = reference_samples(sess, ingest_id, wanted)
     return {s: s in have for s in wanted}
 
 
 def family_has_reference(sess, ingest_id: str, samples: Iterable[str]) -> bool:
     """True when every listed sample has stored reference calls (and at
     least one sample was listed). This is the per-family test the models
-    that prove a parent is 0/0 use; the database-wide `_has_reference_rows`
-    keeps driving only the four classic models' `blocked` flag."""
+    that prove a parent is 0/0 use (`cli.trio_analysis.parent_reference` is the
+    same test with the names of the samples that fail)."""
     have = samples_with_reference(sess, ingest_id, samples)
     return bool(have) and all(have.values())
 

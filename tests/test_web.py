@@ -343,7 +343,7 @@ def trio_web_store(tmp_path, monkeypatch):
 
     names: list[str] = []
 
-    def make(vcf, *, keep_reference=True, ped=None) -> str:
+    def make(vcf, *, keep_reference=True, ped=None, keep_samples=None) -> str:
         name = f"triodb_{uuid.uuid4().hex[:8]}"
         names.append(name)
         env = os.environ.copy()
@@ -361,6 +361,8 @@ def trio_web_store(tmp_path, monkeypatch):
         ingest = ["db", "ingest", name, str(vcf), "--ingest-id", "i1", "--serial"]
         if keep_reference:
             ingest.append("--keep-reference")
+        if keep_samples:
+            ingest += ["--keep-reference-samples", keep_samples]
         run(*ingest)
         run("db", "ped", name, str(ped or FIX / "trio.ped"))
         for key, value in env.items():
@@ -451,6 +453,40 @@ def test_trio_endpoint_keep_reference_note_follows_the_model(trio_web_store):
         ).json()
         assert "error" not in d, (category, d)
         assert ("--keep-reference" in d.get("note", "")) is noted, category
+
+
+def test_trio_endpoint_note_is_per_trio_in_a_mixed_store(trio_web_store, tmp_path):
+    """Only the trio whose parents have stored 0/0 rows runs de novo."""
+    from tests.fixtures._vcfgen import Site, write_vcf
+
+    samples = ["AC", "AF", "AM", "BC", "BF", "BM"]
+    ref, het = "0/0:30,0:99:30", "0/1:15,15:99:30"
+
+    def site(pos, **g):
+        return Site(
+            "chr1", pos, "A", "G", tuple(g.get(s, ref) for s in samples),
+            fmt="GT:AD:GQ:DP",
+        )  # fmt: skip
+
+    vcf = write_vcf(
+        tmp_path / "two.vcf", samples, [site(100, AC=het), site(200, BC=het)]
+    )
+    ped = tmp_path / "two.ped"
+    ped.write_text(
+        "FA\tAC\tAF\tAM\t1\t2\nFA\tAF\t0\t0\t1\t1\nFA\tAM\t0\t0\t2\t1\n"
+        "FB\tBC\tBF\tBM\t1\t2\nFB\tBF\t0\t0\t1\t1\nFB\tBM\t0\t0\t2\t1\n"
+    )
+    trio_web_store(vcf, keep_reference=False, ped=ped, keep_samples="AC,AF,AM")
+    kept = client.get(
+        "/api/trio", params={"proband": "AC", "category": "denovo"}
+    ).json()
+    assert "error" not in kept and "note" not in kept
+    assert [r[1] for r in kept["rows"]] == [100]
+    unkept = client.get(
+        "/api/trio", params={"proband": "BC", "category": "denovo"}
+    ).json()
+    assert "BF" in unkept["note"] and "BM" in unkept["note"]
+    assert "--keep-reference-samples" in unkept["note"]
 
 
 def test_trio_endpoint_skips_a_cohort_derived_af_gate_unless_asked(

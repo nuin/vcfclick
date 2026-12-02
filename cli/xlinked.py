@@ -548,20 +548,39 @@ def build_context(
             declared if declared in ("male", "female") else None, sex, frac
         )
     ev = evidence[trio.proband]
+    unchecked: list[dict] = []
     if ev.declared is None and ev.inferred in ("male", "female"):
         from cli.sex import transmission_call
+        from storage import reference_samples
 
-        call, tfrac = transmission_call(
-            *transmission(
-                session, trio.ingest_id, trio.proband, trio.father, trio.mother,
-                ctx.region_build,
+        # The check counts the child's 0/0 and het sites where the mother is
+        # 0/0: both need stored 0/0 rows, or an unkept child looks het at
+        # every site and every son reads as a daughter.
+        need = (trio.mother, trio.proband)
+        kept = reference_samples(session, trio.ingest_id)
+        lacking = [s for s in need if s not in kept]
+        # A fully sparse store never had the rows: no call, no warning.
+        if lacking and kept:
+            unchecked.append(
+                warning(
+                    "sex_ambiguous",
+                    None,
+                    f"{trio.proband}: X transmission not checked, no stored 0/0 "
+                    f"rows for {', '.join(lacking)} (--keep-reference-samples)",
+                )
             )
-        )  # fmt: skip
-        evidence[trio.proband] = SexEvidence(
-            None, ev.inferred, ev.het_frac, call, tfrac
-        )
+        elif not lacking:
+            call, tfrac = transmission_call(
+                *transmission(
+                    session, trio.ingest_id, trio.proband, trio.father, trio.mother,
+                    ctx.region_build,
+                )
+            )  # fmt: skip
+            evidence[trio.proband] = SexEvidence(
+                None, ev.inferred, ev.het_frac, call, tfrac
+            )
     ctx.sexes = resolve_trio_sexes(trio.proband, trio.father, trio.mother, evidence)
-    ctx.warnings = list(ctx.sexes.warnings)
+    ctx.warnings = [*ctx.sexes.warnings, *unchecked]
     ctx.conflict = ctx.sexes.conflict
     ctx.affected = {
         "proband": ped.get(trio.proband, (None, None))[1] == "affected",

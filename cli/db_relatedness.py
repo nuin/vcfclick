@@ -20,9 +20,10 @@ third 0.0625, unrelated ~0. Pairs are binned with KING's thresholds.
 
 Genotypes come from the sparse `genotypes` table, so how an absent row is
 read matters:
-- ingested with --keep-reference: 0/0 calls are stored, so absent means a
+- a sample ingested with --keep-reference (or listed in
+  --keep-reference-samples): its 0/0 calls are stored, so absent means a
   no-call and the site is skipped for that pair;
-- otherwise only non-reference calls are stored and absent is read as 0/0,
+- any other sample: only non-reference calls are stored and absent is read as 0/0,
   except the full no-calls the ingest recorded in `missing_genotypes`
   (the default), which are skipped as above. An ingest made with
   --no-record-missing has no such rows, so its no-calls read as hom-ref,
@@ -247,6 +248,12 @@ def _print_table(res: dict, include_all: bool) -> None:
         click.echo(
             "  absent genotypes read as 0/0, recorded no-calls skipped "
             "(this ingestion stored only non-reference calls)"
+        )
+    if res["mode"] == "mixed":
+        click.echo(
+            "  mode mixed: 0/0 calls are stored for some samples only; an absent "
+            "genotype is a no-call for those and 0/0 (recorded no-calls skipped) "
+            "for the rest"
         )
     if not res["pairs"]:
         click.echo("  no related pairs" if not include_all else "  no pairs")

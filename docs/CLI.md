@@ -320,6 +320,19 @@ Ingest one normalized VCF into a database.
 vcfclick db ingest trio joint.vcf.gz --cohort trio
 ```
 
+`--keep-reference` stores the 0/0 calls of every sample. In a cohort of
+thousands that is about 808,600 extra rows per sample on a 3,202-sample
+chr22 slice (20 to 36.3 Mb). `--keep-reference-samples IDS` stores them for
+the listed samples only (the trio members), so the same slice grows by
+2,434,657 rows for three samples. Both are recorded per sample in
+`samples.ref_rows_kept`, and `db trio`, `db segregate`, `db relatedness` and
+`db export` read it per sample.
+
+```bash
+vcfclick db ingest cohort cohort.vcf.gz --keep-reference-samples CHILD,FATHER,MOTHER
+vcfclick db ingest cohort cohort.vcf.gz --keep-reference-samples @trio_members.txt
+```
+
 Timings, store sizes and advice for cohorts of thousands of samples are in
 [Ingest Time](BACKENDS.md#ingest-time).
 On chDB, run [`db optimize`](#db-optimize) after the last ingest: the
@@ -350,6 +363,18 @@ Options:
                                   trios/families from a joint-called VCF, not
                                   large cohorts. No-calls (./.) are still not
                                   stored as genotypes (see --record-missing).
+  --keep-reference-samples IDS    Store hom-reference (0/0) calls for these
+                                  samples only; every other sample stays
+                                  sparse. IDS is a comma-separated list of
+                                  sample ids, or @FILE with one id per line;
+                                  repeat the option to add more. Use it for
+                                  the trio members of a large cohort: de novo
+                                  needs the parents' 0/0 rows, and keeping
+                                  three samples costs about 2.4 M rows on a
+                                  3,202-sample chromosome slice, where --keep-
+                                  reference costs about 808,600 rows per
+                                  sample. An id the VCF does not carry is an
+                                  error. Exclusive with --keep-reference.
   --record-missing / --no-record-missing
                                   Record each fully missing call (./.) in the
                                   missing_genotypes table, so per-population
@@ -2272,7 +2297,7 @@ Move databases between machines and backends.
 
 ### db export
 
-Write an ingestion back to VCF, whole or sliced by region, BED, gene, samples or a SQL condition. `.vcf.gz` output is BGZF, so `tabix -p vcf` indexes it. Genotypes are stored sparsely: a sample recorded as a no-call at ingest (`missing_genotypes`, on by default) is written `./.`, and a sample with no stored call at all is written `0/0` by default (`--absent-as nocall` for `./.`). An ingestion made with `--no-record-missing` has no recorded no-calls, so every absent sample follows the `--absent-as` rule; ingestions made with `--keep-reference` keep true no-calls. Phase, PL/GL, and the difference between FILTER `PASS` and `.` are not recoverable and the header says so.
+Write an ingestion back to VCF, whole or sliced by region, BED, gene, samples or a SQL condition. `.vcf.gz` output is BGZF, so `tabix -p vcf` indexes it. Genotypes are stored sparsely: a sample recorded as a no-call at ingest (`missing_genotypes`, on by default) is written `./.`, and a sample with no stored call at all is written `0/0` by default (`--absent-as nocall` for `./.`). An ingestion made with `--no-record-missing` has no recorded no-calls, so every absent sample follows the `--absent-as` rule; samples whose 0/0 calls were stored (`--keep-reference`, `--keep-reference-samples`) keep true no-calls, so a sample with no row is written `./.` and the others follow the rule above (the header names the stored samples). Phase, PL/GL, and the difference between FILTER `PASS` and `.` are not recoverable and the header says so.
 
 ```bash
 vcfclick db export cohort -o cohort.vcf.gz
@@ -2306,9 +2331,10 @@ Options:
   --sites-only              No genotypes: write the first eight columns only.
   --absent-as [ref|nocall]  How to write samples with no stored genotype and
                             no recorded no-call (recorded no-calls are always
-                            ./.; ignored for --keep-reference ingestions,
-                            where absent always means no-call).  [default:
-                            ref]
+                            ./.; ignored for samples whose 0/0 calls were
+                            stored (--keep-reference, --keep-reference-
+                            samples), where absent always means no-call).
+                            [default: ref]
   --help                    Show this message and exit.
 ```
 

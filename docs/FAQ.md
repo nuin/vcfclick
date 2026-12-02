@@ -50,7 +50,8 @@ a reimplementation of GATK3's `CombineVariants` (removed in GATK4). See
 Yes — load a pedigree with `vcfclick db ped` and run `vcfclick db trio`
 for de-novo, recessive, and dominant candidates. It is candidate
 *filtering*, not variant calling, and defensible de-novo needs
-`vcfclick db ingest --keep-reference` so a parent's hom-reference is
+`vcfclick db ingest --keep-reference` (or `--keep-reference-samples` for the
+parents only) so a parent's hom-reference is
 stored rather than inferred from absence. See [Trio](TRIO.md).
 
 ## Why Are There Fewer Genotype Rows Than Samples Times Variants?

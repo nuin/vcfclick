@@ -183,7 +183,7 @@ preset: broad-first-pass (builtin, rev 2, cd3726cc3853, starting point)
 | `consequence_not_loaded` | `--consequence` or `--min-impact` (or the preset's) is on and the database stores no consequence entries for the ingest, so the gate was not applied (a warning; `--require-bound-gates` refuses, and the remedy is to annotate with VEP, SnpEff or bcftools csq after `bcftools norm -m -` and re-ingest, see [CONSEQUENCES.md](CONSEQUENCES.md)) |
 | `no_population_frequency_filter` | neither an `INFO/AF` gate nor gnomAD narrows by frequency |
 | `strict_missing_dropped` | after a `strict_missing` run: candidates that pass every other gate (the gnomAD filter too) were dropped only because a GQ, DP or allele depth they are judged on is missing, counted with one query per model (the rows a run without `strict_missing` lists beyond this one). A gate that binds has its field on 90% of its rows, and the other 10% are what this counts. Variants, for `comphet` as for the rest, and said once for `dominant` and `comphet` together; for `comphet` only the variants in a gene the compound-het report shows without `strict_missing` count, whatever form the scope takes (none, exclusions only, or inclusions). A `WARNING:` line after the listing and an entry in `effective.warnings`; `--no-strict-missing` lists them |
-| `model_blocked` | a model the run selected cannot run on this database: it has no stored hom-reference calls (`denovo`, `dominant` and `comphet` need `--keep-reference`) or no gene table is loaded (`comphet`). The model's count is 0 because of the database, not the genome. Named per model, in the text and in `effective.warnings`. A run limited to the gates it typed reports it only for the model the typed gate is about: `--parent-alt-screen` on a database without stored 0/0 calls says `denovo cannot run`, because the screen has no candidate to act on |
+| `model_blocked` | a model the run selected cannot run on this database: its parents have no stored hom-reference calls (`denovo`, `dominant` and `comphet` need `--keep-reference`, or `--keep-reference-samples` naming both parents) or no gene table is loaded (`comphet`). The model's count is 0 because of the database, not the genome. Named per model, in the text and in `effective.warnings`. A run limited to the gates it typed reports it only for the model the typed gate is about: `--parent-alt-screen` on a database without stored 0/0 calls says `denovo cannot run`, because the screen has no candidate to act on |
 | `skipped_widening` | a preset key was skipped and skipping widens the search |
 | `preset_max_af_not_applied` | the preset's `max_af` was skipped as cohort-derived (`info`) |
 
@@ -212,7 +212,7 @@ DP. Two opt-in gates turn the warnings into refusals:
   empty list is never quietly the data's missing fields.
 
 `strict-denovo` turns both on, so on a family VCF with no gnomAD loaded, or on a
-database ingested without `--keep-reference` (where its one model cannot prove a
+database whose parents were ingested without `--keep-reference` or `--keep-reference-samples` (where its one model cannot prove a
 parent is 0/0 and would print `denovo candidates: 0`), it **refuses to run** and
 says why. `--no-require-bound-gates` overrides both
 refusals for one run; the warnings stay in the output. For that run,

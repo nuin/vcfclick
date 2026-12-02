@@ -6,6 +6,9 @@ CREATE TABLE samples (
     sample_id    LowCardinality(String),
     cohort       LowCardinality(String),
     sex          LowCardinality(Nullable(String)),
+    -- 1: 0/0 calls of this sample are stored as gt = 0 rows; 0: sparse;
+    -- NULL: ingested before this column (probe genotypes for gt = 0).
+    ref_rows_kept Nullable(UInt8),
     ingested_at  DateTime DEFAULT now()
 )
 ENGINE = ReplacingMergeTree(ingested_at)

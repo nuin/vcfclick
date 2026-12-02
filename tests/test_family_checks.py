@@ -238,43 +238,49 @@ def test_family_has_reference_on_sparse_vs_keep_reference(
         }))
         """,
     )
-    # CHILD is het at every site, so it never has a 0/0 row of its own; the
-    # parents do, but only in a --keep-reference store.
+    # samples.ref_rows_kept: --keep-reference flags every sample of the
+    # ingestion, whether or not it has a 0/0 row (CHILD is het everywhere).
     assert got["per_sample"] == {
-        "CHILD": False,
+        "CHILD": keep_reference,
         "FATHER": keep_reference,
         "NOBODY": False,
     }
     assert got["order"] == ["NOBODY", "FATHER", "CHILD"]  # first listed, no repeats
-    assert got["family"] is False  # CHILD has no reference row in either store
+    assert got["family"] is keep_reference
     assert got["empty"] is False  # nothing listed proves nothing
     assert got["other_ingest"] is False
 
 
 class _StubSession:
-    """Records the SQL it is sent and answers with the sample ids in `have`."""
+    """Records the SQL it is sent. `have` are the samples flagged as kept
+    (samples.ref_rows_kept = 1) in ingestion i1."""
 
     def __init__(self, have):
         self.have, self.sql = have, []
 
-    def query(self, sql, fmt):
+    def query(self, sql, fmt="JSONCompact"):
         self.sql.append(sql)
-        body = json.dumps({"data": [[s] for s in self.have]}).encode()
+        if fmt == "TSV":  # table_columns: the column list of samples
+            body = b"ingest_id\nsample_id\ncohort\nsex\nref_rows_kept\n"
+        else:
+            body = json.dumps({"data": [["i1", s, 1] for s in self.have]}).encode()
         return SimpleNamespace(bytes=lambda: body)
 
 
-def test_samples_with_reference_is_one_query_however_many_samples():
+def test_samples_with_reference_is_two_queries_however_many_samples():
     """A 32-sample case used to cost 32 scans (one per sample, each a full
-    scan for a sample with no reference row on a sparse store)."""
+    scan for a sample with no reference row on a sparse store). Now one read
+    of `samples` (plus the column list), never a scan of `genotypes`."""
     from cli.family_checks import samples_with_reference
 
     names = [f"S{i:02d}" for i in range(32)] + ["O'Brien"]
     sess = _StubSession(["S01", "S31", "NOT_ASKED_FOR"])
     got = samples_with_reference(sess, "i1", [*names, "S01"])
-    assert len(sess.sql) == 1
+    assert len(sess.sql) == 2
+    assert not any("genotypes" in q for q in sess.sql)
     assert list(got) == names  # first-listed order, the repeat dropped
     assert {s for s, ok in got.items() if ok} == {"S01", "S31"}
-    assert "'O'Brien'" not in sess.sql[0]  # quoted, not spliced in
+    assert "'O'Brien'" not in sess.sql[-1]  # quoted, not spliced in
 
     sess = _StubSession([])
     assert samples_with_reference(sess, "i1", []) == {}

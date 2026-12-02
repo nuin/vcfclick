@@ -46,7 +46,7 @@ from cli.trio_analysis import (
     Gates,
     Trio,
     TrioAnalysis,
-    _has_reference_rows,
+    parent_reference,
     _sole_ingest_id,
 )
 from cli.xchrom import BUILD_CHOICES
@@ -257,7 +257,6 @@ def db_segregate(options: SegregateOptions) -> None:
         click.echo(f"note: {af_message}", err=True)
         run_notes.append(af_message)
     gates = options.gates._replace(af_gate=af_gate)
-    has_ref = _has_reference_rows(sess)
     scope = _build_scope(ctx, options, sess, ingest_id)
     caps = seg.probe_caps()
     n_samples = seg.ingest_n_samples(sess, ingest_id)
@@ -294,7 +293,7 @@ def db_segregate(options: SegregateOptions) -> None:
             category=models,
         )
         proxies = attach_gate_reports(
-            [_proxy(sess, sib, gates, has_ref, opts, scope) for sib in sibships],
+            [_proxy(sess, sib, gates, opts, scope) for sib in sibships],
             ctx,
             options=report_options,
             state=state,
@@ -312,11 +311,15 @@ def db_segregate(options: SegregateOptions) -> None:
     with open_render(None, options.limit) as render:
         for i, sib in enumerate(sibships):
             run_opts = replace(opts, gates=proxies[i].gates) if proxies else opts
+            has_ref, lacking = parent_reference(
+                sess, ingest_id, (sib.father, sib.mother)
+            )
             rctx = seg.RunContext(
                 sess=sess,
                 sib=sib,
                 opts=run_opts,
                 has_reference=has_ref,
+                parents_lacking_reference=lacking,
                 caps=caps,
                 n_samples=n_samples,
                 scope=scope,
@@ -358,13 +361,15 @@ def db_segregate(options: SegregateOptions) -> None:
         text_report(doc, options.category, head)
 
 
-def _proxy(sess, sib, gates, has_ref, opts, scope) -> TrioAnalysis:
+def _proxy(sess, sib, gates, opts, scope) -> TrioAnalysis:
     first = sib.affected[0].sample
+    has_ref, lacking = parent_reference(sess, sib.ingest_id, (sib.father, sib.mother))
     return TrioAnalysis(
         session=sess,
         trio=Trio(sib.ingest_id, first, sib.father, sib.mother, sib.family_id),
         gates=gates,
         has_reference=has_ref,
+        parents_lacking_reference=lacking,
         gnomad_max_af=opts.gnomad_max_af,
         scope=scope,
     )

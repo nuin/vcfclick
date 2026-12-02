@@ -1,5 +1,5 @@
 trio: proband=C1 father=F mother=M
-  denovo          0  (needs --keep-reference)
+  denovo          0  (needs --keep-reference or --keep-reference-samples: no 0/0 rows for F, M)
   recessive     133
-  dominant        0  (needs --keep-reference)
-  comphet         0  (needs --keep-reference)  genes
+  dominant        0  (needs --keep-reference or --keep-reference-samples: no 0/0 rows for F, M)
+  comphet         0  (needs --keep-reference or --keep-reference-samples: no 0/0 rows for F, M)  genes

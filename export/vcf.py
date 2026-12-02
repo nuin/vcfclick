@@ -6,9 +6,9 @@ never genotyped at a site.
 
 Genotypes live in a sparse table, so reconstructing a VCF needs one rule
 for samples with no row at a site:
-- ingestion made with --keep-reference: 0/0 calls are stored, so absent
-  means a no-call and is written ./.;
-- otherwise a sample with a `missing_genotypes` row at the site was ./.
+- a sample whose 0/0 calls were stored (--keep-reference, or listed in
+  --keep-reference-samples): absent means a no-call and is written ./.;
+- any other sample: a sample with a `missing_genotypes` row at the site was ./.
   in the source and is written ./.; every other absent sample is written
   0/0 by default (--absent-as nocall writes ./. instead). An ingestion
   without `missing_genotypes` rows (--no-record-missing, or a database

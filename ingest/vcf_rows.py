@@ -539,11 +539,76 @@ def _vector_cols(arr, idx, idx_list, width: int, per_sample) -> list[list]:
     return [list(c) for c in zip(*rows)] if rows else [[] for _ in range(width)]
 
 
+def reference_mask(keep, n_samples: int) -> np.ndarray | None:
+    """Per-sample mask of the samples that store 0/0 rows, or None when
+    none do. `keep` is a bool (all or none), a boolean array of
+    `n_samples`, or None."""
+    if keep is None or keep is False:
+        return None
+    if keep is True:
+        return np.ones(n_samples, dtype=bool)
+    mask = np.asarray(keep, dtype=bool)
+    if mask.shape != (n_samples,):
+        raise ValueError(
+            f"keep-reference mask has {mask.size} entries for {n_samples} samples"
+        )
+    return mask if mask.any() else None
+
+
+def combine_keep_reference(
+    keep_reference: bool, keep_samples
+) -> bool | tuple[str, ...]:
+    """The single value the loaders carry: True (every sample), a tuple of
+    sample names (those samples), or False. Both set is an error."""
+    names = tuple(dict.fromkeys(keep_samples or ()))
+    if keep_reference and names:
+        raise ValueError("keep_reference and keep_reference_samples are exclusive")
+    return True if keep_reference else (names or False)
+
+
+def resolve_keep_reference(samples: list[str], keep) -> bool | np.ndarray:
+    """`keep` (see combine_keep_reference) as what build_genotype_parts
+    takes: a bool, or the per-sample mask of the named samples. A name the
+    VCF does not carry is a ValueError."""
+    if isinstance(keep, bool) or keep is None:
+        return bool(keep)
+    unknown = sorted(set(keep) - set(samples))
+    if unknown:
+        raise ValueError(
+            "--keep-reference-samples names not in the VCF: " + ", ".join(unknown)
+        )
+    wanted = set(keep)
+    return np.fromiter((s in wanted for s in samples), bool, len(samples))
+
+
+def reference_flags(samples: list[str], keep) -> list[int]:
+    """samples.ref_rows_kept per sample, in `samples` order."""
+    resolved = resolve_keep_reference(samples, keep)
+    if isinstance(resolved, bool):
+        return [int(resolved)] * len(samples)
+    return [int(x) for x in resolved]
+
+
+def sample_rows(ingest_id: str, cohort: str, samples: list[str], keep) -> list[dict]:
+    """The `samples` rows of one ingestion, with `ref_rows_kept` set."""
+    flags = reference_flags(samples, keep)
+    return [
+        {
+            "ingest_id": ingest_id,
+            "sample_id": s,
+            "cohort": cohort,
+            "sex": None,
+            "ref_rows_kept": f,
+        }
+        for s, f in zip(samples, flags, strict=True)
+    ]
+
+
 def build_genotype_parts(
     variant,
     samples: list[str],
     extra_format_fields: list[str],
-    keep_reference: bool = False,
+    keep_reference: bool | np.ndarray | None = False,
     alleles=None,
     matrix=None,
 ) -> tuple[np.ndarray, list[list]] | None:
@@ -554,7 +619,10 @@ def build_genotype_parts(
     `alleles` is the record's
     `allele_array`, passed when the caller already read it; `matrix` is
     its `genotype_matrix`, from which gt_types and gt_phases are
-    computed instead of decoded again."""
+    computed instead of decoded again. `keep_reference` is a bool (all
+    samples or none) or a per-sample boolean mask: only the masked
+    samples store their 0/0 calls."""
+    ref_mask = reference_mask(keep_reference, len(samples))
     derived = types_and_phases(matrix) if matrix is not None else None
     try:
         if derived is not None:
@@ -569,7 +637,7 @@ def build_genotype_parts(
         # store per sample.
         return None
     partial = None
-    if keep_reference:
+    if ref_mask is not None:
         if alleles is not None:
             partial = _has_missing_allele(alleles)
         else:
@@ -578,7 +646,10 @@ def build_genotype_parts(
     # Select the stored samples with numpy before building anything:
     # on a large cohort most calls are hom-ref and stored nowhere.
     gt_arr = np.asarray(gt_types)
-    keep = _KEEP_LUT_REF[gt_arr] if keep_reference else _KEEP_LUT[gt_arr]
+    if ref_mask is None:
+        keep = _KEEP_LUT[gt_arr]
+    else:
+        keep = np.where(ref_mask, _KEEP_LUT_REF[gt_arr], _KEEP_LUT[gt_arr])
     if partial is not None:
         # A partial call ('./0') is HOM_REF to cyvcf2 but proves nothing.
         keep &= ~((gt_arr == 0) & partial)
@@ -588,8 +659,9 @@ def build_genotype_parts(
 
     present = set(variant.FORMAT)
     cols: dict[str, list] = {}
-    lut = _GT_LUT_REF if keep_reference else _GT_LUT
-    cols["gt"] = lut[gt_arr[idx]].tolist()
+    # The two tables agree on every class a sample can store (1, 3 and,
+    # for masked samples only, 0).
+    cols["gt"] = _GT_LUT_REF[gt_arr[idx]].tolist()
     cols["phased"] = (np.asarray(gt_phases)[idx] != 0).astype(np.int8).tolist()
 
     for src, col in FORMAT_SCALAR.items():
@@ -652,7 +724,7 @@ def build_genotype_columns(
     samples: list[str],
     extra_format_fields: list[str],
     ingest_id: str,
-    keep_reference: bool = False,
+    keep_reference: bool | np.ndarray | None = False,
     alleles=None,
     matrix=None,
 ) -> list[list] | None:
@@ -681,7 +753,7 @@ def build_genotype_rows(
     samples: list[str],
     extra_format_fields: list[str],
     ingest_id: str,
-    keep_reference: bool = False,
+    keep_reference: bool | np.ndarray | None = False,
 ) -> list[list]:
     columns = build_genotype_columns(
         variant, samples, extra_format_fields, ingest_id, keep_reference
@@ -696,7 +768,7 @@ def build_record_parts(
     samples: list[str],
     extra_format_fields: list[str],
     ingest_id: str,
-    keep_reference: bool = False,
+    keep_reference: bool | np.ndarray | None = False,
     record_missing: bool = True,
 ) -> tuple[list, tuple[np.ndarray, list[list]] | None, tuple[int, ...]]:
     """One record as (variant row, genotype parts, missing sample indices).
@@ -721,7 +793,7 @@ def build_record_columns(
     samples: list[str],
     extra_format_fields: list[str],
     ingest_id: str,
-    keep_reference: bool = False,
+    keep_reference: bool | np.ndarray | None = False,
     record_missing: bool = True,
 ) -> tuple[list, list[list] | None, list[list] | None]:
     """The `build_record_rows` result with the genotype and missing rows
@@ -763,7 +835,7 @@ def build_record_rows(
     samples: list[str],
     extra_format_fields: list[str],
     ingest_id: str,
-    keep_reference: bool = False,
+    keep_reference: bool | np.ndarray | None = False,
     record_missing: bool = True,
 ) -> tuple[list, list[list], list[list]]:
     """All rows one decomposed record contributes: (variant row,

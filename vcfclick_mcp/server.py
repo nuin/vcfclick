@@ -76,11 +76,15 @@ _TRIO_MODELS = f"""\
 _TRIO_DENOVO_CAVEAT = """\
    CRITICAL de-novo caveat: genotypes is sparse, so a parent ABSENT at a
    site is 0/0 OR ./. (no-call) — indistinguishable. Confident de novo
-   needs the parents to have a STORED gt=0 row (requires the cohort was
-   ingested with --keep-reference). An INNER JOIN to both parents
-   requiring f.gt=0 AND m.gt=0 naturally excludes no-call parents (no
-   row → no join). If the DB has no gt=0 rows, de novo cannot be proven;
-   say so rather than reporting absence-based de novo."""
+   needs the parents to have a STORED gt=0 row. Stored 0/0 rows exist
+   only for the samples ingested with --keep-reference (all samples) or
+   --keep-reference-samples (the listed ones), so check each parent
+   (SELECT DISTINCT sample_id FROM genotypes WHERE gt=0): a parent
+   without gt=0 rows is unresolved, not 0/0. An INNER JOIN to both
+   parents requiring f.gt=0 AND m.gt=0 naturally excludes no-call
+   parents (no row → no join). If a parent has no gt=0 rows, de novo
+   cannot be proven for that trio; say so rather than reporting
+   absence-based de novo."""
 
 _TRIO_GATES = f"""\
    Standard candidate filters (slivar-style): GQ>=20, DP>=10, het
@@ -200,15 +204,20 @@ genotypes — sparse: ONLY non-reference calls are stored.
   ad_ref/ad_alt, adf_*/adr_*, pl_ref_ref/pl_ref_alt/pl_alt_alt,
   mq, ft, ps, pq, phased. Non-reserved FORMAT fields in
   `format_extra Map(String, String)`.
-  gt is 1 (het), 2 (hom-alt) or 0 (hom-ref, only on --keep-reference
-  ingests) and is never negative. A HAPLOID call (a male's non-PAR
+  gt is 1 (het), 2 (hom-alt) or 0 (hom-ref, stored only for the samples
+  ingested with --keep-reference or --keep-reference-samples; those
+  samples have samples.ref_rows_kept = 1) and is never negative. Never
+  derive a denominator from counting genotypes rows, and count carriers
+  with gt > 0. A HAPLOID call (a male's non-PAR
   chrX/chrY, chrM) is stored as gt=2 with phased=1, i.e. as if it were
   1/1: there is no hemizygous code, so gt alone cannot tell a haploid
   ALT call from a diploid hom-alt, and an_called counts ONE allele for it.
   Hemizygosity is derived from chrom + sex + region at query time (see
   CHROMOSOME X under convention 8).
 
-samples — (ingest_id, sample_id, cohort, sex).
+samples — (ingest_id, sample_id, cohort, sex, ref_rows_kept).
+  ref_rows_kept: 1 = this sample's 0/0 calls are stored as gt=0 rows,
+  0 = sparse, NULL = ingested before the column (probe gt=0 rows).
   Sample identity is (ingest_id, sample_id).
 
 ingestions — catalog: (ingest_id, cohort, vcf_path, n_variants,

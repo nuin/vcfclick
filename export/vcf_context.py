@@ -43,8 +43,8 @@ class ExportContext:
     request: ExportRequest
     ingest_id: str
     samples: list[str]
-    keep_ref: bool
-    absent_gt: str
+    keep_ref: bool  # every selected sample has its 0/0 calls stored
+    absent_gt: str  # an absent genotype of a sample without stored 0/0 calls
     variant_where: str
     info_cols: list[InfoColumn]
     has_extra: bool
@@ -57,9 +57,21 @@ class ExportContext:
     used_extra: set[str] = field(default_factory=set)
     used_filters: set[str] = field(default_factory=set)
     fmt_seen: set[str] = field(default_factory=set)
+    # The selected samples whose 0/0 calls are stored (samples.ref_rows_kept):
+    # an absent genotype of one of them is a no-call, whatever absent_gt says.
+    ref_kept: frozenset[str] = frozenset()
+    absent_by_sample: list[str] = field(init=False)
 
     def __post_init__(self) -> None:
         self.sample_index = {sample: i for i, sample in enumerate(self.samples)}
+        self.absent_by_sample = [
+            "./." if s in self.ref_kept else self.absent_gt for s in self.samples
+        ]
+
+    @property
+    def mixed_ref(self) -> bool:
+        """0/0 calls are stored for some selected samples, not all."""
+        return bool(self.ref_kept) and not self.keep_ref
 
     @property
     def select_columns(self) -> list[str]:

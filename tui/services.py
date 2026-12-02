@@ -338,9 +338,9 @@ def build_locus_summary(name: str, locus: ResolvedLocus) -> LocusSummary:
         ") variant_rows) AS variants, "
         f"(SELECT {count_expr()} FROM ("
         "SELECT DISTINCT g.ingest_id, g.sample_id "
-        f"FROM genotypes g WHERE {where_g}"
+        f"FROM genotypes g WHERE {where_g} AND g.gt > 0"
         ") carrier_rows) AS carrier_samples, "
-        f"(SELECT {count_expr()} FROM genotypes g WHERE {where_g}) "
+        f"(SELECT {count_expr()} FROM genotypes g WHERE {where_g} AND g.gt > 0) "
         "AS non_ref_genotype_rows"
     )
     cohorts_sql = (

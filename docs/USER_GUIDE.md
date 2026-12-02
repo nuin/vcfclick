@@ -148,7 +148,7 @@ vcfclick db trio fam1 --proband CHILD --category denovo
 
 See [Trio / family analysis](TRIO.md) for the PED format, the de-novo /
 recessive / dominant models, the quality gates, and why de-novo needs
-`--keep-reference`.
+`--keep-reference` (or `--keep-reference-samples` for the parents only).
 
 ## Query A Database
 

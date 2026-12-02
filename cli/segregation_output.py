@@ -57,14 +57,14 @@ def header(doc: dict) -> str:
 
 
 _BLOCKED = {
-    "needs_keep_reference": "(needs --keep-reference or --absent called)",
+    "needs_keep_reference": "(needs --keep-reference, --keep-reference-samples or --absent called)",
     "needs_genes": "(needs gene annotations: `vcfclick annotations load`)",
 }
 
 
 def _blocked_text(model: str, reason: str) -> str:
     if model == "denovo" and reason == "needs_keep_reference":
-        return "(parents must be stored reference: needs --keep-reference)"
+        return "(parents must be stored reference: needs --keep-reference or --keep-reference-samples)"
     return _BLOCKED.get(reason, f"({reason})")
 
 

@@ -332,8 +332,13 @@ def test_sparse_strict_blocks_what_needs_reference_and_keeps_recessive(sparse, k
     ):
         assert rec[label]["recessive"] == keep[label]["recessive"], label
     text = sparse.text()
-    assert "(parents must be stored reference: needs --keep-reference)" in text
-    assert "(needs --keep-reference or --absent called)" in text
+    assert (
+        "(parents must be stored reference: needs --keep-reference or --keep-reference-samples)"
+        in text
+    )
+    assert (
+        "(needs --keep-reference, --keep-reference-samples or --absent called)" in text
+    )
 
 
 def test_absent_called_infers_reference_and_is_never_consistent(sparse):
