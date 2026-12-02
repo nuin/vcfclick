@@ -10,17 +10,20 @@ release.
 ## CLI JSON
 
 These commands print JSON. The desktop apps (`vcfclick-desktop`) and
-scripts read it.
+scripts read it. The Output column lists the top-level keys. For
+`db qc`, `db relatedness`, `db gene`, `db diff`, `db popgen` and
+`preset`, this table is the only key list. The page in the last column
+describes what the command computes.
 
-| Command | Flag | Output | Documented in |
+| Command | Flag | Output | What it computes |
 |---|---|---|---|
 | `db query NAME SQL` | `--format JSON` (also `JSONCompact`, `JSONEachRow`) | engine JSON: `meta`, `data`, `rows`, `statistics` | [CLI.md](CLI.md#db-query), [BACKENDS.md](BACKENDS.md#duckdb) |
 | `db diff NAME --cohort-a A --cohort-b B` | `--format JSON` | engine JSON, as `db query` | [CLI.md](CLI.md#db-diff) |
-| `db families NAME` | `--format json` | `{ingest_id, families: [...]}` | [TRIO.md](TRIO.md#probands-and-db-families) |
+| `db families NAME` | `--format json` | `{ingest_id, families: [...], problems}` | [TRIO.md](TRIO.md#probands-and-db-families) |
 | `db trio NAME` | `--format json` | one document per proband, `models`, `gates`, `trio` | [TRIO.md](TRIO.md#machine-readable-output) |
 | `db segregate NAME` | `--format json` | one document per sibship | [TRIO.md](TRIO.md#json) |
-| `db relatedness NAME` | `--format json` | list, one object per ingest: `n_samples`, `markers`, `pairs`, `pedigree_checks` | [QC.md](QC.md#relatedness) |
-| `db qc NAME` | `--format json` | list, one object per sample: `sample_id`, `variants`, `het`, `hom_alt`, `ti_tv`, `inferred_sex`, `sex_mismatch` | [QC.md](QC.md) |
+| `db relatedness NAME` | `--format json` | list, one object per ingest: `ingest_id`, `mode`, `n_samples`, `n_sites`, `sites_used`, `span_bp`, `pass_only`, `markers`, `warning`, `pairs`, `pedigree_checks`, `sample_filter` | [QC.md](QC.md#relatedness) |
+| `db qc NAME` | `--format json` | list, one object per sample: `ingest_id`, `sample_id`, `variants`, `het`, `hom_alt`, `het_hom_ratio`, `ti_tv`, `chrx_het_frac`, `inferred_sex`, `pedigree_sex`, `sex_mismatch` | [QC.md](QC.md) |
 | `db gene NAME SYMBOL` | `--format json` | `{gene, region, sql, columns, variants, row_count, truncated}` | [CLI.md](CLI.md#db-gene) |
 | `db popgen summary/sfs/fst/windows` | `--format json` | per-population statistics | [POPGEN.md](POPGEN.md#output-conventions) |
 | `db popgen pca NAME` | `--format json` | `{ingest_id, n_pcs, eigenvalues, variance_explained, ...}` | [POPGEN.md](POPGEN.md#pca) |
@@ -47,9 +50,9 @@ JSON`, `db create`, `db ingest` (with `--serial` and
   the query result, so it changes when the SQL or the schema changes.
   Schema changes are additive ([SCHEMA.md](SCHEMA.md)).
 
-The other JSON outputs in the table follow the same additive rule in
-practice. No test pins them yet, so read them with a reader that
-ignores unknown keys.
+The other JSON outputs in the table carry no stability promise. Their
+keys may change in any release. Read them with a reader that ignores
+unknown keys, and check the CHANGELOG on upgrade.
 
 `tests/test_trio_contract.py` checks the `db trio` document on both
 backends. `tests/goldens/` pins `db trio` and `db families`.
@@ -64,9 +67,9 @@ packages, so use a separate virtual environment.
 
 The 13 functions below take plain arguments, raise no Click
 exceptions and call no `sys.exit`. The TUI, the web UI and the MCP
-server use them. They may still change between 0.x releases. `tests/test_public_api.py` fails when one
-of them is renamed or its parameters change, so a change shows up in
-the CHANGELOG.
+server use them. They may still change between 0.x releases.
+`tests/test_public_api.py` fails when one of them is renamed or its
+parameters change, so a change shows up in the CHANGELOG.
 
 | Function | Returns |
 |---|---|
@@ -131,7 +134,9 @@ stored ([SCHEMA.md](SCHEMA.md#common-query-patterns)).
   `VCFCLICK_HOME` is `~/.vcfclick`, and the backend is chDB when it can
   be imported, else DuckDB.
 - `name=None` falls back to `VCFCLICK_DB_NAME`. With neither set,
-  `db_path` returns `VCFCLICK_DB` or `./.chdb`.
+  `db_path` returns `VCFCLICK_DB`, read on every call, or `.chdb` in
+  the working directory at import time. An `os.chdir` after import
+  does not move that fallback.
 - `get_session` creates the directory of a database that does not
   exist and applies no schema. Create databases with `vcfclick db
   create`.
