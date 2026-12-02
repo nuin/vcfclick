@@ -41,6 +41,18 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   symbol; `--format tsv` gains a `score` column and `--format json` is new.
   Gene-level only, no ontology similarity (docs/PHENOTYPE.md).
 
+### Docs
+
+- `docs/API.md` says the interface is the CLI and its JSON. It lists the
+  commands with JSON output, the 10 commands the desktop apps
+  drive, and the rule for them: keys are only added, never renamed or
+  removed. It names 13 Python functions usable as is, with no stability
+  promise, one example on DuckDB and the traps (one chDB server per
+  process, session locks). `tests/test_public_api.py` checks the
+  signatures the page shows and runs the example.
+- README "Current Limits" says vcfclick computes no consequences (run
+  VEP, SnpEff or bcftools csq first) and does no ACMG/AMP classification.
+
 ### Fixed
 
 - A chDB session open no longer hangs for about 304 s and then dies

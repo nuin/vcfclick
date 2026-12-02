@@ -4,6 +4,8 @@ Every `vcfclick` command, with a one-line summary, an example, and its full opti
 
 Run `vcfclick --help` or `vcfclick <command> --help` any time for the same information at the terminal. The terminal UI, web UI, and benchmark commands need their optional extras (`vcfclick[tui]`, `[web]`, `[benchmark]`).
 
+Which JSON outputs are stable for scripts, and the few Python functions usable as is, are in [API.md](API.md).
+
 ## Commands
 
 - **Databases** — [`db create`](#db-create) · [`db list`](#db-list) · [`db info`](#db-info) · [`db path`](#db-path) · [`db rm`](#db-rm) · [`db query`](#db-query) · [`db stats`](#db-stats) · [`db diff`](#db-diff) · [`db gene`](#db-gene) · [`db optimize`](#db-optimize)
