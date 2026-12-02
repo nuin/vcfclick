@@ -31,6 +31,7 @@ from cli.options import command_options
 class OptimizeOptions:
     name: str
     tables: tuple[str, ...]
+    merge_wait: float
     cleanup_wait: float
     out_format: str
 
@@ -59,6 +60,48 @@ def _outdated_parts(sess) -> int | None:
 
     sql = outdated_parts_sql()
     return None if sql is None else int(query_rows(sess, sql)[0][0])
+
+
+# chDB's text for a merge it declined because one of its own background
+# merges on the table did not finish within its fixed 120 s wait.
+_BUSY = "waiting for already running merges"
+
+
+def _running_merges(sess, table: str) -> int:
+    from storage.db import query_rows
+    from storage.sql import running_merges_sql
+
+    sql = running_merges_sql(table)
+    return 0 if sql is None else int(query_rows(sess, sql)[0][0])
+
+
+def _merge_table(sess, table: str, sql: str, limit_s: float, sleep=time.sleep):
+    """Run `sql` (OPTIMIZE ... FINAL) on `table`; return (error text or
+    None, seconds spent waiting for chDB's own merges).
+
+    Opening a store with many parts starts a background merge, and
+    OPTIMIZE FINAL declines after 120 s if that merge is still running.
+    So wait (up to `limit_s` in all) until the table has no running merge,
+    and retry while the decline names a running merge. Any other decline
+    (CANNOT_ASSIGN_OPTIMIZE, e.g. too little free disk) is returned.
+    """
+    t0 = time.perf_counter()
+    waited = 0.0
+    while True:
+        while _running_merges(sess, table) and time.perf_counter() - t0 < limit_s:
+            w0 = time.perf_counter()
+            sleep(1.0)
+            waited += time.perf_counter() - w0
+        try:
+            sess.query(sql)
+            return None, round(waited, 3)
+        except Exception as e:  # chDB raises RuntimeError with the server text
+            text = str(e)
+            if "CANNOT_ASSIGN_OPTIMIZE" not in text:
+                raise
+            if _BUSY in text and time.perf_counter() - t0 < limit_s:
+                continue
+            return text.strip().splitlines()[0], round(waited, 3)
 
 
 # Run in a fresh process: polls the outdated-part count once a second until
@@ -123,12 +166,14 @@ def wait_for_cleanup(name: str, limit_s: float) -> tuple[int, float]:
     return int(left), float(waited)
 
 
-def optimize_tables(sess, tables: list[str]) -> dict:
+def optimize_tables(sess, tables: list[str], merge_wait: float = 1800.0) -> dict:
     """Merge the parts of each of `tables`; return the report document.
 
     A table already at one part per partition (or empty) is not rewritten:
     `OPTIMIZE ... FINAL` would copy it again for no gain. `outdated_parts`
-    counts the replaced parts still on disk (None on DuckDB).
+    counts the replaced parts still on disk (None on DuckDB). A table
+    chDB declined to merge, or left above one part per partition, gets a
+    warning.
     """
     from storage.db import backend
     from storage.sql import checkpoint_sql, merge_parts_sql
@@ -143,8 +188,12 @@ def optimize_tables(sess, tables: list[str]) -> dict:
         parts_before, partitions = (before or {}).get(table, (0, 0))
         sql = merge_parts_sql(table)
         merged = sql is not None and parts_before > partitions
+        merge_wait_s = 0.0
         if merged:
-            sess.query(sql)
+            error, merge_wait_s = _merge_table(sess, table, sql, merge_wait)
+            if error is not None:
+                merged = False
+                warnings.append(f"{table}: not merged: {error}")
         rows_after = _row_count(sess, table) if merged else rows_before
         rows.append(
             {
@@ -155,6 +204,7 @@ def optimize_tables(sess, tables: list[str]) -> dict:
                 "rows_before": rows_before,
                 "rows_after": rows_after,
                 "merged": merged,
+                "merge_wait_seconds": merge_wait_s,
                 "seconds": round(time.perf_counter() - t0, 3),
             }
         )
@@ -168,6 +218,12 @@ def optimize_tables(sess, tables: list[str]) -> dict:
     for row in rows:
         if after is not None:
             row["parts_after"] = after.get(row["table"], (0, 0))[0]
+            parts_left, partitions_left = after.get(row["table"], (0, 0))
+            if row["merged"] and parts_left > partitions_left:
+                warnings.append(
+                    f"{row['table']}: {parts_left} parts left in "
+                    f"{partitions_left} partitions after the merge"
+                )
     outdated = _outdated_parts(sess)
     note = None
     ckpt = checkpoint_sql()
@@ -221,6 +277,16 @@ def _text(doc: dict) -> str:
     help="Table to merge (repeatable). Default: every table of the database.",
 )
 @click.option(
+    "--merge-wait",
+    type=click.FloatRange(min=0),
+    default=1800.0,
+    show_default=True,
+    help="Seconds to wait, per table, for chDB's own background merges on "
+    "it to finish before merging it. Opening a store with many parts "
+    "starts one, and chDB declines OPTIMIZE FINAL after 120 s while it "
+    "runs.",
+)
+@click.option(
     "--cleanup-wait",
     type=click.FloatRange(min=0),
     default=120.0,
@@ -237,7 +303,8 @@ def _text(doc: dict) -> str:
     default="table",
     show_default=True,
     help="json: {db, backend, tables: [{table, parts_before, parts_after, "
-    "partitions, rows_before, rows_after, merged, seconds}], seconds, "
+    "partitions, rows_before, rows_after, merged, merge_wait_seconds, "
+    "seconds}], seconds, "
     "outdated_parts, cleanup_seconds, note, warnings}.",
 )
 @command_options(OptimizeOptions)
@@ -271,7 +338,10 @@ def db_optimize(options: OptimizeOptions) -> None:
                 tables = [t for t in present if t in set(options.tables)]
             else:
                 tables = present
-            doc = {"db": options.name, **optimize_tables(sess, tables)}
+            doc = {
+                "db": options.name,
+                **optimize_tables(sess, tables, options.merge_wait),
+            }
             if doc["outdated_parts"] and options.cleanup_wait > 0:
                 left, waited = wait_for_cleanup(options.name, options.cleanup_wait)
                 doc["outdated_parts"] = left

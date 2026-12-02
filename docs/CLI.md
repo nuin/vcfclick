@@ -250,6 +250,13 @@ vcfclick db optimize trio --table genotypes --format json
 ```
 
 - A table already at one part per partition, or empty, is not rewritten.
+- Opening a store with many parts starts a chDB background merge, and
+  chDB declines `OPTIMIZE ... FINAL` after waiting 120 s for it. The
+  command first waits for the table's running merges, up to
+  `--merge-wait` seconds (default 1800), and retries that decline.
+  `merge_wait_seconds` is the time spent waiting. A table chDB still
+  declines to merge, or that keeps more than one part per partition,
+  gets a `warning:`.
 - The tables are ReplacingMergeTree: a merge collapses rows sharing a
   sorting key. A normal store has none, so the row counts match. A
   difference is printed as a `warning:` on stderr and listed in `warnings`.
@@ -279,6 +286,11 @@ Usage: vcfclick db optimize [OPTIONS] NAME
 Options:
   --table TEXT                Table to merge (repeatable). Default: every
                               table of the database.
+  --merge-wait FLOAT RANGE    Seconds to wait, per table, for chDB's own
+                              background merges on it to finish before merging
+                              it. Opening a store with many parts starts one,
+                              and chDB declines OPTIMIZE FINAL after 120 s
+                              while it runs.  [default: 1800.0; x>=0]
   --cleanup-wait FLOAT RANGE  Seconds to wait after a merge for chDB to delete
                               the replaced parts from disk (it does so 30 to
                               40 s after a process opens the database; the
@@ -287,8 +299,9 @@ Options:
                               do not wait.  [default: 120.0; x>=0]
   --format [table|json]       json: {db, backend, tables: [{table,
                               parts_before, parts_after, partitions,
-                              rows_before, rows_after, merged, seconds}],
-                              seconds, outdated_parts, cleanup_seconds, note,
+                              rows_before, rows_after, merged,
+                              merge_wait_seconds, seconds}], seconds,
+                              outdated_parts, cleanup_seconds, note,
                               warnings}.  [default: table]
   --help                      Show this message and exit.
 ```

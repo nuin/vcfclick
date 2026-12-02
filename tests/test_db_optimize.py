@@ -92,6 +92,7 @@ def test_optimize_keeps_rows_and_results(vcfclick_home, tiny_vcf, backend):
             "rows_before",
             "rows_after",
             "merged",
+            "merge_wait_seconds",
             "seconds",
         }
         assert row["rows_before"] == row["rows_after"]
@@ -286,3 +287,88 @@ def test_optimize_chdb_reports_rows_collapsed_by_the_merge(vcfclick_home, tiny_v
         "sharing a sorting key; the newest ingested_at was kept)"
     ]
     assert "warning: samples: 3 rows collapsed" in r.stderr
+
+
+# `_merge_table` against a stand-in session: no chDB in the pytest process.
+_BUSY_ERR = RuntimeError(
+    "Code: 388. DB::Exception: Cannot OPTIMIZE table: Timeout (120000 ms) "
+    "while waiting for already running merges before running OPTIMIZE with "
+    "FINAL. (CANNOT_ASSIGN_OPTIMIZE)"
+)
+_DISK_ERR = RuntimeError(
+    "Code: 388. DB::Exception: Cannot OPTIMIZE table: Insufficient available "
+    "disk space. (CANNOT_ASSIGN_OPTIMIZE)"
+)
+
+
+class _Sess:
+    def __init__(self, outcomes):
+        self.outcomes = list(outcomes)
+        self.calls = 0
+
+    def query(self, sql):
+        self.calls += 1
+        out = self.outcomes.pop(0)
+        if isinstance(out, Exception):
+            raise out
+
+
+def _patch_running(monkeypatch, counts):
+    import cli.db_optimize as m
+
+    seq = list(counts)
+    monkeypatch.setattr(m, "_running_merges", lambda s, t: seq.pop(0) if seq else 0)
+    return m
+
+
+def test_merge_table_waits_for_running_merge_first(monkeypatch):
+    m = _patch_running(monkeypatch, [1, 1, 1, 0])
+    sess = _Sess([None])
+    sleeps = []
+    err, _ = m._merge_table(sess, "genotypes", "OPTIMIZE", 60, sleep=sleeps.append)
+    assert err is None
+    assert len(sleeps) == 3
+    assert sess.calls == 1
+
+
+def test_merge_table_retries_when_chdb_declines_for_a_running_merge(monkeypatch):
+    m = _patch_running(monkeypatch, [])
+    sess = _Sess([_BUSY_ERR, _BUSY_ERR, None])
+    err, _ = m._merge_table(sess, "genotypes", "OPTIMIZE", 60, sleep=lambda s: None)
+    assert err is None
+    assert sess.calls == 3
+
+
+def test_merge_table_returns_other_declines_without_retry(monkeypatch):
+    m = _patch_running(monkeypatch, [])
+    sess = _Sess([_DISK_ERR])
+    err, _ = m._merge_table(sess, "genotypes", "OPTIMIZE", 60, sleep=lambda s: None)
+    assert "Insufficient available disk space" in err
+    assert sess.calls == 1
+
+
+def test_merge_table_gives_up_after_the_wait_limit(monkeypatch):
+    m = _patch_running(monkeypatch, [])
+    sess = _Sess([_BUSY_ERR])
+    err, _ = m._merge_table(sess, "genotypes", "OPTIMIZE", 0, sleep=lambda s: None)
+    assert "already running merges" in err
+    assert sess.calls == 1
+
+
+def test_merge_table_raises_other_errors(monkeypatch):
+    m = _patch_running(monkeypatch, [])
+    sess = _Sess([RuntimeError("Code: 241. MEMORY_LIMIT_EXCEEDED")])
+    with pytest.raises(RuntimeError, match="MEMORY_LIMIT_EXCEEDED"):
+        m._merge_table(sess, "genotypes", "OPTIMIZE", 60, sleep=lambda s: None)
+
+
+def test_merge_sql_throws_on_noop_and_merges_sql_is_quoted(monkeypatch):
+    from storage.sql import merge_parts_sql, running_merges_sql
+
+    monkeypatch.setenv("VCFCLICK_BACKEND", "chdb")
+    assert merge_parts_sql("genotypes").endswith("optimize_throw_if_noop = 1")
+    assert "table = 'genotypes'" in running_merges_sql("genotypes")
+    with pytest.raises(ValueError):
+        running_merges_sql("g'; DROP")
+    monkeypatch.setenv("VCFCLICK_BACKEND", "duckdb")
+    assert running_merges_sql("genotypes") is None
