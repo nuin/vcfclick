@@ -6,6 +6,14 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- `combine -o X.vcf.gz` no longer overwrites and deletes a file called
+  `X.vcf` in the same folder. The uncompressed VCF now goes to a hidden
+  temp file beside the output, removed after `bgzip -c`, on the default and
+  the `--gatk3` paths. An `.vcf.bgz` output is now BGZF and indexed; it
+  was written as plain text before.
+
 ### Changed
 
 - macOS uses chdb 4.5.1 with chdb-core 26.11.1 (was 4.2.0 with 26.5.0).
