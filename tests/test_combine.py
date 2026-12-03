@@ -186,6 +186,45 @@ def test_gzip_output_is_bgzf_and_indexed(tmp_path):
     assert sorted(sites) == [100, 200, 300, 400]
 
 
+@pytest.mark.skipif(
+    shutil.which("bgzip") is None or shutil.which("tabix") is None,
+    reason="htslib bgzip/tabix not installed",
+)
+@pytest.mark.parametrize("name", ["X.vcf.gz", "X.vcf.bgz"])
+def test_gzip_output_keeps_sibling_plain_vcf(tmp_path, name):
+    """Writing X.vcf.gz must not overwrite or delete the user's X.vcf, and
+    leaves no temp file behind. A .bgz name lands where it was asked."""
+    sibling = tmp_path / "X.vcf"
+    sibling.write_text("precious\n")
+    out = tmp_path / name
+    combine_vcfs([A, B], out)
+
+    assert sibling.read_text() == "precious\n"
+    assert sorted(p.name for p in tmp_path.iterdir()) == sorted(
+        ["X.vcf", name, name + ".tbi"]
+    )
+    _, sites = _read(out)
+    assert sorted(sites) == [100, 200, 300, 400]
+
+
+@pytest.mark.skipif(
+    shutil.which("bgzip") is None or shutil.which("tabix") is None,
+    reason="htslib bgzip/tabix not installed",
+)
+def test_gatk3_gzip_output_keeps_sibling_plain_vcf(tmp_path):
+    sibling = tmp_path / "X.vcf"
+    sibling.write_text("precious\n")
+    out = tmp_path / "X.vcf.gz"
+    combine_vcfs([A, B], out, gatk3=True)
+
+    assert sibling.read_text() == "precious\n"
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        "X.vcf",
+        "X.vcf.gz",
+        "X.vcf.gz.tbi",
+    ]
+
+
 QA = FIXTURES / "qual_a.vcf"
 QB = FIXTURES / "qual_b.vcf"
 

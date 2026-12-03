@@ -38,8 +38,10 @@ carries QUAL/FILTER/INFO from the priority input.
 from __future__ import annotations
 
 import logging
+import os
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 from ingest.combine_reader import AlleleNormalizer, CombinedInputs
@@ -173,22 +175,26 @@ def combine_vcfs(
     out_path = Path(output)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     # A compressed target needs BGZF and tabix, rather than plain gzip.
-    gz = str(out_path).endswith(".gz")
-    plain_path = out_path.with_suffix("") if gz else out_path
-    n_kept = _write_combined(
-        plain_path,
-        combined.samples,
-        set_names,
-        combined.union,
-        min_callsets,
-        pass_only,
-        count_by,
-        carry_info,
-        combined.info_headers,
-        combined.filter_headers,
-    )
-    if gz:
-        _bgzip_and_index(plain_path, out_path)
+    gz = str(out_path).endswith((".gz", ".bgz"))
+    plain_path = _plain_target(out_path) if gz else out_path
+    try:
+        n_kept = _write_combined(
+            plain_path,
+            combined.samples,
+            set_names,
+            combined.union,
+            min_callsets,
+            pass_only,
+            count_by,
+            carry_info,
+            combined.info_headers,
+            combined.filter_headers,
+        )
+        if gz:
+            _bgzip_and_index(plain_path, out_path)
+    finally:
+        if gz:
+            plain_path.unlink(missing_ok=True)
     log.info(
         "[combine] %d inputs → %s (%d sites, %d samples)",
         len(in_paths),
@@ -238,43 +244,62 @@ def _combine_gatk3(
         raise CombineError("--min-callsets must be at least 1.")
     out_path = Path(output)
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    gz = str(out_path).endswith(".gz")
-    plain_path = out_path.with_suffix("") if gz else out_path
+    gz = str(out_path).endswith((".gz", ".bgz"))
+    plain_path = _plain_target(out_path) if gz else out_path
     # GATK only sorts by priority under PRIORITIZE; UNSORTED keeps input order.
     prio = None
     if genotype_merge == "prioritize" and priority:
         prio = list(priority)
     elif priority:
         raise CombineError("--priority needs --genotype-merge prioritize.")
-    n = combine_gatk3(
-        in_paths,
-        plain_path,
-        set_names,
-        min_callsets=min_callsets,
-        merge_info_with_max_ac=merge_info_with_max_ac,
-        filtered_are_uncalled=filtered_are_uncalled,
-        priority=prio,
-        reference=reference,
-    )
-    if gz:
-        _bgzip_and_index(plain_path, out_path)
+    try:
+        n = combine_gatk3(
+            in_paths,
+            plain_path,
+            set_names,
+            min_callsets=min_callsets,
+            merge_info_with_max_ac=merge_info_with_max_ac,
+            filtered_are_uncalled=filtered_are_uncalled,
+            priority=prio,
+            reference=reference,
+        )
+        if gz:
+            _bgzip_and_index(plain_path, out_path)
+    finally:
+        if gz:
+            plain_path.unlink(missing_ok=True)
     log.info("[combine] gatk3 %d inputs → %s (%d records)", len(in_paths), out_path, n)
     return out_path
+
+
+def _plain_target(gz_path: Path) -> Path:
+    """A fresh hidden temp file beside `gz_path` for the uncompressed VCF.
+
+    Writing to `gz_path` minus `.gz` would overwrite, and bgzip would then
+    delete, a user's own `X.vcf` sitting next to `X.vcf.gz`.
+    """
+    fd, name = tempfile.mkstemp(
+        prefix=f".{gz_path.name}.", suffix=".vcf", dir=gz_path.parent
+    )
+    os.close(fd)
+    return Path(name)
 
 
 def _bgzip_and_index(plain_path: Path, gz_path: Path) -> None:
     """Compress `plain_path` to BGZF at `gz_path` and build a tabix index.
 
-    `bgzip <file>` replaces `file` with `file.gz`; since plain_path is
-    gz_path without the .gz suffix, the result lands exactly at gz_path.
+    `bgzip -c` streams into `gz_path`, so any suffix (.gz, .bgz) lands where
+    asked and `plain_path` stays for the caller to remove.
     """
     bgzip = _require_tool("bgzip")
     tabix = _require_tool("tabix")
-    proc = subprocess.run(
-        [bgzip, "-f", str(plain_path)], capture_output=True, text=True
-    )
+    with open(gz_path, "wb") as out:
+        proc = subprocess.run(
+            [bgzip, "-c", str(plain_path)], stdout=out, stderr=subprocess.PIPE
+        )
     if proc.returncode != 0:
-        raise CombineError(f"bgzip failed: {proc.stderr.strip()}")
+        gz_path.unlink(missing_ok=True)
+        raise CombineError(f"bgzip failed: {proc.stderr.decode().strip()}")
     proc = subprocess.run(
         [tabix, "-f", "-p", "vcf", str(gz_path)], capture_output=True, text=True
     )
