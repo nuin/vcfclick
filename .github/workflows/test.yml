@@ -153,15 +153,23 @@ jobs:
   # Wall-clock timing gates (tests/test_trio_timing.py, tests/test_segregate_timing.py), both backends,
   # on one runner. Their budgets are relative to a scan of the same store
   # on the same machine, so a slow runner scales both sides.
+  # Runs on the self-hosted Mac Studio (label vcfclick-timing): GitHub's
+  # shared runners vary by 2x between runs, which the fixed 0.5 s
+  # allowance cannot absorb. The job runs only on pushes to main, so
+  # code from a pull request never runs on the Studio; a slowdown shows
+  # up after merge. Fork PR workflows also need approval (repo setting).
   timing:
-    runs-on: ubuntu-latest
+    if: github.event_name == 'push'
+    runs-on: [self-hosted, macOS, ARM64, vcfclick-timing]
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install bgzip + tabix
+      - name: Check bgzip, tabix and bcftools
+        # The tests skip without them; a skip would pass the gate silently.
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends tabix bcftools
+          for t in bgzip tabix bcftools; do
+            command -v "$t" || { echo "::error::$t not on PATH"; exit 1; }
+          done
 
       - name: Install uv
         uses: astral-sh/setup-uv@v6
@@ -176,7 +184,7 @@ jobs:
 
       - name: Run timing gates
         timeout-minutes: 20
-        run: uv run pytest tests/test_trio_timing.py tests/test_segregate_timing.py -v -m timing
+        run: uv run pytest tests/test_trio_timing.py tests/test_segregate_timing.py -v -rs -m timing
 
   # Wheel smoke test. The test matrix runs from the source tree, where every
   # package imports whether or not the build ships it. The 0.14.3 wheel
