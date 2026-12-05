@@ -117,6 +117,24 @@ CREATE TABLE IF NOT EXISTS hpo_meta (
     source    VARCHAR NOT NULL,      -- the file name that was loaded
     loaded_on VARCHAR NOT NULL       -- ISO date of the load
 );
+
+-- Optional (`vcfclick annotations load-hpo-ontology`): the HPO term graph from
+-- hp.obo, for `--hpo-method resnik`. Obsolete terms are not stored.
+CREATE TABLE IF NOT EXISTS hpo_terms (
+    hpo_id    VARCHAR NOT NULL,      -- HP:0001250
+    hpo_name  VARCHAR NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS hpo_is_a (
+    child     VARCHAR NOT NULL,      -- HP:0001250
+    parent    VARCHAR NOT NULL       -- a direct is_a parent of child
+);
+
+CREATE TABLE IF NOT EXISTS hpo_ontology_meta (
+    release   VARCHAR NOT NULL,      -- data-version of the obo, else the file name's date, else load date
+    source    VARCHAR NOT NULL,
+    loaded_on VARCHAR NOT NULL
+);
 """
 
 

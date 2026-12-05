@@ -23,7 +23,7 @@ describes what the command computes.
 | `db trio NAME` | `--format json` | one document per proband, `models`, `gates`, `trio` | [TRIO.md](TRIO.md#machine-readable-output) |
 | `db segregate NAME` | `--format json` | one document per sibship | [TRIO.md](TRIO.md#json) |
 | `db relatedness NAME` | `--format json` | list, one object per ingest: `ingest_id`, `mode`, `n_samples`, `n_sites`, `sites_used`, `span_bp`, `pass_only`, `markers`, `warning`, `pairs`, `pedigree_checks`, `sample_filter` | [QC.md](QC.md#relatedness) |
-| `db qc NAME` | `--format json` | list, one object per sample: `ingest_id`, `sample_id`, `variants`, `het`, `hom_alt`, `het_hom_ratio`, `ti_tv`, `chrx_het_frac`, `inferred_sex`, `pedigree_sex`, `sex_mismatch` | [QC.md](QC.md) |
+| `db qc NAME` | `--format json` | list, one object per sample: `ingest_id`, `sample_id`, `variants`, `het`, `hom_alt`, `het_hom_ratio`, `ti_tv`, `chrx_het_frac`, `inferred_sex`, `pedigree_sex`, `sex_mismatch`, `sites`, `no_calls`, `call_rate`, `call_rate_unavailable` | [QC.md](QC.md) |
 | `db gene NAME SYMBOL` | `--format json` | `{gene, region, sql, columns, variants, row_count, truncated}` | [CLI.md](CLI.md#db-gene) |
 | `db popgen summary/sfs/fst/windows` | `--format json` | per-population statistics | [POPGEN.md](POPGEN.md#output-conventions) |
 | `db popgen pca NAME` | `--format json` | `{ingest_id, n_pcs, eigenvalues, variance_explained, ...}` | [POPGEN.md](POPGEN.md#pca) |

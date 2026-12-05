@@ -110,8 +110,13 @@ def ingest(
     record_missing: bool = True,
     record_consequences: bool = True,
     keep_reference_samples: Sequence[str] | None = None,
+    split_multiallelic: bool = False,
 ) -> str:
     """Load a normalised VCF into the embedded chDB store.
+
+    `split_multiallelic` splits multi-allelic records first, as
+    `bcftools norm -m -any` does (ingest.split_multiallelic); without it
+    such a record is an error. The ingestions row keeps the given path.
 
     `keep_reference` stores every sample's 0/0 calls as `gt = 0` rows;
     `keep_reference_samples` stores them for the named samples only (the
@@ -158,6 +163,19 @@ def ingest(
     # bulk-import. See storage.db.ingest_id_lock docstring.
     keep = combine_keep_reference(keep_reference, keep_reference_samples)
     with ingest_id_lock(ingest_id):
+        if split_multiallelic:
+            from ingest.split_multiallelic import split_source
+
+            with split_source(vcf_path, False, db_path() / "staging") as split_path:
+                return _ingest_locked(
+                    split_path,
+                    cohort,
+                    ingest_id,
+                    keep,
+                    record_missing,
+                    record_consequences,
+                    recorded_path=vcf_path,
+                )
         return _ingest_locked(
             vcf_path,
             cohort,
@@ -373,6 +391,7 @@ def _ingest_locked(
     keep_reference: bool | tuple[str, ...] = False,
     record_missing: bool = True,
     record_consequences: bool = True,
+    recorded_path: str | None = None,
 ) -> str:
     """Real ingest body — already holds the per-ingest_id file lock."""
     vcf, classification, samples = _prepare_vcf(vcf_path)
@@ -413,7 +432,7 @@ def _ingest_locked(
             commit_started = True
             _commit_staged_ingest(
                 staging_path,
-                vcf_path,
+                recorded_path or vcf_path,
                 cohort,
                 ingest_id,
                 samples,

@@ -221,8 +221,9 @@ do not pass.
 ## `variants`
 
 One row per unique `(ingest_id, chrom, pos, ref, alt)`. Multi-allelic
-sites must be decomposed before ingest (`bcftools norm -m -`); the
-ingester errors with a helpful message otherwise.
+sites must be decomposed before ingest (`bcftools norm -m -`) or ingested
+with `--split-multiallelic`; the ingester errors with a helpful message
+otherwise.
 
 ### Identity + VCF mandatory fields
 
@@ -235,7 +236,7 @@ ingester errors with a helpful message otherwise.
 | `alt` | `String` | single ALT per row (decomposed) |
 | `vcf_id` | `Nullable(String)` | VCF `ID` column; usually rsID or `.` |
 | `qual` | `Nullable(Float32)` | VCF `QUAL` column |
-| `filter` | `LowCardinality(Nullable(String))` | `NULL` means `.` (unspecified), distinct from `'PASS'` |
+| `filter` | `LowCardinality(Nullable(String))` | `'PASS'`, a label such as `'LowQual'`, or `NULL` for `.` (unspecified). Stores ingested before 0.15.1 hold `NULL` for `PASS` too, so test PASS with `(filter IS NULL OR filter = 'PASS')` |
 | `ingested_at` | `DateTime` | wall-clock at ingest |
 
 ### Reserved INFO scalars (VCF 4.3)
@@ -438,7 +439,7 @@ multiple ingestions.
 | `ingest_id` | `LowCardinality(String)` | |
 | `sample_id` | `LowCardinality(String)` | as read from the VCF header |
 | `cohort` | `LowCardinality(String)` | the `--cohort` you passed at ingest |
-| `sex` | `LowCardinality(Nullable(String))` | not auto-populated by the ingester; reserved for a future PED loader |
+| `sex` | `LowCardinality(Nullable(String))` | always `NULL` from `db ingest`. Sex comes from `db ped`, which writes the `pedigree` table, and `db qc` infers it from chrX |
 | `ref_rows_kept` | `Nullable(UInt8)` | `1`: this sample's `0/0` calls are stored as `gt = 0` rows (`--keep-reference`, or the sample is in `--keep-reference-samples`); `0`: sparse; `NULL`: written before this column existed (then `storage.reference_samples` falls back to a probe: older ingestions kept every sample or none, so one `gt = 0` row under the `ingest_id` makes all its `NULL` samples count as kept). `upgrade_schema` adds the column to an older database without rewriting rows. On DuckDB the column sits after `ingested_at`. |
 | `ingested_at` | `DateTime` | |
 

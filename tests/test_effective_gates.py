@@ -226,8 +226,8 @@ def test_the_parent_alt_screen_needs_the_parents_allele_depths():
 
 
 def test_pass_only_binds_only_where_the_data_has_a_filter_label_to_act_on():
-    """FILTER is NULL for both PASS and '.', so on a VCF that labels nothing the
-    gate removes nothing: it must not read as a gate that worked."""
+    """On a VCF whose FILTER is only PASS or '.', the gate removes nothing: it
+    must not read as a gate that worked."""
     gates = GATES._replace(pass_only=True)
     labelled = report(gates=gates, variants=VariantStats(100, 100, non_pass=3))
     assert labelled.bound["pass_only"] is True and labelled.warnings == ()

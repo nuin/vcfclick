@@ -8,11 +8,13 @@ testable without a terminal event loop.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from typing import Any
 
 from tui.service_types import AnnotationUnavailableError as AnnotationUnavailableError
 from tui.service_types import DatabaseError as DatabaseError
 from tui.service_types import DatabaseSummary as DatabaseSummary
+from tui.service_types import IngestResult as IngestResult
 from tui.service_types import LocusInputError as LocusInputError
 from tui.service_types import LocusSummary as LocusSummary
 from tui.service_types import ParsedLocus as ParsedLocus
@@ -138,12 +140,10 @@ def database_summary(name: str) -> DatabaseSummary:
 
 
 def stats_summary(name: str, top: int = 20) -> dict[str, Any]:
-    """Return stats payload where supported by the active backend."""
-    from storage import backend, get_session
+    """Return the `db stats` payload for `name` on the active backend."""
+    from storage import get_session
 
     validate_database(name)
-    if backend() == "duckdb":
-        raise UnsupportedFeatureError("Stats are not implemented on DuckDB yet.")
 
     from cli.db_stats import _stats_payload
 
@@ -368,3 +368,124 @@ def build_locus_summary(name: str, locus: ResolvedLocus) -> LocusSummary:
         raise
     except Exception as exc:
         raise TuiServiceError(f"Unable to summarize locus: {exc}") from exc
+
+
+def _vcfclick_argv() -> list[str]:
+    """Command line that runs the CLI in a child process.
+
+    The child is the same code path as `vcfclick db ingest`. It also keeps
+    chDB (one embedded server per process) and DuckDB (one file lock) out of
+    the TUI process while a load runs.
+    """
+    import sys
+
+    # The running interpreter, so the child is the same install as the TUI
+    # (a second vcfclick earlier on PATH could be another version). `-I`
+    # keeps the current directory, PYTHONPATH and user site off sys.path, so
+    # a planted cli/ or click.py there is never imported; vcfclick comes
+    # only from the install root, which goes first on sys.path.
+    child = "import sys; sys.path.insert(0, sys.argv.pop(1)); from cli.main import cli; cli()"
+    return [sys.executable, "-I", "-c", child, _install_root()]
+
+
+def _install_root() -> str:
+    """Directory holding the `cli` package: the repo for an editable
+    install, site-packages otherwise."""
+    from pathlib import Path
+
+    import cli
+
+    return str(Path(cli.__file__).resolve().parent.parent)
+
+
+def ingest_vcf(
+    name: str,
+    vcf_path: str,
+    *,
+    cohort: str = "default",
+    create: bool = False,
+    serial: bool = False,
+    keep_reference: bool = False,
+    on_line: Callable[[str], None] | None = None,
+) -> IngestResult:
+    """Load `vcf_path` into database `name` with `vcfclick db ingest`.
+
+    `create=True` runs `db create` first and refuses an existing name;
+    `create=False` refuses a missing one. Each line the CLI prints (stdout and
+    stderr merged) goes to `on_line`. A failed command raises
+    `TuiServiceError` carrying the last output lines; a database created
+    for the run stays on disk, as it does on the CLI.
+    """
+    import subprocess
+    from pathlib import Path
+
+    from storage import db_path
+    from storage.db import close_session
+
+    name = name.strip()
+    cohort = cohort.strip()
+    if not name:
+        raise DatabaseError("Enter a database name.")
+    try:
+        exists = db_path(name).exists()
+    except ValueError as exc:
+        raise DatabaseError(str(exc)) from exc
+    if create and exists:
+        raise DatabaseError(f"Database {name!r} already exists.")
+    if not create and not exists:
+        raise DatabaseError(
+            f"Database {name!r} does not exist. Tick 'Create new database'."
+        )
+    if not cohort:
+        raise TuiServiceError("Enter a cohort label.")
+    vcf = Path(vcf_path.strip()).expanduser().resolve()
+    if not vcf.is_file():
+        raise TuiServiceError(f"VCF file not found: {vcf}")
+
+    # Release any session this process holds so the child can lock the DB.
+    if exists:
+        close_session(name)
+
+    base = _vcfclick_argv()
+    commands = []
+    if create:
+        commands.append([*base, "db", "create", name])
+    ingest = [*base, "db", "ingest", name, str(vcf), "--cohort", cohort]
+    if serial:
+        ingest.append("--serial")
+    if keep_reference:
+        ingest.append("--keep-reference")
+    commands.append(ingest)
+
+    tail: list[str] = []
+    for argv in commands:
+        try:
+            proc = subprocess.Popen(
+                argv,
+                cwd=_install_root(),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=1,
+            )
+        except OSError as exc:
+            raise TuiServiceError(f"Unable to start vcfclick: {exc}") from exc
+        assert proc.stdout is not None
+        for raw in proc.stdout:
+            line = raw.rstrip("\n")
+            tail = [*tail, line][-8:]
+            if on_line is not None:
+                on_line(line)
+        if proc.wait() != 0:
+            detail = "\n".join(tail)
+            raise TuiServiceError(
+                f"`{' '.join(argv[len(base) :])}` failed (exit {proc.returncode})"
+                + (f":\n{detail}" if detail else ".")
+            )
+    return IngestResult(
+        name=name,
+        vcf_path=str(vcf),
+        cohort=cohort,
+        created=create,
+        summary=database_summary(name),
+    )

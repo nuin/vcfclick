@@ -285,7 +285,7 @@ are exactly what they were.
 
 | Flag | Effect |
 |---|---|
-| `--pass-only` | keep only variants whose VCF `FILTER` is `PASS` or unset. It binds only where some variant carries another label: `FILTER` is stored as null for both `PASS` and `.`, so on a VCF that labels nothing it removes nothing, and the run says so (`pass_only_no_labels`) |
+| `--pass-only` | keep only variants whose VCF `FILTER` is `PASS` or unset. It binds only where some variant carries another label, so on a VCF whose `FILTER` is only `PASS` or `.` it removes nothing, and the run says so (`pass_only_no_labels`) |
 | `--consequence`, `--min-impact` | keep a site with at least one stored consequence entry for its ALT with one of the SO terms, or at the impact or higher ([CONSEQUENCES.md](CONSEQUENCES.md)). A preset may set either. They bind when the database has consequence rows; when some variants have none the run says so (`gate_partial`), and with no rows at all it applies nothing (`consequence_not_loaded`). `db segregate` does not take them: a preset that sets one is skipped there (`skipped_widening`) |
 | `--parent-alt-screen` | de novo only: a parent's stored 0/0 counts as "does not carry it" only when its alt reads stay under `--max-parent-alt-frac` (default 0.05; a parent 0/0 with two or more alt reads and a higher fraction is excluded). The most common false de novo is a parent called 0/0 with real alt support. |
 
@@ -307,7 +307,7 @@ flags ([TRIO.md](TRIO.md#genes-and-regions)):
 | `gene_flank` | `--gene-flank` | base pairs added to each side of every gene (default 0) |
 | `regions` | `--region`, `--region-file` | `chrN:FROM-TO`, 1-based inclusive |
 | `exclude_regions` | `--exclude-region` | regions to leave out |
-| `regions_build` | `preset save --regions-build` | `GRCh37` or `GRCh38`: the assembly of the preset's `regions` and `exclude_regions`, checked against the database's when known; applied when either list comes from the preset |
+| `regions_build` | `preset save --regions-build` | `GRCh37`, `GRCh38` or `CHM13`: the assembly of the preset's `regions` and `exclude_regions`, checked against the database's when known; applied when either list comes from the preset |
 
 ```bash
 vcfclick preset save id-panel --from-preset rare-recessive \
@@ -503,6 +503,7 @@ a `--no-require-bound-gates` run did not apply it to), `pass_only`,
 The `--funnel` / `--near-miss` diagnostics and `preset diff`, the web and MCP
 preset endpoints (and the web's gene and region scope), and the desktop picker
 come in later steps; none of them is needed to use or share a preset
-today. A duo (a proband with one parent declared) is not analysed by `db trio`
-yet, so there is no duo warning either; it comes with duo analysis. gnomAD
+today. A duo (a proband with one parent declared) is analysed by `db trio
+--proband` with the three row models; the preset reports and warnings are
+written for trios, so there is no duo warning. gnomAD
 homozygote counts are not stored, so there is no `gnomad_max_hom`.

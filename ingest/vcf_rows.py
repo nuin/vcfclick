@@ -335,7 +335,8 @@ def require_single_alt(variant, vcf_path: str) -> None:
         )
     raise ValueError(
         f"Multi-allelic site at {site} ({n_alt} ALTs). Re-normalise with: "
-        f"bcftools norm -m - {vcf_path} | bgzip > out.vcf.gz"
+        f"bcftools norm -m - {vcf_path} | bgzip > out.vcf.gz "
+        f"(or ingest with --split-multiallelic)"
     )
 
 
@@ -367,7 +368,9 @@ def build_variant_row(
     row["alt"] = variant.ALT[0]
     row["vcf_id"] = variant.ID
     row["qual"] = variant.QUAL
-    row["filter"] = variant.FILTER
+    # cyvcf2 gives FILTER None for both PASS and "."; FILTERS tells them apart,
+    # so PASS is stored as 'PASS' and only "." stays NULL.
+    row["filter"] = variant.FILTER or ("PASS" if variant.FILTERS == ["PASS"] else None)
 
     extra: dict[str, str] = {}
     for field, value in info.items():
@@ -635,6 +638,10 @@ def build_genotype_parts(
         # GT, or a sites-only record among called ones). called_counts
         # reports the same record as NOT_RECORDED; there is nothing to
         # store per sample.
+        return None
+    if not samples:
+        # A sites-only VCF has no samples: cyvcf2 hands back an empty float
+        # array, which cannot index the lookup tables below.
         return None
     partial = None
     if ref_mask is not None:

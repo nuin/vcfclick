@@ -146,6 +146,28 @@ def annotations_load_hpo(file: str, keep_existing: bool) -> None:
     )
 
 
+@annotations.command(name="load-hpo-ontology")
+@click.argument("file", type=click.Path(exists=True, dir_okay=False))
+def annotations_load_hpo_ontology(file: str) -> None:
+    """Load the HPO term graph for `--hpo-method resnik`.
+
+    Pass hp.obo from a Human Phenotype Ontology release
+    (github.com/obophenotype/human-phenotype-ontology/releases; nothing is
+    downloaded; hp.json is not read). The is_a edges of the non-obsolete terms
+    replace any graph loaded before. The release is the file's data-version.
+    """
+    from annotations.loaders.hpo_ontology import load
+
+    try:
+        terms, edges, release = load(Path(file))
+    except ValueError as e:
+        raise click.ClickException(str(e)) from None
+    click.echo(
+        f"\nloaded   {terms:,} HPO terms, {edges:,} is_a edges ({release}) "
+        "into the annotation store"
+    )
+
+
 def _hpo_terms(values: tuple[str, ...]) -> list[str]:
     """The terms typed: comma lists, repeated options and `@file` (one term per
     line, `#` starts a comment), in order, each once. Raises ClickException."""
@@ -197,8 +219,18 @@ def _hpo_terms(values: tuple[str, ...]) -> list[str]:
     is_flag=True,
     help="Skip terms the loaded HPO file has no genes for (default: error).",
 )
+@click.option(
+    "--method",
+    "method",
+    type=click.Choice(["ic", "resnik"]),
+    default="ic",
+    show_default=True,
+    help="Score: ic (exact term matches) or resnik (best-match Resnik average; "
+    "also lists genes annotated to a parent of a term; needs "
+    "`annotations load-hpo-ontology`).",
+)
 def annotations_hpo_genes(
-    terms: tuple[str, ...], min_terms: int, fmt: str, ignore_unknown: bool
+    terms: tuple[str, ...], min_terms: int, fmt: str, ignore_unknown: bool, method: str
 ) -> None:
     """Genes annotated to HPO terms, one symbol per line.
 
@@ -235,7 +267,15 @@ def annotations_hpo_genes(
             )
         if unknown:
             click.echo(f"skipped unknown terms: {', '.join(unknown)}", err=True)
-        rows = [r for r in ranked_genes(conn, wanted) if r[1] >= min_terms]
+        if method == "resnik":
+            from annotations.loaders.hpo_ontology import has_ontology
+
+            if not has_ontology(conn):
+                raise click.ClickException(
+                    "--method resnik needs the HPO graph: run `vcfclick "
+                    "annotations load-hpo-ontology hp.obo` first"
+                )
+        rows = [r for r in ranked_genes(conn, wanted, method) if r[1] >= min_terms]
     finally:
         conn.close()
     if fmt == "tsv":
