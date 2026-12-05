@@ -155,11 +155,11 @@ jobs:
   # on the same machine, so a slow runner scales both sides.
   # Runs on the self-hosted Mac Studio (label vcfclick-timing): GitHub's
   # shared runners vary by 2x between runs, which the fixed 0.5 s
-  # allowance cannot absorb. A PR from a fork skips the job; the repo
-  # setting "require approval for all external contributors" is what
-  # keeps fork code off the Studio, since a fork can edit this file.
+  # allowance cannot absorb. The job runs only on pushes to main, so
+  # code from a pull request never runs on the Studio; a slowdown shows
+  # up after merge. Fork PR workflows also need approval (repo setting).
   timing:
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name == 'push'
     runs-on: [self-hosted, macOS, ARM64, vcfclick-timing]
     steps:
       - uses: actions/checkout@v4
