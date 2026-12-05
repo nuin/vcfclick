@@ -219,8 +219,8 @@ def header(context: ExportContext, used_fmt: list[str]) -> str:
                 'Phase is not preserved (all calls unphased)."'
             )
     lines.append(
-        '##vcfclick_note_filter="FILTER PASS and unset (.) are stored alike at ingest, so both '
-        'are written as ."'
+        '##vcfclick_note_filter="FILTER . is unset. A database ingested before vcfclick '
+        '0.15.1 stored PASS as unset too, so its PASS records are written as ."'
     )
     lines += [f"##contig=<ID={c}>" for c, *_ in context.chrom_stats]
     for f in sorted(context.used_filters):

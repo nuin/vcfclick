@@ -8,6 +8,14 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- `db ingest` stores `FILTER=PASS` as `'PASS'`. It stored `NULL` for both
+  `PASS` and `.`, so `db export` wrote `.` where the input said `PASS`.
+  `.` stays `NULL`. Stores ingested earlier keep `NULL` for `PASS`; the PASS
+  filters of `db trio`, `db export` and `db popgen` accept both.
+- `db ingest` of a VCF with no sample columns stored no sites: it failed
+  with an IndexError on the first record. It now stores the sites and no
+  genotypes.
+
 - `combine -o X.vcf.gz` no longer overwrites and deletes a file called
   `X.vcf` in the same folder. The uncompressed VCF now goes to a hidden
   temp file beside the output, removed after `bgzip -c`, on the default and

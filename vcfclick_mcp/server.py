@@ -413,7 +413,11 @@ def segregate(
     `{"families": [...]}`; a selector (family, father, mother): one document.
     `max_af` omitted means 0.01 and lets a cohort-derived INFO/AF skip the
     gate. `absent="called"` infers reference from a fully accounted site and
-    caps the status at consistent_inferred. Same JSON as
+    caps the status at consistent_inferred. Each sibship is judged on its own
+    parents: `keep_reference` is true when both parents' 0/0 calls are stored
+    (`db ingest --keep-reference`, or both listed in
+    `--keep-reference-samples`); otherwise de novo is blocked with
+    `needs_keep_reference` unless `absent="called"`. Same JSON as
     `vcfclick db segregate --format json`."""
     import click
 

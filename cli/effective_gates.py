@@ -53,8 +53,9 @@ strict_missing is not applied to the gates that cannot bind (`Gates.strict_exemp
 they are NULL-tolerant, as their warnings say, rather than failing every call.
 
 The FILTER gate (`pass_only`) binds when some variant of the cohort carries a
-FILTER label other than PASS or unset: `variants.filter` is NULL for both PASS and
-'.', so on a VCF that labels nothing the gate removes nothing. That is a warning
+FILTER label other than PASS or unset (`variants.filter` is 'PASS', NULL for '.',
+or NULL for both in a store ingested before 0.15.1), so on a VCF that labels
+nothing the gate removes nothing. That is a warning
 (`pass_only_no_labels`) and never a refusal, because a VCF that was hard-filtered
 before it was ingested is all PASS and the gate is right to remove nothing.
 
@@ -537,8 +538,8 @@ class VariantStats:
     # records to judge anything
     chroms: tuple[tuple[str, int], ...] = ()
     # variants whose FILTER is a label other than PASS, unset or '.' (None: not
-    # counted). variants.filter is NULL for both PASS and '.', so a gate that keeps
-    # PASS has something to remove only where this is above 0.
+    # counted). A gate that keeps PASS and unset has something to remove only
+    # where this is above 0.
     non_pass: int | None = None
     scoped: bool = False
     # variants with at least one `consequences` entry (None: not counted)

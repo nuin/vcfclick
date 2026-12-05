@@ -286,10 +286,10 @@ def test_pass_only(vcfclick_home, tmp_path):
     _db(vcfclick_home, vcf, "src")
     allv = _export(vcfclick_home, tmp_path / "all.vcf")
     recs = _records(allv)
-    # Ingest stores PASS and unset (.) alike (NULL), so both come back as "."
-    # and the header says so; a real filter name survives.
+    # PASS, unset (.) and a real filter name all come back as written; the
+    # header note covers stores ingested before PASS was kept.
     assert [(r[1], r[2], r[6]) for r in recs] == [
-        ("100", "rs1", "."),
+        ("100", "rs1", "PASS"),
         ("200", ".", "LowQual"),
         ("300", ".", "."),
     ]
@@ -515,3 +515,45 @@ def test_num_formats_by_column_type():
     assert _num("G.T", "Nullable(String)") == "G.T"
     assert _num(".", "VARCHAR") == "."
     assert _num(7, "Nullable(UInt32)") == "7"
+
+
+def test_filter_pass_dot_and_label_survive_ingest_and_export(vcfclick_home, tmp_path):
+    """PASS is stored as 'PASS' and '.' as NULL, so export writes them back
+    as they were (cyvcf2's FILTER is None for both)."""
+    src = tmp_path / "flt.vcf"
+    src.write_text(
+        "##fileformat=VCFv4.2\n"
+        '##FILTER=<ID=PASS,Description="All filters passed">\n'
+        '##FILTER=<ID=q10,Description="Quality below 10">\n'
+        '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">\n'
+        "##contig=<ID=chr1,length=1000>\n"
+        "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\ts1\n"
+        "chr1\t1\t.\tA\tG\t10\tPASS\t.\tGT\t0/1\n"
+        "chr1\t2\t.\tA\tG\t10\t.\t.\tGT\t0/1\n"
+        "chr1\t3\t.\tA\tG\t10\tq10\t.\tGT\t0/1\n"
+    )
+    _db(vcfclick_home, src, "src")
+    rows = _q(vcfclick_home, "src", "SELECT pos, filter FROM variants ORDER BY pos")
+    assert [[int(p), f] for p, f in rows] == [[1, "PASS"], [2, None], [3, "q10"]]
+    out = _export(vcfclick_home, tmp_path / "out.vcf")
+    body = [
+        line.split("\t")[6]
+        for line in out.read_text().splitlines()
+        if not line.startswith("#")
+    ]
+    assert body == ["PASS", ".", "q10"]
+
+
+def test_sites_only_vcf_ingests(vcfclick_home, tmp_path):
+    """A VCF with no sample columns ingests its sites and no genotypes."""
+    src = tmp_path / "sites.vcf"
+    src.write_text(
+        "##fileformat=VCFv4.2\n"
+        "##contig=<ID=chr1,length=1000>\n"
+        "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n"
+        "chr1\t1\t.\tA\tG\t10\tPASS\t.\n"
+        "chr1\t2\t.\tA\tG\t10\t.\t.\n"
+    )
+    _db(vcfclick_home, src, "src")
+    assert _q(vcfclick_home, "src", "SELECT count(*) FROM variants") == [[2]]
+    assert _q(vcfclick_home, "src", "SELECT count(*) FROM genotypes") == [[0]]
