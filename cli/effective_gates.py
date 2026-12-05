@@ -1669,9 +1669,12 @@ def _effective_scope_sql(trio: Trio, gates: Gates, scope) -> list:
     SCOPE_AWARE_BUILDERS): the candidate pool of each model and a sample's
     stored rows. Both count rows, so they carry `stats_predicate` (part
     `stats`): exact in every mode."""
+    # a duo has no candidate pool here (collect_candidate_stats skips it)
+    both = trio.father is not None and trio.mother is not None
     out = [
         (candidate_presence_sql(m, trio, gates, scope=scope), "stats", "g")
         for m in dict.fromkeys(MODEL_PREDICATES)
+        if both
     ]
     samples = [s for s in (trio.proband, trio.father, trio.mother) if s]
     out.append(

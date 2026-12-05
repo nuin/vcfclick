@@ -24,8 +24,8 @@ class Pick:
 
     family_id: str | None
     child: str
-    father: str
-    mother: str
+    father: str | None
+    mother: str | None
     siblings: tuple[tuple[str, str], ...] = ()
 
 
@@ -35,7 +35,9 @@ class Selection:
     notes: list[str]
 
 
-def make_pick(graph: Pedigree, child: str, father: str, mother: str) -> Pick:
+def make_pick(
+    graph: Pedigree, child: str, father: str | None, mother: str | None
+) -> Pick:
     """`child` with the given parents, labelled with its family and its
     siblings from the pedigree (None and none when it is not in it)."""
     return Pick(
@@ -90,8 +92,8 @@ def select_trios(
     duos = [c for c in graph.analysable_children(family) if graph.kind_of(c) == "duo"]
     if duos:
         notes.append(
-            f"skipping {_names(duos)}: one declared parent (a duo); duo "
-            "analysis is not available in this release."
+            f"skipping {_names(duos)}: one declared parent (a duo); name "
+            "one with --proband to analyse it."
         )
     if not all_trios:
         skipped: dict[str, list[str]] = {}

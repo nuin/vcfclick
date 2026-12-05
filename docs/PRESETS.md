@@ -503,6 +503,7 @@ a `--no-require-bound-gates` run did not apply it to), `pass_only`,
 The `--funnel` / `--near-miss` diagnostics and `preset diff`, the web and MCP
 preset endpoints (and the web's gene and region scope), and the desktop picker
 come in later steps; none of them is needed to use or share a preset
-today. A duo (a proband with one parent declared) is not analysed by `db trio`
-yet, so there is no duo warning either; it comes with duo analysis. gnomAD
+today. A duo (a proband with one parent declared) is analysed by `db trio
+--proband` with the three row models; the preset reports and warnings are
+written for trios, so there is no duo warning. gnomAD
 homozygote counts are not stored, so there is no `gnomad_max_hom`.

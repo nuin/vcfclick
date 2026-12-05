@@ -50,7 +50,11 @@ def lookup_parent_reads(analysis, keys: Sequence[tuple]) -> dict:
     from storage import sql_quote_str
 
     trio = analysis.trio
-    names = {trio.father: "father", trio.mother: "mother"}
+    names = {
+        who: role
+        for who, role in ((trio.father, "father"), (trio.mother, "mother"))
+        if who is not None
+    }
     listed = ", ".join(sql_quote_str(s) for s in names)
     out: dict = {}
     unique = list(dict.fromkeys(keys))
