@@ -214,6 +214,12 @@ for these formats (names are case-insensitive):
   `CSVWithNames`, `CSVWithNamesAndTypes`;
 - `Values`, `Markdown`, `SQLInsert`, `XML`, `Null`.
 
+The reference is chDB 26.x (`chdb` 4.5.1, the macOS pin). Older chDB
+(4.1.8, still allowed on Linux) writes a `Tuple` column in the
+`CSVWithNames` and `CSVWithNamesAndTypes` headers as one name and one
+`Tuple(...)` type; DuckDB, like chDB 26.x, writes one `name.element`
+header and one type per element. The value rows are the same.
+
 Three parts differ:
 
 - a type name (in `meta`, in `WithNamesAndTypes` rows and in `XML`) has
