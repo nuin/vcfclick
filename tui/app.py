@@ -4,6 +4,7 @@ from textual.app import App, ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.widgets import Button, Footer, Header, Static
 
+from tui.screens.ingest import IngestPane
 from tui.screens.locus import LocusPane
 from tui.screens.operations import OperationsPane
 from tui.screens.sql import SqlPane
@@ -29,6 +30,7 @@ class VcfclickTuiApp(App):
         ("1", "show_locus", "Locus"),
         ("2", "show_operations", "Operations"),
         ("3", "show_sql", "SQL"),
+        ("4", "show_ingest", "Ingest"),
     ]
 
     def __init__(self, initial_db: str | None = None) -> None:
@@ -43,6 +45,7 @@ class VcfclickTuiApp(App):
                 yield Button("Locus", id="nav-locus")
                 yield Button("Operations", id="nav-operations")
                 yield Button("SQL", id="nav-sql")
+                yield Button("Ingest", id="nav-ingest")
             with Vertical(id="main"):
                 yield LocusPane()
         yield Footer()
@@ -62,6 +65,11 @@ class VcfclickTuiApp(App):
         main.remove_children()
         main.mount(SqlPane())
 
+    def action_show_ingest(self) -> None:
+        main = self.query_one("#main", Vertical)
+        main.remove_children()
+        main.mount(IngestPane())
+
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "nav-locus":
             self.action_show_locus()
@@ -69,6 +77,8 @@ class VcfclickTuiApp(App):
             self.action_show_operations()
         elif event.button.id == "nav-sql":
             self.action_show_sql()
+        elif event.button.id == "nav-ingest":
+            self.action_show_ingest()
 
     def open_sql(self, sql: str) -> None:
         self.action_show_sql()

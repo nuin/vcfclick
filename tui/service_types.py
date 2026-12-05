@@ -80,3 +80,12 @@ class LocusSummary:
     cohorts: QueryResult
     quality: QueryResult
     preview: QueryResult
+
+
+@dataclass(frozen=True)
+class IngestResult:
+    name: str
+    vcf_path: str
+    cohort: str
+    created: bool
+    summary: DatabaseSummary | None
