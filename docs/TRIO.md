@@ -505,8 +505,38 @@ keeping 3 trio members adds 2,434,657 rows (119,352,757 genotype rows against
 116,918,100 sparse). `db segregate` applies the same test per sibship, on the
 parents only.
 
-Rigorous de-novo *calling* (PL-based Bayesian posteriors using genotype
-likelihoods) is future work; this is honest candidate filtering.
+The default de novo list is candidate filtering: it reads genotypes, not
+their likelihoods. `--denovo-posterior` adds a likelihood-based score.
+
+### De novo posterior
+
+`db trio --denovo-posterior` adds `denovo_posterior` (0 to 1, or `null`) to
+each de novo candidate, and `--min-denovo-posterior P` keeps only candidates
+with `denovo_posterior >= P`. The score is P(de novo | PL of child, father,
+mother), the trio model of DeNovoGear and GATK PossibleDeNovo:
+
+- Parent genotypes follow Hardy-Weinberg at the alt allele frequency `q`.
+- A parent passes an alt allele with probability 1e-8 (0/0), 0.5 (0/1) or
+  1 - 1e-8 (1/1). The mutation rate is fixed.
+- Each sample's genotype likelihood is 10^(-PL/10).
+- The posterior is the share of the joint probability in which a homozygous
+  parent passes the other allele (a mutation).
+
+`q` is INFO/AF, else the cohort's own `ac_called / an_called`, held to
+[1e-6, 0.5]. A variant with neither gets 1e-6.
+
+A site where the child or a parent has no PL gets `null`, the document gains
+a `denovo_posterior` block (`candidates_without_pl`, `warning`) and the text
+run prints a `WARNING` line. Under `--min-denovo-posterior` such a candidate is
+kept, since the gate cannot judge it. PL is stored in `pl_ref_ref`,
+`pl_ref_alt`, `pl_alt_alt` at ingest, with no flag. A parent's PL is read from
+its stored 0/0 row, so the posterior needs `--keep-reference` like the model
+itself. Example: both parents PL `0,60,600`, child PL `600,0,600`, AF 0.001
+gives 0.909; with the father at `0,6,60` it falls to 7.95e-5.
+
+The score is a prior-weighted summary of three PL triples. It does not model
+mapping artefacts, low-level mosaicism or a miscalled parent, and the fixed
+rate suits germline single-nucleotide sites only.
 
 ## Validation against the GIAB benchmark trio
 

@@ -805,6 +805,8 @@ def _gates_json(analysis: TrioAnalysis) -> dict:
         out["consequence"] = list(gates.consequence)
     if gates.min_impact:
         out["min_impact"] = gates.min_impact
+    if gates.min_denovo_posterior is not None:
+        out["min_denovo_posterior"] = gates.min_denovo_posterior
     return out
 
 

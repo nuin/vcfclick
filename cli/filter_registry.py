@@ -179,6 +179,8 @@ NEVER_PRESET: dict[str, str] = {
         _OUTPUT,
     ),
     **dict.fromkeys(("build", "fasta", "hpo_file", "curated_genes"), _ENVIRONMENT),
+    "denovo_posterior": _OUTPUT
+    + " (it only adds a field; the gate is min_denovo_posterior)",
     **dict.fromkeys(("parentage", "x_guard", "allow_unresolved_genes"), _SAFETY),
     **dict.fromkeys(
         ("gene_file", "exclude_gene_file", "region_file"),
@@ -438,6 +440,25 @@ register(
         choices=_impact_choices,
         help="Keep a site with at least one consequence entry for its ALT at "
         "this impact or higher.",
+    )
+)
+
+register(
+    FilterKey(
+        "min_denovo_posterior",
+        "min_denovo_posterior",
+        "--min-denovo-posterior",
+        "float",
+        None,
+        "Post",
+        ("trio",),
+        lo=0.0,
+        hi=1.0,
+        help="De novo only: keep a candidate whose posterior P(de novo | PL of "
+        "child, father, mother) reaches this (trio model, 1e-8 mutation rate, "
+        "AF prior from INFO/AF or the cohort, floor 1e-6). A candidate without "
+        "a PL is kept with denovo_posterior null, and the run warns. Adds "
+        "denovo_posterior to each de novo candidate.",
     )
 )
 

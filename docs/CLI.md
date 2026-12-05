@@ -1087,6 +1087,13 @@ older rule, every child with both parents declared. `--format json` adds
 
 `--preset NAME` applies a [filter preset](PRESETS.md): the built-in starting points `broad-first-pass`, `strict-denovo`, `rare-recessive` and `rare-dominant`, or your own. A flag typed next to it wins. A run with a preset says, on stdout, which of its gates cannot bind in this data (a `strict-denovo` run refuses instead). `--category` takes a comma list (`recessive,comphet`). `--strict-missing`, `--pass-only`, `--parent-alt-screen`, `--consequence`, `--min-impact` and `--require-bound-gates` are opt-in gates; with none of them and no preset the output is what it always was. See [PRESETS.md](PRESETS.md).
 
+`--denovo-posterior` adds `denovo_posterior` to each de novo candidate, the
+probability that the child's genotype needs a new mutation given the PL of the
+child and both parents (trio model; see
+[TRIO.md](TRIO.md#de-novo-posterior)). `--min-denovo-posterior P` (0 to 1)
+keeps the candidates that reach `P` and turns the field on. A candidate with no
+PL has `denovo_posterior: null`, passes the gate unjudged, and the run warns.
+
 `--hpo HP:0001250,HP:0001263` (comma list, repeats or `@file`) scores each
 candidate by how well its gene matches the proband's terms: `phenotype_score`
 (0..1) and `phenotype_terms` (the matched term ids) on every JSON candidate
@@ -1231,6 +1238,14 @@ Options:
   --min-impact [HIGH|MODERATE|LOW|MODIFIER]
                                   Keep a site with at least one consequence
                                   entry for its ALT at this impact or higher.
+  --min-denovo-posterior FLOAT    De novo only: keep a candidate whose
+                                  posterior P(de novo | PL of child, father,
+                                  mother) reaches this (trio model, 1e-8
+                                  mutation rate, AF prior from INFO/AF or the
+                                  cohort, floor 1e-6). A candidate without a
+                                  PL is kept with denovo_posterior null, and
+                                  the run warns. Adds denovo_posterior to each
+                                  de novo candidate.
   --min-male-x-dp INTEGER         xlinked: minimum DP of a hemizygous call (a
                                   male proband, and the father of a daughter)
                                   on non-PAR chrX. Default: half of --min-dp,
@@ -1316,6 +1331,14 @@ Options:
                                   are reported and ignored.
   --hpo-min-score FLOAT RANGE     With --hpo: drop candidates (compound-het
                                   genes) scoring below this.  [0.0<=x<=1.0]
+  --denovo-posterior              Add denovo_posterior to each de novo
+                                  candidate: P(de novo | the PL of the child
+                                  and both parents), a trio model with a 1e-8
+                                  mutation rate and the site's allele
+                                  frequency as prior (INFO/AF, else the
+                                  cohort's, floor 1e-6). null where a PL is
+                                  missing, with a warning. --min-denovo-
+                                  posterior turns it on too.
   --hpo-method [ic|resnik]        With --hpo: ic counts a gene's exact term
                                   matches; resnik also credits a gene
                                   annotated to a parent of a term (best-match
