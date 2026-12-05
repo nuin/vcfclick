@@ -8,7 +8,7 @@ ladder (consistent > consistent_inferred > compatible > reduced_penetrance).
     vcfclick db ped fam1 fam1.ped
     vcfclick db segregate fam1 --category dominant
 
-Models (all autosomal, slivar-style gates as `db trio`):
+Models (slivar-style gates as `db trio`; the first four are autosomal):
 
   * denovo     an affected child carries, both parents are stored 0/0, no
                unaffected child carries.
@@ -18,6 +18,11 @@ Models (all autosomal, slivar-style gates as `db trio`):
                child hom-alt.
   * comphet    per gene, a paternal and a maternal het in every affected child,
                no unaffected child carrying both.
+  * xlinked    non-PAR chrX with the sex of each child from the pedigree: a het
+               mother and affected sons (and daughters of a hom-alt father)
+               hom-alt, or both parents stored reference and an affected son
+               hom-alt / daughter het (de novo); unaffected children do not
+               carry. A father and a son are hemizygous.
 
 A model a child's data cannot decide is `compatible`, listed with
 --allow-unresolved. See docs/TRIO.md#sibling-segregation.
@@ -43,6 +48,7 @@ from cli.preset_options import (
     resolve_filters,
 )
 from cli.trio_analysis import (
+    AF_GATE_SKIPPED,
     Gates,
     Trio,
     TrioAnalysis,
@@ -70,6 +76,9 @@ class SegregateOptions:
     max_parent_alt_frac: float
     require_bound: bool
     min_homalt_ab: float
+    min_male_x_dp: int | None
+    max_af_x: float
+    min_hemi_ab: float
     partial_calls: str
     parent_phenotype: str
     allow_unresolved: bool
@@ -105,6 +114,9 @@ class SegregateOptions:
             strict_missing=self.strict_missing,
             pass_only=self.pass_only,
             min_homalt_ab=self.min_homalt_ab,
+            min_male_x_dp=self.min_male_x_dp,
+            max_af_x=self.max_af_x,
+            min_hemi_ab=self.min_hemi_ab,
         )
 
 
@@ -153,8 +165,9 @@ def parse_mz_pairs(values) -> tuple[tuple[str, str], ...]:
     type=click.Choice(BUILD_CHOICES),
     default="auto",
     show_default=True,
-    help="Assembly of the database, for --genes / --region (auto: from chrX "
-    "positions when the data prove it).",
+    help="Assembly of the database, for --genes / --region and for where "
+    "non-PAR chrX starts in the xlinked model (auto: from chrX positions when "
+    "the data prove it).",
 )
 @click.option(
     "--absent",
@@ -222,11 +235,6 @@ def db_segregate(options: SegregateOptions) -> None:
     cat_ctx = click.get_current_context()
     cat_typed = is_explicit(cat_ctx, "category")
     models = seg.select_models(options.category, typed=cat_typed)
-    if not cat_typed and "xlinked" in options.category:
-        click.echo(
-            "note: the preset's xlinked category is not a segregation model; skipped.",
-            err=True,
-        )
     mz_pairs = parse_mz_pairs(options.mz_pair)
     _set_db(options.name)
     sess = get_session(options.name)
@@ -257,6 +265,19 @@ def db_segregate(options: SegregateOptions) -> None:
         click.echo(f"note: {af_message}", err=True)
         run_notes.append(af_message)
     gates = options.gates._replace(af_gate=af_gate)
+    if (
+        af_gate == AF_GATE_SKIPPED
+        and "xlinked" in models
+        and is_explicit(ctx, "max_af_x")
+    ):
+        # --max-af-x typed: the X model applies it, as --max-af would be
+        gates = gates._replace(af_gate_x="cohort_derived_suspected")
+        msg = (
+            f"--max-af-x {options.max_af_x:g} is applied to the X-linked model "
+            "as requested and may remove real candidates."
+        )
+        click.echo(f"note: {msg}", err=True)
+        run_notes.append(msg)
     scope = _build_scope(ctx, options, sess, ingest_id)
     caps = seg.probe_caps()
     n_samples = seg.ingest_n_samples(sess, ingest_id)
@@ -271,6 +292,7 @@ def db_segregate(options: SegregateOptions) -> None:
         parent_phenotype=options.parent_phenotype,
         mz_pairs=mz_pairs,
         limit=options.limit,
+        build=options.build,
     )
 
     # The effective-gate report (does each gate bind in this data?) and the

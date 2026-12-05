@@ -259,11 +259,16 @@ def test_compound_het_pairs(kr):
 
 
 def test_sex_and_mitochondrial_contigs_are_skipped_and_counted(kr):
-    doc = kr.fam("--allow-unresolved")
+    doc = kr.fam(
+        "--allow-unresolved", "--category", "denovo,recessive,dominant,comphet"
+    )
     assert doc["counts"]["skipped_sites"] == 3  # chrX, chrM, chrY
     assert any("sex or mitochondrial" in n for n in doc["notes"])
     for model in ("denovo", "recessive", "dominant"):
         assert all(c["chrom"] == "chr1" for c in doc["models"][model]["candidates"])
+    # with the xlinked model the chrX site (non-PAR) is read, not skipped
+    both = kr.fam("--allow-unresolved")
+    assert both["counts"]["skipped_sites"] == 2  # chrM, chrY
 
 
 # ───────────────────────────── reduced penetrance ─────────────────────────────
@@ -589,7 +594,9 @@ def test_the_json_shape_is_pinned_key_by_key(kr):
         "max_unaffected_carriers",
         "limit",
     ]
-    assert list(doc["models"]) == ["denovo", "recessive", "dominant", "comphet"]
+    assert list(doc["models"]) == [
+        "denovo", "recessive", "dominant", "comphet", "xlinked",
+    ]  # fmt: skip
     for model in ("denovo", "recessive", "dominant"):
         m = doc["models"][model]
         assert list(m) == [
@@ -685,14 +692,12 @@ def test_a_pair_cap_is_reported_even_when_no_pair_is_listed(monkeypatch):
     assert entry is None and cut is True
 
 
-def test_a_preset_category_with_xlinked_is_dropped_with_a_note(kr):
+def test_a_preset_category_with_xlinked_runs_the_xlinked_model(kr):
     r = kr.cli("db", "segregate", "t", "--format", "json", "--preset", "rare-recessive")
     doc = json.loads(r.stdout)
     doc = doc["families"][0] if "families" in doc else doc
-    assert set(doc["models"]) == {"recessive", "comphet"}
-    assert "xlinked" in r.stderr
-    typed = kr.cli("db", "segregate", "t", "--category", "xlinked", ok=False)
-    assert typed.returncode != 0 and "no xlinked model" in typed.stderr
+    assert set(doc["models"]) == {"recessive", "comphet", "xlinked"}
+    assert "not a segregation model" not in r.stderr
 
 
 # ───────────────────────────── text ─────────────────────────────
@@ -792,9 +797,10 @@ def test_scope_regions_limit_every_model(kr):
     assert comphet(excluded) == {}
 
 
-def test_xlinked_is_not_a_category_here(kr):
-    r = kr.cli("db", "segregate", "t", "--category", "xlinked", ok=False)
-    assert "no xlinked model" in r.stderr
+def test_xlinked_is_a_category_here(kr):
+    doc = kr.fam("--category", "xlinked")
+    assert list(doc["models"]) == ["xlinked"]
+    assert doc["models"]["xlinked"]["blocked"] is False
 
 
 def test_the_new_options_are_registered_with_their_reasons():
@@ -1122,10 +1128,13 @@ def test_select_models_orders_and_refuses():
 
     from cli.segregation import select_models
 
-    assert select_models(("all",)) == ("denovo", "recessive", "dominant", "comphet")
+    assert select_models(("all",)) == (
+        "denovo", "recessive", "dominant", "comphet", "xlinked",
+    )  # fmt: skip
     assert select_models(("comphet", "denovo")) == ("denovo", "comphet")
-    with pytest.raises(click.UsageError, match="no xlinked model"):
-        select_models(("xlinked",))
+    assert select_models(("xlinked", "recessive")) == ("recessive", "xlinked")
+    with pytest.raises(click.UsageError, match="unknown category"):
+        select_models(("mosaic",))
 
 
 def test_mz_groups_join_overlapping_pairs():

@@ -32,6 +32,7 @@ def segregate_api(
     allow_unresolved: bool = False,
     max_unaffected_carriers: int = 0,
     limit: int = 200,
+    build: str = "auto",
 ) -> dict:
     from cli import segregation as seg
     from cli.family_checks import trio_af_gate
@@ -39,8 +40,11 @@ def segregate_api(
     from cli.pedigree_load import load_pedigree_graph
     from cli.trio_analysis import Gates, _sole_ingest_id, parent_reference
     from cli.trio_output import open_render
+    from cli.xchrom import BUILD_CHOICES
     from storage import get_readonly_session
 
+    if build not in BUILD_CHOICES:
+        raise click.ClickException(f"build must be one of {', '.join(BUILD_CHOICES)}")
     if absent not in seg.ABSENT_CHOICES:
         raise click.ClickException(
             f"absent must be one of {', '.join(seg.ABSENT_CHOICES)}"
@@ -82,6 +86,7 @@ def segregate_api(
         allow_unresolved=allow_unresolved,
         max_unaffected_carriers=max_unaffected_carriers,
         limit=limit,
+        build=build,
     )
     caps = seg.probe_caps()
     n_samples = seg.ingest_n_samples(sess, ingest_id)

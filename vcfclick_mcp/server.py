@@ -144,7 +144,7 @@ _TRIO_SIBSHIP = """\
    variant the affected children carry and the unaffected ones may or may
    not, use the `segregate` tool (CLI: `vcfclick db segregate`) rather than
    hand-written SQL: it reports, per model (denovo, recessive, dominant,
-   comphet), every member's STATE at the site and a status ladder
+   comphet, xlinked), every member's STATE at the site and a status ladder
    (consistent > consistent_inferred > compatible > reduced_penetrance).
    Absence is not reference: pivot the members with conditional
    aggregation, max(CASE WHEN sample_id = 'S3' THEN gt + 1 ELSE 0 END)
@@ -154,7 +154,9 @@ _TRIO_SIBSHIP = """\
    called (n_called + missing = n_samples). A sibling no-call is unresolved,
    not unaffected-reference. `consistent` is not evidence: with one
    affected and one unaffected child a dominant site passes by chance 25
-   percent of the time; read n_informative_meioses and p_random."""
+   percent of the time; read n_informative_meioses and p_random. The
+   autosomal models skip chrX; the tool's `xlinked` model reads non-PAR
+   chrX with the sex of each child from the pedigree, so use it, not SQL."""
 
 _TRIO_CONVENTION = "\n\n".join(
     [
@@ -406,12 +408,18 @@ def segregate(
     allow_unresolved: bool = False,
     max_unaffected_carriers: int = 0,
     limit: int = 200,
+    build: str = "auto",
 ) -> dict:
     """Sibling segregation: for a sibship (children with the same declared
     parents) the variants the affected children carry and the unaffected ones
-    do not contradict, per model (denovo, recessive, dominant, comphet), with
-    every member's state and a status (consistent, consistent_inferred,
-    compatible, reduced_penetrance). No selector: every eligible sibship,
+    do not contradict, per model (denovo, recessive, dominant, comphet,
+    xlinked), with every member's state and a status (consistent,
+    consistent_inferred, compatible, reduced_penetrance). `xlinked` reads
+    non-PAR chrX with the sex each child has in the pedigree (the father and
+    the sons are hemizygous): a het mother with affected sons, or daughters of
+    a hom-alt father, or a de novo in a son or daughter; an affected child
+    with no declared sex blocks it, and `build` (auto, GRCh37, GRCh38) decides
+    where the PAR ends. Other sex contigs are skipped. No selector: every eligible sibship,
     `{"families": [...]}`; a selector (family, father, mother): one document.
     `max_af` omitted means 0.01 and lets a cohort-derived INFO/AF skip the
     gate. `absent="called"` infers reference from a fully accounted site and
@@ -438,6 +446,7 @@ def segregate(
             allow_unresolved=allow_unresolved,
             max_unaffected_carriers=max_unaffected_carriers,
             limit=limit,
+            build=build,
         )
     except click.ClickException as e:  # includes UsageError
         return {"error": e.message}

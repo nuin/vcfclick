@@ -29,7 +29,7 @@ is never labelled consistent. `consistent_inferred` used `--absent called`.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 HOM_REF, HET, HOM_ALT, ABSENT_CALLED, NO_CALL = 0, 1, 2, 3, 4
 LOW_QUALITY, ABSENT_UNKNOWN, REF_PARTIAL, REF_ALT_READS = 5, 6, 7, 8
@@ -59,6 +59,12 @@ STATUSES: tuple[str, ...] = (
 
 MODELS: tuple[str, ...] = ("denovo", "recessive", "dominant", "comphet")
 ROW_MODELS: tuple[str, ...] = ("denovo", "recessive", "dominant")
+# The X-linked model reads non-PAR chrX with the sex of each member. It is
+# judged by `judge_x`, not `judge`, so the autosomal tables above stay as they
+# were; `X_MODES` are the two inheritance patterns it reports.
+X_MODEL = "xlinked"
+X_MODES: tuple[str, ...] = ("recessive", "denovo")
+ALL_MODELS: tuple[str, ...] = (*MODELS, X_MODEL)
 
 SATISFIED, UNRESOLVED, CONTRADICTS = "satisfied", "unresolved", "contradicts"
 
@@ -173,6 +179,7 @@ class Judgement:
     parental_mosaic_suspect: bool
     carrier_parent: str | None  # sample id of the one parent that carries
     carrier_parent_hom_alt: bool = False
+    x_mode: str | None = None  # xlinked only: recessive | denovo
 
 
 def _p_dominant(k: int) -> float:
@@ -383,3 +390,165 @@ def judge_pair(
     a = _independent(policy, resolved_aff)
     u = _independent(policy, resolved_unaff)
     return PairJudgement(status, tuple(unresolved), (), a + u, _p_recessive(a, u))
+
+
+# ───────────────────────────── X-linked ─────────────────────────────
+#
+# A haploid male call is stored as gt 2 (a lone 1) or gt 0, so the SQL reads a
+# male child or a father stored het as an impossible call and gives it state 5
+# (low_quality): an unresolved child, a father that fails the pattern. The
+# states below are those the SQL returns.
+#
+#   recessive  the mother is het. An affected child (a son, or a daughter whose
+#              father is hom-alt) is hom-alt; an unaffected child is not.
+#              Daughters are informative only when the father is hom-alt.
+#   denovo     both parents are stored reference. An affected son is hom-alt,
+#              an affected daughter het; an unaffected child does not carry.
+
+_X_AFFECTED: dict[tuple[str, str], tuple[frozenset[int], frozenset[int]]] = {
+    ("recessive", "male"): (AFFECTED_OK["recessive"], AFFECTED_STRICT["recessive"]),
+    ("recessive", "female"): (AFFECTED_OK["recessive"], AFFECTED_STRICT["recessive"]),
+    ("denovo", "male"): (AFFECTED_OK["recessive"], AFFECTED_STRICT["recessive"]),
+    ("denovo", "female"): (
+        frozenset({HET}) | _OPEN,
+        frozenset({HET}),
+    ),
+}
+
+
+def x_affected_sets(mode: str, sex: str) -> tuple[frozenset[int], frozenset[int]]:
+    """(allowed, strict) states of an affected child of `sex` in an X mode."""
+    return _X_AFFECTED[(mode, sex)]
+
+
+def x_mode_of(father: int, mother: int) -> str | None:
+    """The X pattern the parents' states allow: a het mother is `recessive`, two
+    stored-reference parents `denovo`, anything else is no candidate."""
+    if mother == HET:
+        return "recessive"
+    if father in (HOM_REF, REF_PARTIAL) and mother in (HOM_REF, REF_PARTIAL):
+        return "denovo"
+    return None
+
+
+@dataclass(frozen=True)
+class XChild:
+    sample: str
+    phenotype: str | None  # affected | unaffected | None
+    sex: str | None  # male | female | None
+    state: int
+
+
+def judge_x(
+    *,
+    father_sample: str,
+    mother_sample: str,
+    father: int,
+    mother: int,
+    children: Sequence[XChild],
+    partial_site: bool,
+    policy: Policy,
+    parent_alt_reads: tuple[int, int] | None = None,
+) -> Judgement | None:
+    """The verdict on one non-PAR X site: None when it is not a candidate.
+    An affected child of unknown sex cannot be read, and the caller blocks the
+    model before it gets here; an unaffected one of unknown sex is not
+    constrained."""
+    mode = x_mode_of(father, mother)
+    if mode is None:
+        return None
+    R = policy.absent_called
+    sexed = [c for c in children if c.sex in ("male", "female")]
+    affected = [c for c in sexed if c.phenotype == "affected"]
+    unaffected = [c for c in sexed if c.phenotype == "unaffected"]
+    if len(affected) != sum(1 for c in children if c.phenotype == "affected"):
+        return None
+    if mode == "recessive":
+        # a daughter is hom-alt only with a hom-alt father (her paternal X)
+        if any(c.sex == "female" for c in affected) and father != HOM_ALT:
+            return None
+
+        # a 0/0 whose alt reads say otherwise is a de novo concern only
+        def fix(c: XChild) -> XChild:
+            return c if c.state != REF_ALT_READS else replace(c, state=HOM_REF)
+
+        affected = [fix(c) for c in affected]
+        unaffected = [fix(c) for c in unaffected]
+
+    verdicts = {}
+    for c in affected:
+        ok, strict = x_affected_sets(mode, c.sex)
+        verdicts[c.sample] = (
+            SATISFIED
+            if c.state in strict
+            else (UNRESOLVED if c.state in ok else CONTRADICTS)
+        )
+    if CONTRADICTS in verdicts.values() or SATISFIED not in verdicts.values():
+        return None
+    cls_mode = "recessive" if mode == "recessive" else "denovo"
+    uverdicts = {
+        c.sample: classify_unaffected(cls_mode, c.state, partial_site, R)
+        for c in unaffected
+    }
+    contradicting = [s for s, v in uverdicts.items() if v == CONTRADICTS]
+    if len(contradicting) > policy.max_unaffected_carriers:
+        return None
+    unresolved = [s for s, v in {**verdicts, **uverdicts}.items() if v == UNRESOLVED]
+    parent_partial = REF_PARTIAL in (father, mother)
+
+    inferred = [
+        c.sample
+        for c in unaffected
+        if c.state == ABSENT_CALLED and uverdicts[c.sample] == SATISFIED
+    ]
+    inferred_reference = bool(inferred) and mode == "denovo"
+    if contradicting:
+        status = REDUCED_PENETRANCE
+    elif unresolved or parent_partial:
+        status = COMPATIBLE
+    elif inferred_reference:
+        status = CONSISTENT_INFERRED
+    else:
+        status = CONSISTENT
+
+    resolved_aff = [c for c in affected if verdicts[c.sample] == SATISFIED]
+    resolved_unaff = [c for c in unaffected if uverdicts[c.sample] == SATISFIED]
+    n_inf: int | None
+    p: float | None
+    mosaic = False
+    if mode == "recessive":
+        informative = [
+            c.sample for c in resolved_aff if c.sex == "male" or father == HOM_ALT
+        ] + [
+            c.sample
+            for c in resolved_unaff
+            if c.sex == "male" or (father == HOM_ALT and c.state == HET)
+        ]
+        k = _independent(policy, informative)
+        n_inf, p = k, _p_dominant(k)
+    else:
+        n_inf, p = None, None
+        carrying = [c.sample for c in affected if c.state in CARRIES]
+        mosaic = (
+            any((parent_alt_reads or (0, 0))) or _independent(policy, carrying) >= 2
+        )
+    return Judgement(
+        status=status,
+        unresolved=tuple(unresolved),
+        contradicting=tuple(contradicting),
+        inferred=tuple(inferred),
+        inferred_reference=inferred_reference,
+        n_affected_carrying=sum(1 for c in affected if c.state in CARRIES),
+        n_unaffected_carrying=sum(1 for c in unaffected if c.state in CARRIES),
+        n_unaffected_ref=sum(
+            1
+            for c in unaffected
+            if c.state == HOM_REF or (c.state == ABSENT_CALLED and R)
+        ),
+        n_informative_meioses=n_inf,
+        p_random=p,
+        parental_mosaic_suspect=mosaic,
+        carrier_parent=mother_sample if mode == "recessive" else None,
+        carrier_parent_hom_alt=False,
+        x_mode=mode,
+    )

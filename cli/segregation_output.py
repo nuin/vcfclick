@@ -59,6 +59,8 @@ def header(doc: dict) -> str:
 _BLOCKED = {
     "needs_keep_reference": "(needs --keep-reference, --keep-reference-samples or --absent called)",
     "needs_genes": "(needs gene annotations: `vcfclick annotations load`)",
+    "needs_sex": "(an affected child has no declared sex: `vcfclick db ped`)",
+    "build_conflict": "(--build GRCh37, but chrX has positions beyond its length)",
 }
 
 
@@ -100,9 +102,10 @@ def _row_line(doc: dict, c: dict) -> str:
         f"{fam['father']}={gt_text(c['father_state'], c['father_gt'])} "
         f"{fam['mother']}={gt_text(c['mother_state'], c['mother_gt'])}"
     )
+    mode = f" [{c['x_mode']}]" if c.get("x_mode") else ""
     return (
         f"  {c['chrom']}:{c['pos']} {c['ref']}>{c['alt']}  {parents}  "
-        f"{_calls(c['calls'], affected)}  {c['status']}"
+        f"{_calls(c['calls'], affected)}  {c['status']}{mode}"
     )
 
 

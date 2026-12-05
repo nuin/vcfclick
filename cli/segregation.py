@@ -35,6 +35,7 @@ from cli.segregation_sql import (
     Sibship,
     SqlOptions,
     build_sql,
+    hemizygous_samples,
     partial_sites_sql,
     skipped_sites_sql,
 )
@@ -51,9 +52,10 @@ from storage.sql import float32_round
 MAX_CHILDREN = 12
 MAX_PAIRS_PER_GENE = 500
 ABSENT_CHOICES = ("strict", "called")
-# The models of this command: the four of `db trio` that read autosomes. The
-# X-linked model is not here: sex contigs are skipped (see segregation_sql).
-MODELS = sv.MODELS
+# The models of this command: the four of `db trio` that read autosomes, then
+# the X-linked one (non-PAR chrX, with the sex of each member). Sex contigs
+# other than sure non-PAR chrX are skipped (see segregation_sql).
+MODELS = sv.ALL_MODELS
 NO_ACCOUNTING_NOTE = (
     "this database has no complete missing-call accounting (no "
     "missing_genotypes table or variants.n_called); re-ingest to enable "
@@ -75,6 +77,7 @@ class SegOptions:
     parent_phenotype: str = "ignore"
     mz_pairs: tuple[tuple[str, str], ...] = ()
     limit: int = 1000
+    build: str = "auto"  # --build: the assembly of chrX, for the xlinked model
 
     @property
     def absent_called(self) -> bool:
@@ -93,23 +96,9 @@ def select_models(
     category: Sequence[str] | str, *, typed: bool = True
 ) -> tuple[str, ...]:
     """The models `--category` names, in document order. `all` anywhere is all
-    of them; `xlinked` is not a model of this command. A typed `xlinked` is a
-    usage error; one that came from a preset (`typed=False`) is dropped, so a
-    built-in such as rare-recessive still runs."""
+    of them, `xlinked` included. `typed` is kept for callers that tell a typed
+    category from a preset's; every token is a model now."""
     tokens = (category,) if isinstance(category, str) else tuple(category)
-    if "xlinked" in tokens and not typed:
-        tokens = tuple(t for t in tokens if t != "xlinked")
-        if not tokens:
-            raise click.UsageError(
-                "the preset's category is xlinked only; db segregate has no "
-                "xlinked model"
-            )
-    if "xlinked" in tokens:
-        raise click.UsageError(
-            "db segregate has no xlinked model: sex and mitochondrial contigs "
-            "are skipped (a haploid male call is stored as hom-alt). Use "
-            "`db trio --category xlinked` for a proband."
-        )
     if "all" in tokens:
         return MODELS
     unknown = [t for t in tokens if t not in MODELS]
@@ -355,6 +344,24 @@ def af_passes(af: float | None, gates: Gates) -> bool:
     return float32_round(af) <= float32_round(gates.max_af)
 
 
+def af_passes_x(af: float | None, gates: Gates) -> bool:
+    """The rarity gate of the xlinked model: min(--max-af, --max-af-x), as
+    `db trio` applies on non-PAR chrX (a hemizygous male is affected at the
+    allele frequency q, not q squared)."""
+    from cli.xlinked import x_af_gate, x_max_af
+
+    if x_af_gate(gates) == AF_GATE_SKIPPED or af is None:
+        return True
+    return float32_round(af) <= float32_round(x_max_af(gates))
+
+
+def x_children_of(sib: Sibship, site: Site) -> list[sv.XChild]:
+    return [
+        sv.XChild(c.sample, c.affected, c.sex, site.states[2 + i])
+        for i, c in enumerate(sib.children)
+    ]
+
+
 def children_of(sib: Sibship, site: Site) -> list[sv.Child]:
     return [
         sv.Child(c.sample, c.affected, site.states[2 + i])
@@ -411,6 +418,8 @@ class RunContext:
     scope_stats: dict = field(default_factory=dict)
     # The parents with no stored 0/0 rows (empty when has_reference).
     parents_lacking_reference: tuple[str, ...] = ()
+    # The xlinked model's build, set by `segregation_document` when it is selected.
+    x: XInfo | None = None
 
     @property
     def sql_options(self) -> SqlOptions:
@@ -419,13 +428,55 @@ class RunContext:
             absent_called=self.opts.absent_called,
             max_unaffected_carriers=self.opts.max_unaffected_carriers,
             partial_strict=self.opts.partial_calls == "strict",
+            x_build=self.x.region_build if self.x else "unknown",
         )
+
+
+@dataclass(frozen=True)
+class XInfo:
+    """What the xlinked model needs to know about the data: the region build
+    that decides non-PAR X (`unknown` under a conflict or when the data cannot
+    tell), where it came from, and whether --build contradicts the data."""
+
+    build: str
+    source: str
+    conflict: bool
+
+    @property
+    def region_build(self) -> str:
+        from cli.xchrom import UNKNOWN
+
+        return UNKNOWN if self.conflict else self.build
+
+
+def resolve_x(ctx_sess, ingest_id: str, option: str) -> XInfo:
+    """The region build of chrX, as `db trio --category xlinked` resolves it
+    (cli/xchrom.resolve_build): an explicit --build is taken as given, `auto`
+    is GRCh38 when a chrX position proves it and `unknown` otherwise."""
+    from cli.xchrom import resolve_build
+    from cli.xlinked import _max_x_pos
+
+    build, source, conflict = resolve_build(option, _max_x_pos(ctx_sess, ingest_id))
+    return XInfo(build, source, conflict)
+
+
+def x_children_blocker(sib: Sibship) -> str | None:
+    """Why the sexes of this sibship cannot be read: an affected child with no
+    declared sex (an unaffected one is simply not constrained)."""
+    lacking = [c.sample for c in sib.affected if c.sex not in ("male", "female")]
+    if lacking:
+        return "needs_sex"
+    return None
 
 
 def blocked_reason(model: str, ctx: RunContext, genes_loaded: bool) -> str | None:
     """Why a model cannot run on this database, or None. De novo needs stored
     parental 0/0 under every policy (a de novo claim needs positive reference
     evidence); dominant and comphet need it unless --absent called."""
+    if model == sv.X_MODEL:
+        if ctx.x is not None and ctx.x.conflict:
+            return "build_conflict"
+        return x_children_blocker(ctx.sib)
     needs_ref = model == "denovo" or (
         model in ("dominant", "comphet") and not ctx.opts.absent_called
     )
@@ -447,7 +498,9 @@ def _query_sites(model: str, ctx: RunContext) -> list[Site]:
         model, ctx.sib, ctx.opts.gates, ctx.sql_options, ctx.caps, scope=ctx.scope
     )
     rows = query_rows(ctx.sess, sql)
-    return decode_rows(rows, len(ctx.sib.members), denovo=model == "denovo")
+    return decode_rows(
+        rows, len(ctx.sib.members), denovo=model in ("denovo", sv.X_MODEL)
+    )
 
 
 def _gnomad(items: list, ctx: RunContext, key) -> list:
@@ -481,6 +534,7 @@ def row_candidate(model: str, ctx: RunContext, site: Site, j: sv.Judgement) -> d
         }
     rest = {
         "status": j.status,
+        **({"x_mode": j.x_mode} if model == sv.X_MODEL else {}),
         "father_gt": site.gts[0] if site.states[0] in _STORED else None,
         "mother_gt": site.gts[1] if site.states[1] in _STORED else None,
         "father_state": state_name(site.states[0]),
@@ -519,25 +573,39 @@ def run_row_model(model: str, ctx: RunContext, render) -> dict:
     from cli.trio_output import decorate_rows
 
     opts, sib = ctx.opts, ctx.sib
+    is_x = model == sv.X_MODEL
+    passes = af_passes_x if is_x else af_passes
     sites = _scoped(_query_sites(model, ctx), ctx)
-    n_af = sum(1 for s in sites if not af_passes(s.af, opts.gates))
-    sites = [s for s in sites if af_passes(s.af, opts.gates)]
+    n_af = sum(1 for s in sites if not passes(s.af, opts.gates))
+    sites = [s for s in sites if passes(s.af, opts.gates)]
     policy = opts.policy(sib)
     parent_pheno = {sib.father: sib.father_affected, sib.mother: sib.mother_affected}
     judged = []
     for s in sites:
-        j = sv.judge(
-            model,
-            father_sample=sib.father,
-            mother_sample=sib.mother,
-            father=s.states[0],
-            mother=s.states[1],
-            children=children_of(sib, s),
-            partial_site=s.pc,
-            policy=policy,
-            parent_phenotype=parent_pheno,
-            parent_alt_reads=s.parent_alt,
-        )
+        if is_x:
+            j = sv.judge_x(
+                father_sample=sib.father,
+                mother_sample=sib.mother,
+                father=s.states[0],
+                mother=s.states[1],
+                children=x_children_of(sib, s),
+                partial_site=s.pc,
+                policy=policy,
+                parent_alt_reads=s.parent_alt,
+            )
+        else:
+            j = sv.judge(
+                model,
+                father_sample=sib.father,
+                mother_sample=sib.mother,
+                father=s.states[0],
+                mother=s.states[1],
+                children=children_of(sib, s),
+                partial_site=s.pc,
+                policy=policy,
+                parent_phenotype=parent_pheno,
+                parent_alt_reads=s.parent_alt,
+            )
         if j is not None:
             judged.append((s, j))
     judged = _gnomad(judged, ctx, key=lambda it: it[0].key)
@@ -549,7 +617,7 @@ def run_row_model(model: str, ctx: RunContext, render) -> dict:
     built = [row_candidate(model, ctx, s, j) for s, j in page]
     outs = decorate_rows([b["base"] for b in built], [s.key for s, _ in page], render)
     candidates = [{**o, **b["rest"]} for o, b in zip(outs, built, strict=True)]
-    return {
+    doc = {
         "count": len(shown),
         "n_compatible": by_status[sv.COMPATIBLE],
         "by_status": by_status,
@@ -559,6 +627,14 @@ def run_row_model(model: str, ctx: RunContext, render) -> dict:
         "truncated": len(shown) > opts.limit,
         "candidates": candidates,
     }
+    if is_x:
+        doc["by_x_mode"] = {
+            mode: sum(1 for _, j in shown if j.x_mode == mode) for mode in sv.X_MODES
+        }
+        doc["hemizygous"] = hemizygous_samples(sib)
+        doc["build"] = ctx.x.build if ctx.x else None
+        doc["build_source"] = ctx.x.source if ctx.x else None
+    return doc
 
 
 def blocked_result(model: str, reason: str) -> dict:
@@ -793,12 +869,20 @@ def segregation_document(ctx: RunContext, render, notes: list[str]) -> dict:
     """The JSON document of one sibship: every selected model, run."""
     sib, opts = ctx.sib, ctx.opts
     genes_loaded = bool(render.have["genes"])
+    if sv.X_MODEL in opts.models and ctx.x is None:
+        ctx.x = resolve_x(ctx.sess, sib.ingest_id, opts.build)
+    # the non-PAR chrX sites the xlinked model reads (none under a conflict)
+    x_build = None
+    if ctx.x is not None and not ctx.x.conflict:
+        x_build = ctx.x.region_build
     counts = {
         "children": len(sib.children),
         "affected": len(sib.affected),
         "unaffected": len(sib.unaffected),
         "unknown": len(sib.unknown),
-        "skipped_sites": int(query_rows(ctx.sess, skipped_sites_sql(sib))[0][0]),
+        "skipped_sites": int(
+            query_rows(ctx.sess, skipped_sites_sql(sib, x_build))[0][0]
+        ),
         "partial_call_sites": 0,
     }
     if ctx.caps.have_miss and ctx.caps.have_ncalled and opts.partial_calls == "strict":
@@ -807,10 +891,19 @@ def segregation_document(ctx: RunContext, render, notes: list[str]) -> dict:
         )
     notes = list(notes)
     if counts["skipped_sites"]:
+        what = (
+            "sex or mitochondrial contigs outside non-PAR chrX"
+            if x_build is not None
+            else "sex or mitochondrial contigs"
+        )
         notes.append(
-            f"{counts['skipped_sites']} candidate sites on sex or mitochondrial "
-            "contigs were skipped (haploid calls are stored as hom-alt, so no "
-            "model here can read them)."
+            f"{counts['skipped_sites']} candidate sites on {what} were skipped "
+            "(haploid calls are stored as hom-alt, so only the xlinked model "
+            "reads them, and only on non-PAR chrX)."
+            if x_build is not None
+            else f"{counts['skipped_sites']} candidate sites on {what} were "
+            "skipped (haploid calls are stored as hom-alt; select the xlinked "
+            "model to read non-PAR chrX)."
         )
     if not sib.unaffected:
         notes.append(
@@ -837,6 +930,8 @@ def segregation_document(ctx: RunContext, render, notes: list[str]) -> dict:
             )
             + "; de novo, dominant and compound het are blocked without them."
         )
+    if sv.X_MODEL in opts.models:
+        notes.extend(x_notes(ctx))
     if opts.absent_called:
         notes.append(
             "--absent called: a member with no row at a fully accounted site "
@@ -869,6 +964,42 @@ def segregation_document(ctx: RunContext, render, notes: list[str]) -> dict:
         "notes": notes,
         "models": models,
     }
+
+
+def x_notes(ctx: RunContext) -> list[str]:
+    """What a reader of the xlinked model needs to know about this run."""
+    sib, x = ctx.sib, ctx.x
+    notes: list[str] = []
+    if x is not None and x.source == "unknown":
+        notes.append(
+            "xlinked: the genome build is unknown (no chrX position above the "
+            "GRCh37 length); sites in the two bands where GRCh37 and GRCh38 "
+            "disagree are not read. Pass --build."
+        )
+    if x is not None and x.conflict:
+        notes.append(
+            "xlinked: --build GRCh37, but chrX has positions beyond the GRCh37 "
+            "chrX length (155,270,560); the model is blocked."
+        )
+    lacking = [c.sample for c in sib.affected if c.sex not in ("male", "female")]
+    if lacking:
+        notes.append(
+            "xlinked: no declared sex for the affected child(ren) "
+            + ", ".join(lacking)
+            + "; set it with `vcfclick db ped` (the model is blocked)."
+        )
+    skipped = [c.sample for c in sib.unaffected if c.sex not in ("male", "female")]
+    if skipped:
+        notes.append(
+            "xlinked: unaffected children of undeclared sex are not "
+            "constrained: " + ", ".join(skipped) + "."
+        )
+    if not ctx.has_reference:
+        notes.append(
+            "xlinked de novo needs stored 0/0 rows for both parents; the "
+            "recessive pattern (a het mother) does not."
+        )
+    return notes
 
 
 def with_ingest(sib: Sibship, ingest_id: str) -> Sibship:
