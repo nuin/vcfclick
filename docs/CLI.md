@@ -725,8 +725,21 @@ Options:
                                   ancestral (ref), or folded statistics only
                                   (none). Default: aa when any site carries
                                   INFO/AA, else none.
-  --include-sex-chroms            Not supported yet: X/Y need per-sample
-                                  ploidy.
+  --include-sex-chroms            Add chrX and chrY. Ploidy per sample comes
+                                  from its sex: males are haploid on non-PAR X
+                                  and on Y, PAR is diploid, females are left
+                                  out of Y. Samples of unknown sex are left
+                                  out of X and Y.
+  --sex-source [auto|pedigree|inferred]
+                                  Where --include-sex-chroms takes sex from:
+                                  the pedigree (`db ped`), the chrX
+                                  heterozygosity `db qc` uses, or auto
+                                  (pedigree first, inference for the rest).
+                                  [default: auto]
+  --build [auto|GRCh37|GRCh38]    Genome build for the X and Y PAR (--include-
+                                  sex-chroms). auto uses GRCh38 when a chrX
+                                  position exceeds the GRCh37 chrX length.
+                                  [default: auto]
   --allow-untracked               Compute even when the ingestion has no
                                   missing-call tracking (ingested before it
                                   existed, or with --no-record-missing).
@@ -781,8 +794,21 @@ Options:
                                   ancestral (ref), or folded statistics only
                                   (none). Default: aa when any site carries
                                   INFO/AA, else none.
-  --include-sex-chroms            Not supported yet: X/Y need per-sample
-                                  ploidy.
+  --include-sex-chroms            Add chrX and chrY. Ploidy per sample comes
+                                  from its sex: males are haploid on non-PAR X
+                                  and on Y, PAR is diploid, females are left
+                                  out of Y. Samples of unknown sex are left
+                                  out of X and Y.
+  --sex-source [auto|pedigree|inferred]
+                                  Where --include-sex-chroms takes sex from:
+                                  the pedigree (`db ped`), the chrX
+                                  heterozygosity `db qc` uses, or auto
+                                  (pedigree first, inference for the rest).
+                                  [default: auto]
+  --build [auto|GRCh37|GRCh38]    Genome build for the X and Y PAR (--include-
+                                  sex-chroms). auto uses GRCh38 when a chrX
+                                  position exceeds the GRCh37 chrX length.
+                                  [default: auto]
   --allow-untracked               Compute even when the ingestion has no
                                   missing-call tracking (ingested before it
                                   existed, or with --no-record-missing).
@@ -834,8 +860,21 @@ Options:
                                   ancestral (ref), or folded statistics only
                                   (none). Default: aa when any site carries
                                   INFO/AA, else none.
-  --include-sex-chroms            Not supported yet: X/Y need per-sample
-                                  ploidy.
+  --include-sex-chroms            Add chrX and chrY. Ploidy per sample comes
+                                  from its sex: males are haploid on non-PAR X
+                                  and on Y, PAR is diploid, females are left
+                                  out of Y. Samples of unknown sex are left
+                                  out of X and Y.
+  --sex-source [auto|pedigree|inferred]
+                                  Where --include-sex-chroms takes sex from:
+                                  the pedigree (`db ped`), the chrX
+                                  heterozygosity `db qc` uses, or auto
+                                  (pedigree first, inference for the rest).
+                                  [default: auto]
+  --build [auto|GRCh37|GRCh38]    Genome build for the X and Y PAR (--include-
+                                  sex-chroms). auto uses GRCh38 when a chrX
+                                  position exceeds the GRCh37 chrX length.
+                                  [default: auto]
   --allow-untracked               Compute even when the ingestion has no
                                   missing-call tracking (ingested before it
                                   existed, or with --no-record-missing).
@@ -892,8 +931,21 @@ Options:
                                   ancestral (ref), or folded statistics only
                                   (none). Default: aa when any site carries
                                   INFO/AA, else none.
-  --include-sex-chroms            Not supported yet: X/Y need per-sample
-                                  ploidy.
+  --include-sex-chroms            Add chrX and chrY. Ploidy per sample comes
+                                  from its sex: males are haploid on non-PAR X
+                                  and on Y, PAR is diploid, females are left
+                                  out of Y. Samples of unknown sex are left
+                                  out of X and Y.
+  --sex-source [auto|pedigree|inferred]
+                                  Where --include-sex-chroms takes sex from:
+                                  the pedigree (`db ped`), the chrX
+                                  heterozygosity `db qc` uses, or auto
+                                  (pedigree first, inference for the rest).
+                                  [default: auto]
+  --build [auto|GRCh37|GRCh38]    Genome build for the X and Y PAR (--include-
+                                  sex-chroms). auto uses GRCh38 when a chrX
+                                  position exceeds the GRCh37 chrX length.
+                                  [default: auto]
   --allow-untracked               Compute even when the ingestion has no
                                   missing-call tracking (ingested before it
                                   existed, or with --no-record-missing).

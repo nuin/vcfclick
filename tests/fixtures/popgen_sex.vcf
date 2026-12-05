@@ -1,0 +1,18 @@
+##fileformat=VCFv4.2
+##contig=<ID=X,length=200000000>
+##contig=<ID=Y,length=60000000>
+##contig=<ID=1,length=100000>
+##FILTER=<ID=PASS,Description="All filters passed">
+##INFO=<ID=AA,Number=1,Type=String,Description="Ancestral allele">
+##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	M1	M2	F1	F2	F3
+1	100	.	A	G	50	PASS	.	GT	0/1	0/0	0/0	1/1	0/1
+X	100000	.	A	G	50	PASS	.	GT	0/1	0/0	0/0	1/1	0/1
+X	2750000	.	C	T	50	PASS	.	GT	0/0	1/1	0/0	0/1	0/0
+X	5000000	.	G	A	50	PASS	.	GT	1	0	0/1	0/0	1/1
+X	6000000	.	T	C	50	PASS	.	GT	0	1	0/0	0/0	0/0
+X	7000000	.	A	C	50	PASS	.	GT	.	1	./.	0/1	0/0
+X	8000000	.	C	G	50	PASS	.	GT	0	0	./1	0/0	0/0
+Y	1000000	.	A	G	50	PASS	.	GT	1	1	.	.	.
+Y	5000000	.	A	G	50	PASS	.	GT	1	0	.	.	.
+Y	6000000	.	C	T	50	PASS	.	GT	0	0	.	.	.

@@ -37,6 +37,8 @@ class CommonOptions:
     maf: float
     ancestral: str | None
     include_sex_chroms: bool
+    sex_source: str
+    build: str
     allow_untracked: bool
     out_format: str
 
@@ -109,7 +111,28 @@ def _common_options(default_format: str = "table"):
             click.option(
                 "--include-sex-chroms",
                 is_flag=True,
-                help="Not supported yet: X/Y need per-sample ploidy.",
+                help="Add chrX and chrY. Ploidy per sample comes from its sex: "
+                "males are haploid on non-PAR X and on Y, PAR is diploid, "
+                "females are left out of Y. Samples of unknown sex are left "
+                "out of X and Y.",
+            ),
+            click.option(
+                "--sex-source",
+                type=click.Choice(["auto", "pedigree", "inferred"]),
+                default="auto",
+                show_default=True,
+                help="Where --include-sex-chroms takes sex from: the pedigree "
+                "(`db ped`), the chrX heterozygosity `db qc` uses, or auto "
+                "(pedigree first, inference for the rest).",
+            ),
+            click.option(
+                "--build",
+                type=click.Choice(["auto", "GRCh37", "GRCh38"]),
+                default="auto",
+                show_default=True,
+                help="Genome build for the X and Y PAR (--include-sex-chroms). "
+                "auto uses GRCh38 when a chrX position exceeds the GRCh37 "
+                "chrX length.",
             ),
             click.option(
                 "--allow-untracked",
@@ -155,7 +178,7 @@ def _split_common(kwargs: dict) -> tuple[CommonOptions, dict]:
 
 def _resolve_regions(options: CommonOptions):
     from export.vcf import parse_region
-    from popgen.analysis import is_autosome
+    from popgen.analysis import chrom_kind
     from popgen.counts import Region
 
     regions = []
@@ -172,11 +195,20 @@ def _resolve_regions(options: CommonOptions):
                 "with `vcfclick annotations load`"
             )
         regions.append(Region(g.chrom, int(g.start_pos), int(g.end_pos)))
-    bad = [r.chrom for r in regions if not is_autosome(r.chrom)]
+    bad = [
+        r.chrom
+        for r in regions
+        if chrom_kind(r.chrom, options.include_sex_chroms) is None
+    ]
     if bad:
         raise click.ClickException(
-            f"{', '.join(sorted(set(bad)))}: sex chromosomes and MT are not "
-            "supported by `db popgen` yet (autosomes only)"
+            f"{', '.join(sorted(set(bad)))}: MT and unplaced contigs are not "
+            "supported by `db popgen`"
+            + (
+                ""
+                if options.include_sex_chroms
+                else "; X and Y need --include-sex-chroms"
+            )
         )
     return regions
 
@@ -206,12 +238,6 @@ def _prepare(options: CommonOptions):
     from popgen.analysis import PopgenError, SiteFilters, prepare
     from storage import db_path, get_session
 
-    if options.include_sex_chroms:
-        raise click.ClickException(
-            "--include-sex-chroms is not supported yet: X/Y statistics need "
-            "per-sample ploidy (hemizygous males), which v1 does not model. "
-            "Analyse autosomes, or subset females with a panel."
-        )
     if not db_path(options.name).exists():
         raise click.ClickException(f"db {options.name!r} does not exist.")
     _set_db(options.name)
@@ -232,6 +258,9 @@ def _prepare(options: CommonOptions):
             ),
             options.ancestral,
             allow_untracked=options.allow_untracked,
+            include_sex=options.include_sex_chroms,
+            sex_source=options.sex_source,
+            build=options.build,
         )
     except (PopgenError, ValueError) as e:
         raise click.ClickException(str(e)) from e
@@ -252,7 +281,7 @@ def _header(prep, options: CommonOptions, command: str) -> dict:
         "filters": {
             "regions": list(options.regions),
             "gene": options.gene,
-            "autosomes_only": True,
+            "autosomes_only": not options.include_sex_chroms,
             "include_indels": options.include_indels,
             "pass_only": options.pass_only,
             "min_call_rate": options.min_call_rate,

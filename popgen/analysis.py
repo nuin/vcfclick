@@ -13,14 +13,18 @@ Choices (documented in docs/POPGEN.md):
 
   * one ingestion at a time (sample identity is (ingest_id, sample_id),
     and two ingestions do not share a site list);
-  * autosomes only (sex chromosomes, MT and unplaced/decoy contigs are
-    excluded; including sex chromosomes needs per-sample ploidy and is
-    refused in this version);
+  * autosomes by default (sex chromosomes, MT and unplaced/decoy contigs
+    are excluded); `include_sex` adds chrX and chrY with per-sample ploidy
+    from each sample's sex (popgen/sexes.py): males haploid on non-PAR X
+    and on Y, PAR diploid, females left out of Y;
   * the retained site set is shared by all groups: a site failing the
     call-rate threshold in any group is dropped for all, so per-group
     statistics and F_ST are computed over the same sites;
-  * sites whose per-group called counts cannot be derived exactly
-    (partial ./1, haploid or polyploid calls) are dropped and reported;
+  * without groups the per-site totals on `variants` (an_called, ac_called)
+    are exact for haploid and partially missing calls and are used as the
+    site's n and k; with groups a site whose per-group counts cannot be
+    derived exactly (partial ./1, a haploid call off a sex chromosome,
+    polyploid calls) is dropped and reported;
   * π uses each site's own sample size; θ_W sums 1/a_{n_i} over
     segregating sites; Tajima's D and Fay & Wu's H are computed on the
     SFS projected to a common sample size (they need a fixed n).
@@ -40,6 +44,7 @@ from popgen.ancestral import (
     aa_code,
     orientation_from_codes,
 )
+from popgen.sexes import SexInfo
 from popgen.counts import (
     ALL_GROUP,
     UNLABELLED,
@@ -124,17 +129,23 @@ class GroupData:
     compact unsigned type (uint16 when every count fits)."""
 
     size: int
-    called: np.ndarray  # called individuals
+    called: np.ndarray  # diploid called individuals (Ho denominator)
     k: np.ndarray  # ALT alleles
     het: np.ndarray  # heterozygous individuals
+    # Called haplotypes per site; None = diploid, 2 × called individuals.
+    hap: np.ndarray | None = None
 
     @property
     def n(self) -> np.ndarray:
-        """Called haplotypes (diploid): 2 × called individuals."""
+        """Called haplotypes per site."""
+        if self.hap is not None:
+            return self.hap.astype(np.int64)
         return 2 * self.called.astype(np.int64)
 
     def at(self, sel) -> tuple[np.ndarray, np.ndarray]:
         """(k, n) as int64 for the sites selected by `sel` (slice or mask)."""
+        if self.hap is not None:
+            return self.k[sel].astype(np.int64), self.hap[sel].astype(np.int64)
         return self.k[sel].astype(np.int64), 2 * self.called[sel].astype(np.int64)
 
 
@@ -186,6 +197,8 @@ class _Groups:
     sizes: np.ndarray  # samples per group
     n_samples: int
     grouped: bool  # False → the single group "all" = every sample
+    sample_ids: tuple = ()
+    sample_group: dict = field(default_factory=dict)  # sample -> group label
 
 
 def _resolve_groups(sess, ingest_id: str, by: str, features, warnings) -> tuple:
@@ -213,7 +226,11 @@ def _resolve_groups(sess, ingest_id: str, by: str, features, warnings) -> tuple:
         raise PopgenError(f"panel labels for samples not in {ingest_id!r}: {stray}")
     if not group_labels:
         return _Groups(
-            [ALL_GROUP], np.array([len(sample_ids)]), len(sample_ids), False
+            [ALL_GROUP],
+            np.array([len(sample_ids)]),
+            len(sample_ids),
+            False,
+            tuple(sample_ids),
         ), 0
     names = sorted(set(group_labels.values()))
     sizes = np.array([sum(1 for v in group_labels.values() if v == g) for g in names])
@@ -223,13 +240,171 @@ def _resolve_groups(sess, ingest_id: str, by: str, features, warnings) -> tuple:
             f"inconsistent panel for {ingest_id!r}: {int(sizes.sum())} labelled "
             f"of {len(sample_ids)} samples"
         )
-    return _Groups(names, sizes, len(sample_ids), True), unlabelled
+    return _Groups(
+        names, sizes, len(sample_ids), True, tuple(sample_ids), dict(group_labels)
+    ), unlabelled
 
 
-def _filter_chunk(c: ChromCounts, groups: _Groups, filters: SiteFilters, features):
-    """keep mask, per-reason drops and tracked mask for one chromosome."""
+# Chromosome kinds: "auto" diploid everywhere, "x" and "y" need the sex of
+# each sample (popgen/sexes.py).
+_SEX_KIND_NAMES = {"chrX": "x", "X": "x", "chrY": "y", "Y": "y"}
+_REFSEQ_SEX = {"NC_000023": "x", "NC_000024": "y"}
+
+
+def chrom_kind(chrom: str, include_sex: bool) -> str | None:
+    """'auto', 'x' or 'y' for a chromosome popgen analyses, else None.
+    X and Y count only with `include_sex`; the names are the plain human
+    ones (X, chrX, Y, chrY, NC_000023, NC_000024)."""
+    if is_autosome(chrom):
+        return "auto"
+    if not include_sex:
+        return None
+    kind = _SEX_KIND_NAMES.get(chrom)
+    if kind is None:
+        kind = _REFSEQ_SEX.get(chrom.split(".", 1)[0].upper())
+    return kind
+
+
+@dataclass
+class _SexCtx:
+    """Sex layout of a run that includes X or Y."""
+
+    info: SexInfo
+    build: str
+    glabels: list[str]  # group labels (+ "" for unlabelled samples when grouped)
+    size_m: np.ndarray  # resolved males / females per glabel
+    size_f: np.ndarray
+    n_unresolved: int
+
+    @property
+    def buckets(self) -> list[str]:
+        return [f"{g}|{s}" for g in self.glabels for s in "MF"] + [UNLABELLED]
+
+    @property
+    def complete(self) -> bool:
+        return self.n_unresolved == 0
+
+
+def _sex_ctx(groups: _Groups, info: SexInfo, build: str) -> _SexCtx:
+    glabels = groups.names + [""] if groups.grouped else [""]
+    size_m = np.zeros(len(glabels), dtype=np.int64)
+    size_f = np.zeros(len(glabels), dtype=np.int64)
+    for s in groups.sample_ids:
+        g = groups.sample_group.get(s, "") if groups.grouped else ""
+        sx = info.sex.get(s)
+        if sx == "male":
+            size_m[glabels.index(g)] += 1
+        elif sx == "female":
+            size_f[glabels.index(g)] += 1
+    return _SexCtx(info, build, glabels, size_m, size_f, len(info.unresolved))
+
+
+@dataclass
+class _Arrays:
+    """Per-site, per-group counts of one chromosome, ploidy applied."""
+
+    hap: np.ndarray  # (sites, groups) called haplotypes
+    k: np.ndarray  # ALT alleles
+    het: np.ndarray  # heterozygous diploid individuals
+    dip: np.ndarray  # called diploid individuals
+    inc: np.ndarray  # samples that count on this chromosome
+    inc_missing: np.ndarray  # of those, fully missing
+    cohort_n: np.ndarray  # (sites,) called alleles over every sample
+    cohort_k: np.ndarray
+    stray: np.ndarray  # (sites,) a haploid sample has a het-coded call
+    complete: bool  # every sample is covered, so cohort_* are checkable
+
+
+def _auto_arrays(c: ChromCounts, groups: _Groups) -> _Arrays:
+    n = len(c)
+    miss_total = c.missing_total
+    if groups.grouped:
+        size = np.broadcast_to(groups.sizes[None, :], (n, len(groups.sizes)))
+        miss = c.missing_by_bucket[:, :-1]
+        alt, het = c.alt_by_bucket[:, :-1], c.het_by_bucket[:, :-1]
+    else:
+        size = np.full((n, 1), groups.n_samples, dtype=np.int64)
+        miss = miss_total[:, None]
+        alt, het = c.alt_total[:, None], c.het_total[:, None]
+    called = size - miss
+    return _Arrays(
+        hap=2 * called,
+        k=alt,
+        het=het,
+        dip=called,
+        inc=size,
+        inc_missing=miss,
+        cohort_n=2 * (groups.n_samples - miss_total),
+        cohort_k=c.alt_total,
+        stray=np.zeros(n, dtype=bool),
+        complete=True,
+    )
+
+
+def _sex_arrays(
+    c: ChromCounts, groups: _Groups, sx: _SexCtx, kind: str, npx: np.ndarray
+) -> _Arrays:
+    """Ploidy-aware counts on X or Y. A haploid ALT call is stored gt = 2,
+    so a haploid male's dosage is half the stored sum; a stored het in a
+    haploid male is flagged (`stray`)."""
+    from popgen.sexes import ploidy_arrays
+
+    n = len(c)
+    pm, pf = ploidy_arrays(kind, npx)
+    ng = len(groups.names)
+    z = lambda: np.zeros((n, ng), dtype=np.int64)  # noqa: E731
+    out = _Arrays(
+        z(), z(), z(), z(), z(), z(),
+        np.zeros(n, dtype=np.int64), np.zeros(n, dtype=np.int64),
+        np.zeros(n, dtype=bool),
+        # On Y the females are left out but an_called holds them: the
+        # cohort totals are then not comparable to the per-site ones.
+        sx.complete and not (kind == "y" and int(sx.size_f.sum()) > 0),
+    )  # fmt: skip
+    haploid, dip_m, dip_f = pm == 1, pm == 2, pf == 2
+    for gi in range(len(sx.glabels)):
+        im, jf = 2 * gi, 2 * gi + 1
+        miss_m, miss_f = c.missing_by_bucket[:, im], c.missing_by_bucket[:, jf]
+        cm, cf = sx.size_m[gi] - miss_m, sx.size_f[gi] - miss_f
+        alt_m, alt_f = c.alt_by_bucket[:, im], c.alt_by_bucket[:, jf]
+        km = np.where(haploid, alt_m // 2, alt_m)
+        kf = np.where(pf > 0, alt_f, 0)
+        out.cohort_n += pm * cm + pf * cf
+        out.cohort_k += km + kf
+        out.stray |= haploid & (c.het_by_bucket[:, im] > 0)
+        if gi >= ng:
+            continue  # samples without a panel label: cohort totals only
+        out.hap[:, gi] = pm * cm + pf * cf
+        out.k[:, gi] = km + kf
+        out.het[:, gi] = np.where(dip_m, c.het_by_bucket[:, im], 0) + np.where(
+            dip_f, c.het_by_bucket[:, jf], 0
+        )
+        out.dip[:, gi] = np.where(dip_m, cm, 0) + np.where(dip_f, cf, 0)
+        out.inc[:, gi] = np.where(pm > 0, sx.size_m[gi], 0) + np.where(
+            pf > 0, sx.size_f[gi], 0
+        )
+        out.inc_missing[:, gi] = np.where(pm > 0, miss_m, 0) + np.where(
+            pf > 0, miss_f, 0
+        )
+    return out
+
+
+def _filter_chunk(
+    c: ChromCounts,
+    groups: _Groups,
+    filters: SiteFilters,
+    features,
+    arr: _Arrays,
+    region_ok: np.ndarray | None,
+    autosome: bool,
+):
+    """keep mask, per-reason drops, tracked mask, unrecorded-missing flag and
+    the mask of sites whose counts came from the per-site totals, for one
+    chromosome. `arr` is adjusted in place for those sites."""
     n = len(c)
     dropped = dict.fromkeys(DROP_REASONS, 0)
+    if region_ok is not None:
+        dropped["sex_region"] = 0
     keep = np.ones(n, dtype=bool)
 
     # Sites are ordered by (pos, ref, alt): records sharing a position are
@@ -253,36 +428,125 @@ def _filter_chunk(c: ChromCounts, groups: _Groups, filters: SiteFilters, feature
         [(not filters.pass_only) or f in _PASS for f in c.filter], dtype=bool
     )
     keep = _sequential_drop(keep, passing, dropped, "filter")
+    if region_ok is not None:
+        keep = _sequential_drop(keep, region_ok, dropped, "sex_region")
 
-    missing_total = c.missing_total
-    alt_total = c.alt_total
     tracked = (c.an_called >= 0) & features.called_columns
-    derived_an = 2 * (groups.n_samples - missing_total)
-    exact = ~tracked | ((derived_an == c.an_called) & (alt_total == c.ac_called))
-    keep = _sequential_drop(keep, exact, dropped, "inexact_group_counts")
+    check = tracked & arr.complete
+    mismatch = check & ((arr.cohort_n != c.an_called) | (arr.cohort_k != c.ac_called))
+    bad = mismatch | arr.stray
+    # Without groups the per-site totals on `variants` are the exact counts
+    # of the whole cohort (they follow the allele arrays: haploid, partial
+    # and fully called alike), so they replace the genotype-table derivation.
+    # With groups they cannot be attributed to a group: such a site is dropped.
+    # Missing calls with no row in missing_genotypes (--no-record-missing):
+    # samples not fully called, no partial call among them, none recorded.
+    # Only diploid sites can tell; on X and Y the exactness check above is
+    # what catches an unrecorded missing call (the derived count disagrees).
+    # Such a site cannot use the totals either: its call rate is unknown.
+    evidence = (
+        tracked
+        & autosome
+        & (c.n_called < groups.n_samples)
+        & (c.an_called == 2 * c.n_called)
+        & (c.missing_total == 0)
+    )
+    site_counts = check & ~evidence if not groups.grouped else np.zeros(n, dtype=bool)
+    keep = _sequential_drop(keep, site_counts | ~bad, dropped, "inexact_group_counts")
+    if site_counts.any():
+        arr.hap[:, 0] = np.where(site_counts, c.an_called, arr.hap[:, 0])
+        arr.k[:, 0] = np.where(site_counts, c.ac_called, arr.k[:, 0])
+        arr.cohort_n = np.where(site_counts, c.an_called, arr.cohort_n)
+        arr.cohort_k = np.where(site_counts, c.ac_called, arr.cohort_k)
+        # The het count includes ./1 calls: where the totals disagree with the
+        # genotype table it is not exact, so the site does not enter Ho.
+        arr.dip[:, 0] = np.where(site_counts & bad, 0, arr.dip[:, 0])
 
+    ng = arr.inc.shape[1]
     call_ok = np.ones(n, dtype=bool)
-    if groups.grouped:
-        for gi, size in enumerate(groups.sizes):
-            rate = (size - c.missing_by_bucket[:, gi]) / size
-            call_ok &= rate >= filters.min_call_rate - 1e-12
-    else:
-        rate = (groups.n_samples - missing_total) / groups.n_samples
+    for gi in range(ng):
+        inc = arr.inc[:, gi]
+        rate = np.divide(
+            inc - arr.inc_missing[:, gi],
+            inc,
+            out=np.ones(n),
+            where=inc > 0,
+        )
         call_ok &= rate >= filters.min_call_rate - 1e-12
     keep = _sequential_drop(keep, call_ok, dropped, "call_rate")
 
     if filters.maf > 0:
-        p = np.divide(alt_total, derived_an, out=np.zeros(n), where=derived_an > 0)
+        p = np.divide(
+            arr.cohort_k,
+            arr.cohort_n,
+            out=np.zeros(n),
+            where=arr.cohort_n > 0,
+        )
         maf = np.minimum(p, 1 - p)
         keep = _sequential_drop(keep, maf >= filters.maf - 1e-12, dropped, "maf")
 
-    evidence = (
-        tracked
-        & (c.n_called < groups.n_samples)
-        & (c.an_called == 2 * c.n_called)
-        & (missing_total == 0)
+    return keep, dropped, tracked, bool(evidence.any()), site_counts & mismatch
+
+
+def _in_intervals(pos: np.ndarray, intervals) -> np.ndarray:
+    out = np.zeros(len(pos), dtype=bool)
+    for lo, hi in intervals:
+        out |= (pos >= lo) & (pos <= hi)
+    return out
+
+
+def _sex_region(kind: str, pos: np.ndarray, build: str):
+    """(non-PAR mask, keep mask) of the sites of chrX or chrY. On X, sites
+    in the bands where an unknown build is ambiguous are not kept; on Y the
+    PAR sites are not kept."""
+    from cli.xchrom import ambiguous_band, npx_intervals
+    from popgen.sexes import y_par_intervals
+
+    if kind == "x":
+        npx = _in_intervals(pos, npx_intervals(build))
+        return npx, ~_in_intervals(pos, ambiguous_band(build))
+    return np.zeros(len(pos), dtype=bool), ~_in_intervals(pos, y_par_intervals(build))
+
+
+def _resolve_sex(sess, ingest_id, groups, sex_source, build_option, warnings):
+    from cli.xchrom import resolve_build
+    from popgen import counts as cq
+    from popgen import sexes
+
+    build, build_source, conflict = resolve_build(
+        build_option, cq.max_chrx_pos(ingest_id)
     )
-    return keep, dropped, tracked, bool(evidence.any())
+    if conflict:
+        raise PopgenError(
+            f"--build GRCh37, but ingestion {ingest_id!r} has chrX positions "
+            "beyond the GRCh37 chrX length (155,270,560): the data is not GRCh37"
+        )
+    info = sexes.resolve(sess, ingest_id, list(groups.sample_ids), sex_source, build)
+    if not info.sex:
+        raise PopgenError(
+            "--include-sex-chroms: no sample has a resolved sex "
+            f"(--sex-source {sex_source}). Load a pedigree with `db ped`, or "
+            "use samples with at least 20 non-reference calls on non-PAR chrX "
+            "for the inference."
+        )
+    warnings.extend(info.warnings)
+    if build == "unknown":
+        warnings.append(
+            "chrX build unknown (no position beyond the GRCh37 chrX length): "
+            "sites where GRCh37 and GRCh38 disagree on the PAR are dropped; "
+            "pass --build to keep them"
+        )
+    report = {
+        "build": build,
+        "build_source": build_source,
+        "sex_source": sex_source,
+        "males": len(info.males),
+        "females": len(info.females),
+        "unresolved": len(info.unresolved),
+        "from_pedigree": info.source_counts["pedigree"],
+        "from_inference": info.source_counts["inferred"],
+    }
+    return _sex_ctx(groups, info, build), report
 
 
 def _aa_codes(c: ChromCounts, idx: np.ndarray) -> np.ndarray:
@@ -307,8 +571,15 @@ def prepare(
     filters: SiteFilters,
     ancestral: str | None,
     allow_untracked: bool = False,
+    include_sex: bool = False,
+    sex_source: str = "auto",
+    build: str = "auto",
 ) -> Prepared:
-    """Fetch, filter and polarise the sites of one ingestion."""
+    """Fetch, filter and polarise the sites of one ingestion.
+
+    `include_sex` adds chrX and chrY with per-sample ploidy from the
+    sex of each sample (`sex_source`: pedigree, inferred or auto; `build`
+    decides the PAR)."""
     from popgen import counts as cq
 
     features = schema_features()
@@ -319,17 +590,40 @@ def prepare(
     dtype = np.uint16 if 2 * int(groups.sizes.max()) < 2**16 else np.uint32
 
     dropped = dict.fromkeys(DROP_REASONS, 0)
+    if include_sex:
+        dropped["sex_region"] = 0
     chrom_list = sorted(
         cq.chromosomes(sess, ingest_id, regions), key=lambda c: chrom_order(c[0])
     )
     in_scope = sum(n for _, n in chrom_list)
-    pieces: dict[str, list] = {"pos": [], "aa": [], "called": [], "k": [], "het": []}
+    sx: _SexCtx | None = None
+    buckets_sex: list[str] = []
+    sex_report: dict | None = None
+    if any(chrom_kind(ch, include_sex) in ("x", "y") for ch, _ in chrom_list):
+        sx, sex_report = _resolve_sex(
+            sess, ingest_id, groups, sex_source, build, warnings
+        )
+        buckets_sex = sx.buckets
+    pieces: dict[str, list] = {
+        "pos": [],
+        "aa": [],
+        "called": [],
+        "k": [],
+        "het": [],
+        "hap": [],
+    }
     slices: list[tuple[str, int, int]] = []
     tracked_all, missing_unrecorded, any_aa = True, False, False
     offset = 0
+    adjusted = 0
     for chrom, count in chrom_list:
-        if not is_autosome(chrom):
+        kind = chrom_kind(chrom, include_sex)
+        if kind is None:
             dropped["non_autosomal"] += count
+            continue
+        if kind == "y" and not sx.info.males:
+            dropped["sex_region"] += count
+            warnings.append(f"{chrom}: no male sample, chrY sites skipped")
             continue
         c = cq.fetch_chrom(
             sess,
@@ -337,10 +631,20 @@ def prepare(
             chrom,
             regions,
             grouping if groups.grouped else None,
-            buckets,
+            buckets_sex if kind != "auto" else buckets,
             features,
+            sexes=(sx.info.males, sx.info.females) if kind != "auto" else None,
         )
-        keep, d, tracked, unrecorded = _filter_chunk(c, groups, filters, features)
+        region_ok = None
+        if kind == "auto":
+            arr = _auto_arrays(c, groups)
+        else:
+            npx, region_ok = _sex_region(kind, c.pos, sx.build)
+            arr = _sex_arrays(c, groups, sx, kind, npx)
+        keep, d, tracked, unrecorded, adj = _filter_chunk(
+            c, groups, filters, features, arr, region_ok, kind == "auto"
+        )
+        adjusted += int((adj & keep).sum())
         for reason, value in d.items():
             dropped[reason] += value
         tracked_all &= bool(tracked.all())
@@ -351,15 +655,10 @@ def prepare(
             continue
         pieces["aa"].append(_aa_codes(c, idx))
         pieces["pos"].append(c.pos[idx])
-        if groups.grouped:
-            called = groups.sizes[None, :] - c.missing_by_bucket[idx, :-1]
-            k, het = c.alt_by_bucket[idx, :-1], c.het_by_bucket[idx, :-1]
-        else:
-            called = (groups.n_samples - c.missing_total[idx])[:, None]
-            k, het = c.alt_total[idx][:, None], c.het_total[idx][:, None]
-        pieces["called"].append(called.astype(dtype))
-        pieces["k"].append(k.astype(dtype))
-        pieces["het"].append(het.astype(dtype))
+        pieces["called"].append(arr.dip[idx].astype(dtype))
+        pieces["k"].append(arr.k[idx].astype(dtype))
+        pieces["het"].append(arr.het[idx].astype(dtype))
+        pieces["hap"].append(arr.hap[idx].astype(dtype))
         slices.append((chrom, offset, offset + len(idx)))
         offset += len(idx)
 
@@ -397,7 +696,8 @@ def prepare(
         warnings.append(
             f"{dropped['inexact_group_counts']} site(s) dropped: per-group "
             "called counts cannot be derived exactly there (partially missing "
-            "./1, haploid or polyploid calls, or missing calls not recorded)"
+            "./1, haploid or polyploid calls, or missing calls not recorded); "
+            "--by all keeps partial and haploid calls exact"
         )
 
     def cat(name: str, width: int, kind) -> np.ndarray:
@@ -407,7 +707,7 @@ def prepare(
 
     ncols = len(groups.names)
     columns: dict[str, list[np.ndarray]] = {}
-    for x in ("called", "k", "het"):
+    for x in ("called", "k", "het", "hap"):
         # One count type at a time, freeing its pieces first, so the
         # retained data is never held twice over.
         mat = cat(x, ncols, dtype)
@@ -425,6 +725,7 @@ def prepare(
             called=columns["called"][gi],
             k=columns["k"][gi],
             het=columns["het"][gi],
+            hap=columns["hap"][gi],
         )
         for gi, name in enumerate(groups.names)
     }
@@ -440,6 +741,16 @@ def prepare(
         "samples": groups.n_samples,
         "unlabelled_samples": unlabelled,
     }
+    if adjusted:
+        report["exact_from_site_totals"] = adjusted
+        warnings.append(
+            f"{adjusted} retained site(s) have partially missing, haploid or "
+            "otherwise non-diploid calls: their allele counts come from the "
+            "per-site totals (an_called / ac_called) and they are left out of "
+            "Ho, He and F"
+        )
+    if sex_report is not None:
+        report["sex"] = sex_report
     if ancestral in ("aa", "aa-high") and n_retained and n_polarised == 0:
         warnings.append(
             f"--ancestral {ancestral}: no retained site could be polarised "
@@ -466,8 +777,8 @@ def projection_size(prep: Prepared, group: str, project: int | None) -> int | No
     number of called haplotypes at any retained site in the group."""
     if project is not None:
         return project
-    called = prep.groups[group].called
-    return 2 * int(called.min()) if len(called) else None
+    n = prep.groups[group].n
+    return int(n.min()) if len(n) else None
 
 
 def projection_warnings(prep: Prepared, project: int | None) -> list[str]:
