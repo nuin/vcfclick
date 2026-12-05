@@ -108,9 +108,10 @@ answer, because their reference is deliberately not proven), and against a
 pure-Python reading of the VCF text. A third test evaluates the SQL pruning
 predicate in DuckDB over every combination of member states and requires it to
 agree with the status verdict. Compound-het pairs are checked against a hand
-table, since bcftools cannot express gene pairs. Not validated: real
-families, and the timing of the pivot query on a whole-genome keep-reference
-store (see TRIO.md).
+table, since bcftools cannot express gene pairs. Real trios and the pivot
+timing are in [section 4](#4-real-families-1000-genomes-high-coverage-trios).
+Sibships are still checked on the synthetic family only: the 1000 Genomes
+pedigree has 2 families with two children.
 
 ## 3. Recessive / dominant / compound-het on real genotypes
 
@@ -124,6 +125,103 @@ CFTR sites. The models reproduce on real data:
 - **compound het** — **CFTR** is a genuine candidate gene: a
   paternal-origin het (chr7:117,489,437) plus maternal-origin hets, in
   trans.
+
+## 4. Real families: 1000 Genomes high-coverage trios
+
+`db trio` agrees with `bcftools +mendelian2` and with an independent pass over
+the VCF text on 20 real trios, on chDB and DuckDB. The de novo gates cut the
+raw candidates from a median of 1,129 per child to 4.5.
+
+**Data.** The 1000 Genomes 3,202-sample high-coverage callset (raw GT, GATK
+joint calls, VQSR filter) has 602 trios. 20 complete trios with no shared
+person were picked round robin over the 5 superpopulations
+(`scripts/select_1kgp_trios.py`). The slice is chr22:20,000,000-36,300,000
+(GRCh38, 16.3 Mb) for those 60 samples, streamed with `bcftools view -r -S`
+from the FTP site and split with `bcftools norm -m -`
+(`scripts/fetch_1kgp_trio_slice.sh`): 63 minutes with 8 parallel requests,
+323 MB on disk, 746,552 records, 852,894 biallelic variants. Ingest used
+`--keep-reference-samples` for all 60 samples: 50,707,814 genotype rows, 48.6
+million of them 0/0. INFO/AF is the 3,202-sample frequency, so the rarity gate
+is a real population gate (`af_gate: applied`).
+
+**Mendelian errors.** Three counts agree for all 20 trios: `bcftools
++mendelian2 -m c`, a pass over `bcftools query` in
+`scripts/validate_real_families.py`, and SQL over the stored `genotypes` table
+(`db query`, both backends). Sites with a no-call in the trio are not in the
+table: `+mendelian2` still reports a definite error there when the called
+members rule it out (a child 1/1 under a 0/0 parent and a ./. parent), 40 to
+140 sites per trio, and the script counts those the same way.
+
+| per trio, 16.3 Mb | median | range |
+|---|---:|---:|
+| sites with all three called | 838,000 | 827,000-841,000 |
+| Mendelian errors, all called | 2,194 | 1,877-3,276 |
+| error share of called sites | 0.26% | 0.22-0.39% |
+| sites with a no-call in the trio | 14,900 | 12,300-25,400 |
+
+**De novo funnel.** "Raw" is the child carrying an ALT allele with both parents
+a stored 0/0. Each later row adds one gate to the one above
+(`--min-gq 20 --min-dp 10`, then `--min-ab 0.25 --max-ab 0.75`, then
+`--pass-only`, then `--max-af 0.01`, then `--parent-alt-screen`). `db trio`
+returned the same sites as the independent pass for all 20 children at every
+stage, on both backends.
+
+| stage | median | range | total (20 trios) |
+|---|---:|---:|---:|
+| raw | 1,129 | 913-1,590 | 23,405 |
+| GQ >= 20, DP >= 10 (all three) | 284 | 162-605 | 5,803 |
+| child allele balance 0.25-0.75 | 52 | 22-356 | 1,315 |
+| FILTER PASS | 37.5 | 19-341 | 1,043 |
+| INFO/AF <= 0.01 | 4.5 | 1-32 | 158 |
+| parent alt-read screen (< 5%) | 4.5 | 1-31 | 154 |
+
+The default `db trio` run (GQ, DP, allele balance, AF; no `--pass-only`) lists
+a median of 6 de novo candidates per child (range 1-33).
+
+The mutation rate gives about 1.2e-8 x 2 x 16.3 Mb = 0.4 true de novo
+variants per child in this slice, if every base were callable. The filtered
+median of 4.5 is about 10 times that, and no orthogonal truth (parental
+resequencing, transmission to a grandchild) was used, so the remaining
+candidates are not classified as true or false. One child, HG00420, carries 341
+of the 1,043 FILTER-PASS candidates and 32 of the 158 rare ones, and the
+other 19 have 1 to 25. The gates remove 99.3% of the raw candidates, and the
+GQ and DP gate removes the most (75%).
+
+**Pivot timing.** Apple M3 Max, 64 GB, `db trio` (JSON, all models, default
+gates) on the 50.7-million-row store, 3 runs:
+
+| | chDB | DuckDB |
+|---|---:|---:|
+| one proband, all models | 1.14 s | 0.68 s |
+| 20 probands, all models | 11.9-12.2 s | 8.2-8.6 s |
+| one proband, de novo only | 0.67 s | 0.35 s |
+| full scan of `genotypes` (`count`, `sum`) | 0.36 s | 0.19 s |
+| ingest, 60 samples, 852,894 variants | 74 s | 84 s |
+
+One proband costs 3 to 3.6 times a scan of the table. The whole script,
+including both ingests and the bcftools passes, peaked at 9.4 GB resident.
+
+Not measured: a whole-genome keep-reference store. This slice is 0.5% of the
+genome. At the same cost per row, 190 times the rows would put one proband at
+about 3.6 minutes on chDB and 2.2 minutes on DuckDB. That is an extrapolation.
+`db segregate` was not run on real data, because a real sibship is missing:
+the 1000 Genomes pedigree has 2 families with two children, and this slice has
+none.
+
+Reproduce:
+
+```bash
+python3 scripts/select_1kgp_trios.py 20130606_g1k_3202_samples_ped_population.txt 20 trios.ped samples.txt
+scripts/fetch_1kgp_trio_slice.sh samples.txt 20000000 36300000 slice 8
+uv run python scripts/validate_real_families.py --vcf slice/slice.norm.vcf.gz \
+    --ped trios.ped --work work --backends chdb,duckdb --out results.json
+```
+
+The pedigree file is at
+<https://ftp.1000genomes.ebi.ac.uk/vol1/ftp/data_collections/1000G_2504_high_coverage/20130606_g1k_3202_samples_ped_population.txt>
+and the callset under `.../working/20201028_3202_raw_GT_with_annot/`. The script
+exits 1 on any disagreement. `tests/test_validate_real_families.py` runs it on
+the GIAB trio fixture.
 
 ## Reproducing
 
