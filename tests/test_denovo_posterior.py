@@ -213,3 +213,16 @@ def test_gate_is_a_preset_filter_and_range_checked(world):
         "--min-denovo-posterior", "1.5", ok=False,
     )  # fmt: skip
     assert r.returncode != 0
+
+
+def test_a_saved_preset_carries_the_gate(world):
+    home, backend = world
+    run_cli(home, backend, "preset", "save", "dnp", "--min-denovo-posterior", "0.5")
+    doc = _trio(world, "--preset", "dnp")
+    assert doc["gates"]["min_denovo_posterior"] == 0.5
+    assert doc["denovo_posterior"]["min"] == 0.5
+    kept = _by_pos(doc)
+    assert all(
+        c["denovo_posterior"] is None or c["denovo_posterior"] >= 0.5
+        for c in kept.values()
+    )
