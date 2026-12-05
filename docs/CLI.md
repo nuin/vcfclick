@@ -509,14 +509,20 @@ Options:
   --carry-info                    Carry QUAL, FILTER, and INFO (plus their
                                   header lines) from the highest-priority
                                   input that called each allele.
-  --genotype-merge [prioritize|unsorted]
+  --genotype-merge [prioritize|unsorted|uniquify|require-unique]
                                   Genotype of a sample present in several
                                   inputs. 'prioritize' takes the first input
                                   with a non-missing call (a ./. does not
                                   win). 'unsorted' is GATK3 UNSORTED: the
                                   first input that has the sample wins, even
                                   with ./. (identical to GATK3 PRIORITIZE in
-                                  input order).  [default: prioritize]
+                                  input order). With --gatk3 only: 'uniquify'
+                                  keeps every input's samples as separate
+                                  columns named SAMPLE.INPUTNAME (GATK
+                                  UNIQUIFY); 'require-unique' stops when two
+                                  records merged at one position carry the
+                                  same sample (GATK REQUIRE_UNIQUE).
+                                  [default: prioritize]
   --merge-info-with-max-ac        Take INFO (and with the normalising engine
                                   QUAL and FILTER) from the input with the
                                   highest INFO AC for the allele; the first
@@ -542,6 +548,30 @@ Options:
                                   prioritize: comma-separated input names,
                                   highest priority first (GATK -priority).
                                   Default: input order.
+  --filtered-records-merge [keep-if-any-unfiltered|keep-unconditional]
+                                  With --gatk3: FILTER of records merged at
+                                  one position (GATK
+                                  --filteredRecordsMergeType). 'keep-if-any-
+                                  unfiltered': PASS when any record is
+                                  unfiltered, else the union. 'keep-
+                                  unconditional': always the union of the
+                                  filters. KEEP_IF_ALL_UNFILTERED is not
+                                  offered.  [default: keep-if-any-unfiltered]
+  --multiple-alleles-merge [by-type|mix-types]
+                                  With --gatk3: 'by-type' writes one record
+                                  per variant type at a position; 'mix-types'
+                                  merges every record at the position into one
+                                  (GATK --multipleAllelesMergeType).
+                                  [default: by-type]
+  --minimal-vcf                   With --gatk3: GATK -minimalVCF. INFO keeps
+                                  only set=; each genotype keeps GT and GQ
+                                  (AD, DP, PL and other FORMAT fields are
+                                  dropped).
+  --exclude-non-variants          With --gatk3: GATK -env /
+                                  --excludeNonVariants. Drop merged records in
+                                  which no sample carries a called non-
+                                  reference allele (this includes records
+                                  without genotype columns).
   --help                          Show this message and exit.
 ```
 

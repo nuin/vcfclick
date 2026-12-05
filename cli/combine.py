@@ -42,6 +42,10 @@ class CombineOptions:
     gatk3: bool
     filtered_are_uncalled: bool
     priority: str | None
+    filtered_records_merge: str
+    multiple_alleles_merge: str
+    minimal_vcf: bool
+    exclude_non_variants: bool
 
 
 @cli.command(name="combine")
@@ -107,13 +111,16 @@ class CombineOptions:
 )
 @click.option(
     "--genotype-merge",
-    type=click.Choice(["prioritize", "unsorted"]),
+    type=click.Choice(["prioritize", "unsorted", "uniquify", "require-unique"]),
     default="prioritize",
     show_default=True,
     help="Genotype of a sample present in several inputs. 'prioritize' takes the "
     "first input with a non-missing call (a ./. does not win). 'unsorted' is GATK3 "
     "UNSORTED: the first input that has the sample wins, even with ./. "
-    "(identical to GATK3 PRIORITIZE in input order).",
+    "(identical to GATK3 PRIORITIZE in input order). With --gatk3 only: 'uniquify' "
+    "keeps every input's samples as separate columns named SAMPLE.INPUTNAME "
+    "(GATK UNIQUIFY); 'require-unique' stops when two records merged at one "
+    "position carry the same sample (GATK REQUIRE_UNIQUE).",
 )
 @click.option(
     "--merge-info-with-max-ac",
@@ -146,6 +153,40 @@ class CombineOptions:
     "--priority",
     help="With --gatk3 and --genotype-merge prioritize: comma-separated input "
     "names, highest priority first (GATK -priority). Default: input order.",
+)
+@click.option(
+    "--filtered-records-merge",
+    type=click.Choice(["keep-if-any-unfiltered", "keep-unconditional"]),
+    default="keep-if-any-unfiltered",
+    show_default=True,
+    help="With --gatk3: FILTER of records merged at one position "
+    "(GATK --filteredRecordsMergeType). 'keep-if-any-unfiltered': PASS when any "
+    "record is unfiltered, else the union. 'keep-unconditional': always the "
+    "union of the filters. KEEP_IF_ALL_UNFILTERED is not offered.",
+)
+@click.option(
+    "--multiple-alleles-merge",
+    type=click.Choice(["by-type", "mix-types"]),
+    default="by-type",
+    show_default=True,
+    help="With --gatk3: 'by-type' writes one record per variant type at a "
+    "position; 'mix-types' merges every record at the position into one "
+    "(GATK --multipleAllelesMergeType).",
+)
+@click.option(
+    "--minimal-vcf",
+    is_flag=True,
+    default=False,
+    help="With --gatk3: GATK -minimalVCF. INFO keeps only set=; each genotype "
+    "keeps GT and GQ (AD, DP, PL and other FORMAT fields are dropped).",
+)
+@click.option(
+    "--exclude-non-variants",
+    is_flag=True,
+    default=False,
+    help="With --gatk3: GATK -env / --excludeNonVariants. Drop merged records "
+    "in which no sample carries a called non-reference allele (this includes "
+    "records without genotype columns).",
 )
 @command_options(CombineOptions)
 def combine(options: CombineOptions) -> None:
@@ -184,6 +225,10 @@ def combine(options: CombineOptions) -> None:
             gatk3=options.gatk3,
             filtered_are_uncalled=options.filtered_are_uncalled,
             priority=options.priority.split(",") if options.priority else None,
+            filtered_records_merge=options.filtered_records_merge,
+            multiple_alleles_merge=options.multiple_alleles_merge,
+            minimal_vcf=options.minimal_vcf,
+            exclude_non_variants=options.exclude_non_variants,
         )
     except CombineError as e:
         raise click.ClickException(str(e)) from e
