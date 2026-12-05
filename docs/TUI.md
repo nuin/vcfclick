@@ -80,16 +80,17 @@ Coordinate ranges do not require annotations.
 Operations lists databases under `VCFCLICK_HOME`, lets you choose the
 active database, and shows basic row counts.
 
-`Show Stats` uses `vcfclick db stats` behavior. It is currently
-available for chDB and reports a clear unsupported-feature message on
-DuckDB.
+`Show Stats` uses `vcfclick db stats` behavior on both chDB and DuckDB.
 
-Ingest is still CLI-first in the current TUI release:
+### Ingest
 
-```bash
-vcfclick db create study
-vcfclick db ingest study cohort.vcf.gz --cohort cases
-```
+The Ingest screen (key `4`) loads a VCF into a new or existing database.
+Fields: VCF path, database name, "Create new database", cohort,
+`--serial` and `--keep-reference`. Run Ingest starts
+`vcfclick db create` (when creating) and `vcfclick db ingest` in a child
+process, streams their output into a log, and reports the row counts or
+the last output lines of a failure. The child process is the same code
+path as the CLI. The screen makes the new database the active one.
 
 ### SQL
 
@@ -116,5 +117,4 @@ If gene lookup fails, load annotations:
 vcfclick annotations load
 ```
 
-If stats fail on DuckDB, switch to chDB for that database or use
-`vcfclick db info` for basic counts.
+If stats fail, `vcfclick db info` gives basic counts.

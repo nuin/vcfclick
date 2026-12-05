@@ -2435,7 +2435,7 @@ Optional extras (`vcfclick[tui]`, `vcfclick[web]`).
 
 ### tui
 
-Launch the terminal UI (Locus / Operations / SQL panes). See [TUI.md](TUI.md).
+Launch the terminal UI (Locus / Operations / SQL / Ingest panes; chDB and DuckDB). See [TUI.md](TUI.md).
 
 ```bash
 vcfclick tui --db trio
