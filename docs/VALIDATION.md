@@ -220,7 +220,8 @@ uv run python scripts/validate_real_families.py --vcf slice/slice.norm.vcf.gz \
 The pedigree file is at
 <https://ftp.1000genomes.ebi.ac.uk/vol1/ftp/data_collections/1000G_2504_high_coverage/20130606_g1k_3202_samples_ped_population.txt>
 and the callset under `.../working/20201028_3202_raw_GT_with_annot/`. The script
-exits 1 on any disagreement. `tests/test_validate_real_families.py` runs it on the GIAB trio fixture.
+exits 1 on any disagreement. `tests/test_validate_real_families.py` runs it on
+the GIAB trio fixture.
 
 ## Reproducing
 

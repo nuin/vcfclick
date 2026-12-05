@@ -4,8 +4,8 @@
 #   scripts/fetch_1kgp_trio_slice.sh SAMPLES REGION_START REGION_END OUTDIR [JOBS]
 #
 # The remote VCF holds 3,202 samples, so bcftools reads every sample column of
-# each record and keeps the listed ones (chr22:20,000,000-36,300,000 for 60 samples took 63 minutes with 8 jobs and
-# left a 323 MB file).
+# each record and keeps the listed ones. chr22:20,000,000-36,300,000 for 60
+# samples took 63 minutes with 8 jobs and left a 323 MB file.
 # The region is cut into 1 Mb chunks fetched JOBS at a time (default 6), each
 # written to OUTDIR/chunk_<start>.vcf.gz, then joined and split to biallelic
 # records in OUTDIR/slice.norm.vcf.gz. Nothing else is stored.
