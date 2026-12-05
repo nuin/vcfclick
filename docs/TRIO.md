@@ -172,7 +172,7 @@ splice-region variant is inside it; a promoter is not, which is what
 symbol and contig: a pseudo-autosomal gene (SHOX, XG) is matched on chrX and
 chrY and counts as one gene. A store loaded before vcfclick kept both copies
 holds the chrX one only (the run says so; `vcfclick annotations load` again
-stores both). A database known to be GRCh37 (`--build GRCh37`) refuses a gene
+stores both). A database known to be GRCh37 or CHM13 (`--build`) refuses a gene
 list. When the
 build cannot be told from the data, the run notes that it is not verified.
 
@@ -197,10 +197,11 @@ the variant-level gates: the `INFO/AF` share behind `info_af.bound` and
 `gate_partial`, `filter_column.non_pass_variants` behind `pass_only_no_labels`,
 and the gnomAD chromosome coverage and probe are counted over the variants
 inside the scope, so a region with no `INFO/AF` and no `FILTER` label reports
-both gates unbound however the rest of the cohort looks. One gap remains: the
-compound-het pool holds the candidate rows inside the scope, so a partner the
-run keeps just outside a listed region (`in_scope: false`) is shown but its
-GQ / DP / AD are not in the rows the gates are judged on. The text output gains a
+both gates unbound however the rest of the cohort looks.
+The classic compound-het pool also holds the partners the run keeps just
+outside a listed region (`in_scope: false`), so their GQ / DP / AD count in the
+rows the gates are judged on. The X-linked female compound-het pool still holds
+the rows inside the scope only. The text output gains a
 `  scope: 3 genes; gene spans only ...` line under `trio:`; the JSON a
 `scope` object (see [Machine-readable output](#machine-readable-output)). A
 preset can carry `genes`, `genes_label`, `exclude_genes`, `gene_flank`,
@@ -221,23 +222,30 @@ change and no re-ingest are needed.
 |---|---|
 | GRCh38 | 2,781,480-155,701,382 |
 | GRCh37 | 2,699,521-154,931,043 and 155,260,561-155,270,560 |
+| CHM13 (T2T-CHM13v2.0) | 2,394,411-153,925,834 |
 | unknown | 2,781,480-154,931,043 and 155,260,561-155,701,382 (non-PAR on both) |
 
 Everything else on chrX is PAR and is treated exactly like an autosome. The
 build is never assumed:
 
-- `--build GRCh37|GRCh38` sets it (`build_source: option`).
+- `--build GRCh37|GRCh38|CHM13` sets it (`build_source: option`).
 - Otherwise a chrX position above 155,270,560 (the GRCh37 chrX length) proves
   GRCh38 (`build_source: data`).
 - Otherwise the build is `unknown`. The two bands where the builds disagree
   (2,699,521-2,781,479 and 154,931,044-155,260,560, about 410 kb) are left
   out of the X model and of the X guard. The proband's calls there are counted
   (`context.excluded.ambiguous_band`) and a `build_unknown` warning says so.
-- `--build GRCh37` with a position above 155,270,560 blocks the X model
+- `--build GRCh37` with a position above 155,270,560, or `--build CHM13` with
+  one above 154,259,566 (the CHM13 chrX length), blocks the X model
   (`build_conflict`).
 
-CHM13/T2T is not supported: its chrX never exceeds the GRCh37 length, so it
-resolves to `unknown`. A site is classified by its POS, so an indel that
+CHM13 uses the T2T-CHM13v2.0 (GCA_009914755.4) PAR: chrX PAR1 1-2,394,410 and
+PAR2 153,925,835-154,259,566. CHM13 is never detected: its chrX is shorter
+than GRCh37's, so without `--build CHM13` its data resolves to `unknown` and
+the GRCh37/GRCh38 bands are applied to CHM13 coordinates. Pass `--build CHM13`
+for a T2T database. A CHM13 database refuses a gene list (the annotation store
+is GRCh38); use `--region` with CHM13 coordinates and `--regions-build CHM13`.
+No liftover is done. A site is classified by its POS, so an indel that
 straddles a PAR edge is classified by its start.
 
 ### Sex
@@ -692,9 +700,26 @@ about an allele from the other parent.
 
 A child with one parent declared (`--father 0`, or a PED row with a `0`
 parent) is a **duo**. It is stored, shown by `db families` (`kind: "duo"`, an
-`info` problem), and not offered as a proband: duo analysis is a separate
-feature. `db trio` skips duos without `--proband` and says so; naming one
-still gives the "missing a parent" error.
+`info` problem) and not offered as a proband. `db trio` skips duos without
+`--proband` and says so; naming one with `--proband` analyses it.
+
+On a duo, `denovo`, `recessive` and `dominant` read the one sequenced parent
+and report the other parent's genotype (`father_gt` or `mother_gt`) as `null`
+(`.` in text). The missing parent cannot be checked, so the hits are weaker
+than a trio's:
+
+| Model | Duo rule (P = the sequenced parent) | What stays unproven |
+|---|---|---|
+| `denovo` | proband carries, P is 0/0 | the other parent may carry it, so the hit is only a possible de novo |
+| `recessive` | proband hom-alt, P het | the other parent's allele is assumed |
+| `dominant` | proband het, P carries | the other parent is not shown hom-ref |
+
+`comphet` needs both parents to give each allele an origin: `--category all`
+leaves it out with a note, `--category comphet` is refused. `xlinked` reports
+`blocked_reason: "needs_parents"`. The quality gates (GQ, DP, allele balance,
+`--parent-alt-screen`) judge the proband and P only. A pedigree that declares a
+parent who is not a sample in the data is not a duo; it runs as a trio and
+finds nothing.
 
 ### Older databases
 
@@ -1061,7 +1086,7 @@ family](#declaring-a-family-without-a-ped-file) for the rest of the flags).
   | `no_x_data` | the trio has no chrX genotype rows | `xlinked` |
   | `needs_sex` | the proband's sex is neither declared nor inferable | `xlinked` |
   | `parent_sex_conflict` | a parent's declared or inferred sex contradicts the role | `xlinked` |
-  | `build_conflict` | `--build GRCh37`, but chrX has positions beyond its length | `xlinked` |
+  | `build_conflict` | `--build GRCh37` or `CHM13`, but chrX has positions beyond its length | `xlinked` |
   | `needs_parents` | the proband lacks a declared parent | `xlinked` |
 
   The vocabulary also reserves `needs_phase`, `needs_ad`, `needs_parent_ad`
@@ -1156,7 +1181,8 @@ missing or changes type. So:
   asserts this on real output and is reusable by later models.
 
 Two reader rules hold for every model: a parent genotype in a candidate may be
-`null` (that parent was not sequenced; reserved, no model emits it yet), and
+`null` (that parent was not sequenced: `denovo`, `recessive` and `dominant`
+emit it for the missing parent of a duo, see [Duos](#duos)), and
 `-1` as a genotype means *a sequenced parent with no stored row at the site*
 (the `xlinked` model emits it for a son's no-call father). The stored `genotypes.gt` is never
 negative (see [SCHEMA.md](SCHEMA.md#identity--genotype-encoding)), so a `-1`

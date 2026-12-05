@@ -13,6 +13,9 @@ import pytest
 
 from cli.xchrom import (
     AMBIGUOUS_BAND,
+    CHM13,
+    CHM13_CHRY_PAR,
+    CHRX_LENGTH,
     GRCH37,
     GRCH37_CHRX_LENGTH,
     GRCH38,
@@ -27,7 +30,7 @@ from cli.xchrom import (
 )
 from tests.conftest import FIXTURES
 
-BUILDS = (GRCH37, GRCH38, UNKNOWN)
+BUILDS = (GRCH37, GRCH38, CHM13, UNKNOWN)
 
 
 def _edges() -> list[int]:
@@ -73,7 +76,7 @@ def test_build_resolution_threshold():
     assert resolve_build(GRCH37, GRCH37_CHRX_LENGTH + 1) == (GRCH37, "option", True)
     assert resolve_build(GRCH38, 1) == (GRCH38, "option", False)
     with pytest.raises(ValueError):
-        resolve_build("CHM13", 1)
+        resolve_build("hg19", 1)
 
 
 def test_hemizygous_only_for_a_male_on_npx():
@@ -125,3 +128,40 @@ def test_intervals_match_bcftools(build, par1_start, expected_diff):
         elif inside[0][1] != hi:
             extra.add((inside[0][1] + 1, hi))
     assert extra == expected_diff
+
+
+def test_chm13_par_coordinates():
+    """T2T-CHM13v2.0 (GCA_009914755.4): chrX 154,259,566 bp, PAR1 1-2,394,410,
+    PAR2 153,925,835-154,259,566; chrY PAR1 1-2,458,320, PAR2
+    62,122,810-62,460,029."""
+    assert NPX_INTERVALS[CHM13] == ((2_394_411, 153_925_834),)
+    assert AMBIGUOUS_BAND[CHM13] == ()
+    assert CHRX_LENGTH[CHM13] == 154_259_566
+    assert CHM13_CHRY_PAR == ((1, 2_458_320), (62_122_810, 62_460_029))
+    for pos in (1, 2_394_410, 153_925_835, 154_259_566):
+        assert region("chrX", pos, CHM13) == "par", pos
+    for pos in (2_394_411, 50_000_000, 153_925_834):
+        assert region("chrX", pos, CHM13) == "npx", pos
+    # the GRCh38 PAR1 end is NPX on CHM13, and its NPX start is PAR there
+    assert is_hemizygous("male", "chrX", 2_500_000, CHM13)
+    assert not is_hemizygous("male", "chrX", 2_500_000, GRCH38)
+    assert not is_hemizygous("male", "chrX", 154_000_000, CHM13)
+
+
+def test_chm13_par_tiles_chrx_without_gap():
+    """bcftools mendelian2 has no CHM13 rule, so the check is internal: PAR1,
+    NPX and PAR2 tile 1..chrX length with no gap or overlap."""
+    ((lo, hi),) = NPX_INTERVALS[CHM13]
+    par1_end, par2_start = lo - 1, hi + 1
+    assert par1_end == 2_394_410
+    assert region("chrX", par1_end, CHM13) == "par"
+    assert region("chrX", par2_start, CHM13) == "par"
+    assert CHRX_LENGTH[CHM13] - par2_start + 1 == 333_732
+    assert CHM13_CHRY_PAR[0][1] > par1_end  # chrY PAR1 is longer than chrX PAR1
+
+
+def test_chm13_is_explicit_only_and_conflicts_past_its_chrx():
+    assert resolve_build(CHM13, None) == (CHM13, "option", False)
+    assert resolve_build(CHM13, CHRX_LENGTH[CHM13]) == (CHM13, "option", False)
+    assert resolve_build(CHM13, CHRX_LENGTH[CHM13] + 1) == (CHM13, "option", True)
+    assert resolve_build("auto", CHRX_LENGTH[CHM13]) == (UNKNOWN, "unknown", False)

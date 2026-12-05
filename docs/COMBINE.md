@@ -141,6 +141,17 @@ prioritize`), `-filteredAreUncalled` to `--filtered-are-uncalled`, and
 `--minimumN` to `--min-callsets`. `--gatk3` refuses `--pass-only`,
 `--count-by site`, `--carry-info` and `--atomize`: GATK does none of them.
 
+### Further GATK3 options (`--gatk3` only)
+
+| GATK3 | vcfclick | Effect |
+|---|---|---|
+| `-genotypeMergeOptions UNIQUIFY` | `--genotype-merge uniquify` | Every input's samples stay separate columns named `SAMPLE.INPUTNAME` (the `--name`), sorted. A sample absent from an input is `./.` in that input's column. Records are not sorted by priority. |
+| `-genotypeMergeOptions REQUIRE_UNIQUE` | `--genotype-merge require-unique` | Stops with an error when two records merged into one output record carry the same sample. |
+| `--filteredRecordsMergeType KEEP_UNCONDITIONAL` | `--filtered-records-merge keep-unconditional` | FILTER is the sorted union of the filters of every merged record, even when another record is `PASS`. The default `keep-if-any-unfiltered` is `PASS` when any record is unfiltered. |
+| `--multipleAllelesMergeType MIX_TYPES` | `--multiple-alleles-merge mix-types` | All records at a position become one record, whatever their types (A>C and A>AT give `A C,AT`). `by-type` (default) writes one record per type. |
+| `-minimalVCF` | `--minimal-vcf` | INFO keeps only `set`. Each genotype keeps `GT`, `GQ` and `FT`. `AC`, `AF`, `AN`, `DP`, `AD`, `PL` and other FORMAT fields are dropped. Header lines stay. |
+| `-excludeNonVariants` (`-env`) | `--exclude-non-variants` | Drops a merged record in which no sample carries a called non-reference allele. A record without genotype columns is dropped, as in GATK3. A type group of reference-only records is skipped before merging. |
+
 ### What GATK 3.8-1 does (read from the source, then confirmed on its output)
 
 1. **`--genotypemergeoption UNSORTED`.** The genotype of a sample is the one
@@ -284,9 +295,13 @@ inputs and compare the records.
 - Alleles are upper-cased on read, as htsjdk does.
 - Not covered by a golden run: multi-sample inputs beyond a two-file check
   (samples sort alphabetically, a sample absent from every record at a site
-  is `./.`), `--filteredRecordsMergeType` other than the default,
-  `--multipleAllelesMergeType MIX_TYPES`, `-minimalVCF`,
-  `-excludeNonVariants`, and UNIQUIFY. They are not implemented.
+  is `./.`), and the options below. No GATK 3.8-1 jar or Java runtime
+  was available when they were written, so they follow the source
+  (`CombineVariants.map`, `GATKVariantContextUtils.simpleMerge`,
+  `mergedSampleName`, `pruneVariantContext`) and are tested against
+  hand-built expectations, not a golden run. `--filtered-records-merge
+  keep-if-all-unfiltered` (`KEEP_IF_ALL_UNFILTERED`) is not offered:
+  the source could not be checked for what it does to FILTER.
 - The normalising engine (without `--gatk3`) still differs from GATK3 by
   design: it normalises and splits, refuses an INFO header type clash that
   GATK3 resolves (Octopus `MQ` Integer against GATK `MQ` Float), and writes a

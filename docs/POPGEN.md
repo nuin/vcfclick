@@ -282,8 +282,11 @@ Price & Reich 2006).
 - **Matrix.** The one `db relatedness` builds: biallelic autosomal A/C/G/T
   SNVs, FILTER PASS (`--all-filters` lifts it), a cohort minor-allele
   frequency of at least `--min-maf`, thinned evenly to `--max-sites`.
-  Sparse ingests read an absent genotype as 0/0 and skip the recorded
-  no-calls; `--keep-reference` ingests treat an absent row as a no-call.
+  Each sample is read by its own rule. For a sample whose `0/0` calls are
+  stored (`--keep-reference`, or listed in `--keep-reference-samples`), an
+  absent row is a no-call. For any other sample, absent is read as 0/0 and
+  the recorded no-calls are skipped. The JSON `mode` is `keep-reference`,
+  `sparse`, or `mixed` when only some samples are kept.
 - **Standardisation.** Per site, `z = (x - 2p) / sqrt(2p(1-p))`, with `p`
   the alternate-allele frequency among the called selected samples. A
   no-call gets `z = 0`. Sites with `p` of 0 or 1 are dropped

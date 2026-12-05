@@ -14,7 +14,7 @@ Which JSON outputs are stable for scripts, and the few Python functions usable a
 - **Family / trio analysis** — [`db ped`](#db-ped) · [`db families`](#db-families) · [`db trio`](#db-trio) · [`db segregate`](#db-segregate) · [`db qc`](#db-qc) · [`db relatedness`](#db-relatedness)
 - **Filter presets** — [`preset list`](#preset-list) · [`preset show`](#preset-show) · [`preset save`](#preset-save) · [`preset set` / `unset` / `edit` / `rename` / `rm`](#preset-set-unset-edit-rename-rm) · [`preset export` / `import`](#preset-export-import) · [`preset validate`](#preset-validate) · [`preset path`](#preset-path)
 - **Benchmarking** — [`benchmark`](#benchmark) · [`benchmark-cohort`](#benchmark-cohort)
-- **Annotations** — [`annotations load`](#annotations-load) · [`annotations load-clinvar`](#annotations-load-clinvar) · [`annotations load-transcripts`](#annotations-load-transcripts) · [`annotations load-gnomad`](#annotations-load-gnomad) · [`annotations load-hgnc`](#annotations-load-hgnc) · [`annotations load-hpo`](#annotations-load-hpo) · [`annotations hpo-genes`](#annotations-hpo-genes)
+- **Annotations** — [`annotations load`](#annotations-load) · [`annotations load-clinvar`](#annotations-load-clinvar) · [`annotations load-transcripts`](#annotations-load-transcripts) · [`annotations load-gnomad`](#annotations-load-gnomad) · [`annotations load-hgnc`](#annotations-load-hgnc) · [`annotations load-hpo`](#annotations-load-hpo) · [`annotations load-hpo-ontology`](#annotations-load-hpo-ontology) · [`annotations hpo-genes`](#annotations-hpo-genes)
 - **Export & sharing** — [`db export`](#db-export) · [`db dump`](#db-dump) · [`db ingest-parquet`](#db-ingest-parquet) · [`db push`](#db-push) · [`db pull`](#db-pull)
 - **Interactive UIs** — [`tui`](#tui) · [`web`](#web)
 
@@ -136,12 +136,18 @@ Run SQL against a database and print the result. See [SCHEMA.md](SCHEMA.md).
 vcfclick db query trio "SELECT count() FROM variants"
 ```
 
-`JSON`, `JSONCompact`, `JSONEachRow`, `TSV`, `TSVWithNames`, `CSV` and
-`CSVWithNames` print the same text on both backends; the DuckDB exceptions
-(type wrappers, `statistics`) are listed in [BACKENDS.md](BACKENDS.md#duckdb).
-An unknown format name is an error. On DuckDB, any format outside those
-seven and `Pretty` / `PrettyCompact` / `Vertical` is an error too, though
-chDB prints it.
+These formats print byte for byte on DuckDB, with the exceptions
+listed in [BACKENDS.md](BACKENDS.md#duckdb): `JSON`,
+`JSONCompact`, `JSONEachRow` (`JSONLines`, `NDJSON`), the `JSONStrings`,
+`JSONCompactStrings`, `JSONColumns` and `JSONCompactEachRow` families,
+`JSONObjectEachRow`, `TSV`, `TSVRaw`, `CSV` and their `WithNames` /
+`WithNamesAndTypes` forms, `Values`, `Markdown`, `SQLInsert`, `XML` and
+`Null`. `Pretty`, `PrettyCompact` and `Vertical` print a plain
+approximation on DuckDB. An unknown format name is an error. On DuckDB,
+binary formats (`Parquet`, `Arrow`, `Native`, `RowBinary`, ...),
+template formats (`Template`, `CustomSeparated`), `TSKV` and the
+`PrettyJSONEachRow` and other `Pretty` variants are an error too,
+though chDB prints them.
 An SQL error exits 1 and prints `Error: ` and the engine's message on
 stderr.
 
@@ -310,7 +316,7 @@ Options:
 
 ## Ingesting variants
 
-Get VCFs into a database. Multi-allelics must be decomposed first (`bcftools norm -m -`).
+Get VCFs into a database. Multi-allelics are rejected unless `db ingest --split-multiallelic` is given or the VCF was decomposed first (`bcftools norm -m -`).
 
 ### db ingest
 
@@ -327,6 +333,21 @@ the listed samples only (the trio members), so the same slice grows by
 2,434,657 rows for three samples. Both are recorded per sample in
 `samples.ref_rows_kept`, and `db trio`, `db segregate`, `db relatedness` and
 `db export` read it per sample.
+
+`--split-multiallelic` splits records with several ALTs into one row per ALT,
+as `bcftools norm -m -any` does, on the serial and the parallel loader. For
+ALT k of a record: GT keeps allele k as 1 and recodes every other called
+allele (REF included) to 0, `.` stays `.`, phasing stays; Number=A values
+take the k-th value; Number=R values take REF and the k-th ALT; Number=G
+values (PL, GL) take the 0/0, 0/k and k/k entries (ploidy 1 and 2 only,
+other counts become `.`). ID, QUAL, FILTER and Number=1 fields are copied.
+Alleles are not trimmed or left-aligned (that needs `bcftools norm -f`). The
+split goes to a temporary copy under the database directory, removed after
+the ingest; the parallel loader bgzips and indexes it, so it needs `bgzip`
+and `tabix` on PATH. `ingestions.vcf_path` keeps the path you gave. The
+stored rows equal those of ingesting the `bcftools norm -m -any` output
+(`tests/test_split_multiallelic.py`). Without the flag a multi-allelic
+record is an error that names the bcftools command.
 
 ```bash
 vcfclick db ingest cohort cohort.vcf.gz --keep-reference-samples CHILD,FATHER,MOTHER
@@ -396,6 +417,17 @@ Options:
                                   either way). Annotate after `bcftools norm
                                   -m -`; see docs/CONSEQUENCES.md.  [default:
                                   record-consequences]
+  --split-multiallelic            Split multi-allelic records (several ALTs)
+                                  into one row per ALT while ingesting, as
+                                  `bcftools norm -m -any` does: GT recoded per
+                                  ALT (that ALT 1, every other allele 0),
+                                  Number=A/R/G INFO and FORMAT values subset.
+                                  Alleles are not trimmed or left-aligned.
+                                  Without it a multi-allelic record is an
+                                  error. Writes a temporary split copy of the
+                                  VCF under the database directory; the
+                                  parallel loader also needs bgzip and tabix
+                                  on PATH.
   --help                          Show this message and exit.
 ```
 
@@ -445,6 +477,10 @@ Merge per-sample VCFs into one joint VCF (needs bcftools).
 ```bash
 vcfclick merge a.vcf.gz b.vcf.gz -o joint.vcf.gz
 ```
+
+`--multiallelic` passes a `bcftools merge -m` mode. The default, `none`,
+keeps records split one ALT per line, so the output can be ingested as it is
+(`db ingest` rejects multi-allelic sites).
 
 ### combine
 
@@ -509,14 +545,20 @@ Options:
   --carry-info                    Carry QUAL, FILTER, and INFO (plus their
                                   header lines) from the highest-priority
                                   input that called each allele.
-  --genotype-merge [prioritize|unsorted]
+  --genotype-merge [prioritize|unsorted|uniquify|require-unique]
                                   Genotype of a sample present in several
                                   inputs. 'prioritize' takes the first input
                                   with a non-missing call (a ./. does not
                                   win). 'unsorted' is GATK3 UNSORTED: the
                                   first input that has the sample wins, even
                                   with ./. (identical to GATK3 PRIORITIZE in
-                                  input order).  [default: prioritize]
+                                  input order). With --gatk3 only: 'uniquify'
+                                  keeps every input's samples as separate
+                                  columns named SAMPLE.INPUTNAME (GATK
+                                  UNIQUIFY); 'require-unique' stops when two
+                                  records merged at one position carry the
+                                  same sample (GATK REQUIRE_UNIQUE).
+                                  [default: prioritize]
   --merge-info-with-max-ac        Take INFO (and with the normalising engine
                                   QUAL and FILTER) from the input with the
                                   highest INFO AC for the allele; the first
@@ -542,6 +584,30 @@ Options:
                                   prioritize: comma-separated input names,
                                   highest priority first (GATK -priority).
                                   Default: input order.
+  --filtered-records-merge [keep-if-any-unfiltered|keep-unconditional]
+                                  With --gatk3: FILTER of records merged at
+                                  one position (GATK
+                                  --filteredRecordsMergeType). 'keep-if-any-
+                                  unfiltered': PASS when any record is
+                                  unfiltered, else the union. 'keep-
+                                  unconditional': always the union of the
+                                  filters. KEEP_IF_ALL_UNFILTERED is not
+                                  offered.  [default: keep-if-any-unfiltered]
+  --multiple-alleles-merge [by-type|mix-types]
+                                  With --gatk3: 'by-type' writes one record
+                                  per variant type at a position; 'mix-types'
+                                  merges every record at the position into one
+                                  (GATK --multipleAllelesMergeType).
+                                  [default: by-type]
+  --minimal-vcf                   With --gatk3: GATK -minimalVCF. INFO keeps
+                                  only set=; each genotype keeps GT, GQ and FT
+                                  (AD, DP, PL and other FORMAT fields are
+                                  dropped).
+  --exclude-non-variants          With --gatk3: GATK -env /
+                                  --excludeNonVariants. Drop merged records in
+                                  which no sample carries a called non-
+                                  reference allele (this includes records
+                                  without genotype columns).
   --help                          Show this message and exit.
 ```
 
@@ -1028,7 +1094,12 @@ and compound-het gene, `phenotype=` on every text line, and each model ordered
 by score, highest first. `--hpo-min-score 0.3` drops what scores below it. The
 JSON gains a top-level `phenotype` object (`terms`, `unknown_terms`,
 `hpo_release`, `min_score`). Needs [`annotations load-hpo`](#annotations-load-hpo);
-without `--hpo` the output is unchanged. See
+without `--hpo` the output is unchanged. `--hpo-method resnik` (default `ic`)
+also credits a gene annotated to a parent of a term, from the graph loaded by
+[`annotations load-hpo-ontology`](#annotations-load-hpo-ontology); the `phenotype`
+object then gains `method` and `hp_obo_release`. With
+[`annotations load-hgnc`](#annotations-load-hgnc) loaded, a gene HPO and GENCODE
+spell differently (previous symbol, alias, Entrez id) takes its HPO score. See
 [PHENOTYPE.md](PHENOTYPE.md#2-phenotype-scores-in-db-trio).
 
 ```bash
@@ -1216,13 +1287,15 @@ Options:
                                   of 20 or fewer may miss none, a longer one
                                   at most 5%); they are left out of the scope
                                   and reported.
-  --build [auto|GRCh37|GRCh38]    Assembly of chrX, for its non-PAR region
+  --build [auto|GRCh37|GRCh38|CHM13]
+                                  Assembly of chrX, for its non-PAR region
                                   (xlinked and the X guard). auto: GRCh38 when
                                   a chrX position exceeds the GRCh37 chrX
                                   length (155,270,560), else unknown: the two
                                   bands where GRCh37 and GRCh38 disagree are
-                                  left out and counted. CHM13/T2T is not
-                                  supported.  [default: auto]
+                                  left out and counted. CHM13 (T2T-CHM13v2.0)
+                                  is never detected: pass --build CHM13.
+                                  [default: auto]
   --x-guard / --no-x-guard        On sure non-PAR chrX, drop a het father, and
                                   a het male proband, from denovo, recessive,
                                   dominant and comphet: a male has one X, so
@@ -1246,6 +1319,11 @@ Options:
                                   are reported and ignored.
   --hpo-min-score FLOAT RANGE     With --hpo: drop candidates (compound-het
                                   genes) scoring below this.  [0.0<=x<=1.0]
+  --hpo-method [ic|resnik]        With --hpo: ic counts a gene's exact term
+                                  matches; resnik also credits a gene
+                                  annotated to a parent of a term (best-match
+                                  Resnik average, needs `annotations load-hpo-
+                                  ontology`).  [default: ic]
   --preset NAME|PATH              Apply a filter preset (`vcfclick preset
                                   list`): its values are the defaults, and a
                                   flag typed here wins. NAME@FINGERPRINT fails
@@ -1472,7 +1550,8 @@ Options:
                                   of 20 or fewer may miss none, a longer one
                                   at most 5%); they are left out of the scope
                                   and reported.
-  --build [auto|GRCh37|GRCh38]    Assembly of the database, for --genes /
+  --build [auto|GRCh37|GRCh38|CHM13]
+                                  Assembly of the database, for --genes /
                                   --region and for where non-PAR chrX starts
                                   in the xlinked model (auto: from chrX
                                   positions when the data prove it).
@@ -1525,7 +1604,7 @@ Options:
 
 ### db qc
 
-Per-sample QC: het/hom, Ti/Tv, chrX-het sex check. See [QC.md](QC.md).
+Per-sample QC: het/hom, Ti/Tv, call rate, chrX-het sex check. See [QC.md](QC.md).
 
 ```bash
 vcfclick db qc trio
@@ -1537,18 +1616,20 @@ vcfclick db qc trio --x-nonpar     # chrX het fraction on non-PAR X only
 ```
 Usage: vcfclick db qc [OPTIONS] NAME
 
-  Per-sample QC: het/hom ratio, Ti/Tv, and a chrX-het sex check.
+  Per-sample QC: het/hom ratio, Ti/Tv, call rate, and a chrX-het sex check.
 
 Options:
   --format [table|json]         [default: table]
   --x-nonpar                    Take the chrX het fraction on sure non-PAR X
                                 only (the region `db trio` infers sex on), so
                                 both commands report the same sex.
-  --build [auto|GRCh37|GRCh38]  With --x-nonpar: the assembly whose PAR is
+  --build [auto|GRCh37|GRCh38|CHM13]
+                                With --x-nonpar: the assembly whose PAR is
                                 left out. auto: GRCh38 when a chrX position
-                                exceeds the GRCh37 chrX length, else only the
-                                region that is non-PAR on both builds.
-                                CHM13/T2T is not supported.  [default: auto]
+                                exceeds the GRCh37 chrX length, else only
+                                the region that is non-PAR on both builds.
+                                CHM13 (T2T-CHM13v2.0) is never detected:
+                                pass --build CHM13.  [default: auto]
   --help                        Show this message and exit.
 ```
 
@@ -1816,10 +1897,10 @@ Options:
                                   --region).
   --exclude-region REGION         Leave out variants inside this region,
                                   chrN:FROM-TO (repeatable).
-  --regions-build [GRCh37|GRCh38]
+  --regions-build [GRCh37|GRCh38|CHM13]
                                   The assembly the regions are written in
-                                  (GRCh37 or GRCh38), checked against the
-                                  database's build when it is known.
+                                  (GRCh37, GRCh38 or CHM13), checked against
+                                  the database's build when it is known.
   --help                          Show this message and exit.
 ```
 
@@ -1827,7 +1908,7 @@ Options:
 
 ### preset set / unset / edit / rename / rm
 
-Change a preset of yours. Built-in and shared presets are read-only, and a
+Change a preset of yours. `preset delete` is another name for `preset rm`. Built-in and shared presets are read-only, and a
 preset with `meta.locked` refuses these without `--force`.
 
 `set` reads a number as JSON (`min_gq=25`, `max_af=0.002`) and a text, gene,
@@ -2274,6 +2355,35 @@ Options:
 
 </details>
 
+### annotations load-hpo-ontology
+
+Optional: the HPO term graph behind `--hpo-method resnik`. Pass `hp.obo` from
+the same Human Phenotype Ontology release as `phenotype_to_genes.txt`; nothing
+is fetched, and `hp.json` is not read. Obsolete terms are skipped; a load
+replaces the graph. See [PHENOTYPE.md](PHENOTYPE.md#ontology-aware-score---hpo-method-resnik).
+
+```bash
+vcfclick annotations load-hpo-ontology hp.obo
+```
+
+<details><summary>options</summary>
+
+```
+Usage: vcfclick annotations load-hpo-ontology [OPTIONS] FILE
+
+  Load the HPO term graph for `--hpo-method resnik`.
+
+  Pass hp.obo from a Human Phenotype Ontology release (github.com/obophenotype
+  /human-phenotype-ontology/releases; nothing is downloaded; hp.json is not
+  read). The is_a edges of the non-obsolete terms replace any graph loaded
+  before. The release is the file's data-version.
+
+Options:
+  --help  Show this message and exit.
+```
+
+</details>
+
 ### annotations hpo-genes
 
 Gene symbols annotated to HPO terms, one per line, ranked by phenotype score
@@ -2309,6 +2419,10 @@ Options:
                              with those keys.  [default: list]
   --ignore-unknown           Skip terms the loaded HPO file has no genes for
                              (default: error).
+  --method [ic|resnik]       Score: ic (exact term matches) or resnik (best-
+                             match Resnik average; also lists genes annotated
+                             to a parent of a term; needs `annotations load-
+                             hpo-ontology`).  [default: ic]
   --help                     Show this message and exit.
 ```
 
@@ -2458,7 +2572,7 @@ Optional extras (`vcfclick[tui]`, `vcfclick[web]`).
 
 ### tui
 
-Launch the terminal UI (Locus / Operations / SQL panes). See [TUI.md](TUI.md).
+Launch the terminal UI (Locus / Operations / SQL / Ingest panes; chDB and DuckDB). See [TUI.md](TUI.md).
 
 ```bash
 vcfclick tui --db trio

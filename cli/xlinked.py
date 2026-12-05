@@ -39,6 +39,7 @@ from cli.xchrom import (
     UNSUPPORTED_SEX_CONTIGS,
     X_NAMES,
     band_sql,
+    conflict_text,
     npx_sql,
     resolve_build,
 )
@@ -589,10 +590,7 @@ def build_context(
     }
     if conflict:
         ctx.blocked_reason = "build_conflict"
-        ctx.conflict = (
-            "--build GRCh37, but chrX has positions beyond the GRCh37 chrX "
-            "length (155,270,560)"
-        )
+        ctx.conflict = conflict_text(build)
     else:
         ctx.blocked_reason = ctx.sexes.blocked_reason
     if source == "unknown":

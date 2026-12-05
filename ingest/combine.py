@@ -107,6 +107,9 @@ def _validate_inputs(inputs, names, min_callsets, count_by, reference, atomize):
     return in_paths, set_names
 
 
+GENOTYPE_MERGES = ("prioritize", "unsorted", "uniquify", "require-unique")
+
+
 def combine_vcfs(
     inputs: list[str | Path],
     output: str | Path,
@@ -123,6 +126,10 @@ def combine_vcfs(
     gatk3: bool = False,
     filtered_are_uncalled: bool = False,
     priority: list[str] | None = None,
+    filtered_records_merge: str = "keep-if-any-unfiltered",
+    multiple_alleles_merge: str = "by-type",
+    minimal_vcf: bool = False,
+    exclude_non_variants: bool = False,
 ) -> Path:
     """Combine `inputs` (>=2 VCFs, priority = input order) into `output`.
 
@@ -139,10 +146,22 @@ def combine_vcfs(
 
     Returns the output Path.
     """
-    if genotype_merge not in ("prioritize", "unsorted"):
+    if genotype_merge not in GENOTYPE_MERGES:
         raise CombineError(
-            f"--genotype-merge must be 'prioritize' or 'unsorted', got {genotype_merge!r}."
+            f"--genotype-merge must be one of {', '.join(GENOTYPE_MERGES)}, "
+            f"got {genotype_merge!r}."
         )
+    gatk3_only = {
+        "--genotype-merge " + genotype_merge: genotype_merge
+        in ("uniquify", "require-unique"),
+        "--filtered-records-merge": filtered_records_merge != "keep-if-any-unfiltered",
+        "--multiple-alleles-merge": multiple_alleles_merge != "by-type",
+        "--minimal-vcf": minimal_vcf,
+        "--exclude-non-variants": exclude_non_variants,
+    }
+    if not gatk3 and any(gatk3_only.values()):
+        used = ", ".join(k for k, v in gatk3_only.items() if v)
+        raise CombineError(f"{used} need --gatk3.")
     if gatk3:
         return _combine_gatk3(
             inputs,
@@ -154,6 +173,12 @@ def combine_vcfs(
             merge_info_with_max_ac,
             filtered_are_uncalled,
             priority,
+            gatk3_opts=dict(
+                filtered_records_merge=filtered_records_merge,
+                multiple_alleles_merge=multiple_alleles_merge,
+                minimal_vcf=minimal_vcf,
+                exclude_non_variants=exclude_non_variants,
+            ),
             conflicting=dict(
                 pass_only=pass_only,
                 carry_info=carry_info,
@@ -216,6 +241,7 @@ def _combine_gatk3(
     filtered_are_uncalled,
     priority,
     conflicting,
+    gatk3_opts,
 ) -> Path:
     from ingest.combine_gatk3 import combine_gatk3
 
@@ -262,6 +288,8 @@ def _combine_gatk3(
             filtered_are_uncalled=filtered_are_uncalled,
             priority=prio,
             reference=reference,
+            genotype_merge=genotype_merge,
+            **gatk3_opts,
         )
         if gz:
             _bgzip_and_index(plain_path, out_path)
