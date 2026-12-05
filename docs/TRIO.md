@@ -198,9 +198,10 @@ the variant-level gates: the `INFO/AF` share behind `info_af.bound` and
 and the gnomAD chromosome coverage and probe are counted over the variants
 inside the scope, so a region with no `INFO/AF` and no `FILTER` label reports
 both gates unbound however the rest of the cohort looks.
-The compound-het pool also holds the partners the run keeps just outside a
-listed region (`in_scope: false`), so their GQ / DP / AD count in the rows the
-gates are judged on. The text output gains a
+The classic compound-het pool also holds the partners the run keeps just
+outside a listed region (`in_scope: false`), so their GQ / DP / AD count in the
+rows the gates are judged on. The X-linked female compound-het pool still holds
+the rows inside the scope only. The text output gains a
 `  scope: 3 genes; gene spans only ...` line under `trio:`; the JSON a
 `scope` object (see [Machine-readable output](#machine-readable-output)). A
 preset can carry `genes`, `genes_label`, `exclude_genes`, `gene_flank`,
