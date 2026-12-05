@@ -132,6 +132,13 @@ def _no_father_dp_at(chrom, pos, i, call):
     return f"{gt}:{ad}:{gq}:." if i == 1 and pos in (59_000, 72_000) else call
 
 
+def _no_proband_gq_at_partner(chrom, pos, i, call):
+    """The proband's GQ removed at 59 kb, C12orf57's maternal partner outside
+    chr7:50000-56000."""
+    gt, ad, gq, dp = call.split(":")
+    return f"{gt}:{ad}:.:{dp}" if i == 0 and chrom == "chr7" and pos == 59_000 else call
+
+
 @pytest.fixture(scope="module")
 def world(backend, tmp_path_factory):
     base = tmp_path_factory.mktemp(f"scope-{backend}")
@@ -150,6 +157,7 @@ def world(backend, tmp_path_factory):
         "a": _edited_vcf(base / "afout.vcf", _keep_call, _af_out_labels_out),
         "d": _edited_vcf(base / "nodp2.vcf", _no_father_dp_off_comphet),
         "x": _edited_vcf(base / "noxgq.vcf", _no_proband_gq_on_x),
+        "p": _edited_vcf(base / "nogqpartner.vcf", _no_proband_gq_at_partner),
     }
     for db, vcf in (
         ("c", FIXTURES / "scope.vcf.gz"),
@@ -174,6 +182,10 @@ def trio(w: World, db: str, *args: str, ann: str = "genes", ok: bool = True):
 
 def jtrio(w: World, db: str, *args: str, ann: str = "genes") -> dict:
     return json.loads(trio(w, db, *args, "--format", "json", ann=ann).stdout)
+
+
+def jtrio_refused(w: World, db: str, *args: str):
+    return trio(w, db, *args, "--format", "json", ok=False)
 
 
 def forced(w: World, db: str, mode: str, *args: str) -> dict:
@@ -465,22 +477,20 @@ def test_the_gate_pool_is_the_scope_in_every_mode(world):
     assert want["effective"]["gq"]["bound"] is True
 
 
-def test_comphet_strict_count_is_about_the_genes_the_scope_keeps(world):
+def test_comphet_gate_pool_counts_the_partner_outside_the_region(world):
     """The father's DP is missing at 59 kb (C12orf57's partner outside
     chr7:50000-56000) and at 72 kb (OTHER1, which the region does not keep).
-    strict_missing drops both variants; only the first is in a gene the report
-    could show, so it alone is counted."""
+    The report shows the 59 kb partner, so the DP gate is judged on it and on
+    the in-region het: DP on 1 of 2 rows, the gate cannot bind. OTHER1's het
+    is in no kept gene and is not in the pool. With the partner out of the
+    pool (it used to be) the run passed with DP on every row."""
     args = ("--region", "chr7:50000-56000", "--category", "comphet",
             "--strict-missing", "--min-dp", "10")  # fmt: skip
-    doc = jtrio(world, "s", *args)
-    assert doc["models"]["comphet"]["genes"] == []  # C12orf57 lost its partner
-    [w] = [
-        w for w in doc["effective"]["warnings"] if w["code"] == "strict_missing_dropped"
-    ]
-    assert w["message"].startswith(
-        "strict_missing dropped 1 comphet candidate variants"
-    )
-    python = forced(world, "s", "python", *args)
+    r = jtrio_refused(world, "s", *args)
+    assert "only 50% of father rows at comphet candidate sites carry DP" in r.stderr
+    doc = jtrio(world, "s", *args, "--no-require-bound-gates")
+    assert [g["gene"] for g in doc["models"]["comphet"]["genes"]] == ["C12orf57"]
+    python = forced(world, "s", "python", *args, "--no-require-bound-gates")
     assert python["effective"] == doc["effective"]
 
 
@@ -554,6 +564,23 @@ def test_a_presets_regions_build_follows_its_exclusions_too(world, tmp_path):
     again = json.loads((world.home / "presets" / "ex37-again.json").read_text())
     assert again["filters"]["regions_build"] == "GRCh37"
     assert again["filters"]["exclude_regions"] == ["chr1:1-100"]
+
+
+def test_comphet_pool_holds_the_partner_outside_the_region(world):
+    """C12orf57's maternal partner (59 kb) lies outside chr7:50000-56000 and
+    has no GQ. The report shows the partner, so the GQ gate is judged on it:
+    the pool is the in-region paternal het plus the partner, GQ on 1 of 2, so
+    min_gq cannot bind."""
+    args = ("--preset", "broad-first-pass", "--preset-ignore", "gnomad_max_af",
+            "--min-gq", "30", "--category", "comphet",
+            "--region", "chr7:50000-56000")  # fmt: skip
+    doc = jtrio(world, "p", *args)
+    # a pool without the partner reads GQ on every row and the gate binds
+    assert doc["effective"]["gq"]["bound"] is False
+    [w] = [w for w in doc["effective"]["warnings"] if w["key"] == "min_gq"]
+    assert "only 50% of proband 0/1 rows at comphet candidate sites" in w["message"]
+    forced_doc = forced(world, "p", "python", *args)
+    assert forced_doc["effective"] == doc["effective"]
 
 
 def test_the_x_model_is_judged_on_its_own_candidate_rows(world):

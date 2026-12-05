@@ -367,6 +367,67 @@ class CandidateStats:
         return sum(getattr(c, name) for c in picked) / rows if rows else None
 
 
+def _sites_sql(sites: Mapping[str, Sequence[int]]) -> str:
+    """`g.chrom` / `g.pos` in the listed sites ({chrom spelling: [pos]}); false
+    for none."""
+    from storage.contigs import chrom_aliases
+
+    parts = [
+        f"(g.chrom IN ({', '.join(_q(a) for a in chrom_aliases(c))}) "
+        f"AND g.pos IN ({', '.join(str(int(p)) for p in sorted(set(ps)))}))"
+        for c, ps in sites.items()
+        if ps
+    ]
+    return "(" + " OR ".join(parts) + ")" if parts else "1 = 0"
+
+
+def _q(text: str) -> str:
+    from storage import sql_quote_str
+
+    return sql_quote_str(text)
+
+
+def comphet_partner_sites(
+    sess,
+    trio: Trio,
+    gates: Gates | None,
+    scope,
+    *,
+    filter_present: bool = True,
+    x_guard: str | None = None,
+) -> dict[str, list[int]]:
+    """The compound-het candidate sites OUTSIDE `scope` that the run keeps as
+    partners ({chrom: [pos]}): the pool's own rows (compound het's genotype
+    pattern, the rarity and FILTER gates, no quality gate, the scope's
+    exclusions) grouped by gene as the run groups them, the scope's rule for
+    keeping a gene applied (a listed gene, or a gene with a variant in a listed
+    region). Their GQ / DP / AD are rows a clinician is shown, so the gates are
+    judged on them too. Empty without inclusions: every site is in scope."""
+    if scope is None or not scope.flags_variants:
+        return {}
+    from cli.scope import drop_excluded, genes_in_scope
+    from cli.trio_analysis import _comphet_genes
+
+    sql = candidate_presence_sql(
+        "comphet",
+        trio,
+        gates,
+        filter_present=filter_present,
+        x_guard=x_guard,
+        scope=None,
+        origin=True,
+    )
+    rows = drop_excluded(query_rows(sess, sql), scope)
+    kept, _ = genes_in_scope(_comphet_genes(rows), scope)
+    out: dict[str, set[int]] = {}
+    for e in kept.values():
+        for side in ("paternal", "maternal"):
+            for chrom, pos, *_ in e[side]:
+                if not scope.contains(chrom, int(pos)):
+                    out.setdefault(chrom, set()).add(int(pos))
+    return {c: sorted(ps) for c, ps in out.items()}
+
+
 def candidate_presence_sql(
     model: str,
     trio: Trio,
@@ -375,6 +436,8 @@ def candidate_presence_sql(
     filter_present: bool = True,
     x_guard: str | None = None,
     scope=None,
+    only_sites: Mapping[str, Sequence[int]] | None = None,
+    origin: bool = False,
 ) -> str:
     """One grouped count over the join `trio_sql` runs for `model` (proband `g`,
     parents `f` and `m`, the model's genotype predicate and no quality gate): per
@@ -393,7 +456,12 @@ def candidate_presence_sql(
     them is no candidate either. When the SQL predicate is the bucket superset
     (cli/scope.stats_predicate) the count is also grouped by its edge-bucket site
     columns (chrom, pos; or ("", 0) for a decided bucket), as its
-    last two columns, for `_candidate_stats` to trim."""
+    last two columns, for `_candidate_stats` to trim.
+
+    `only_sites` ({chrom: [pos, ...]}) restricts the pool to those sites (the
+    compound-het partners outside the scope, `comphet_partner_sites`).
+    `origin` returns the candidate rows themselves, (chrom, pos, ref, alt, af,
+    origin), in place of the grouped count."""
     from cli.scope import stats_predicate
     from storage import count_expr, sql_quote_str
 
@@ -429,8 +497,19 @@ def candidate_presence_sql(
             *([x_guard] if x_guard else []),
             *site_gates,
             *([scope_sql] if scope_sql else []),
+            *([_sites_sql(only_sites)] if only_sites is not None else []),
         ]
     )
+    if origin:
+        tag = (
+            "CASE WHEN f.gt > 0 AND m.gt = 0 THEN 'paternal' "
+            "WHEN m.gt > 0 AND f.gt = 0 THEN 'maternal' END"
+        )
+        return (
+            f"SELECT g.chrom, g.pos, g.ref, g.alt, 0.0, {tag} FROM genotypes g "
+            f"{joins} WHERE g.ingest_id = {sql_quote_str(trio.ingest_id)} "
+            f"AND g.sample_id = {sql_quote_str(trio.proband)} AND {where}"
+        )
     return (
         f"SELECT g.gt, f.gt, m.gt, {count_expr()}, {', '.join(cols)}{site} "
         f"FROM genotypes g {joins} "
@@ -511,7 +590,11 @@ def collect_candidate_stats(
         predicate = MODEL_PREDICATES.get(model)
         if predicate is None:
             continue
-        if predicate not in by_predicate:
+        # compound het has the partners of its kept genes too, so it does not
+        # share the dominant model's count
+        partnered = model == "comphet" and scope is not None and scope.flags_variants
+        cache = predicate + "#partners" if partnered else predicate
+        if cache not in by_predicate:
             sql = candidate_presence_sql(
                 model,
                 trio,
@@ -521,8 +604,34 @@ def collect_candidate_stats(
                 scope=scope,
             )
             data = query_rows(sess, sql)
-            by_predicate[predicate] = _candidate_stats(model, data, scope)
-        out[model] = replace(by_predicate[predicate], model=model)
+            if partnered:
+                partners = comphet_partner_sites(
+                    sess,
+                    trio,
+                    gates,
+                    scope,
+                    filter_present=filter_present,
+                    x_guard=x_guard,
+                )
+                if partners:
+                    # the partners the run keeps outside the scope are rows the
+                    # gates act on too (their sites carry no scope columns)
+                    data = [
+                        *data,
+                        *query_rows(
+                            sess,
+                            candidate_presence_sql(
+                                model,
+                                trio,
+                                gates,
+                                filter_present=filter_present,
+                                x_guard=x_guard,
+                                only_sites=partners,
+                            ),
+                        ),
+                    ]
+            by_predicate[cache] = _candidate_stats(model, data, scope)
+        out[model] = replace(by_predicate[cache], model=model)
     return out
 
 

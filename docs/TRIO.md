@@ -197,10 +197,10 @@ the variant-level gates: the `INFO/AF` share behind `info_af.bound` and
 `gate_partial`, `filter_column.non_pass_variants` behind `pass_only_no_labels`,
 and the gnomAD chromosome coverage and probe are counted over the variants
 inside the scope, so a region with no `INFO/AF` and no `FILTER` label reports
-both gates unbound however the rest of the cohort looks. One gap remains: the
-compound-het pool holds the candidate rows inside the scope, so a partner the
-run keeps just outside a listed region (`in_scope: false`) is shown but its
-GQ / DP / AD are not in the rows the gates are judged on. The text output gains a
+both gates unbound however the rest of the cohort looks.
+The compound-het pool also holds the partners the run keeps just outside a
+listed region (`in_scope: false`), so their GQ / DP / AD count in the rows the
+gates are judged on. The text output gains a
 `  scope: 3 genes; gene spans only ...` line under `trio:`; the JSON a
 `scope` object (see [Machine-readable output](#machine-readable-output)). A
 preset can carry `genes`, `genes_label`, `exclude_genes`, `gene_flank`,
