@@ -230,3 +230,33 @@ def test_sex_inferred_from_chrx_heterozygosity(inferred_homes):
             "--sex-source", "pedigree", ok=False,
         )  # fmt: skip
         assert "no sample has a resolved sex" in r.stderr
+
+
+def test_y_female_hom_ref_calls_stay_out_of_ungrouped_counts(tmp_path):
+    """Females called 0/0 on Y are in an_called but left out of the run:
+    Y 5000000 keeps n = 2 males, k = 1, so pi = 2*1*1/(2*1) = 1.0."""
+    text = (FIXTURES / "popgen_sex.vcf").read_text().splitlines()
+    out = []
+    for ln in text:
+        if ln.startswith("Y\t"):
+            f = ln.split("\t")
+            f[11:14] = ["0/0" if x == "." else x for x in f[11:14]]
+            ln = "\t".join(f)
+        out.append(ln)
+    src = tmp_path / "y.vcf"
+    src.write_text("\n".join(out) + "\n")
+    vcf = bgzip_vcf(src, tmp_path / "y.vcf.gz")
+    docs = {}
+    for b in BACKENDS:
+        home = tmp_path / b
+        home.mkdir()
+        run_cli(home, b, "db", "create", "sx")
+        run_cli(home, b, "db", "ingest", "sx", str(vcf), "--ingest-id", "i", "--serial")
+        run_cli(home, b, "db", "ped", "sx", str(FIXTURES / "popgen_sex.ped"))
+        docs[b] = run_cli(
+            home, b, "db", "popgen", "summary", "sx", "--include-sex-chroms",
+            "--by", "all", "--region", "Y:1-60000000", "--format", "json",
+        ).stdout  # fmt: skip
+    assert docs["duckdb"] == docs["chdb"]
+    r = json.loads(docs["duckdb"])["results"][0]
+    assert r["pi"] == pytest.approx(1.0)

@@ -169,6 +169,25 @@ groups the site is dropped. The estimators themselves already take a
 per-site `n` (π and θ_W per site, D and H on the projected SFS), so
 missing data needs no further correction.
 
+### Older databases
+
+Databases ingested before this feature have NULL `n_called` / `an_called`
+/ `ac_called` (or lack the columns) and no `missing_genotypes` rows. On
+such an ingestion every subcommand **refuses** with an explanation,
+unless `--allow-untracked` is given: then it warns once that missing
+calls are treated as `0/0`, skips the exactness check, and reports
+`"missing_data_tracked": false` in JSON. Re-ingest the VCF to get exact
+counts. Ingesting into an older database adds the new columns and tables
+in place (`[storage] upgraded schema: ...`, under a per-database lock and
+idempotent, so concurrent ingests are safe); older dumps and bundles still
+load (the counts are NULL).
+
+An ingestion loaded with `--no-record-missing` has exact per-site counts
+but no per-sample missing rows. It also needs `--allow-untracked`; sites
+with missing calls cannot take the per-site totals (their call rate is
+unknown) and are dropped as `inexact_group_counts`, with a warning and
+`missing_data_tracked: false`.
+
 ## Sex chromosomes
 
 `--include-sex-chroms` adds chrX and chrY. Ploidy follows each sample's
@@ -201,15 +220,19 @@ sex and the position:
 - **Ho, He, F.** Ho is het / called *diploid* individuals, so on non-PAR
   X it is the females' heterozygosity and on Y it is undefined (`NA`).
   He still uses every called haplotype.
-- **Exactness.** The checks above apply on X when every sample has a
-  resolved sex. A stored het in a haploid male (a diploid call off the
-  PAR) drops the site in a grouped run. On Y, and on X with unresolved
-  samples, the check against `an_called` cannot be made, because the
-  site totals include samples that the run leaves out.
+- **Exactness.** On X the check against `an_called` / `ac_called` runs
+  when every sample has a resolved sex, and a site that fails it is
+  handled as in [missing data](#missing-data-and-exactness). The check is
+  skipped on Y when the cohort has a female (her 0/0 calls are in
+  `an_called` but left out of the run) and on X and Y when a sample is
+  unresolved. Where it is skipped, the counts come from the genotype
+  table and a missing call with no `missing_genotypes` row
+  (`--no-record-missing`) is not caught. A stored het in a haploid male
+  (a diploid call off the PAR) drops the site as `inexact_group_counts`.
 - **Mixing.** A run over the whole genome adds X and Y sites to the
   autosomal sums of S, θ_W and π. For per-chromosome values run with
   `--region X` or `--region Y`.
-- **Not modelled.** Polyploid calls, a female's calls on Y (ignored),
+- **Not modelled.** Polyploid calls, a female's calls on Y (left out of every count),
   XXY and other karyotypes (a sample is male or female), and a male's
   diploid state on the Y PAR.
 

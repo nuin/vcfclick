@@ -356,7 +356,10 @@ def _sex_arrays(
     out = _Arrays(
         z(), z(), z(), z(), z(), z(),
         np.zeros(n, dtype=np.int64), np.zeros(n, dtype=np.int64),
-        np.zeros(n, dtype=bool), sx.complete,
+        np.zeros(n, dtype=bool),
+        # On Y the females are left out but an_called holds them: the
+        # cohort totals are then not comparable to the per-site ones.
+        sx.complete and not (kind == "y" and int(sx.size_f.sum()) > 0),
     )  # fmt: skip
     haploid, dip_m, dip_f = pm == 1, pm == 2, pf == 2
     for gi in range(len(sx.glabels)):
