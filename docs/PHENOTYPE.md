@@ -84,12 +84,12 @@ term weighs more than a common one: in the 2026-09-01 file Seizure
 reported and left out of the denominator. A term annotated to every gene
 (HP:0000001) has IC 0; a query of only such terms scores every gene 0.
 
-The default score needs no ontology file because the file is already propagated. Checked
-on the 2026-09-01 file: HP:0000001 lists all 5,276 genes, and in six
-child-parent pairs the child's genes are a subset of the parent's
-(HP:0007359 and HP:0002069 of HP:0001250, HP:0001250 of HP:0012638,
-HP:0012638 of HP:0000707, HP:0000707 of HP:0000118, HP:0001263 of
-HP:0012758).
+The default score needs no ontology file because the file is already
+propagated. Checked on the 2026-09-01 file: HP:0000001 lists all 5,276
+genes, and in six child-parent pairs the child's genes are a subset of
+the parent's (HP:0007359 and HP:0002069 of HP:0001250, HP:0001250 of
+HP:0012638, HP:0012638 of HP:0000707, HP:0000707 of HP:0000118,
+HP:0001263 of HP:0012758).
 
 ## 2. Phenotype scores in db trio
 
