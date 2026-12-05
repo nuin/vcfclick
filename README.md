@@ -14,7 +14,7 @@ labs and bioinformatics teams.
 - Run trio / family analysis (de-novo, recessive, dominant,
   compound-het) over a loaded pedigree, with gnomAD population-AF rarity
   filtering — validated against the GIAB benchmark trio.
-- Check per-sample quality with `db qc` (het/hom, Ti/Tv, chrX sex check).
+- Check per-sample quality with `db qc` (het/hom, Ti/Tv, call rate, chrX sex check).
 - Compute population-genetics statistics per population with
   `db popgen` — θ_W, π, Tajima's D, Fay & Wu's H, heterozygosity, the
   site-frequency spectrum (projected for missing data) and Hudson F_ST,

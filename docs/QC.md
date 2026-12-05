@@ -15,6 +15,7 @@ vcfclick db qc my-cohort --format json   # for pipelines
 | `het` / `hom` | heterozygous (`gt=1`) / homozygous-alt (`gt=2`) counts |
 | `het/hom` | het-to-hom-alt ratio (a standard genotyping sanity check) |
 | `ti/tv` | transition/transversion ratio over SNVs with A/C/G/T REF and ALT (≈2.0–2.1 for WGS, ≈3 for exomes; low values suggest false positives); `NA` for a sample with neither, `inf` with no transversions |
+| `call` | call rate, 1 - no-calls / sites (JSON `call_rate`, with `sites` and `no_calls`); `n/a` (null, reason in `call_rate_unavailable`) when the no-calls were not recorded |
 | `chrX-het` | heterozygous fraction on chromosome X |
 | `sex` | sex inferred from chrX heterozygosity (`male` if low, `female` if high), `*` when it disagrees with the pedigree |
 
@@ -161,9 +162,23 @@ memory. Cohorts above 20,000 samples are refused.
 To cross-check relatedness and the sex call against somalier, see
 [Validation](VALIDATION.md#relatedness-and-sex-cross-check-with-somalier-optional).
 
+## Call rate
+
+The call rate of a sample is `1 - no-calls / sites`. `sites` is the number
+of variants in the sample's ingestion. `no-calls` is the sample's row count
+in `missing_genotypes`, where `db ingest` records every full no-call
+(`./.`) by default. Partially missing calls (`./1`) are not counted. JSON
+adds `sites`, `no_calls`, `call_rate` (4 decimals) and
+`call_rate_unavailable` to each sample.
+
+The rate is null, with the reason in `call_rate_unavailable` and on stderr,
+for an ingestion where the no-calls were not recorded: one made with
+`--no-record-missing`, or one older than the table or the per-site
+`variants.n_called` column (re-ingest to get a rate). `db qc` detects this
+by comparing the no-calls that `n_called` implies (samples x sites minus
+the sum of `n_called`) with the rows in `missing_genotypes`. A sample with
+no stored non-reference call has no QC row, so it has no call rate either.
+
 ## What it does not report
 
-QC counts the stored non-reference calls. Full no-calls (`./.`) are
-recorded per sample in `missing_genotypes` by default (not on older
-databases or ingests made with `--no-record-missing`), but `db qc` does not
-read that table yet, so it reports no call rate.
+The het, hom and Ti/Tv counts use the stored non-reference calls only.

@@ -118,3 +118,55 @@ def test_qc_titv_counts_only_acgt_snvs(vcfclick_home, tmp_path):
     assert qc["S1"]["variants"] == 4
     assert qc["S1"]["ti_tv"] == "1.00"
     assert qc["S2"]["ti_tv"] == "NA"
+
+
+# --- call rate -------------------------------------------------------------
+
+_NOCALL_VCF = """##fileformat=VCFv4.2
+##contig=<ID=1,length=1000>
+##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tA\tB
+1\t10\t.\tA\tG\t.\tPASS\t.\tGT\t0/1\t./.
+1\t20\t.\tC\tT\t.\tPASS\t.\tGT\t0/1\t1/1
+1\t30\t.\tG\tA\t.\tPASS\t.\tGT\t./.\t0/1
+1\t40\t.\tT\tC\t.\tPASS\t.\tGT\t0/1\t./.
+"""
+
+
+def _nocall_db(home: Path, tmp_path: Path, *extra: str) -> list:
+    from tests.conftest import bgzip_vcf
+
+    src = tmp_path / "nc.vcf"
+    src.write_text(_NOCALL_VCF)
+    gz = bgzip_vcf(src, tmp_path / "nc.vcf.gz")
+    _vc(home, "db", "create", "q")
+    _vc(home, "db", "ingest", "q", str(gz), "--ingest-id", "i1", "--serial", *extra)
+    return json.loads(_vc(home, "db", "qc", "q", "--format", "json").stdout)
+
+
+def test_qc_reports_call_rate(vcfclick_home, tmp_path):
+    by = {s["sample_id"]: s for s in _nocall_db(vcfclick_home, tmp_path)}
+    assert by["A"]["sites"] == 4
+    assert by["A"]["no_calls"] == 1
+    assert by["A"]["call_rate"] == 0.75
+    assert by["B"]["no_calls"] == 2
+    assert by["B"]["call_rate"] == 0.5
+    assert by["A"]["call_rate_unavailable"] is None
+    # Existing fields stay.
+    assert by["A"]["variants"] == 3 and "het_hom_ratio" in by["A"]
+
+
+def test_qc_table_has_call_rate_column(vcfclick_home, tmp_path):
+    _nocall_db(vcfclick_home, tmp_path)
+    out = _vc(vcfclick_home, "db", "qc", "q").stdout
+    assert "call" in out.splitlines()[0]
+    assert "0.7500" in out and "0.5000" in out
+
+
+def test_qc_call_rate_null_without_recorded_missing(vcfclick_home, tmp_path):
+    rows = _nocall_db(vcfclick_home, tmp_path, "--no-record-missing")
+    for s in rows:
+        assert s["call_rate"] is None and s["no_calls"] is None
+        assert "no-record-missing" in s["call_rate_unavailable"]
+    out = _vc(vcfclick_home, "db", "qc", "q")
+    assert "n/a" in out.stdout and "call rate n/a" in out.stderr
