@@ -178,7 +178,7 @@ class CombineOptions:
     is_flag=True,
     default=False,
     help="With --gatk3: GATK -minimalVCF. INFO keeps only set=; each genotype "
-    "keeps GT and GQ (AD, DP, PL and other FORMAT fields are dropped).",
+    "keeps GT, GQ and FT (AD, DP, PL and other FORMAT fields are dropped).",
 )
 @click.option(
     "--exclude-non-variants",

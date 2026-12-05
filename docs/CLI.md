@@ -564,7 +564,7 @@ Options:
                                   (GATK --multipleAllelesMergeType).
                                   [default: by-type]
   --minimal-vcf                   With --gatk3: GATK -minimalVCF. INFO keeps
-                                  only set=; each genotype keeps GT and GQ
+                                  only set=; each genotype keeps GT, GQ and FT
                                   (AD, DP, PL and other FORMAT fields are
                                   dropped).
   --exclude-non-variants          With --gatk3: GATK -env /
