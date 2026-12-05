@@ -20,7 +20,7 @@ supported paths. See [Install](../README.md#install).
 
 ## What Kind Of VCF Should I Ingest?
 
-Use normalized, bgzipped VCFs. Multi-allelic sites must be decomposed:
+Use normalized, bgzipped VCFs. Multi-allelic sites must be decomposed (or ingested with `--split-multiallelic`, which splits without left-aligning):
 
 ```bash
 bcftools norm -m - input.vcf.gz -Oz -o input.norm.vcf.gz

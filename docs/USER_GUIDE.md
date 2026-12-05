@@ -30,7 +30,8 @@ vcfclick db rm my-cohort
 ## Prepare VCF Input
 
 vcfclick stores one ALT allele per row. Decompose multi-allelic records
-before ingest:
+before ingest, or pass `--split-multiallelic` to `db ingest` (same
+splitting, no left-alignment):
 
 ```bash
 bcftools norm -m - input.vcf.gz | bgzip > normalised.vcf.gz

@@ -335,7 +335,8 @@ def require_single_alt(variant, vcf_path: str) -> None:
         )
     raise ValueError(
         f"Multi-allelic site at {site} ({n_alt} ALTs). Re-normalise with: "
-        f"bcftools norm -m - {vcf_path} | bgzip > out.vcf.gz"
+        f"bcftools norm -m - {vcf_path} | bgzip > out.vcf.gz "
+        f"(or ingest with --split-multiallelic)"
     )
 
 
