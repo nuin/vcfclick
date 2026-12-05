@@ -198,7 +198,7 @@ NEVER_PRESET: dict[str, str] = {
     ),
     **dict.fromkeys(("attest_affected", "attest_affected_from_pedigree"), _ATTEST),
     **dict.fromkeys(
-        ("hpo", "hpo_min_score"),
+        ("hpo", "hpo_min_score", "hpo_method"),
         "a patient's phenotype (HPO terms) and the cut on its score; a preset "
         "is shared between patients",
     ),
@@ -530,7 +530,7 @@ register(
 # ───────────────────────────── the keys of Pr-b ─────────────────────────────
 # The scope: which genes and regions a run looks at (cli/scope.py).
 
-_BUILDS = ("GRCh37", "GRCh38")
+_BUILDS = ("GRCh37", "GRCh38", "CHM13")
 
 register(
     FilterKey(
@@ -639,7 +639,7 @@ register(
         kind=META,
         widening=False,
         choices=lambda: _BUILDS,
-        help="The assembly the regions are written in (GRCh37 or GRCh38), "
+        help="The assembly the regions are written in (GRCh37, GRCh38 or CHM13), "
         "checked against the database's build when it is known.",
     )
 )

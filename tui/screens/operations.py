@@ -17,7 +17,7 @@ class OperationsPane(Vertical):
         yield Button("Use Database", id="use-db")
         yield Button("Show Stats", id="show-stats")
         yield Static(
-            "Ingest launcher: choose a DB first, then use existing CLI for v1.",
+            "Load a VCF from the Ingest screen (key 4).",
             id="ingest-note",
         )
 

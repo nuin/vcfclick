@@ -14,7 +14,7 @@ labs and bioinformatics teams.
 - Run trio / family analysis (de-novo, recessive, dominant,
   compound-het) over a loaded pedigree, with gnomAD population-AF rarity
   filtering — validated against the GIAB benchmark trio.
-- Check per-sample quality with `db qc` (het/hom, Ti/Tv, chrX sex check).
+- Check per-sample quality with `db qc` (het/hom, Ti/Tv, call rate, chrX sex check).
 - Compute population-genetics statistics per population with
   `db popgen` — θ_W, π, Tajima's D, Fay & Wu's H, heterozygosity, the
   site-frequency spectrum (projected for missing data) and Hudson F_ST,
@@ -255,8 +255,9 @@ the MCP tools.
 
 ## Current Limits
 
-- Multi-allelic sites must be decomposed before ingest:
-  `bcftools norm -m - input.vcf.gz`.
+- Multi-allelic sites are rejected unless `db ingest --split-multiallelic`
+  is given (it splits as `bcftools norm -m -any`, without left-aligning) or
+  the VCF was decomposed first: `bcftools norm -m - input.vcf.gz`.
 - Pedigrees are loaded explicitly with `vcfclick db ped` (standard
   PED/FAM, or flags; several families and generations); vcfclick does not
   infer relationships from the VCF.
@@ -264,14 +265,17 @@ the MCP tools.
   de-novo needs `db ingest --keep-reference` (or `--keep-reference-samples` for the parents). See [Trio](docs/TRIO.md).
 - `db popgen` analyses autosomes of one ingestion at a time; sex
   chromosomes (which need per-sample ploidy) are not supported yet.
-- DuckDB backend support is useful but not identical to chDB support;
-  some operations may be chDB-first.
+- Every command runs on chDB and DuckDB. `db query --format` differs on
+  DuckDB for type-name wrappers, `statistics`, the box-table formats and
+  binary formats; [BACKENDS.md](docs/BACKENDS.md#duckdb) lists them.
 - The natural-language layer is meant to produce visible SQL, not to
   hide SQL from the user.
 - vcfclick computes no variant consequences. It reads the CSQ, ANN or
   BCSQ fields that VEP, SnpEff or bcftools csq write; run one of them
   before ingest ([recipe](docs/CONSEQUENCES.md)).
 - ACMG/AMP classification is out of scope for this research preview.
+- Structural variants are out of scope: the analyses model SNVs and indels.
+- The MCP server runs over stdio only ([MCP](docs/MCP.md)).
 - The interface is the CLI and its JSON output; there is no supported
   Python API ([Interfaces](docs/API.md)).
 

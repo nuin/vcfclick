@@ -242,3 +242,49 @@ def test_operations_stats_render_as_text(monkeypatch):
             assert "{'counts'" not in content
 
     asyncio.run(run())
+
+
+def test_ingest_screen_loads_vcf(vcfclick_home, tiny_vcf, monkeypatch):
+    monkeypatch.setenv("VCFCLICK_BACKEND", "duckdb")
+
+    async def run() -> None:
+        app = VcfclickTuiApp()
+        async with app.run_test() as pilot:
+            await pilot.click("#nav-ingest")
+            await pilot.pause()
+            assert app.query_one("#mode-title", Static).content == "Ingest"
+            app.query_one("#ingest-vcf", Input).value = str(tiny_vcf)
+            app.query_one("#ingest-db", Input).value = "tuiload"
+            app.query_one("#ingest-create").value = True
+            app.query_one("#ingest-serial").value = True
+            await pilot.click("#ingest-run")
+            for _ in range(600):
+                await pilot.pause(0.1)
+                if not app.query_one("#ingest-run", Button).disabled:
+                    break
+            status = app.query_one("#ingest-status", Static).content
+            assert status.startswith("Done."), status
+            assert "5 variants" in status
+            assert app.active_db == "tuiload"
+
+    asyncio.run(run())
+
+
+def test_ingest_screen_shows_error(vcfclick_home, monkeypatch):
+    monkeypatch.setenv("VCFCLICK_BACKEND", "duckdb")
+
+    async def run() -> None:
+        app = VcfclickTuiApp()
+        async with app.run_test() as pilot:
+            await pilot.click("#nav-ingest")
+            await pilot.pause()
+            app.query_one("#ingest-vcf", Input).value = "/no/such.vcf.gz"
+            app.query_one("#ingest-db", Input).value = "nodb"
+            await pilot.click("#ingest-run")
+            for _ in range(50):
+                await pilot.pause(0.1)
+                if not app.query_one("#ingest-run", Button).disabled:
+                    break
+            assert app.query_one("#ingest-status", Static).content.startswith("Failed")
+
+    asyncio.run(run())

@@ -49,6 +49,7 @@ SEX = {"XSON": "male", "XDAU": "female", "YSON": "male", "ZKID": None}
 GENES = (("XCH1", 50_000_000, 50_999_999), ("XCH2", 51_000_000, 51_999_999),
          ("XCH3", 52_000_000, 52_999_999))  # fmt: skip
 GRCH37_LEN = 155_270_560
+CHM13_LEN = 154_259_566
 
 
 # ───────────────────────────── the reference ─────────────────────────────
@@ -162,6 +163,8 @@ REF_NPX = {
     "GRCh38": ((2_781_480, 155_701_382),),
     "GRCh37": ((2_699_521, 154_931_043), (155_260_561, 155_270_560)),
     "unknown": ((2_781_480, 154_931_043), (155_260_561, 155_701_382)),
+    # T2T-CHM13v2.0: PAR1 1-2,394,410, PAR2 153,925,835-154,259,566 (chrX end)
+    "CHM13": ((2_394_411, 153_925_834),),
 }
 REF_BAND = {"unknown": ((2_699_521, 2_781_479), (154_931_044, 155_260_560))}
 
@@ -284,12 +287,13 @@ def backend(request):
     return request.param
 
 
-def _le37(path: Path) -> Path:
-    """The fixture without the records beyond the GRCh37 chrX length."""
+def _le37(path: Path, limit: int = GRCH37_LEN) -> Path:
+    """The fixture without the records beyond a chrX length (GRCh37's by
+    default, CHM13's for the T2T copy)."""
     lines = [
         ln
         for ln in VCF.read_text().splitlines()
-        if ln.startswith("#") or int(ln.split("\t")[1]) <= GRCH37_LEN
+        if ln.startswith("#") or int(ln.split("\t")[1]) <= limit
     ]
     path.write_text("\n".join(lines) + "\n")
     return path
@@ -314,7 +318,13 @@ def world(backend, tmp_path_factory):
         conn.close()
     w = World(home, backend, ann)
     le37 = _le37(base / "xlinked_le37.vcf")
-    for name, vcf, keep in (("k", VCF, True), ("s", VCF, False), ("le37", le37, True)):
+    chm = _le37(base / "xlinked_chm13.vcf", CHM13_LEN)
+    for name, vcf, keep in (
+        ("k", VCF, True),
+        ("s", VCF, False),
+        ("le37", le37, True),
+        ("chm", chm, True),
+    ):
         vc(w, "db", "create", name)
         args = ["db", "ingest", name, str(vcf), "--ingest-id", "i1", "--serial"]
         vc(w, *(args + ["--keep-reference"] if keep else args))
@@ -523,6 +533,44 @@ def test_build_auto_unknown_and_explicit(world):
             assert xl(docs[p])["context"]["excluded"] == excluded, (build, p)
     conflict = xl(trios(world, "k", "--build", "GRCh37")["XSON"])
     assert (conflict["blocked"], conflict["blocked_reason"]) == (True, "build_conflict")
+
+
+def test_build_chm13_uses_the_t2t_par(world):
+    """PAR1 ends at 2,394,410 on CHM13: the record at 2,750,000 is X-linked
+    there and PAR on GRCh38 (whose NPX starts at 2,781,480)."""
+    b38 = trios(world, "chm", "--build", "GRCh38")
+    t2t = trios(world, "chm", "--build", "CHM13")
+    ctx = xl(t2t["XSON"])["context"]
+    assert (ctx["build"], ctx["build_source"]) == ("CHM13", "option")
+    assert "build_unknown" not in {w["code"] for w in ctx["warnings"]}
+    rows = parse(_chm_path(world), True)
+    for p in ("XSON", "XDAU"):
+        want, excluded = reference(rows, p, SEX[p], "CHM13", Opts())
+        assert hits(t2t[p]) == want, p
+        assert xl(t2t[p])["context"]["excluded"] == excluded, p
+    assert 2_750_000 in {pos for pos, _ in hits(t2t["XSON"])}
+    assert 2_750_000 not in {pos for pos, _ in hits(b38["XSON"])}
+    # auto cannot tell CHM13 (its chrX is shorter than GRCh37's)
+    auto = trios(world, "chm")
+    assert xl(auto["XSON"])["context"]["build"] == "unknown"
+
+
+def test_build_chm13_conflicts_with_a_longer_chrx(world):
+    conflict = xl(trios(world, "k", "--build", "CHM13")["XSON"])
+    assert (conflict["blocked"], conflict["blocked_reason"]) == (True, "build_conflict")
+    r = vc(world, "db", "qc", "k", "--x-nonpar", "--build", "CHM13", ok=False)
+    assert "not CHM13" in r.stderr
+
+
+def test_db_qc_x_nonpar_with_chm13(world):
+    r = vc(
+        world, "db", "qc", "chm", "--x-nonpar", "--build", "CHM13", "--format", "json"
+    )
+    assert "non-PAR X (CHM13 [option])" in r.stderr
+
+
+def _chm_path(world: World) -> Path:
+    return _le37(world.home.parent / "xlinked_chm13_ref.vcf", CHM13_LEN)
 
 
 def _le37_path(world: World) -> Path:

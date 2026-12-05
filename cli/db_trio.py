@@ -116,6 +116,7 @@ class TrioOptions:
     hpo_min_score: float | None = None
     min_denovo_posterior: float | None = None
     denovo_posterior: bool = False
+    hpo_method: str = "ic"
 
     @property
     def gates(self) -> Gates:
@@ -178,7 +179,8 @@ class TrioOptions:
     help="Assembly of chrX, for its non-PAR region (xlinked and the X guard). "
     "auto: GRCh38 when a chrX position exceeds the GRCh37 chrX length "
     "(155,270,560), else unknown: the two bands where GRCh37 and GRCh38 "
-    "disagree are left out and counted. CHM13/T2T is not supported.",
+    "disagree are left out and counted. CHM13 (T2T-CHM13v2.0) is never "
+    "detected: pass --build CHM13.",
 )
 @click.option(
     "--x-guard/--no-x-guard",
@@ -231,6 +233,15 @@ class TrioOptions:
     "1e-6). null where a PL is missing, with a warning. --min-denovo-posterior "
     "turns it on too.",
 )
+@click.option(
+    "--hpo-method",
+    type=click.Choice(["ic", "resnik"]),
+    default="ic",
+    show_default=True,
+    help="With --hpo: ic counts a gene's exact term matches; resnik also "
+    "credits a gene annotated to a parent of a term (best-match Resnik "
+    "average, needs `annotations load-hpo-ontology`).",
+)
 @preset_option()
 @command_options(TrioOptions)
 def db_trio(options: TrioOptions) -> None:
@@ -265,7 +276,9 @@ def db_trio(options: TrioOptions) -> None:
     if options.proband is not None:
         # The proband's own row decides the parents, as it always has; the
         # graph (read tolerantly) only adds the family and the siblings.
-        father, mother = _resolve_parents(sess, ingest_id, options.proband)
+        father, mother = _resolve_parents(
+            sess, ingest_id, options.proband, allow_duo=True
+        )
         graph = load_pedigree_graph(sess, ingest_id)
         picks = [make_pick(graph, options.proband, father, mother)]
         notes: list[str] = []
@@ -275,6 +288,16 @@ def db_trio(options: TrioOptions) -> None:
             graph, family=options.family, all_trios=options.all_trios
         )
         picks, notes = selection.picks, selection.notes
+    from cli.trio_output import selected_categories
+
+    if selected_categories(options.category) == ("comphet",):
+        duo = next((p.child for p in picks if None in (p.father, p.mother)), None)
+        if duo is not None:
+            raise click.ClickException(
+                f"{duo!r} has one declared parent (a duo); compound het needs "
+                "both parents to give each allele an origin. Use denovo, "
+                "recessive or dominant."
+            )
     for note in notes:
         click.echo(f"note: {note}", err=True)
     # Is INFO/AF this cohort's own frequency? Then --max-af would remove
@@ -450,10 +473,12 @@ def _phenotype(options: TrioOptions):
     if not options.hpo:
         if options.hpo_min_score is not None:
             raise click.UsageError("--hpo-min-score needs --hpo.")
+        if options.hpo_method != "ic":
+            raise click.UsageError("--hpo-method needs --hpo.")
         return None
     from cli.trio_phenotype import load_phenotype
 
-    return load_phenotype(options.hpo, options.hpo_min_score)
+    return load_phenotype(options.hpo, options.hpo_min_score, options.hpo_method)
 
 
 def _phenotype_header(phenotype) -> str:
@@ -464,7 +489,7 @@ def _phenotype_header(phenotype) -> str:
 
 
 def _database_build(options: TrioOptions, sess, ingest_id: str) -> str:
-    """GRCh37 / GRCh38 when --build says so or the chrX data proves it, else
+    """GRCh37 / GRCh38 / CHM13 when --build says so or the chrX data proves it, else
     `unknown` (cli/xchrom.resolve_build)."""
     from cli.xchrom import BUILDS, resolve_build
     from cli.xlinked import _max_x_pos

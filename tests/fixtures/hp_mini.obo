@@ -1,0 +1,27 @@
+format-version: 1.2
+data-version: hp/releases/2026-09-01
+ontology: hp
+
+[Term]
+id: HP:0000118
+name: Phenotypic abnormality
+
+[Term]
+id: HP:0001250
+name: Seizure
+is_a: HP:0000118 ! Phenotypic abnormality
+
+[Term]
+id: HP:0001263
+name: Global developmental delay
+is_a: HP:0000118 ! Phenotypic abnormality
+
+[Term]
+id: HP:0000252
+name: Microcephaly
+is_a: HP:0001263 ! Global developmental delay
+
+[Term]
+id: HP:0009999
+name: Obsolete thing
+is_obsolete: true

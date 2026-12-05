@@ -80,9 +80,9 @@ def check_blocked_reason(reason: str | None) -> str | None:
 class Trio(NamedTuple):
     """A resolved family: the cohort, the proband and the declared parents.
 
-    A parent is None when the pedigree declares none (a duo has one parent
-    and only the analyses written for it accept that). The classic models
-    need both and refuse a trio without them."""
+    A parent is None when the pedigree declares none: a duo has one parent.
+    De novo, recessive and dominant run on a duo (its other parent's genotype
+    is null in every candidate); compound het and the X model need both."""
 
     ingest_id: str
     proband: str
@@ -237,23 +237,37 @@ def _het_ad_present(alias: str) -> str:
     )
 
 
-# variants.filter holds NULL for both PASS and '.' (cyvcf2 reports neither),
-# and the label otherwise. The literals cover a store written another way.
+# variants.filter holds 'PASS', NULL for '.', and the label otherwise. Stores
+# ingested before 0.15.1 hold NULL for PASS too; NULL and the literals cover both.
 PASS_ONLY_SQL = "(v.filter IS NULL OR v.filter IN ('PASS', '.', ''))"
 
 
 def parent_sample_joins(father: str | None, mother: str | None) -> str:
     """The parents' calls at the proband's sites: `f` and `m` joined to the
     proband's row `g`. Inner joins, so a site where a parent has no stored row
-    is not a candidate."""
+    is not a candidate. A duo joins only its one parent: the other alias does
+    not exist (`duo_parent` names the one that does)."""
     from storage.sql import sample_join
 
-    if father is None or mother is None:
+    if father is None and mother is None:
         raise ValueError(
-            "this model needs both parents declared (father="
-            f"{father!r}, mother={mother!r})"
+            "this model needs a parent declared (father=None, mother=None)"
         )
-    return f"{sample_join('f', father)} {sample_join('m', mother)}"
+    return " ".join(
+        sample_join(alias, who)
+        for alias, who in (("f", father), ("m", mother))
+        if who is not None
+    )
+
+
+def duo_parent(trio: Trio) -> str | None:
+    """The alias (`f` or `m`) of a duo's one sequenced parent, None for a trio
+    or a family with no parent."""
+    if trio.father is not None and trio.mother is None:
+        return "f"
+    if trio.mother is not None and trio.father is None:
+        return "m"
+    return None
 
 
 def parent_joins(father: str | None, mother: str | None) -> str:
@@ -277,6 +291,28 @@ MODEL_PREDICATES: dict[str, str] = {
     "dominant": "g.gt = 1 AND ((f.gt > 0 AND m.gt = 0) OR (f.gt = 0 AND m.gt > 0))",
 }
 MODEL_PREDICATES["comphet"] = MODEL_PREDICATES["dominant"]
+
+# The same models on a duo, P being the one sequenced parent. The other parent
+# was not sequenced, so none of these proves what that parent carries: a de
+# novo hit is only a possible one, and a dominant or recessive hit may have a
+# second source in the missing parent. Compound het needs the origin of two
+# alleles from both parents and has no duo form.
+DUO_PREDICATES: dict[str, str] = {
+    "denovo": "g.gt > 0 AND {p}.gt = 0",
+    "recessive": "g.gt = 2 AND {p}.gt = 1",
+    "dominant": "g.gt = 1 AND {p}.gt > 0",
+}
+
+
+def model_predicate(category: str, trio: Trio) -> str:
+    """The genotype predicate of `category` for this family: the trio form,
+    or the duo form when one parent is not sequenced."""
+    alias = duo_parent(trio)
+    if alias is None:
+        return MODEL_PREDICATES[category]
+    if category not in DUO_PREDICATES:
+        raise ValueError(f"the {category} model needs both parents")
+    return DUO_PREDICATES[category].format(p=alias)
 
 
 def parent_ref_ok(alias: str, gates: Gates) -> str:
@@ -325,8 +361,8 @@ def _where_parts(
     genotypes that cannot exist on non-PAR X; `scope_part` is the run's
     gene / region predicate on `g` (cli/scope.scope_sql). `_where`
     joins them; a diagnostic that wants to count what each removes (the
-    funnel) walks them. A part is absent when its gate is off. (`trio` is
-    unused today.)"""
+    funnel) walks them. A part is absent when its gate is off, and a duo has
+    no quality part for the parent it lacks."""
     from storage.sql import af_gate_sql
 
     def quality(alias: str) -> str:
@@ -338,33 +374,37 @@ def _where_parts(
             strict_dp=gates.strict_for("min_dp"),
         )
 
+    # a duo has one parent alias: the other parent has no row to judge
+    aliases = [
+        a for a, who in (("f", trio.father), ("m", trio.mother)) if who is not None
+    ]
     allele_balance = _het_ab_gate("g", gates.min_ab, gates.max_ab)
     if gates.ab_requested and gates.strict_for("min_ab"):
         allele_balance += " AND " + " AND ".join(
-            _het_ad_present(alias) for alias in ("g", "f", "m")
+            _het_ad_present(alias) for alias in ("g", *aliases)
         )
     parts = [("model", model)]
     if x_guard:
         parts.append(("x_guard", x_guard))
-    parts += [
-        ("quality_proband", quality("g")),
-        ("quality_father", quality("f")),
-        ("quality_mother", quality("m")),
-        ("allele_balance", allele_balance),
-    ]
+    parts.append(("quality_proband", quality("g")))
+    if trio.father is not None:
+        parts.append(("quality_father", quality("f")))
+    if trio.mother is not None:
+        parts.append(("quality_mother", quality("m")))
+    parts.append(("allele_balance", allele_balance))
     if gates.af_gate != AF_GATE_SKIPPED:
         parts.append(("population_af", af_gate_sql("v.info_AF", gates.max_af)))
     if gates.pass_only:
         parts.append(("pass_only", PASS_ONLY_SQL))
     parts += consequence_parts(gates)
     if parent_alt_screen:
-        screen = f"{parent_ref_ok('f', gates)} AND {parent_ref_ok('m', gates)}"
+        screen = " AND ".join(parent_ref_ok(a, gates) for a in aliases)
         if gates.strict_for("parent_alt_screen"):
             # the screen reads the parents' allele depths: a 0/0 without them
             # cannot be screened, and strict_missing counts that as a fail
             present = " AND ".join(
                 f"({alias}.ad_ref IS NOT NULL AND {alias}.ad_alt IS NOT NULL)"
-                for alias in ("f", "m")
+                for alias in aliases
             )
             screen = f"{present} AND {screen}"
         parts.append(("parent_alt_screen", screen))
@@ -472,7 +512,7 @@ def trio_sql(
 
     if category not in ROW_CATEGORIES:
         raise ValueError(f"unknown category {category!r}")
-    model = MODEL_PREDICATES[category]
+    model = model_predicate(category, trio)
 
     joins = parent_joins(trio.father, trio.mother)
     # parent_alt_screen is about a parent's ABSENCE, so only the model that
@@ -489,7 +529,8 @@ def trio_sql(
         return f"SELECT {count_expr()} FROM genotypes g {joins} WHERE {where}"
     return (
         "SELECT g.chrom, g.pos, g.ref, g.alt, g.gt AS proband_gt, "
-        "f.gt AS father_gt, m.gt AS mother_gt, v.info_AF AS af "
+        f"{'f.gt' if trio.father else 'NULL'} AS father_gt, "
+        f"{'m.gt' if trio.mother else 'NULL'} AS mother_gt, v.info_AF AS af "
         f"FROM genotypes g {joins} WHERE {where} ORDER BY g.chrom, g.pos"
     )
 
@@ -513,7 +554,7 @@ def strict_dropped_sql(
     from cli.scope import scope_sql
     from storage import count_expr
 
-    model = MODEL_PREDICATES[category]
+    model = model_predicate(category, trio)
     screen = gates.parent_alt_screen and category == "denovo"
     # compound het is judged per variant before its gene grouping, so only the
     # exclusions of the scope apply to its candidates
@@ -590,10 +631,14 @@ def _comphet_genes(candidate_rows: list) -> dict:
     return {sym: e for sym, e in genes.items() if e["paternal"] and e["maternal"]}
 
 
-def _resolve_parents(sess, ingest_id: str, proband: str) -> tuple[str, str]:
+def _resolve_parents(
+    sess, ingest_id: str, proband: str, *, allow_duo: bool = False
+) -> tuple[str | None, str | None]:
     """The proband's declared parents. Deliberately its own narrow query
     (not the Pedigree graph): it keeps resolving a proband whatever else is
-    wrong with the pedigree, such as a cycle that loaded years ago."""
+    wrong with the pedigree, such as a cycle that loaded years ago. With
+    `allow_duo`, one declared parent is enough and the other comes back as
+    None."""
     from cli.pedigree_load import NO_PEDIGREE, NoPedigree
     from storage import sql_quote_str, table_exists
 
@@ -614,8 +659,10 @@ def _resolve_parents(sess, ingest_id: str, proband: str) -> tuple[str, str]:
             f"no pedigree entry for proband {proband!r}. Load a PED first: "
             f"vcfclick db ped <name> <file.ped>"
         )
-    father, mother = data[0]
-    if father in ("0", "", None) or mother in ("0", "", None):
+    father, mother = (None if p in ("0", "", None) else p for p in data[0])
+    if allow_duo and (father or mother):
+        return father, mother
+    if father is None or mother is None:
         raise click.ClickException(
             f"proband {proband!r} is missing a parent in the pedigree "
             f"(father={father!r}, mother={mother!r}); trio analysis needs both."

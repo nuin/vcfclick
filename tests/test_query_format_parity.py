@@ -40,6 +40,34 @@ FORMATS = (
     "TabSeparatedWithNames",
     "CSV",
     "CSVWithNames",
+    "CSVWithNamesAndTypes",
+    "TSVRaw",
+    "TabSeparatedRaw",
+    "TSVRawWithNames",
+    "TSVWithNamesAndTypes",
+    "TSVRawWithNamesAndTypes",
+    "Values",
+    "Markdown",
+    "SQLInsert",
+    "XML",
+    "Null",
+    "JSONStrings",
+    "JSONCompactStrings",
+    "JSONStringsEachRow",
+    "JSONLines",
+    "NDJSON",
+    "JSONCompactEachRow",
+    "JSONCompactEachRowWithNames",
+    "JSONCompactEachRowWithNamesAndTypes",
+    "JSONCompactStringsEachRow",
+    "JSONCompactStringsEachRowWithNames",
+    "JSONCompactStringsEachRowWithNamesAndTypes",
+    "JSONColumns",
+    "JSONCompactColumns",
+    "JSONColumnsWithMetadata",
+    "JSONObjectEachRow",
+    "jsoncompact",
+    "tsvraw",
 )
 
 # Real columns of a real cohort: LowCardinality and Nullable strings,
@@ -85,7 +113,9 @@ EDGE_SQL = {
         "CAST([] AS Array(String)) AS ea, "
         "CAST([NULL, 1] AS Array(Nullable(Int32))) AS an, "
         "[CAST(0.1 AS Float32)] AS af, "
-        "CAST(NULL AS Nullable(String)) AS ns, 'q' AS `col\tname`"
+        "CAST(NULL AS Nullable(String)) AS ns, 'q' AS `col\tname`, "
+        "CAST(tuple(1, 'x') AS Tuple(a UInt8, b String)) AS tu, "
+        "CAST(1.50 AS Decimal(4, 2)) AS dec, 'p|q&r<s>' AS md, 7 AS `bad name`"
     ),
     "duckdb": (
         "SELECT CAST(5 AS UBIGINT) AS c, CAST(-3 AS BIGINT) AS i, "
@@ -104,7 +134,9 @@ EDGE_SQL = {
         "CAST(MAP {} AS MAP(VARCHAR, VARCHAR)) AS em, "
         "CAST([] AS VARCHAR[]) AS ea, CAST([NULL, 1] AS INTEGER[]) AS an, "
         "[CAST(0.1 AS FLOAT)] AS af, "
-        "CAST(NULL AS VARCHAR) AS ns, 'q' AS \"col\tname\""
+        "CAST(NULL AS VARCHAR) AS ns, 'q' AS \"col\tname\", "
+        "{'a': CAST(1 AS UTINYINT), 'b': 'x'} AS tu, "
+        "CAST(1.50 AS DECIMAL(4, 2)) AS dec, 'p|q&r<s>' AS md, CAST(7 AS UTINYINT) AS \"bad name\""
     ),
 }
 
@@ -116,12 +148,18 @@ QUERIES = {
 }
 
 _STATISTICS = re.compile(rb',\n\n\t"statistics":\n\t\{\n(?:\t\t[^\n]*\n)*\t\}\n')
+_XML_STATISTICS = re.compile(rb"\t<statistics>\n(?:\t\t[^\n]*\n)*\t</statistics>\n")
+_XML_BEFORE_LIMIT = re.compile(
+    rb"\t<rows_before_limit_at_least>\d+</rows_before_limit_at_least>\n"
+)
 _BEFORE_LIMIT = re.compile(rb',\n\n\t"rows_before_limit_at_least": \d+')
 _WRAPPER = re.compile(rb"(?:Nullable|LowCardinality)\(([^()]*)\)")
 
 
 def _normalise(out: bytes) -> bytes:
     out = _STATISTICS.sub(b"\n", out)
+    out = _XML_STATISTICS.sub(b"", out)
+    out = _XML_BEFORE_LIMIT.sub(b"", out)
     out = _BEFORE_LIMIT.sub(b"", out)
     prev = None
     while prev != out:
@@ -176,7 +214,23 @@ def test_db_query_prints_chdb_bytes_on_duckdb(homes, fmt, query):
     sql = QUERIES[query]
     chdb = _query(homes["chdb"], "chdb", sql["chdb"], fmt).stdout
     duck = _query(homes["duckdb"], "duckdb", sql["duckdb"], fmt).stdout
+    if fmt.startswith("CSVWithNames"):
+        chdb = _spread_old_chdb_tuple_header(chdb)
     assert _normalise(duck) == _normalise(chdb)
+
+
+def _spread_old_chdb_tuple_header(out: bytes) -> bytes:
+    """Older chDB (4.1.8, the Linux lock) writes a Tuple column as one CSV
+    header name and one Tuple type, then spreads its values over two
+    fields. chDB 26.x (the macOS pin) writes one name.element header and
+    one type per element, as the DuckDB renderer does. Rewrite the older
+    header to the newer one; the value rows are the same in both."""
+    head, sep, rest = out.partition(b"\n")
+    head = head.replace(b'"tu","dec"', b'"tu.a","tu.b","dec"')
+    rest = rest.replace(
+        b'"Tuple(a UInt8, b String)","Decimal', b'"UInt8","String","Decimal', 1
+    )
+    return head + sep + rest
 
 
 def test_json_keeps_chdb_types_rows_and_objects(homes):
@@ -206,18 +260,17 @@ def test_unknown_format_is_an_error(homes, backend):
     assert b"NoSuchFormat" in r.stderr
 
 
-def test_chdb_format_without_a_duckdb_renderer_is_named_unsupported(homes):
-    """Markdown is a chDB format the DuckDB session does not render. chDB
-    prints it; DuckDB says the backend does not support it and lists what
-    it does, so a valid name is not reported as unknown."""
-    chdb = _query(homes["chdb"], "chdb", "SELECT 1 AS x", "Markdown")
-    assert b"| x |" in chdb.stdout
-    r = _query(homes["duckdb"], "duckdb", "SELECT 1 AS x", "Markdown", ok=False)
+def test_binary_format_is_named_unsupported_on_duckdb(homes):
+    """Parquet is a chDB format whose bytes the DuckDB session does not
+    write. DuckDB says the backend does not support it and lists what it
+    does, so a valid name is not reported as unknown."""
+    r = _query(homes["duckdb"], "duckdb", "SELECT 1 AS x", "Parquet", ok=False)
     assert r.returncode != 0
     err = r.stderr.decode()
-    assert "Format Markdown is not supported on the DuckDB backend" in err
+    assert "Format Parquet is not supported on the DuckDB backend" in err
     assert "UNKNOWN_FORMAT" not in err
     assert "JSONCompact" in err
+    assert "Markdown" in err
 
 
 @pytest.mark.parametrize(

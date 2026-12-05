@@ -121,6 +121,8 @@ _TRIO_XLINKED = f"""\
    the rest is PAR (pseudo-autosomal) and behaves like an autosome. A chrX
    POS above {GRCH37_CHRX_LENGTH:,} proves GRCh38; without one the build is
    unknown and the bands where GRCh37 and GRCh38 disagree are left out.
+   CHM13 (T2T-CHM13v2.0, NPX 2,394,411-153,925,834) is never detected: pass
+   --build CHM13 to db trio, db qc or db segregate.
    On NPX a male het (gt=1, including a partial ./1) and a het father are
    artefacts. `vcfclick db trio` therefore applies an X GUARD to denovo,
    recessive, dominant and comphet (on by default, --no-x-guard off):
@@ -413,7 +415,11 @@ def segregate(
     `{"families": [...]}`; a selector (family, father, mother): one document.
     `max_af` omitted means 0.01 and lets a cohort-derived INFO/AF skip the
     gate. `absent="called"` infers reference from a fully accounted site and
-    caps the status at consistent_inferred. Same JSON as
+    caps the status at consistent_inferred. Each sibship is judged on its own
+    parents: `keep_reference` is true when both parents' 0/0 calls are stored
+    (`db ingest --keep-reference`, or both listed in
+    `--keep-reference-samples`); otherwise de novo is blocked with
+    `needs_keep_reference` unless `absent="called"`. Same JSON as
     `vcfclick db segregate --format json`."""
     import click
 

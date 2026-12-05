@@ -537,7 +537,21 @@ def _simple_merge(
     n_inputs: int,
     merge_info_with_max_ac: bool,
     filtered_are_uncalled: bool,
+    genotype_merge: str = "unsorted",
+    filtered_records_merge: str = "keep-if-any-unfiltered",
 ) -> Merged | None:
+    if genotype_merge == "require-unique":
+        seen: set[str] = set()
+        for v in vcs:
+            for sample in v.genotypes:
+                if sample in seen:
+                    raise CombineError(
+                        "--genotype-merge require-unique, but sample name "
+                        f"{sample} appears in more than one record at "
+                        f"{v.chrom}:{v.pos}."
+                    )
+                seen.add(sample)
+    uniquify = genotype_merge == "uniquify"
     vcs = [v for v in vcs if not filtered_are_uncalled or not v.filtered]
     if not vcs:
         return None
@@ -576,11 +590,12 @@ def _simple_merge(
             if a not in alleles:
                 alleles.append(a)
         for sample, g in vc.genotypes.items():
-            if sample in genotypes:
+            name = merged_sample_name(vc.source, sample, uniquify)
+            if name in genotypes:
                 continue
             if mapping is not None:
                 g = _remap_genotype(g, vc, mapping, ref_allele)
-            genotypes[sample] = g
+            genotypes[name] = g
         if log10_p_error is None and vc.qual is not None:
             log10_p_error = vc.qual
         filters.update(vc.filters or [])
@@ -634,7 +649,7 @@ def _simple_merge(
     else:
         out_attrs = attributes
 
-    if _clear_filters(n_filtered, len(vcs)):
+    if _clear_filters(n_filtered, len(vcs), filtered_records_merge):
         filters.clear()
 
     if n_filtered == 0 and len(variant_sources) == n_inputs:
@@ -671,9 +686,34 @@ def _simple_merge(
     )
 
 
-def _clear_filters(n_filtered: int, n: int) -> bool:
-    """KEEP_IF_ANY_UNFILTERED: drop the filters when any record is unfiltered."""
-    return n_filtered != n
+def merged_sample_name(source: str, sample: str, uniquify: bool) -> str:
+    """GATKVariantContextUtils.mergedSampleName."""
+    return f"{sample}.{source}" if uniquify else sample
+
+
+def _clear_filters(n_filtered: int, n: int, merge_type: str) -> bool:
+    """KEEP_IF_ANY_UNFILTERED drops the filters when any record is unfiltered;
+    KEEP_UNCONDITIONAL keeps the union."""
+    return merge_type == "keep-if-any-unfiltered" and n_filtered != n
+
+
+def _prune_minimal(m: Merged) -> None:
+    """GATKVariantContextUtils.pruneVariantContext(builder, [set]): INFO keeps
+    only `set`; each genotype keeps GT, GQ and FT (AD, DP, PL and the other
+    FORMAT keys go)."""
+    m.info = {k: v for k, v in m.info.items() if k == SET_KEY}
+    for g in m.genotypes.values():
+        g.ad = g.dp = g.pl = None
+        g.attrs = {k: v for k, v in g.attrs.items() if k == "FT"}
+
+
+def _is_polymorphic(m: Merged) -> bool:
+    """VariantContext.isPolymorphicInSamples: some sample carries a called
+    non-reference allele. A record without genotypes is monomorphic."""
+    ref = m.alleles[0][0]
+    return any(
+        a is not None and a != ref for g in m.genotypes.values() for a in g.alleles
+    )
 
 
 def _remap_genotype(g: Genotype, vc: Vc, mapping: dict, ref_allele: str) -> Genotype:
@@ -784,6 +824,11 @@ def combine_gatk3(
     filtered_are_uncalled: bool = False,
     priority: list[str] | None = None,
     reference: str | Path | None = None,
+    genotype_merge: str = "unsorted",
+    filtered_records_merge: str = "keep-if-any-unfiltered",
+    multiple_alleles_merge: str = "by-type",
+    minimal_vcf: bool = False,
+    exclude_non_variants: bool = False,
 ) -> int:
     """Write the GATK3 CombineVariants merge of `inputs` to plain-text `output`.
 
@@ -799,7 +844,9 @@ def combine_gatk3(
     for idx, (path, name) in enumerate(zip(inputs, names)):
         header, samples, records, contigs = _read_vcf(path, idx, name)
         per_input.append(header)
-        all_samples.update(samples)
+        all_samples.update(
+            merged_sample_name(name, x, genotype_merge == "uniquify") for x in samples
+        )
         for c in contigs:
             if c not in header_contigs:
                 header_contigs.append(c)
@@ -862,25 +909,39 @@ def combine_gatk3(
         n_filtered = sum(1 for v in vcs if v.filtered)
         if min_callsets > 1 and len(vcs) - n_filtered < min_callsets:
             continue
-        groups = _separate_by_type(vcs)
-        if "NO_VARIATION" in groups and len(groups) > 1:
-            refs = groups.pop("NO_VARIATION")
-            for t in TYPES:
-                if t in groups:
-                    groups[t].extend(refs)
-                    break
+        if multiple_alleles_merge == "mix-types":
+            groups = {"MIXED": list(vcs)}
+        else:
+            groups = _separate_by_type(vcs)
+            if "NO_VARIATION" in groups and len(groups) > 1:
+                refs = groups.pop("NO_VARIATION")
+                for t in TYPES:
+                    if t in groups:
+                        groups[t].extend(refs)
+                        break
         for t in TYPES:
             if t not in groups:
+                continue
+            if exclude_non_variants and t == "NO_VARIATION":
                 continue
             members = groups[t]
             if prio_idx is not None:  # simpleMerge sorts after the type split
                 members = sorted(members, key=lambda v: prio_idx[v.source])
             m = _simple_merge(
-                members, n_inputs, merge_info_with_max_ac, filtered_are_uncalled
+                members,
+                n_inputs,
+                merge_info_with_max_ac,
+                filtered_are_uncalled,
+                genotype_merge,
+                filtered_records_merge,
             )
             if m is None:
                 continue
             _chromosome_counts(m, samples_out)
+            if minimal_vcf:
+                _prune_minimal(m)
+            if exclude_non_variants and not _is_polymorphic(m):
+                continue
             line, pl = _render(m, samples_out, info_ids, format_ids, filter_ids)
             used_pl |= pl
             out_lines.append(line)

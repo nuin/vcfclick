@@ -60,7 +60,8 @@ aliases loaded), 25 of the 5,276 genes in the 2026-09-01 file did not resolve
 resolve unless `--allow-unresolved-genes` is given. Load the HGNC complete set
 with [`annotations load-hgnc`](CLI.md#annotations-load-hgnc) so retired
 symbols and aliases resolve to the current symbol; what stays unresolved
-(non-coding loci, repeat-expansion sites) is reported by name.
+(non-coding loci, repeat-expansion sites) is reported by name. The same
+table maps the genes of `--hpo` scoring (section 2).
 
 ### How the score is computed
 
@@ -83,12 +84,12 @@ term weighs more than a common one: in the 2026-09-01 file Seizure
 reported and left out of the denominator. A term annotated to every gene
 (HP:0000001) has IC 0; a query of only such terms scores every gene 0.
 
-No ontology file is needed because the file is already propagated. Checked
-on the 2026-09-01 file: HP:0000001 lists all 5,276 genes, and in six
-child-parent pairs the child's genes are a subset of the parent's
-(HP:0007359 and HP:0002069 of HP:0001250, HP:0001250 of HP:0012638,
-HP:0012638 of HP:0000707, HP:0000707 of HP:0000118, HP:0001263 of
-HP:0012758).
+The default score needs no ontology file because the file is already
+propagated. Checked on the 2026-09-01 file: HP:0000001 lists all 5,276
+genes, and in six child-parent pairs the child's genes are a subset of
+the parent's (HP:0007359 and HP:0002069 of HP:0001250, HP:0001250 of
+HP:0012638, HP:0012638 of HP:0000707, HP:0000707 of HP:0000118,
+HP:0001263 of HP:0012758).
 
 ## 2. Phenotype scores in db trio
 
@@ -126,6 +127,37 @@ vcfclick db trio fam1 --proband PROBAND --hpo @proband_terms.txt \
 The score ranks; it does not filter unless `--hpo-min-score` is given. It
 reads the same table as `--gene-file`, so the two combine: scope to a panel
 with `--gene-file`, then rank within it with `--hpo`.
+
+### Ontology-aware score (`--hpo-method resnik`)
+
+The default `ic` score gives a gene nothing for a term it is only annotated
+to a parent of. `--hpo-method resnik` adds that credit with the HPO graph.
+Load `hp.obo` from the same release once (vcfclick downloads nothing; `hp.json`
+is not read):
+
+```bash
+vcfclick annotations load-hpo-ontology hp.obo
+vcfclick db trio fam1 --proband PROBAND --hpo HP:0000252 --hpo-method resnik
+vcfclick annotations hpo-genes HP:0000252 --method resnik
+```
+
+For each query term `q`, a gene earns the information content (same IC as
+above) of the most informative term that is `q` or an ancestor of `q` and is
+annotated to the gene. The score is the sum of that credit over the known
+query terms, divided by the sum of IC(q). A gene annotated to every term
+scores 1.0, the same as `ic`; a gene annotated only to a parent scores
+IC(parent) / IC(q); no gene scores below its `ic` score. `phenotype_terms` lists the
+query terms that earned credit. Example with a 5-gene file where Global
+developmental delay has 3 genes and Microcephaly (a child of it) has 1:
+querying Microcephaly scores the Microcephaly gene 1.0 and a delay-only gene
+ln(5/3) / ln(5) = 0.317, where `ic` scores it 0.
+
+With `resnik` the `phenotype` object of the JSON gains `method` and
+`hp_obo_release`; with the default it is unchanged. Asking for `resnik`
+without a loaded graph is an error that names `annotations load-hpo-ontology`.
+`--hpo-method` is patient-specific like `--hpo`, so a preset never stores it.
+The file's own propagation is still assumed: a gene counts as annotated to the
+ancestors of its terms.
 
 ## 3. Candidates to Exomiser
 
@@ -251,11 +283,16 @@ exome.
 - The score is gene-level only: it says how well a gene's annotations match
   the terms, nothing about the variant (its consequence, frequency or
   pathogenicity are the gates' job).
-- No ontology similarity: a query term matches a gene only when the gene is
-  annotated to that term or a descendant. A gene annotated to a sibling or a
-  parent of the term (Focal-onset seizure against a query of Generalized-onset
-  seizure) scores nothing for it. Resnik best-match, Phenomizer and the
-  Exomiser / LIRICAL scores use the ontology graph and do credit near
-  misses; vcfclick reads no ontology file.
+- The default score (`ic`) is exact-match only: a query term matches a gene
+  only when the gene is annotated to that term or a descendant. A gene
+  annotated to a parent of the term scores nothing for it. `--hpo-method
+  resnik` credits the parent (section 2). It does not credit a sibling
+  branch, because it follows is_a ancestors only, and it is a
+  query-to-gene best-match average, not Phenomizer's symmetric score. The
+  Exomiser and LIRICAL scores use the whole graph.
 - Genes are matched by symbol, case ignored. A symbol HPO and GENCODE spell
-  differently (25 of 5,276 genes in the 2026-09-01 file) scores 0.
+  differently (25 of 5,276 genes in the 2026-09-01 file) scores 0 unless
+  `annotations load-hgnc` is loaded: then a previous symbol, an alias or an
+  Entrez id maps both sides to the approved symbol. A token that is the
+  alias of two genes, or an approved symbol of another, maps to none. A
+  gene HGNC does not list (non-coding loci, `IGH`) still scores 0.

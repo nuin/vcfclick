@@ -26,6 +26,7 @@ class IngestOptions:
     keep_reference_samples: tuple[str, ...]
     record_missing: bool
     record_consequences: bool
+    split_multiallelic: bool
 
 
 @db.command(name="create")
@@ -179,6 +180,18 @@ def db_info(name: str) -> None:
     "the raw string stays in info_extra either way). Annotate after "
     "`bcftools norm -m -`; see docs/CONSEQUENCES.md.",
 )
+@click.option(
+    "--split-multiallelic",
+    "split_multiallelic",
+    is_flag=True,
+    help="Split multi-allelic records (several ALTs) into one row per ALT "
+    "while ingesting, as `bcftools norm -m -any` does: GT recoded per ALT "
+    "(that ALT 1, every other allele 0), Number=A/R/G INFO and FORMAT "
+    "values subset. Alleles are not trimmed or left-aligned. Without it a "
+    "multi-allelic record is an error. Writes a temporary split copy of "
+    "the VCF under the database directory; the parallel loader also needs "
+    "bgzip and tabix on PATH.",
+)
 @command_options(IngestOptions)
 def db_ingest(options: IngestOptions) -> None:
     """Ingest a (normalised) VCF into a named database."""
@@ -204,6 +217,7 @@ def db_ingest(options: IngestOptions) -> None:
             keep_reference_samples=keep_samples,
             record_missing=options.record_missing,
             record_consequences=options.record_consequences,
+            split_multiallelic=options.split_multiallelic,
         )
     else:
         from ingest.parallel import ingest_parallel
@@ -217,6 +231,7 @@ def db_ingest(options: IngestOptions) -> None:
             keep_reference_samples=keep_samples,
             record_missing=options.record_missing,
             record_consequences=options.record_consequences,
+            split_multiallelic=options.split_multiallelic,
         )
 
 

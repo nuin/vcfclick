@@ -11,10 +11,10 @@ from tui.services import (
     ParsedLocus,
     ResolvedLocus,
     TuiServiceError,
-    UnsupportedFeatureError,
     build_locus_summary,
     database_summary,
     execute_sql,
+    ingest_vcf,
     list_database_names,
     parse_locus_input,
     render_stats,
@@ -132,13 +132,76 @@ def test_database_summary_counts_empty_schema(vcfclick_home, monkeypatch):
     assert summary.ingestions == 0
 
 
-def test_stats_summary_reports_duckdb_unsupported(monkeypatch, vcfclick_home):
-    name = "smoke"
-    (vcfclick_home / "dbs" / name).mkdir(parents=True)
-    monkeypatch.setenv("VCFCLICK_BACKEND", "duckdb")
+def test_stats_summary_works_on_duckdb(vcfclick_home):
+    from tests.conftest import run_cli
+    from tests.test_web import FIX
 
-    with pytest.raises(UnsupportedFeatureError):
-        stats_summary(name)
+    run_cli(vcfclick_home, "duckdb", "db", "create", "st")
+    run_cli(
+        vcfclick_home, "duckdb", "db", "ingest", "st",
+        str(FIX / "trio.vcf.gz"), "--serial",
+    )  # fmt: skip
+    payload = stats_summary("st")
+    assert payload["counts"]["variants"] > 0
+    assert "variants" in render_stats(payload)
+
+
+def test_ingest_vcf_creates_and_loads(vcfclick_home, tiny_vcf):
+    lines: list[str] = []
+    result = ingest_vcf(
+        "ing",
+        str(tiny_vcf),
+        cohort="c1",
+        create=True,
+        serial=True,
+        on_line=lines.append,
+    )
+    assert result.created and result.summary.variants == 5
+    assert result.summary.samples == 3
+    assert any("done." in ln for ln in lines)
+    # second load into the existing DB, with --keep-reference
+    again = ingest_vcf(
+        "ing", str(tiny_vcf), cohort="c2", serial=True, keep_reference=True
+    )
+    assert again.summary.samples == 6
+
+
+def test_ingest_vcf_input_errors(vcfclick_home, tiny_vcf):
+    with pytest.raises(DatabaseError):
+        ingest_vcf("missing", str(tiny_vcf))
+    with pytest.raises(TuiServiceError, match="not found"):
+        ingest_vcf("x", str(vcfclick_home / "nope.vcf.gz"), create=True)
+    ingest_vcf("here", str(tiny_vcf), create=True, serial=True)
+    with pytest.raises(DatabaseError, match="already exists"):
+        ingest_vcf("here", str(tiny_vcf), create=True)
+
+
+def test_ingest_vcf_ignores_modules_in_cwd(
+    vcfclick_home, tiny_vcf, tmp_path, monkeypatch
+):
+    # A cli/ package and click.py planted in the current directory must not
+    # be imported by the child; a relative VCF path still resolves.
+    planted = tmp_path / "cwd"
+    (planted / "cli").mkdir(parents=True)
+    marker = tmp_path / "planted-ran"
+    code = f"open({str(marker)!r}, 'w').close()\n"
+    (planted / "cli" / "__init__.py").write_text(code)
+    (planted / "cli" / "main.py").write_text(code)
+    (planted / "click.py").write_text(code)
+    (planted / "in.vcf.gz").write_bytes(tiny_vcf.read_bytes())
+    tbi = tiny_vcf.with_name("tiny.vcf.gz.tbi")
+    (planted / "in.vcf.gz.tbi").write_bytes(tbi.read_bytes())
+    monkeypatch.chdir(planted)
+    result = ingest_vcf("cwdsafe", "in.vcf.gz", create=True, serial=True)
+    assert result.summary.variants == 5
+    assert not marker.exists()
+
+
+def test_ingest_vcf_reports_cli_failure(vcfclick_home, tmp_path):
+    bad = tmp_path / "bad.vcf.gz"
+    bad.write_text("not a vcf")
+    with pytest.raises(TuiServiceError, match="failed"):
+        ingest_vcf("badload", str(bad), create=True, serial=True)
 
 
 def test_stats_summary_wraps_backend_failures(monkeypatch, vcfclick_home):
@@ -276,3 +339,15 @@ def test_locus_summary_counts_carriers_by_non_reference_calls(vcfclick_home):
         counts[name] = dict(zip(s.counts.columns, s.counts.rows[0], strict=True))
     assert counts["kept"] == counts["sparse"]
     assert counts["kept"]["non_ref_genotype_rows"] > 0
+
+
+def test_ingest_vcf_on_chdb(vcfclick_home, tiny_vcf, run_python):
+    out = run_python(
+        vcfclick_home,
+        "import sys; from tui.services import ingest_vcf, stats_summary;"
+        "r = ingest_vcf('c', sys.argv[1], create=True, serial=True);"
+        "print(r.summary.variants, stats_summary('c')['counts']['variants'])",
+        str(tiny_vcf),
+        VCFCLICK_BACKEND="chdb",
+    )
+    assert out.split()[-2:] == ["5", "5"]
