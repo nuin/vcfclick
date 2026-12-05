@@ -214,7 +214,23 @@ def test_db_query_prints_chdb_bytes_on_duckdb(homes, fmt, query):
     sql = QUERIES[query]
     chdb = _query(homes["chdb"], "chdb", sql["chdb"], fmt).stdout
     duck = _query(homes["duckdb"], "duckdb", sql["duckdb"], fmt).stdout
+    if fmt.startswith("CSVWithNames"):
+        chdb = _spread_old_chdb_tuple_header(chdb)
     assert _normalise(duck) == _normalise(chdb)
+
+
+def _spread_old_chdb_tuple_header(out: bytes) -> bytes:
+    """Older chDB (4.1.8, the Linux lock) writes a Tuple column as one CSV
+    header name and one Tuple type, then spreads its values over two
+    fields. chDB 26.x (the macOS pin) writes one name.element header and
+    one type per element, as the DuckDB renderer does. Rewrite the older
+    header to the newer one; the value rows are the same in both."""
+    head, sep, rest = out.partition(b"\n")
+    head = head.replace(b'"tu","dec"', b'"tu.a","tu.b","dec"')
+    rest = rest.replace(
+        b'"Tuple(a UInt8, b String)","Decimal', b'"UInt8","String","Decimal', 1
+    )
+    return head + sep + rest
 
 
 def test_json_keeps_chdb_types_rows_and_objects(homes):
