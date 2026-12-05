@@ -264,8 +264,9 @@ the MCP tools.
   de-novo needs `db ingest --keep-reference` (or `--keep-reference-samples` for the parents). See [Trio](docs/TRIO.md).
 - `db popgen` analyses autosomes of one ingestion at a time; sex
   chromosomes (which need per-sample ploidy) are not supported yet.
-- DuckDB backend support is useful but not identical to chDB support;
-  some operations may be chDB-first.
+- Every command runs on chDB and DuckDB. `db query --format` differs on
+  DuckDB for type-name wrappers, `statistics`, the box-table formats and
+  binary formats; [BACKENDS.md](docs/BACKENDS.md#duckdb) lists them.
 - The natural-language layer is meant to produce visible SQL, not to
   hide SQL from the user.
 - vcfclick computes no variant consequences. It reads the CSQ, ANN or
