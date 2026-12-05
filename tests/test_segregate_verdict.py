@@ -399,3 +399,186 @@ def test_the_sql_predicate_equals_the_verdict_over_every_state(model, absent_cal
     ):
         want = _expected(model, f, m, a, u1, u2, pc, absent_called=absent_called, n=n)
         assert ((f, m, a, u1, u2, pc) in got) == want, (model, f, m, a, u1, u2, pc)
+
+
+# ───────────────────────────── the X-linked model ─────────────────────────────
+
+
+def xk(*spec):
+    """xk(("S1","affected","male",HOM_ALT), ("S3","unaffected","female",HET))"""
+    return [sv.XChild(*s) for s in spec]
+
+
+def judge_x(f, m, children, *, policy=None, pc=False, **kw):
+    return sv.judge_x(
+        father_sample=FA,
+        mother_sample=MO,
+        father=f,
+        mother=m,
+        children=children,
+        partial_site=pc,
+        policy=policy or Policy(),
+        **kw,
+    )
+
+
+def test_x_mode_is_read_from_the_parents():
+    assert sv.x_mode_of(HOM_REF, HET) == "recessive"
+    assert sv.x_mode_of(HOM_ALT, HET) == "recessive"
+    assert sv.x_mode_of(HOM_REF, HOM_REF) == "denovo"
+    assert sv.x_mode_of(REF_PARTIAL, HOM_REF) == "denovo"
+    assert sv.x_mode_of(HET, HOM_REF) is None  # an impossible het father
+    assert sv.x_mode_of(HOM_REF, HOM_ALT) is None  # a hom-alt mother: no pattern
+    assert sv.x_mode_of(HOM_ALT, HOM_REF) is None  # no maternal allele
+
+
+def test_x_recessive_son_and_the_unaffected_children():
+    j = judge_x(
+        HOM_REF, HET,
+        xk(("A", A, "male", HOM_ALT), ("U1", U, "male", HOM_REF), ("U2", U, "female", HET)),
+    )  # fmt: skip
+    assert j.status == sv.CONSISTENT and j.x_mode == "recessive"
+    assert j.carrier_parent == MO
+    assert j.n_informative_meioses == 2  # the daughter is uninformative
+    assert j.p_random == 0.25
+
+
+def test_x_recessive_unaffected_son_who_carries_contradicts():
+    kids_ = xk(("A", A, "male", HOM_ALT), ("U1", U, "male", HOM_ALT))
+    assert judge_x(HOM_REF, HET, kids_) is None
+    j = judge_x(HOM_REF, HET, kids_, policy=Policy(max_unaffected_carriers=1))
+    assert j.status == sv.REDUCED_PENETRANCE and j.contradicting == ("U1",)
+
+
+def test_x_recessive_affected_daughter_needs_a_hom_alt_father():
+    kids_ = xk(("A", A, "female", HOM_ALT), ("U1", U, "female", HET))
+    assert judge_x(HOM_REF, HET, kids_) is None
+    j = judge_x(HOM_ALT, HET, kids_)
+    assert j.status == sv.CONSISTENT
+    assert j.n_informative_meioses == 2  # both daughters carry the paternal allele
+    assert j.p_random == 0.25
+
+
+def test_x_recessive_father_state_does_not_matter_to_sons():
+    kids_ = xk(("A", A, "male", HOM_ALT), ("U1", U, "male", HOM_REF))
+    for f in (HOM_REF, HOM_ALT, LOW_QUALITY, NO_CALL, ABSENT_UNKNOWN):
+        assert judge_x(f, HET, kids_).status == sv.CONSISTENT
+
+
+def test_x_denovo_son_and_daughter():
+    son = judge_x(
+        HOM_REF, HOM_REF, xk(("A", A, "male", HOM_ALT), ("U1", U, "male", HOM_REF))
+    )
+    assert son.status == sv.CONSISTENT and son.x_mode == "denovo"
+    assert son.n_informative_meioses is None and son.p_random is None
+    dau = judge_x(
+        HOM_REF, HOM_REF, xk(("A", A, "female", HET), ("U1", U, "female", HOM_REF))
+    )
+    assert dau.status == sv.CONSISTENT
+    # a hom-alt daughter of two reference parents is two events: no candidate
+    assert judge_x(HOM_REF, HOM_REF, xk(("A", A, "female", HOM_ALT))) is None
+    # an unaffected daughter who carries contradicts a de novo claim
+    carrier = xk(("A", A, "male", HOM_ALT), ("U1", U, "female", HET))
+    assert judge_x(HOM_REF, HOM_REF, carrier) is None
+
+
+def test_x_denovo_unresolved_siblings_make_it_compatible():
+    kids_ = xk(("A", A, "male", HOM_ALT), ("U1", U, "male", ABSENT_CALLED))
+    assert judge_x(HOM_REF, HOM_REF, kids_).status == sv.COMPATIBLE
+    j = judge_x(HOM_REF, HOM_REF, kids_, policy=Policy(absent_called=True))
+    assert j.status == sv.CONSISTENT_INFERRED and j.inferred == ("U1",)
+
+
+def test_x_denovo_needs_stored_reference_parents():
+    kids_ = xk(("A", A, "male", HOM_ALT))
+    assert judge_x(ABSENT_CALLED, HOM_REF, kids_) is None
+    assert judge_x(HOM_REF, ABSENT_UNKNOWN, kids_) is None
+    assert judge_x(REF_PARTIAL, HOM_REF, kids_).status == sv.COMPATIBLE
+
+
+def test_x_denovo_two_affected_carriers_are_a_mosaic_suspect():
+    kids_ = xk(("A", A, "male", HOM_ALT), ("B", A, "male", HOM_ALT))
+    assert judge_x(HOM_REF, HOM_REF, kids_).parental_mosaic_suspect
+    # a declared MZ pair counts once
+    j = judge_x(HOM_REF, HOM_REF, kids_, policy=Policy(groups={"A": 0, "B": 0}))
+    assert not j.parental_mosaic_suspect
+
+
+def test_x_an_affected_child_of_unknown_sex_is_no_candidate():
+    assert judge_x(HOM_REF, HET, xk(("A", A, None, HOM_ALT))) is None
+
+
+def test_x_unaffected_child_of_unknown_sex_is_not_constrained():
+    j = judge_x(HOM_REF, HET, xk(("A", A, "male", HOM_ALT), ("U1", U, None, HOM_ALT)))
+    assert j.status == sv.CONSISTENT and j.contradicting == ()
+
+
+def test_x_ref_alt_reads_matter_to_denovo_only():
+    kids_ = xk(("A", A, "male", HOM_ALT), ("U1", U, "male", REF_ALT_READS))
+    assert judge_x(HOM_REF, HOM_REF, kids_) is None  # reads say U1 carries
+    j = judge_x(HOM_REF, HET, kids_)  # recessive: the same 0/0 is a reference
+    assert j.status == sv.CONSISTENT
+
+
+@pytest.mark.parametrize("absent_called", [False, True])
+@pytest.mark.parametrize("n", [0, 1])
+@pytest.mark.parametrize(
+    "sexes", [("male", "female", "male"), ("female", "male", "female")]
+)
+def test_the_x_predicate_admits_every_listed_row(sexes, absent_called, n):
+    duckdb = pytest.importorskip("duckdb")
+    sib = Sibship(
+        ingest_id="i1",
+        family_id="f",
+        father=FA,
+        mother=MO,
+        children=(
+            ChildInfo("A", A, sexes[0]),
+            ChildInfo("U1", U, sexes[1]),
+            ChildInfo("U2", U, sexes[2]),
+        ),
+    )
+    opts = SqlOptions(
+        n_samples=7, absent_called=absent_called, max_unaffected_carriers=n
+    )
+    sql_pred = predicate(sv.X_MODEL, sib, opts)
+    con = duckdb.connect()
+    con.execute(
+        "CREATE TABLE t AS SELECT * FROM (VALUES "
+        + ", ".join(
+            f"({f},{m},{a},{u1},{u2},{pc})"
+            for f, m, a, u1, u2, pc in itertools.product(
+                STATES, STATES, STATES, STATES, STATES, (0, 1)
+            )
+        )
+        + ") v(st_f, st_m, st_0, st_1, st_2, pc)"
+    )
+    got = {
+        tuple(r)
+        for r in con.execute(
+            f"SELECT st_f, st_m, st_0, st_1, st_2, pc FROM t WHERE {sql_pred}"
+        ).fetchall()
+    }
+    # the predicate prunes (a superset), the verdict decides: nothing the
+    # verdict lists may be missing from it
+    listed = 0
+    for f, m, a, u1, u2, pc in itertools.product(
+        STATES, STATES, STATES, STATES, STATES, (0, 1)
+    ):
+        j = sv.judge_x(
+            father_sample=FA,
+            mother_sample=MO,
+            father=f,
+            mother=m,
+            children=[
+                sv.XChild("A", A, sexes[0], a),
+                sv.XChild("U1", U, sexes[1], u1),
+                sv.XChild("U2", U, sexes[2], u2),
+            ],
+            partial_site=bool(pc),
+            policy=Policy(absent_called=absent_called, max_unaffected_carriers=n),
+        )
+        if j is not None:
+            listed += 1
+            assert (f, m, a, u1, u2, pc) in got, (f, m, a, u1, u2, pc)
+    assert listed > 0

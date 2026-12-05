@@ -98,7 +98,7 @@ def test_tool_argument_schemas_match_signatures():
     sg = schemas["segregate"]["properties"]
     assert set(sg) == {
         "family", "father", "mother", "category", "min_gq", "min_dp", "max_af",
-        "absent", "allow_unresolved", "max_unaffected_carriers", "limit",
+        "absent", "allow_unresolved", "max_unaffected_carriers", "limit", "build",
     }  # fmt: skip
     assert sg["min_gq"]["type"] == "integer"
     assert sg["allow_unresolved"]["type"] == "boolean"

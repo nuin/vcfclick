@@ -647,8 +647,12 @@ def test_segregate_says_why_it_refuses(trio_web_store):
     trio_web_store(FIX / "segregation.vcf", ped=FIX / "segregation.ped")
     d = client.get("/api/segregate", params={"family": "nope"}).json()
     assert "no sibship matches" in d["error"]
-    d = client.get("/api/segregate", params={"category": "xlinked"}).json()
-    assert "no xlinked model" in d["error"]
+    d = client.get("/api/segregate", params={"category": "mosaic"}).json()
+    assert "unknown category" in d["error"]
+    d = client.get(
+        "/api/segregate", params={"category": "xlinked", "family": "fam1"}
+    ).json()
+    assert "error" not in d and list(d["models"]) == ["xlinked"]
     d = client.get("/api/segregate", params={"absent": "maybe"}).json()
     assert "absent must be" in d["error"]
 

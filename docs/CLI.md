@@ -1089,8 +1089,9 @@ Options:
                                   Inheritance model: a name, a comma list
                                   (recessive,comphet) or 'all'. 'all' prints
                                   per-model candidate counts. (db segregate
-                                  has no xlinked: sex contigs are skipped
-                                  there.)  [default: all]
+                                  reads non-PAR chrX only in xlinked; its
+                                  other models skip sex contigs.)  [default:
+                                  all]
   --min-gq INTEGER                Minimum genotype quality (GQ) of the proband
                                   and both parents (db segregate: of every
                                   member of the sibship). A call with no GQ
@@ -1161,8 +1162,9 @@ Options:
                                   Keep a site with at least one consequence
                                   entry for its ALT at this impact or higher.
   --min-male-x-dp INTEGER         xlinked: minimum DP of a hemizygous call (a
-                                  male proband, and the father of a daughter)
-                                  on non-PAR chrX. Default: half of --min-dp,
+                                  male proband, and the father of a daughter;
+                                  db segregate: the father and every son) on
+                                  non-PAR chrX. Default: half of --min-dp,
                                   rounded down (one X copy gives half the
                                   reads).
   --max-af-x FLOAT                xlinked: rarity cap on non-PAR chrX; the
@@ -1172,8 +1174,9 @@ Options:
                                   stricter ceiling.  [default: 0.001]
   --min-hemi-ab FLOAT             xlinked: lowest alt fraction (alt reads /
                                   all reads) of a male proband's hemizygous
-                                  ALT call. A call without allele depths
-                                  passes.  [default: 0.75]
+                                  ALT call (db segregate: an affected son's).
+                                  A call without allele depths passes.
+                                  [default: 0.75]
   --max-parent-alt-reads INTEGER  xlinked de novo: most alt reads a parent's
                                   stored 0/0 may carry (a missing allele depth
                                   passes).  [default: 1]
@@ -1227,11 +1230,11 @@ Options:
                                   restores the unguarded models.  [default:
                                   x-guard]
   --format [text|json]            json: every model's count and candidates
-                                  (with gene, gnomAD, ClinVar and
-                                  consequence when loaded) in one document; without --proband, a
-                                  `trios` list with one document per proband,
-                                  and the `families` they are in.  [default:
-                                  text]
+                                  (with gene, gnomAD, ClinVar and consequence
+                                  when loaded) in one document; without
+                                  --proband, a `trios` list with one document
+                                  per proband, and the `families` they are in.
+                                  [default: text]
   --limit INTEGER                 json: at most this many candidates per
                                   model.  [default: 1000]
   --hpo TEXT                      The proband's HPO terms (HP:0001250): comma
@@ -1266,8 +1269,8 @@ Options:
 
 Sibling segregation: for a sibship (children with the same declared father and
 mother) the variants the affected children carry and the unaffected children
-do not contradict, per model (`denovo`, `recessive`, `dominant`, `comphet`),
-with every member's state at the site and a status. Read-only. See
+do not contradict, per model (`denovo`, `recessive`, `dominant`, `comphet`,
+`xlinked`), with every member's state at the site and a status. Read-only. See
 [TRIO.md](TRIO.md#sibling-segregation).
 
 ```bash
@@ -1308,8 +1311,9 @@ The gates are `db trio`'s (`--min-gq`, `--min-dp`, `--min-ab`, `--max-ab`,
 `--preset`), applied to every member: allele balance to every child's het,
 `--min-homalt-ab` to an affected child's hom-alt, `--max-parent-alt-frac` to
 the stored 0/0 of a parent or an unaffected child in the de novo model.
-Sex and mitochondrial contigs are skipped and counted (`counts.skipped_sites`);
-there is no X-linked model here. The effective-gate report and the preset
+`xlinked` adds `--min-male-x-dp`, `--max-af-x` and `--min-hemi-ab`, with
+`db trio`'s meaning, and reads `--build`. The other sex contigs, PAR chrX and
+mitochondrial sites are skipped and counted (`counts.skipped_sites`). The effective-gate report and the preset
 echo are computed for the sibship's first affected child with the parents.
 
 <details><summary>options</summary>
@@ -1336,8 +1340,9 @@ Options:
                                   Inheritance model: a name, a comma list
                                   (recessive,comphet) or 'all'. 'all' prints
                                   per-model candidate counts. (db segregate
-                                  has no xlinked: sex contigs are skipped
-                                  there.)  [default: all]
+                                  reads non-PAR chrX only in xlinked; its
+                                  other models skip sex contigs.)  [default:
+                                  all]
   --min-gq INTEGER                Minimum genotype quality (GQ) of the proband
                                   and both parents (db segregate: of every
                                   member of the sibship). A call with no GQ
@@ -1391,6 +1396,22 @@ Options:
                                   effect. --strict-missing implies it for the
                                   GQ, DP and AD gates; --no-require-bound-
                                   gates overrides both for this run.
+  --min-male-x-dp INTEGER         xlinked: minimum DP of a hemizygous call (a
+                                  male proband, and the father of a daughter;
+                                  db segregate: the father and every son) on
+                                  non-PAR chrX. Default: half of --min-dp,
+                                  rounded down (one X copy gives half the
+                                  reads).
+  --max-af-x FLOAT                xlinked: rarity cap on non-PAR chrX; the
+                                  model uses the lower of this and --max-af. A
+                                  hemizygous male is affected at the allele
+                                  frequency q, not q squared, so X needs a
+                                  stricter ceiling.  [default: 0.001]
+  --min-hemi-ab FLOAT             xlinked: lowest alt fraction (alt reads /
+                                  all reads) of a male proband's hemizygous
+                                  ALT call (db segregate: an affected son's).
+                                  A call without allele depths passes.
+                                  [default: 0.75]
   --genes SYMBOL[,SYMBOL...]      Only variants inside these genes: symbols
                                   (any case), Ensembl gene ids (ENSG...) and,
                                   after `vcfclick annotations load-hgnc`,
@@ -1452,8 +1473,10 @@ Options:
                                   at most 5%); they are left out of the scope
                                   and reported.
   --build [auto|GRCh37|GRCh38]    Assembly of the database, for --genes /
-                                  --region (auto: from chrX positions when the
-                                  data prove it).  [default: auto]
+                                  --region and for where non-PAR chrX starts
+                                  in the xlinked model (auto: from chrX
+                                  positions when the data prove it).
+                                  [default: auto]
   --absent [strict|called]        strict: only a stored 0/0 proves a parent or
                                   an unaffected child does not carry the
                                   allele. called: a member with no row at a

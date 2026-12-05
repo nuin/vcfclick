@@ -222,8 +222,8 @@ register(
         ("trio", "segregate"),
         choices=_category_choices,
         help="Inheritance model: a name, a comma list (recessive,comphet) or "
-        "'all'. 'all' prints per-model candidate counts. (db segregate has no "
-        "xlinked: sex contigs are skipped there.)",
+        "'all'. 'all' prints per-model candidate counts. (db segregate reads "
+        "non-PAR chrX only in xlinked; its other models skip sex contigs.)",
     )
 )
 register(
@@ -451,11 +451,12 @@ register(
         "int",
         DERIVED,
         "X",
-        ("trio",),
+        ("trio", "segregate"),
         lo=0,
         hi=10000,
         help="xlinked: minimum DP of a hemizygous call (a male proband, and the "
-        "father of a daughter) on non-PAR chrX. Default: half of --min-dp, "
+        "father of a daughter; db segregate: the father and every son) on "
+        "non-PAR chrX. Default: half of --min-dp, "
         "rounded down (one X copy gives half the reads).",
     )
 )
@@ -467,7 +468,7 @@ register(
         "float",
         0.001,
         "X",
-        ("trio",),
+        ("trio", "segregate"),
         lo=0.0,
         hi=1.0,
         help="xlinked: rarity cap on non-PAR chrX; the model uses the lower of "
@@ -483,11 +484,11 @@ register(
         "float",
         0.75,
         "X",
-        ("trio",),
+        ("trio", "segregate"),
         lo=0.0,
         hi=1.0,
         help="xlinked: lowest alt fraction (alt reads / all reads) of a male "
-        "proband's hemizygous ALT call. A call without allele depths passes.",
+        "proband's hemizygous ALT call (db segregate: an affected son's). A call without allele depths passes.",
     )
 )
 register(

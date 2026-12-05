@@ -710,9 +710,8 @@ and no unaffected child contradicts.
 
 `db trio --affected-only` does not exist: `db trio` without `--proband` already
 skips unaffected children, and `--all-trios` restores them. A preset category
-that lists `xlinked` (rare-recessive) runs the other models and prints a note;
-a typed `--category xlinked` is refused. Text output marks a listing cut by
-`--limit`.
+that lists `xlinked` (rare-recessive) runs the [X-linked model](#x-linked-in-a-sibship)
+here too. Text output marks a listing cut by `--limit`.
 
 ```bash
 vcfclick db ped fam1 fam1.ped            # S1 S2 affected, S3 S4 unaffected, S5 unknown
@@ -758,6 +757,7 @@ hets are not allele-balance gated, as in `db trio`.
 | `denovo` | carry (het or hom-alt) | both stored `hom_ref` | proven reference |
 | `dominant` | every one het | one carries, the other proven reference | proven reference |
 | `recessive` | every one hom-alt | both het | not hom-alt (`hom_ref`, `het` or `absent_called`) |
+| `xlinked` | on non-PAR chrX, by sex: see [X-linked in a sibship](#x-linked-in-a-sibship) | | |
 | `comphet` | per gene: a paternal and a maternal het, in every affected child | each hit: one parent carries, the other proven reference | no child carries both |
 
 At least one affected child must be strictly satisfied; an affected child that
@@ -769,11 +769,51 @@ dominant and comphet halves and reported (`carrier_parent`), and makes the
 transmission uninformative. A de novo plus an inherited hit is a recognised
 second compound-het class that this command does not generate.
 
-The sex and mitochondrial contigs (`chrX`, `X`, `chr23`, `chrY`, `chrXY`,
-`chrM`, `MT`, ...) are skipped and counted in `counts.skipped_sites`: a haploid
-male call is stored as hom-alt and no model here can read it. PAR on chrX is
-skipped too. There is no X-linked model in `db segregate`; use
-`db trio --category xlinked`.
+The autosomal models skip the sex and mitochondrial contigs (`chrX`, `X`,
+`chr23`, `chrY`, `chrXY`, `chrM`, `MT`, ...) and count the sites in
+`counts.skipped_sites`: a haploid male call is stored as hom-alt, and those
+models read it as a diploid hom-alt. Only `xlinked` reads sure non-PAR chrX;
+PAR chrX, the build-ambiguous bands, chrY and the mitochondrial contig stay
+skipped and counted.
+
+### X-linked in a sibship
+
+`--category xlinked` (and `all`) reads non-PAR chrX, as `db trio --category
+xlinked` does: the PAR and the build come from `--build` and the chrX
+positions ([Chromosome X](#chromosome-x)), and a male is hemizygous there. The
+sex of each child is the pedigree's (`db ped`); the father is male and the
+mother female. The model does not infer sex from the data. The father and every
+son are hemizygous: a call stored het is an impossible call and counts as
+`low_quality` (a father that fails the pattern, a child that is unresolved).
+Two patterns, named in `x_mode` on each candidate:
+
+| `x_mode` | parents | affected children | unaffected children |
+|---|---|---|---|
+| `recessive` | mother het (the father's state does not matter to a son) | every son hom-alt; a daughter hom-alt, which needs a hom-alt father | not hom-alt |
+| `denovo` | both stored `hom_ref` | a son hom-alt, a daughter het | proven reference |
+
+`n_informative_meioses` and `p_random` count the sons and, when the father is
+hom-alt, the daughters: a daughter of a reference father tells nothing about
+the maternal X. An affected child with no declared sex blocks the model
+(`blocked_reason: needs_sex`); an unaffected child with none is not
+constrained, and a note names it. `--build GRCh37` on data with chrX positions
+beyond the GRCh37 length blocks it (`build_conflict`); with an unknown build,
+sites in the two bands where the builds disagree are not read.
+
+The gates are `db trio`'s X gates: `--max-af-x` (the cap is the lower of it and
+`--max-af`), the male DP floor `--min-male-x-dp` for the father and the sons,
+`--min-hemi-ab` for an affected son's hom-alt call. A daughter's hom-alt call
+uses `--min-homalt-ab`. De novo needs stored 0/0 rows for both parents, per
+sample (`--keep-reference` or `--keep-reference-samples`, as for the other
+models); the recessive pattern needs none. A de novo 0/0 with alt reads is
+screened by `--max-parent-alt-frac`, as in the autosomal de novo model. The
+document adds `by_x_mode`, `hemizygous`, `build` and `build_source` to the
+model.
+
+Not covered: X-linked dominant transmission from an affected carrier parent
+(a het daughter of a het mother, or a daughter of an alt father), X compound
+het, a hom-alt mother, and sex inferred from the data. Use `db trio --category
+xlinked` for a proband when one of those applies.
 
 ### Status
 
