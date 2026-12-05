@@ -430,6 +430,33 @@ class GeneIndex:
         hits.reverse()
         return hits
 
+    def overlapping(self, chrom: str, lo: int, hi: int) -> list[GeneRange]:
+        """The genes that overlap `lo`..`hi` (closed) on `chrom`, any
+        spelling."""
+        chrom = self._canonical(chrom)
+        genes = self._genes.get(chrom)
+        if not genes:
+            return []
+        reach = self._reach[chrom]
+        hits = []
+        i = bisect_right(self._starts[chrom], hi) - 1  # last gene starting <= hi
+        while i >= 0 and reach[i] >= lo:
+            if genes[i].end_pos >= lo:
+                hits.append(genes[i])
+            i -= 1
+        hits.reverse()
+        return hits
+
+    def named(self, symbols: Iterable[str]) -> list[GeneRange]:
+        """Every locus of the genes whose symbol (case ignored) is listed."""
+        want = {s.upper() for s in symbols}
+        return [
+            g
+            for gs in self._genes.values()
+            for g in gs
+            if g.gene_symbol.upper() in want
+        ]
+
 
 # The point lookups below cast the position parameter to the column's type:
 # DuckDB binds a Python int as BIGINT and then casts the UINTEGER `pos` column
