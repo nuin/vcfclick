@@ -51,7 +51,7 @@ import time
 import uuid
 from collections.abc import Sequence
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from queue import Empty
 
@@ -117,7 +117,10 @@ def ingest_parallel(
     record_missing: bool = True,
     record_consequences: bool = True,
     keep_reference_samples: Sequence[str] | None = None,
+    split_multiallelic: bool = False,
 ) -> str:
+    """Parallel ingest. `split_multiallelic` splits multi-allelic records
+    first (ingest.split_multiallelic) into a temporary indexed copy."""
     if ingest_id is None:
         ingest_id = str(uuid.uuid4())
     validate_ingest_id(ingest_id)
@@ -126,24 +129,28 @@ def ingest_parallel(
     # see ingest.vcf_load.ingest. Without this two parallel runs sharing
     # an ingest_id would race on the default staging dir, rollback_ingest,
     # and the bulk-import glob, producing a mixed corrupt state.
+    options = ParallelOptions(
+        ingest_id=ingest_id,
+        workers=workers,
+        keep_staging=keep_staging,
+        staging_dir=staging_dir,
+        bucket_size=bucket_size,
+        batch_size=batch_size,
+        keep_reference=combine_keep_reference(keep_reference, keep_reference_samples),
+        record_missing=record_missing,
+        record_consequences=record_consequences,
+    )
     with ingest_id_lock(ingest_id):
-        return _ingest_parallel_locked(
-            vcf_path,
-            cohort,
-            ParallelOptions(
-                ingest_id=ingest_id,
-                workers=workers,
-                keep_staging=keep_staging,
-                staging_dir=staging_dir,
-                bucket_size=bucket_size,
-                batch_size=batch_size,
-                keep_reference=combine_keep_reference(
-                    keep_reference, keep_reference_samples
-                ),
-                record_missing=record_missing,
-                record_consequences=record_consequences,
-            ),
-        )
+        if split_multiallelic:
+            from ingest.split_multiallelic import split_source
+
+            with split_source(vcf_path, True, db_path() / "staging") as split_path:
+                return _ingest_parallel_locked(
+                    split_path,
+                    cohort,
+                    replace(options, recorded_path=vcf_path),
+                )
+        return _ingest_parallel_locked(vcf_path, cohort, options)
 
 
 @dataclass(frozen=True)
@@ -157,6 +164,7 @@ class ParallelOptions:
     keep_reference: bool | tuple[str, ...] = False
     record_missing: bool = True
     record_consequences: bool = True
+    recorded_path: str | None = None  # the ingestions.vcf_path, when not the input
 
 
 def _ingest_parallel_locked(
@@ -205,7 +213,7 @@ def _ingest_parallel_locked(
             expected,
             tuple(layouts),
         )
-        _check_staged_count(total, expected, vcf_path)
+        _check_staged_count(total, expected, options.recorded_path or vcf_path)
 
         # ── Phase 2: workers succeeded. Commit atomically. ──
         # Wipe prior rows under this ingest_id, then bulk-import the
@@ -215,7 +223,7 @@ def _ingest_parallel_locked(
         commit_started = True
         import_elapsed = _commit_parallel(
             staging,
-            vcf_path,
+            options.recorded_path or vcf_path,
             cohort,
             options.ingest_id,
             samples,

@@ -255,8 +255,9 @@ the MCP tools.
 
 ## Current Limits
 
-- Multi-allelic sites must be decomposed before ingest:
-  `bcftools norm -m - input.vcf.gz`.
+- Multi-allelic sites are rejected unless `db ingest --split-multiallelic`
+  is given (it splits as `bcftools norm -m -any`, without left-aligning) or
+  the VCF was decomposed first: `bcftools norm -m - input.vcf.gz`.
 - Pedigrees are loaded explicitly with `vcfclick db ped` (standard
   PED/FAM, or flags; several families and generations); vcfclick does not
   infer relationships from the VCF.

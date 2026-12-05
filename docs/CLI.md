@@ -310,7 +310,7 @@ Options:
 
 ## Ingesting variants
 
-Get VCFs into a database. Multi-allelics must be decomposed first (`bcftools norm -m -`).
+Get VCFs into a database. Multi-allelics are rejected unless `db ingest --split-multiallelic` is given or the VCF was decomposed first (`bcftools norm -m -`).
 
 ### db ingest
 
@@ -327,6 +327,21 @@ the listed samples only (the trio members), so the same slice grows by
 2,434,657 rows for three samples. Both are recorded per sample in
 `samples.ref_rows_kept`, and `db trio`, `db segregate`, `db relatedness` and
 `db export` read it per sample.
+
+`--split-multiallelic` splits records with several ALTs into one row per ALT,
+as `bcftools norm -m -any` does, on the serial and the parallel loader. For
+ALT k of a record: GT keeps allele k as 1 and recodes every other called
+allele (REF included) to 0, `.` stays `.`, phasing stays; Number=A values
+take the k-th value; Number=R values take REF and the k-th ALT; Number=G
+values (PL, GL) take the 0/0, 0/k and k/k entries (ploidy 1 and 2 only,
+other counts become `.`). ID, QUAL, FILTER and Number=1 fields are copied.
+Alleles are not trimmed or left-aligned (that needs `bcftools norm -f`). The
+split goes to a temporary copy under the database directory, removed after
+the ingest; the parallel loader bgzips and indexes it, so it needs `bgzip`
+and `tabix` on PATH. `ingestions.vcf_path` keeps the path you gave. The
+stored rows equal those of ingesting the `bcftools norm -m -any` output
+(`tests/test_split_multiallelic.py`). Without the flag a multi-allelic
+record is an error that names the bcftools command.
 
 ```bash
 vcfclick db ingest cohort cohort.vcf.gz --keep-reference-samples CHILD,FATHER,MOTHER
@@ -396,6 +411,17 @@ Options:
                                   either way). Annotate after `bcftools norm
                                   -m -`; see docs/CONSEQUENCES.md.  [default:
                                   record-consequences]
+  --split-multiallelic            Split multi-allelic records (several ALTs)
+                                  into one row per ALT while ingesting, as
+                                  `bcftools norm -m -any` does: GT recoded per
+                                  ALT (that ALT 1, every other allele 0),
+                                  Number=A/R/G INFO and FORMAT values subset.
+                                  Alleles are not trimmed or left-aligned.
+                                  Without it a multi-allelic record is an
+                                  error. Writes a temporary split copy of the
+                                  VCF under the database directory; the
+                                  parallel loader also needs bgzip and tabix
+                                  on PATH.
   --help                          Show this message and exit.
 ```
 

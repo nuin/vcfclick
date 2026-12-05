@@ -106,7 +106,7 @@ See [Terminal UI](TUI.md) for pane details and keyboard expectations.
 
 ## 5. Ingest Your Own VCF
 
-vcfclick expects biallelic rows. Decompose multi-allelic records first:
+vcfclick expects biallelic rows. Decompose multi-allelic records first (or pass `--split-multiallelic` to `db ingest`):
 
 ```bash
 bcftools norm -m - input.vcf.gz | bgzip > normalised.vcf.gz

@@ -221,8 +221,9 @@ do not pass.
 ## `variants`
 
 One row per unique `(ingest_id, chrom, pos, ref, alt)`. Multi-allelic
-sites must be decomposed before ingest (`bcftools norm -m -`); the
-ingester errors with a helpful message otherwise.
+sites must be decomposed before ingest (`bcftools norm -m -`) or ingested
+with `--split-multiallelic`; the ingester errors with a helpful message
+otherwise.
 
 ### Identity + VCF mandatory fields
 
