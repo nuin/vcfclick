@@ -148,6 +148,18 @@ def test_chm13_par_coordinates():
     assert not is_hemizygous("male", "chrX", 154_000_000, CHM13)
 
 
+def test_chm13_par_tiles_chrx_without_gap():
+    """bcftools mendelian2 has no CHM13 rule, so the check is internal: PAR1,
+    NPX and PAR2 tile 1..chrX length with no gap or overlap."""
+    ((lo, hi),) = NPX_INTERVALS[CHM13]
+    par1_end, par2_start = lo - 1, hi + 1
+    assert par1_end == 2_394_410
+    assert region("chrX", par1_end, CHM13) == "par"
+    assert region("chrX", par2_start, CHM13) == "par"
+    assert CHRX_LENGTH[CHM13] - par2_start + 1 == 333_732
+    assert CHM13_CHRY_PAR[0][1] > par1_end  # chrY PAR1 is longer than chrX PAR1
+
+
 def test_chm13_is_explicit_only_and_conflicts_past_its_chrx():
     assert resolve_build(CHM13, None) == (CHM13, "option", False)
     assert resolve_build(CHM13, CHRX_LENGTH[CHM13]) == (CHM13, "option", False)
