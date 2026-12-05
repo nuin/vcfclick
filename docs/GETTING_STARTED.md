@@ -135,9 +135,6 @@ vcfclick db info my-cohort
 vcfclick db stats my-cohort
 ```
 
-`db stats` is currently chDB-only. If you selected
-`VCFCLICK_BACKEND=duckdb`, use `db info` for basic counts.
-
 The full workflow is in [User Guide](USER_GUIDE.md).
 
 ## 6. Where Data Lives

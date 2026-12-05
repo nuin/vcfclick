@@ -10,9 +10,10 @@ vcfclick has one logical schema and two local storage engines:
   local workflows.
 
 Both backends expose the same main tables: `variants`, `genotypes`,
-`samples`, and `ingestions`. Some operations are still chDB-first,
-especially `vcfclick db stats`, because it uses ClickHouse-specific
-catalog and Map functions.
+`samples`, and `ingestions`. Every command runs on both. The differences
+are the `db query --format` details under [DuckDB](#duckdb) below, and
+`db optimize`, which merges parts on chDB and runs `CHECKPOINT` on
+DuckDB.
 
 ## Select A Backend
 
@@ -204,19 +205,34 @@ fails at once). Two commands on one database still run one after the
 other: the second starts when the first exits.
 
 `vcfclick db query --format` prints the same bytes on DuckDB as on chDB
-for `JSON`, `JSONCompact`, `JSONEachRow`, `TSV` (`TabSeparated`),
-`TSVWithNames`, `CSV` and `CSVWithNames`. Three parts differ:
+for these formats (names are case-insensitive):
 
-- a type name in `meta` has no `Nullable(...)` or `LowCardinality(...)`
-  wrapper (`Float32` where chDB says `Nullable(Float32)`);
+- `JSON`, `JSONCompact`, `JSONEachRow` (also `JSONLines`, `NDJSON`),
+  `JSONStrings`, `JSONCompactStrings`, `JSONStringsEachRow`,
+  `JSONCompactEachRow`, `JSONCompactStringsEachRow` (each also with
+  `WithNames` and `WithNamesAndTypes`), `JSONColumns`,
+  `JSONCompactColumns`, `JSONColumnsWithMetadata`, `JSONObjectEachRow`;
+- `TSV` (`TabSeparated`), `TSVRaw`, `TSVWithNames`, `TSVRawWithNames`,
+  `TSVWithNamesAndTypes`, `TSVRawWithNamesAndTypes`, `CSV`,
+  `CSVWithNames`, `CSVWithNamesAndTypes`;
+- `Values`, `Markdown`, `SQLInsert`, `XML`, `Null`.
+
+Three parts differ:
+
+- a type name (in `meta`, in `WithNamesAndTypes` rows and in `XML`) has
+  no `Nullable(...)` or `LowCardinality(...)` wrapper (`Float32` where
+  chDB says `Nullable(Float32)`);
 - `statistics` holds `elapsed` only, with no `rows_read` or `bytes_read`;
 - there is no `rows_before_limit_at_least`.
 
 `PrettyCompact`, `Pretty` and `Vertical` print a plain approximation of
-chDB's box tables. DuckDB supports only these formats and the seven
-above. Any other name fails with `Format X is not supported on the DuckDB
-backend`, including formats chDB prints (`Markdown`, `Values`, `TSVRaw`,
-`JSONStrings`, ...).
+chDB's box tables. Any other name fails with `Format X is not supported
+on the DuckDB backend`: the binary formats (`Parquet`, `Arrow`,
+`Native`, `RowBinary`, ...), the template formats (`Template`,
+`CustomSeparated`) and the rest of the `Pretty*` and key-value variants
+(`TSKV`, `PrettyJSONEachRow`, ...). The test
+`tests/test_query_format_parity.py` runs every supported format on both
+backends and compares the bytes.
 
 ## Move Data Between Backends
 

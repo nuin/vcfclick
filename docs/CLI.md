@@ -136,12 +136,17 @@ Run SQL against a database and print the result. See [SCHEMA.md](SCHEMA.md).
 vcfclick db query trio "SELECT count() FROM variants"
 ```
 
-`JSON`, `JSONCompact`, `JSONEachRow`, `TSV`, `TSVWithNames`, `CSV` and
-`CSVWithNames` print the same text on both backends; the DuckDB exceptions
-(type wrappers, `statistics`) are listed in [BACKENDS.md](BACKENDS.md#duckdb).
-An unknown format name is an error. On DuckDB, any format outside those
-seven and `Pretty` / `PrettyCompact` / `Vertical` is an error too, though
-chDB prints it.
+Every text format chDB prints is printed byte for byte on DuckDB, with
+the exceptions listed in [BACKENDS.md](BACKENDS.md#duckdb): `JSON`,
+`JSONCompact`, `JSONEachRow` (`JSONLines`, `NDJSON`), the `JSONStrings`,
+`JSONCompactStrings`, `JSONColumns` and `JSONCompactEachRow` families,
+`JSONObjectEachRow`, `TSV`, `TSVRaw`, `CSV` and their `WithNames` /
+`WithNamesAndTypes` forms, `Values`, `Markdown`, `SQLInsert`, `XML` and
+`Null`. `Pretty`, `PrettyCompact` and `Vertical` print a plain
+approximation on DuckDB. An unknown format name is an error. On DuckDB,
+binary formats (`Parquet`, `Arrow`, `Native`, `RowBinary`, ...) and
+template formats (`Template`, `CustomSeparated`) are an error too,
+though chDB prints them.
 An SQL error exits 1 and prints `Error: ` and the engine's message on
 stderr.
 

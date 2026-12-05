@@ -36,6 +36,43 @@ FORMAT_ALIASES = {
 }
 
 
+# Formats rendered by storage._duckdb_format_extra, plus the JSONLines names.
+_EXTRA_ALIASES = {
+    "tsvraw": "TSVRaw",
+    "tabseparatedraw": "TSVRaw",
+    "tsvrawwithnames": "TSVRawWithNames",
+    "tabseparatedrawwithnames": "TSVRawWithNames",
+    "tsvwithnamesandtypes": "TSVWithNamesAndTypes",
+    "tabseparatedwithnamesandtypes": "TSVWithNamesAndTypes",
+    "tsvrawwithnamesandtypes": "TSVRawWithNamesAndTypes",
+    "tabseparatedrawwithnamesandtypes": "TSVRawWithNamesAndTypes",
+    "csvwithnamesandtypes": "CSVWithNamesAndTypes",
+    "values": "Values",
+    "markdown": "Markdown",
+    "sqlinsert": "SQLInsert",
+    "xml": "XML",
+    "null": "Null",
+    "jsonstrings": "JSONStrings",
+    "jsoncompactstrings": "JSONCompactStrings",
+    "jsonstringseachrow": "JSONStringsEachRow",
+    "jsoncompacteachrow": "JSONCompactEachRow",
+    "jsoncompacteachrowwithnames": "JSONCompactEachRowWithNames",
+    "jsoncompacteachrowwithnamesandtypes": "JSONCompactEachRowWithNamesAndTypes",
+    "jsoncompactstringseachrow": "JSONCompactStringsEachRow",
+    "jsoncompactstringseachrowwithnames": "JSONCompactStringsEachRowWithNames",
+    "jsoncompactstringseachrowwithnamesandtypes": (
+        "JSONCompactStringsEachRowWithNamesAndTypes"
+    ),
+    "jsoncolumns": "JSONColumns",
+    "jsoncompactcolumns": "JSONCompactColumns",
+    "jsoncolumnswithmetadata": "JSONColumnsWithMetadata",
+    "jsonobjecteachrow": "JSONObjectEachRow",
+}
+
+FORMAT_ALIASES.update(_EXTRA_ALIASES)
+FORMAT_ALIASES.update({"jsonlines": "JSONEachRow", "ndjson": "JSONEachRow"})
+
+
 # ---------------------------------------------------------------- types
 
 
@@ -516,9 +553,29 @@ def render_tsv(columns, types, rows, names: bool = False) -> str:
     return "".join(line + "\n" for line in lines)
 
 
+def _csv_fns(types):
+    return [_csv_fn(t) for t in types]
+
+
+def _csv_header(columns, types) -> str:
+    """CSV header: a Tuple column spreads over one `name.element` each."""
+    names: list[str] = []
+
+    def walk(prefix: str, t: _Type) -> None:
+        if t.id == "struct":
+            for n, ct in t.children:
+                walk(f"{prefix}.{n}", ct)
+        else:
+            names.append(prefix)
+
+    for c, t in zip(columns, types, strict=True):
+        walk(c, t)
+    return ",".join(_csv_quote(n) for n in names)
+
+
 def render_csv(columns, types, rows, names: bool = False) -> str:
-    fns = [_csv_fn(t) for t in types]
-    lines = [",".join(_csv_quote(c) for c in columns)] if names else []
+    fns = _csv_fns(types)
+    lines = [_csv_header(columns, types)] if names else []
     lines += [",".join([f(v) for f, v in zip(fns, r, strict=True)]) for r in rows]
     return "".join(line + "\n" for line in lines)
 
@@ -536,6 +593,8 @@ def render(fmt: str, columns, duck_types, rows, elapsed: float) -> bytes:
         text = render_tsv(columns, types, rows, names=fmt == "TSVWithNames")
     elif fmt in ("CSV", "CSVWithNames"):
         text = render_csv(columns, types, rows, names=fmt == "CSVWithNames")
-    else:  # pragma: no cover - callers pass FORMAT_ALIASES values only
-        raise ValueError(f"Unknown format {fmt}")
+    else:
+        from storage import _duckdb_format_extra
+
+        text = _duckdb_format_extra.render(fmt, columns, types, rows, elapsed, _csv_fns)
     return text.encode()
