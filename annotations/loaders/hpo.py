@@ -175,10 +175,113 @@ def gene_scores(conn, terms: list[str]) -> dict[str, tuple[float, list[str]]]:
     return out
 
 
-def ranked_genes(conn, terms: list[str]) -> list[tuple[str, int, list[str], float]]:
+METHODS = ("ic", "resnik")
+
+
+def resnik_scores(conn, terms: list[str]) -> dict[str, tuple[float, list[str]]]:
+    """{gene_symbol: (score, credited terms in request order)}, Resnik
+    best-match average over the query terms.
+
+    For a query term q a gene earns max IC(t) over the terms t that are q or an
+    ancestor of q and carry the gene (the most informative common ancestor of q
+    and the gene's annotations: the file is propagated, so a gene annotated to
+    a term carries its ancestors). The score is the sum of that credit over the
+    known query terms divided by the sum of IC(q): 1.0 for a gene carrying
+    every term, partial for a gene carrying only a parent, never below the
+    `ic` score. A credited term is one with credit above 0. Needs the graph
+    from `annotations load-hpo-ontology`."""
+    from annotations.loaders.hpo_ontology import ancestors
+
+    ic_q = term_ic(conn, terms)
+    known = [t for t in terms if t in ic_q]
+    anc = ancestors(conn, known)
+    every = sorted(set().union(*anc.values())) if anc else []
+    ic = term_ic(conn, every)
+    denominator = sum(ic_q.values())
+    rows = conn.execute(
+        "SELECT DISTINCT gene_symbol, hpo_id FROM hpo_gene_terms "
+        "WHERE hpo_id IN (SELECT unnest(?))",
+        [every],
+    ).fetchall()
+    carried: dict[str, set[str]] = {}
+    for gene, term in rows:
+        carried.setdefault(gene, set()).add(term)
+    out = {}
+    for gene, has in carried.items():
+        credit = {
+            q: max((ic.get(t, 0.0) for t in anc[q] if t in has), default=0.0)
+            for q in known
+        }
+        credited = [q for q in known if credit[q] > 0]
+        if not credited:
+            continue
+        total = sum(credit.values())
+        out[gene] = (total / denominator if denominator > 0 else 0.0, credited)
+    return out
+
+
+def scores_for(conn, terms: list[str], method: str = "ic"):
+    """gene_scores or resnik_scores by `method`."""
+    if method == "resnik":
+        return resnik_scores(conn, terms)
+    return gene_scores(conn, terms)
+
+
+def gene_entrez(conn) -> dict[str, str]:
+    """{gene_symbol: NCBI gene id} of the stored HPO genes (blank ids left out)."""
+    rows = conn.execute(
+        "SELECT gene_symbol, max(ncbi_gene_id) FROM hpo_gene_terms "
+        "WHERE ncbi_gene_id <> '' GROUP BY gene_symbol"
+    ).fetchall()
+    return dict(rows)
+
+
+def alias_map(conn) -> dict[str, str]:
+    """{UPPER-CASE token: UPPER-CASE approved HGNC symbol} from `gene_aliases`
+    (`annotations load-hgnc`), for the tokens that name one gene only: a
+    previous symbol (taken before an alias when both exist) or an alias that
+    is not itself an approved symbol and maps to a single gene. Empty without
+    the table."""
+    from annotations.db import has_gene_aliases
+
+    if not has_gene_aliases(conn):
+        return {}
+    rows = conn.execute(
+        "SELECT upper(alias), kind, upper(symbol) FROM gene_aliases"
+    ).fetchall()
+    approved = {a for a, kind, _ in rows if kind == "approved"}
+    by_kind: dict[str, dict[str, set[str]]] = {"previous": {}, "alias": {}}
+    for tok, kind, symbol in rows:
+        if kind in by_kind and tok not in approved:
+            by_kind[kind].setdefault(tok, set()).add(symbol)
+    out: dict[str, str] = {}
+    for kind in ("alias", "previous"):  # previous written last wins
+        for tok, symbols in by_kind[kind].items():
+            if len(symbols) == 1:
+                out[tok] = next(iter(symbols))
+            elif kind == "previous":
+                out.pop(tok, None)
+    return out
+
+
+def entrez_map(conn) -> dict[str, str]:
+    """{NCBI gene id: UPPER-CASE approved symbol} from `gene_aliases`."""
+    from annotations.db import has_gene_aliases
+
+    if not has_gene_aliases(conn):
+        return {}
+    rows = conn.execute(
+        "SELECT alias, upper(symbol) FROM gene_aliases WHERE kind = 'entrez'"
+    ).fetchall()
+    return dict(rows)
+
+
+def ranked_genes(
+    conn, terms: list[str], method: str = "ic"
+) -> list[tuple[str, int, list[str], float]]:
     """(gene_symbol, n_terms, [terms], score) for the genes annotated to any
     of `terms`: highest score first, then most terms, then symbol."""
-    scores = gene_scores(conn, terms)
+    scores = scores_for(conn, terms, method)
     out = [(g, len(ts), ts, s) for g, (s, ts) in scores.items()]
     out.sort(key=lambda r: (-r[3], -r[1], r[0]))
     return out

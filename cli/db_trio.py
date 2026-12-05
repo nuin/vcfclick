@@ -113,6 +113,7 @@ class TrioOptions:
     min_impact: str | None = None
     hpo: tuple[str, ...] = ()
     hpo_min_score: float | None = None
+    hpo_method: str = "ic"
 
     @property
     def gates(self) -> Gates:
@@ -216,6 +217,15 @@ class TrioOptions:
     type=click.FloatRange(0.0, 1.0),
     default=None,
     help="With --hpo: drop candidates (compound-het genes) scoring below this.",
+)
+@click.option(
+    "--hpo-method",
+    type=click.Choice(["ic", "resnik"]),
+    default="ic",
+    show_default=True,
+    help="With --hpo: ic counts a gene's exact term matches; resnik also "
+    "credits a gene annotated to a parent of a term (best-match Resnik "
+    "average, needs `annotations load-hpo-ontology`).",
 )
 @preset_option()
 @command_options(TrioOptions)
@@ -427,10 +437,12 @@ def _phenotype(options: TrioOptions):
     if not options.hpo:
         if options.hpo_min_score is not None:
             raise click.UsageError("--hpo-min-score needs --hpo.")
+        if options.hpo_method != "ic":
+            raise click.UsageError("--hpo-method needs --hpo.")
         return None
     from cli.trio_phenotype import load_phenotype
 
-    return load_phenotype(options.hpo, options.hpo_min_score)
+    return load_phenotype(options.hpo, options.hpo_min_score, options.hpo_method)
 
 
 def _phenotype_header(phenotype) -> str:

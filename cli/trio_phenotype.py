@@ -35,11 +35,20 @@ class Phenotype:
     # in case only
     scores: dict[str, tuple[float, tuple[str, ...]]]
     genes_loaded: bool
+    method: str = "ic"
+    ontology_release: str | None = None  # hp.obo release, with method resnik
+    # {UPPER symbol: UPPER approved HGNC symbol} for a gene store symbol HPO may
+    # spell otherwise (empty without `annotations load-hgnc`)
+    aliases: dict[str, str] = field(default_factory=dict)
     _index: object | None = field(default=None, repr=False)
     _sites: dict = field(default_factory=dict, repr=False)
 
     def gene(self, symbol: str) -> tuple[float, tuple[str, ...]]:
-        return self.scores.get(symbol.upper(), NO_MATCH)
+        key = symbol.upper()
+        hit = self.scores.get(key)
+        if hit is None and key in self.aliases:
+            hit = self.scores.get(self.aliases[key])
+        return hit or NO_MATCH
 
     def site(self, chrom: str, pos) -> tuple[float, tuple[str, ...]]:
         """The best match of the genes at chrom:pos (first symbol on a tie)."""
@@ -93,6 +102,12 @@ class Phenotype:
             "unknown_terms": list(self.unknown),
             "hpo_release": self.release,
             "min_score": self.min_score,
+            # only a non-default method adds keys: the default document is unchanged
+            **(
+                {"method": self.method, "hp_obo_release": self.ontology_release}
+                if self.method != "ic"
+                else {}
+            ),
         }
 
     def text(self, score_terms: tuple[float, Sequence[str]]) -> str:
@@ -100,11 +115,39 @@ class Phenotype:
         return f"  phenotype={score:.3f}" + (f" [{','.join(terms)}]" if terms else "")
 
 
-def load_phenotype(values: tuple[str, ...], min_score: float | None) -> Phenotype:
+def _with_aliases(
+    scores: dict[str, tuple[float, tuple[str, ...]]],
+    aliases: dict[str, str],
+    entrez: dict[str, str],
+    hpo_ids: dict[str, str],
+) -> None:
+    """Add each scored HPO gene under its approved HGNC symbol too (by Entrez
+    id first, then by previous symbol or alias), so a gene store that spells
+    it the current way finds it. The better score wins a collision."""
+    for symbol, hit in list(scores.items()):
+        approved = entrez.get(hpo_ids.get(symbol, "")) or aliases.get(symbol)
+        if approved and approved != symbol:
+            if approved not in scores or scores[approved][0] < hit[0]:
+                scores[approved] = hit
+
+
+def load_phenotype(
+    values: tuple[str, ...], min_score: float | None, method: str = "ic"
+) -> Phenotype:
     """Parse --hpo, score every gene against it from the annotation store.
-    Raises ClickException with no HPO data loaded, or no known term."""
+    Raises ClickException with no HPO data loaded, or no known term, or
+    method resnik without the ontology (`annotations load-hpo-ontology`)."""
     from annotations.db import AnnotationStoreUnavailable, read_connection
-    from annotations.loaders.hpo import gene_scores, known_terms, releases
+    from annotations.loaders.hpo import (
+        alias_map,
+        entrez_map,
+        gene_entrez,
+        known_terms,
+        releases,
+        scores_for,
+    )
+    from annotations.loaders.hpo_ontology import has_ontology
+    from annotations.loaders.hpo_ontology import release as ontology_release
     from cli.annotations import _hpo_terms
 
     terms = _hpo_terms(values)
@@ -126,9 +169,26 @@ def load_phenotype(values: tuple[str, ...], min_score: float | None) -> Phenotyp
                 f"none of the --hpo terms has genes in the loaded HPO file: "
                 f"{', '.join(terms)} (unknown or obsolete)"
             )
+        onto = None
+        if method == "resnik":
+            if not has_ontology(conn):
+                raise click.ClickException(
+                    "--hpo-method resnik needs the HPO graph: run `vcfclick "
+                    "annotations load-hpo-ontology hp.obo` first (hp.obo is on "
+                    "the HPO releases page)"
+                )
+            onto = ontology_release(conn)
         scores = {
-            g.upper(): (s, tuple(ts)) for g, (s, ts) in gene_scores(conn, terms).items()
+            g.upper(): (s, tuple(ts))
+            for g, (s, ts) in scores_for(conn, terms, method).items()
         }
+        aliases = alias_map(conn)
+        _with_aliases(
+            scores,
+            aliases,
+            entrez_map(conn),
+            {g.upper(): i for g, i in gene_entrez(conn).items()},
+        )
         release = ", ".join(releases(conn))
         genes_loaded = (
             conn.execute("SELECT count(*) FROM refseq_genes").fetchone()[0] > 0
@@ -147,7 +207,9 @@ def load_phenotype(values: tuple[str, ...], min_score: float | None) -> Phenotyp
             "candidates have no gene and score 0",
             err=True,
         )
-    return Phenotype(terms, unknown, release, min_score, scores, genes_loaded)
+    return Phenotype(
+        terms, unknown, release, min_score, scores, genes_loaded, method, onto, aliases
+    )
 
 
 def _phenotype_candidate(out: dict, row: list, model: str, render) -> dict:

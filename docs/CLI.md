@@ -14,7 +14,7 @@ Which JSON outputs are stable for scripts, and the few Python functions usable a
 - **Family / trio analysis** — [`db ped`](#db-ped) · [`db families`](#db-families) · [`db trio`](#db-trio) · [`db segregate`](#db-segregate) · [`db qc`](#db-qc) · [`db relatedness`](#db-relatedness)
 - **Filter presets** — [`preset list`](#preset-list) · [`preset show`](#preset-show) · [`preset save`](#preset-save) · [`preset set` / `unset` / `edit` / `rename` / `rm`](#preset-set-unset-edit-rename-rm) · [`preset export` / `import`](#preset-export-import) · [`preset validate`](#preset-validate) · [`preset path`](#preset-path)
 - **Benchmarking** — [`benchmark`](#benchmark) · [`benchmark-cohort`](#benchmark-cohort)
-- **Annotations** — [`annotations load`](#annotations-load) · [`annotations load-clinvar`](#annotations-load-clinvar) · [`annotations load-transcripts`](#annotations-load-transcripts) · [`annotations load-gnomad`](#annotations-load-gnomad) · [`annotations load-hgnc`](#annotations-load-hgnc) · [`annotations load-hpo`](#annotations-load-hpo) · [`annotations hpo-genes`](#annotations-hpo-genes)
+- **Annotations** — [`annotations load`](#annotations-load) · [`annotations load-clinvar`](#annotations-load-clinvar) · [`annotations load-transcripts`](#annotations-load-transcripts) · [`annotations load-gnomad`](#annotations-load-gnomad) · [`annotations load-hgnc`](#annotations-load-hgnc) · [`annotations load-hpo`](#annotations-load-hpo) · [`annotations load-hpo-ontology`](#annotations-load-hpo-ontology) · [`annotations hpo-genes`](#annotations-hpo-genes)
 - **Export & sharing** — [`db export`](#db-export) · [`db dump`](#db-dump) · [`db ingest-parquet`](#db-ingest-parquet) · [`db push`](#db-push) · [`db pull`](#db-pull)
 - **Interactive UIs** — [`tui`](#tui) · [`web`](#web)
 
@@ -1028,7 +1028,12 @@ and compound-het gene, `phenotype=` on every text line, and each model ordered
 by score, highest first. `--hpo-min-score 0.3` drops what scores below it. The
 JSON gains a top-level `phenotype` object (`terms`, `unknown_terms`,
 `hpo_release`, `min_score`). Needs [`annotations load-hpo`](#annotations-load-hpo);
-without `--hpo` the output is unchanged. See
+without `--hpo` the output is unchanged. `--hpo-method resnik` (default `ic`)
+also credits a gene annotated to a parent of a term, from the graph loaded by
+[`annotations load-hpo-ontology`](#annotations-load-hpo-ontology); the `phenotype`
+object then gains `method` and `hp_obo_release`. With
+[`annotations load-hgnc`](#annotations-load-hgnc) loaded, a gene HPO and GENCODE
+spell differently (previous symbol, alias, Entrez id) takes its HPO score. See
 [PHENOTYPE.md](PHENOTYPE.md#2-phenotype-scores-in-db-trio).
 
 ```bash
@@ -1243,6 +1248,11 @@ Options:
                                   are reported and ignored.
   --hpo-min-score FLOAT RANGE     With --hpo: drop candidates (compound-het
                                   genes) scoring below this.  [0.0<=x<=1.0]
+  --hpo-method [ic|resnik]        With --hpo: ic counts a gene's exact term
+                                  matches; resnik also credits a gene
+                                  annotated to a parent of a term (best-match
+                                  Resnik average, needs `annotations load-hpo-
+                                  ontology`).  [default: ic]
   --preset NAME|PATH              Apply a filter preset (`vcfclick preset
                                   list`): its values are the defaults, and a
                                   flag typed here wins. NAME@FINGERPRINT fails
@@ -2251,6 +2261,35 @@ Options:
 
 </details>
 
+### annotations load-hpo-ontology
+
+Optional: the HPO term graph behind `--hpo-method resnik`. Pass `hp.obo` from
+the same Human Phenotype Ontology release as `phenotype_to_genes.txt`; nothing
+is fetched, and `hp.json` is not read. Obsolete terms are skipped; a load
+replaces the graph. See [PHENOTYPE.md](PHENOTYPE.md#ontology-aware-score---hpo-method-resnik).
+
+```bash
+vcfclick annotations load-hpo-ontology hp.obo
+```
+
+<details><summary>options</summary>
+
+```
+Usage: vcfclick annotations load-hpo-ontology [OPTIONS] FILE
+
+  Load the HPO term graph for `--hpo-method resnik`.
+
+  Pass hp.obo from a Human Phenotype Ontology release (github.com/obophenotype
+  /human-phenotype-ontology/releases; nothing is downloaded; hp.json is not
+  read). The is_a edges of the non-obsolete terms replace any graph loaded
+  before. The release is the file's data-version.
+
+Options:
+  --help  Show this message and exit.
+```
+
+</details>
+
 ### annotations hpo-genes
 
 Gene symbols annotated to HPO terms, one per line, ranked by phenotype score
@@ -2286,6 +2325,10 @@ Options:
                              with those keys.  [default: list]
   --ignore-unknown           Skip terms the loaded HPO file has no genes for
                              (default: error).
+  --method [ic|resnik]       Score: ic (exact term matches) or resnik (best-
+                             match Resnik average; also lists genes annotated
+                             to a parent of a term; needs `annotations load-
+                             hpo-ontology`).  [default: ic]
   --help                     Show this message and exit.
 ```
 
