@@ -62,6 +62,7 @@ from cli.trio_analysis import (
 )
 from cli.trio_analysis import _comphet_genes as _comphet_genes
 from cli.trio_analysis import trio_sql as trio_sql
+import cli.denovo_posterior  # noqa: F401  (registers the output hooks)
 from cli.trio_gate_output import show_parent_reads
 from cli.trio_gate_report import attach_gate_reports, needs_report
 from cli.trio_output import _trio_json, omitted_models, trio_text
@@ -113,6 +114,8 @@ class TrioOptions:
     min_impact: str | None = None
     hpo: tuple[str, ...] = ()
     hpo_min_score: float | None = None
+    min_denovo_posterior: float | None = None
+    denovo_posterior: bool = False
 
     @property
     def gates(self) -> Gates:
@@ -132,6 +135,7 @@ class TrioOptions:
             max_parent_alt_reads=self.max_parent_alt_reads,
             consequence=tuple(self.consequence or ()),
             min_impact=self.min_impact,
+            min_denovo_posterior=self.min_denovo_posterior,
         )
 
 
@@ -217,6 +221,16 @@ class TrioOptions:
     default=None,
     help="With --hpo: drop candidates (compound-het genes) scoring below this.",
 )
+@click.option(
+    "--denovo-posterior",
+    "denovo_posterior",
+    is_flag=True,
+    help="Add denovo_posterior to each de novo candidate: P(de novo | the PL of "
+    "the child and both parents), a trio model with a 1e-8 mutation rate and "
+    "the site's allele frequency as prior (INFO/AF, else the cohort's, floor "
+    "1e-6). null where a PL is missing, with a warning. --min-denovo-posterior "
+    "turns it on too.",
+)
 @preset_option()
 @command_options(TrioOptions)
 def db_trio(options: TrioOptions) -> None:
@@ -234,6 +248,10 @@ def db_trio(options: TrioOptions) -> None:
             "--family and --all-trios choose which children to analyse; "
             "they cannot be combined with --proband."
         )
+    if options.min_denovo_posterior is not None and not (
+        0.0 <= options.min_denovo_posterior <= 1.0
+    ):
+        raise click.UsageError("--min-denovo-posterior must be between 0 and 1.")
     _set_db(options.name)
     sess = get_session(options.name)
 
@@ -348,6 +366,11 @@ def db_trio(options: TrioOptions) -> None:
             resolved=resolved,
             overridden=overridden,
         )
+    if options.denovo_posterior or options.min_denovo_posterior is not None:
+        from cli.denovo_posterior import enable as enable_posterior
+
+        for analysis in analyses:
+            enable_posterior(analysis)
     if scope is not None:
         for analysis in analyses:
             _attach_scope(analysis, scope)

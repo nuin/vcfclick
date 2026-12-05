@@ -158,6 +158,10 @@ class Gates(NamedTuple):
     consequence: tuple[str, ...] = ()
     min_impact: str | None = None
     consequence_present: bool = True
+    # `--min-denovo-posterior` (cli/denovo_posterior.py): the de novo model keeps
+    # a candidate whose PL posterior reaches this; a candidate with no PL is
+    # kept, unjudged, and reported. None: the gate is off.
+    min_denovo_posterior: float | None = None
 
     def strict_for(self, key: str) -> bool:
         """Does strict_missing apply to the gate `key`?"""
@@ -942,7 +946,12 @@ class TrioAnalysis:
                 x_guard=self.x_guard_sql(),
                 scope=self.scope,
             )
-            self._cache[key] = self._gnomad(self._scoped(query_rows(self.session, sql)))
+            rows = self._gnomad(self._scoped(query_rows(self.session, sql)))
+            if category == "denovo" and self.gates.min_denovo_posterior is not None:
+                from cli.denovo_posterior import keep_rows
+
+                rows = keep_rows(self, rows, self.gates.min_denovo_posterior)
+            self._cache[key] = rows
         return list(self._cache[key])
 
     def count(self, category: str) -> int:
@@ -954,8 +963,13 @@ class TrioAnalysis:
         return self._unranked_count(category)
 
     def _unranked_count(self, category: str) -> int:
-        if ("detail_rows", category, self.gates) in self._cache or (
-            not self._count_in_sql()
+        posterior_gate = (
+            category == "denovo" and self.gates.min_denovo_posterior is not None
+        )
+        if (
+            ("detail_rows", category, self.gates) in self._cache
+            or posterior_gate
+            or not self._count_in_sql()
         ):
             return len(self._raw_detail_rows(category))
         key = ("count", category, self.gates)
