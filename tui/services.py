@@ -377,12 +377,10 @@ def _vcfclick_argv() -> list[str]:
     chDB (one embedded server per process) and DuckDB (one file lock) out of
     the TUI process while a load runs.
     """
-    import shutil
     import sys
 
-    exe = shutil.which("vcfclick")
-    if exe:
-        return [exe]
+    # The running interpreter, so the child is the same install as the TUI
+    # (a second vcfclick earlier on PATH could be another version).
     return [sys.executable, "-c", "from cli.main import cli; cli()"]
 
 
