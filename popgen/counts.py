@@ -191,6 +191,16 @@ def chromosomes(sess, ingest_id: str, regions: list[Region]) -> list[tuple[str, 
 _SITE_ORDER = "ORDER BY pos, ref, alt"
 
 
+def _sex_case(sexes: tuple[list[str], list[str]]) -> str:
+    """SQL tag 'M' / 'F' / 'U' of `t.sample_id` from two id lists."""
+    parts = [
+        f"WHEN t.sample_id IN ({', '.join(sql_quote_str(s) for s in ids)}) THEN '{tag}'"
+        for ids, tag in zip(sexes, "MF", strict=True)
+        if ids
+    ]
+    return "CASE " + " ".join(parts) + " ELSE 'U' END" if parts else "'U'"
+
+
 def fetch_chrom(
     sess,
     ingest_id: str,
@@ -199,12 +209,19 @@ def fetch_chrom(
     by: str | None,
     buckets: list[str],
     features: SchemaFeatures,
+    sexes: tuple[list[str], list[str]] | None = None,
 ) -> ChromCounts:
     """Load the in-scope sites of one chromosome with per-bucket counts.
 
     `by` None means no grouping: every sample is in the UNLABELLED bucket
     and `buckets` is [UNLABELLED]. Otherwise `buckets` lists the group
     labels followed by UNLABELLED.
+
+    `sexes` = (male sample ids, female sample ids) splits every bucket by
+    sex, for sex chromosomes: the bucket label becomes "<group>|M" or
+    "<group>|F" (the group part is "" without grouping or for samples
+    without a panel label), and `buckets` must list those labels followed
+    by one catch-all bucket (samples of unknown sex land there).
     """
     iid = sql_quote_str(ingest_id)
     cq = sql_quote_str(chrom)
@@ -258,6 +275,8 @@ def fetch_chrom(
         # chDB fills an unmatched LEFT JOIN column with '' and DuckDB with
         # NULL; coalesce makes both the UNLABELLED bucket.
         grp = f"coalesce(lab.grp, '{UNLABELLED}')"
+    if sexes is not None:
+        grp = f"concat({grp}, '|', {_sex_case(sexes)})"
     twhere = f"t.ingest_id = {iid} AND t.chrom = {cq}{region_sql(regions, 't.')}"
     join = (
         "INNER JOIN s ON s.pos = t.pos AND s.ref = t.ref AND s.alt = t.alt "
@@ -294,3 +313,16 @@ def fetch_chrom(
             [out.missing_by_bucket],
         )
     return out
+
+
+def max_chrx_pos(ingest_id: str) -> int | None:
+    """Largest chrX position of the ingestion (None when it has none)."""
+    from storage.contigs import X_NAMES
+    from storage.sql import str_list
+
+    t = _arrow(
+        "SELECT CAST(max(pos) AS BIGINT) AS m FROM variants WHERE ingest_id = "
+        f"{sql_quote_str(ingest_id)} AND chrom IN ({str_list(X_NAMES)})"
+    )
+    v = t.column("m").to_pylist()[0] if t.num_rows else None
+    return None if v is None else int(v)

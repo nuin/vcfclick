@@ -37,6 +37,8 @@ POPS = {
 ALL = {"all": ["A1", "A2", "A3", "A4", "B1", "B2", "B3", "B4", "C1", "C2", "U1"]}
 RETAINED = [100, 200, 300, 1000, 1200, 1300, 1400]
 RETAINED_ALL = [100, 200, 300, 400, 1000, 1200, 1300, 1400]
+# Skips 1:500 (./1) and 1:600 (haploid), which --by all now keeps exactly.
+NO_PARTIAL = ["--region", "1:1-400", "--region", "1:1000-1400"]
 
 
 # ───────────────────────── independent reference ────────────────────────
@@ -221,7 +223,7 @@ def test_summary_matches_scikit_allel(homes):
 def test_summary_whole_cohort_with_missing_data(homes):
     """--by all keeps 1:400 and 1:1300 (one missing call each among 11
     samples), so π uses per-site n and D the SFS projected to 20."""
-    doc = popgen(homes, "summary", "pg", "--by", "all")
+    doc = popgen(homes, "summary", "pg", "--by", "all", *NO_PARTIAL)
     assert doc["grouping"] == "all"
     assert doc["sites"]["retained"] == 8
     row = doc["results"][0]
@@ -233,6 +235,26 @@ def test_summary_whole_cohort_with_missing_data(homes):
     # Spectrum.from_data_dict(..., projections=[20]).Tajima_D().
     assert row["pi"] == pytest.approx(2.40749601276, rel=1e-10)
     assert row["tajima_d"] == pytest.approx(1.34972003299, rel=1e-9)
+
+
+def test_whole_cohort_partial_and_haploid_calls_are_exact(homes):
+    """Without groups the per-site totals give exact n and k: 1:500 has one
+    partial call (B1 ./1: 21 called alleles, 3 ALT), 1:600 one haploid call
+    (C1 1, A1 0/1: 21 called alleles, 2 ALT). Both stay out of Ho. With groups they
+    are still dropped (a partial call cannot be given to a group)."""
+    doc = popgen(homes, "summary", "pg", "--by", "all", "--region", "1:500-600")
+    assert doc["sites"]["retained"] == 2
+    assert doc["sites"]["dropped"]["inexact_group_counts"] == 0
+    assert doc["sites"]["exact_from_site_totals"] == 2
+    row = doc["results"][0]
+    pi = Fraction(2 * 3 * 18, 21 * 20) + Fraction(2 * 2 * 19, 21 * 20)
+    assert row["pi"] == pytest.approx(float(pi), rel=1e-12)
+    assert row["theta_w"] == pytest.approx(float(2 / _a(21)), rel=1e-12)
+    assert row["segregating_sites"] == 2
+    assert row["ho"] is None and row["he"] is None
+    grouped = popgen(homes, "summary", "pg", "--region", "1:500-600")
+    assert grouped["sites"]["retained"] == 0
+    assert grouped["sites"]["dropped"]["inexact_group_counts"] == 2
 
 
 def test_polarisation_modes(homes):
@@ -293,7 +315,7 @@ def test_sfs_populations(homes):
 
 
 def test_sfs_projection_matches_dadi(homes):
-    row = popgen(homes, "sfs", "pg", "--by", "all")["results"][0]
+    row = popgen(homes, "sfs", "pg", "--by", "all", *NO_PARTIAL)["results"][0]
     # dadi 2.4.4 Spectrum.from_data_dict(dd, ["all"], [20], polarized=...)
     assert row["folded"] == pytest.approx(
         [2.0, 0.0, 0.025974025974, 1.311688311688, 0.727272727273,
@@ -398,22 +420,16 @@ def test_refusals(homes):
         "popgen",
         "summary",
         "pg",
-        "--include-sex-chroms",
-        ok=False,
-    )
-    assert "not supported" in r.stderr
-    r = _vc(
-        home,
-        "duckdb",
-        "db",
-        "popgen",
-        "summary",
-        "pg",
         "--region",
         "chrX:1-500",
         ok=False,
     )
-    assert "autosomes only" in r.stderr
+    assert "need --include-sex-chroms" in r.stderr
+    r = _vc(
+        home, "duckdb", "db", "popgen", "summary", "pg", "--include-sex-chroms",
+        "--by", "all", ok=False,
+    )  # fmt: skip
+    assert "no sample has a resolved sex" in r.stderr  # no pedigree, no chrX data
     r = _vc(home, "duckdb", "db", "popgen", "fst", "pg", "--by", "all", ok=False)
     assert "at least two groups" in r.stderr
     r = _vc(
@@ -507,9 +523,10 @@ def test_no_record_missing_drops_sites_with_missing_calls(vcfclick_home, popgen_
     doc = json.loads(r.stdout)
     assert doc["missing_data_tracked"] is False
     assert "--no-record-missing" in r.stderr
-    # 1:400, 1:1100 and 1:1300 have ./. calls → counts not exact → dropped
-    assert doc["sites"]["dropped"]["inexact_group_counts"] == 5
-    assert doc["sites"]["retained"] == 6
+    # 1:400, 1:1100 and 1:1300 have ./. calls → counts not exact → dropped;
+    # 1:500 (./1) and 1:600 (haploid) keep exact counts from the site totals
+    assert doc["sites"]["dropped"]["inexact_group_counts"] == 3
+    assert doc["sites"]["retained"] == 8
 
 
 # ─────────────────────── review follow-ups (regressions) ─────────────────

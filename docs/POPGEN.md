@@ -84,12 +84,15 @@ Every subcommand analyses **one ingestion**: sample identity is
 | `--min-call-rate` | 0.9 | a site must reach it in **every** group |
 | `--maf` | 0 | cohort-wide minor-allele frequency (all samples of the ingestion) |
 | `--ancestral` | `aa` if any autosomal site in scope has INFO/AA, else `none` | see below |
+| `--include-sex-chroms` | off | add chrX and chrY with per-sample ploidy (see [Sex chromosomes](#sex-chromosomes)) |
+| `--sex-source` | `auto` | `pedigree`, `inferred` (chrX heterozygosity, as `db qc`) or `auto` (pedigree first) |
+| `--build` | `auto` | `GRCh37` or `GRCh38`, for the X and Y PAR |
 | `--allow-untracked` | off | compute on an ingestion without missing-call tracking (see [older databases](#older-databases)) |
 
 Filters are applied in this order, and the number of sites each one
 drops is reported (`sites.dropped` in JSON):
 
-1. `non_autosomal` — **autosomes only.** A chromosome is classified by
+1. `non_autosomal` — **autosomes only, unless `--include-sex-chroms`.** A chromosome is classified by
    the part of its name before the first `_` (so GRCh38 `chrX_..._alt`
    follows X and `chr1_..._random` follows 1), with or without `chr`,
    case-insensitively. Excluded: X, Y, XY, W, Z, M, MT, PAR1/PAR2,
@@ -100,18 +103,22 @@ drops is reported (`sites.dropped` in JSON):
    responsibility**: an unrecognised name counts as an autosome, so
    restrict with `--region` when a reference uses other names for sex
    chromosomes (e.g. a non-human RefSeq assembly). `--include-sex-chroms`
-   is refused in this version: hemizygous calls need per-sample ploidy,
-   which is not modelled yet. A `--region` on an excluded chromosome is
-   an error rather than an empty result.
+   keeps X and Y (`X`, `chrX`, `Y`, `chrY`, `NC_000023`, `NC_000024`)
+   and drops the rest of that list. A `--region` on an excluded
+   chromosome is an error rather than an empty result.
 2. `not_biallelic` — any position with more than one record (a
    multi-allelic site split by `bcftools norm -m -`).
 3. `variant_type` — not a SNV (or, with `--include-indels`, not a plain
    sequence change; symbolic alleles and `*` are never used).
 4. `filter` — FILTER is not PASS/missing (with `--pass-only`).
-5. `inexact_group_counts` — see [missing data](#missing-data-and-exactness).
-6. `call_rate` — called individuals / group size below `--min-call-rate`
+5. `sex_region` — only with `--include-sex-chroms`: sites in the chrX
+   bands where an unknown build is ambiguous, and chrY PAR sites. See
+   [Sex chromosomes](#sex-chromosomes). (Listed in `sites.dropped` only
+   when the flag is on; it runs after `filter`.)
+6. `inexact_group_counts` — see [missing data](#missing-data-and-exactness).
+7. `call_rate` — called individuals / group size below `--min-call-rate`
    in any group.
-7. `maf` — only when `--maf` > 0.
+8. `maf` — only when `--maf` > 0.
 
 The retained site set is **shared by all groups**, so per-population
 statistics and pairwise F_ST are computed over exactly the same sites.
@@ -121,7 +128,7 @@ per-site normalisation, and they are where most of the genome is.
 ## Missing data and exactness
 
 `genotypes` stores only called non-reference genotypes. A group's called
-haplotypes at a diploid site are derived as
+haplotypes at a diploid autosomal site are derived as
 
     n = 2 × (group size − samples of the group in missing_genotypes)
     k = Σ gt over the group's rows in genotypes
@@ -138,29 +145,73 @@ called or fully missing. It is **not** exact for:
 
 The per-site counts on `variants` *are* exact in all of these cases
 (they are computed from the allele arrays: a haploid call contributes one
-allele, `./1` contributes its one called allele). So every site is
-checked: if the cohort-wide derived `n`/`k` disagree with `an_called`/
-`ac_called`, the site is dropped as `inexact_group_counts` and a warning
-says how many. Statistics are therefore always computed from exact
-counts — at the price of dropping those (rare) sites.
+allele, `./1` contributes its one called allele). Every site is checked
+against them: if the cohort-wide derived `n`/`k` disagree with
+`an_called`/`ac_called`, the site is not exact in the genotype table.
+What happens next depends on the grouping:
 
-### Older databases
+- **One group (`--by all`, or no panel):** the site is kept, with
+  `n = an_called` and `k = ac_called`. Partially missing and haploid
+  calls are therefore exact, and per-site sample sizes follow. The
+  genotype table's het count is not exact at such a site (`./1` is
+  stored as a het), so the site is left out of Ho, He and F. The count
+  is `sites.exact_from_site_totals` and a warning says so. A site whose
+  missing calls were not recorded (`--no-record-missing`) cannot use the
+  totals, because its call rate is unknown: it is dropped as below.
+- **Several groups:** a partial call or a stray haploid call cannot be
+  given to a group (the table does not say which sample it was), so the
+  site is dropped as `inexact_group_counts` and a warning says how many.
+  Run with `--by all` to keep those sites.
 
-Databases ingested before this feature have NULL `n_called` / `an_called`
-/ `ac_called` (or lack the columns) and no `missing_genotypes` rows. On
-such an ingestion every subcommand **refuses** with an explanation,
-unless `--allow-untracked` is given: then it warns once that missing
-calls are treated as `0/0`, skips the exactness check, and reports
-`"missing_data_tracked": false` in JSON. Re-ingest the VCF to get exact
-counts. Ingesting into an older database adds the new columns and tables
-in place (`[storage] upgraded schema: ...`, under a per-database lock and
-idempotent, so concurrent ingests are safe); older dumps and bundles still
-load (the counts are NULL).
+Polyploid calls (three or more alleles per sample) are not modelled:
+with one group the per-site totals still give exact `n` and `k`; with
+groups the site is dropped. The estimators themselves already take a
+per-site `n` (π and θ_W per site, D and H on the projected SFS), so
+missing data needs no further correction.
 
-An ingestion loaded with `--no-record-missing` has exact per-site counts
-but no per-sample missing rows. It also needs `--allow-untracked`; sites
-with missing calls then fail the exactness check and are dropped, with a
-warning and `missing_data_tracked: false`.
+## Sex chromosomes
+
+`--include-sex-chroms` adds chrX and chrY. Ploidy follows each sample's
+sex and the position:
+
+| Region | Males | Females |
+|---|---|---|
+| autosomes, X PAR | diploid | diploid |
+| X non-PAR | haploid | diploid |
+| Y (outside PAR) | haploid | left out |
+
+- **Sex source.** `--sex-source pedigree` reads `db ped`; `inferred`
+  uses the chrX heterozygosity on non-PAR X that `db qc` uses (at least
+  20 non-reference calls, het fraction at most 0.10 male, at least 0.20
+  female); `auto` takes the pedigree and infers the rest. A pedigree sex
+  wins over a disagreeing inference (a warning counts those). The sex
+  column of a panel file is not used. A sample with no resolved sex is
+  left out of X and Y statistics and counted in `sites.sex.unresolved`;
+  with none resolved the run stops with an error.
+- **PAR.** The build is taken from `--build`, or from the data: a chrX
+  position above 155,270,560 means GRCh38, else it is `unknown`. Sites
+  in the two bands where GRCh37 and GRCh38 disagree are dropped on an
+  unknown build (`sex_region`). chrY PAR sites are dropped (a male is
+  diploid there, which is not modelled). CHM13 is not supported.
+- **Counts.** A haploid ALT call is stored as `gt = 2`, so a male's ALT
+  dosage on non-PAR X and on Y is half the stored sum, and his haplotype
+  count is 1. Per group: `n` = males called × ploidy + females called ×
+  2 (on Y, males called). The call-rate filter counts only the samples
+  that exist on that chromosome (females are not missing on Y).
+- **Ho, He, F.** Ho is het / called *diploid* individuals, so on non-PAR
+  X it is the females' heterozygosity and on Y it is undefined (`NA`).
+  He still uses every called haplotype.
+- **Exactness.** The checks above apply on X when every sample has a
+  resolved sex. A stored het in a haploid male (a diploid call off the
+  PAR) drops the site in a grouped run. On Y, and on X with unresolved
+  samples, the check against `an_called` cannot be made, because the
+  site totals include samples that the run leaves out.
+- **Mixing.** A run over the whole genome adds X and Y sites to the
+  autosomal sums of S, θ_W and π. For per-chromosome values run with
+  `--region X` or `--region Y`.
+- **Not modelled.** Polyploid calls, a female's calls on Y (ignored),
+  XXY and other karyotypes (a sample is male or female), and a male's
+  diploid state on the Y PAR.
 
 ## Ancestral alleles and polarisation
 
@@ -360,9 +411,10 @@ in each chromosome's position-sorted slice.
 | Choice | Reason |
 |---|---|
 | One ingestion per run | sample identity is `(ingest_id, sample_id)`; ingestions don't share sites |
-| Autosomes only; sex chromosomes refused | correct X/Y needs per-sample ploidy; refusing beats a silently wrong diploid assumption |
+| Autosomes by default; X and Y behind `--include-sex-chroms` | correct X/Y needs per-sample ploidy from the sex of each sample; without the flag nothing assumes it |
+| One group uses the per-site totals for partial and haploid calls | `an_called` / `ac_called` are exact; the genotype table cannot give those calls to a group |
 | Shared site set across groups | groups (and F_ST) are compared over the same sites |
-| Drop sites with inexact per-group counts | every statistic comes from exact counts; the drop is reported |
+| Drop sites with inexact per-group counts (several groups) | every statistic comes from exact counts; the drop is reported |
 | π and θ_W with per-site n | the standard unbiased treatment of missing data |
 | D and H on the projected SFS | their variances assume a single n; projection is the standard (dadi/moments) way to get one without discarding data |
 | Default projection = minimum called haplotypes | uses every retained site |

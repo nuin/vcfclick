@@ -262,8 +262,9 @@ the MCP tools.
   infer relationships from the VCF.
 - Trio analysis is candidate FILTERING, not variant calling; defensible
   de-novo needs `db ingest --keep-reference` (or `--keep-reference-samples` for the parents). See [Trio](docs/TRIO.md).
-- `db popgen` analyses autosomes of one ingestion at a time; sex
-  chromosomes (which need per-sample ploidy) are not supported yet.
+- `db popgen` analyses one ingestion at a time. Autosomes by default;
+  `--include-sex-chroms` adds chrX and chrY using each sample's sex for
+  ploidy. Polyploid calls are not modelled.
 - DuckDB backend support is useful but not identical to chDB support;
   some operations may be chDB-first.
 - The natural-language layer is meant to produce visible SQL, not to
