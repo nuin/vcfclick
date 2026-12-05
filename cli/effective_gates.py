@@ -578,6 +578,7 @@ def collect_candidate_stats(
     if trio.father is None or trio.mother is None:
         return out
     by_predicate: dict[str, CandidateStats] = {}
+    rows_by_predicate: dict[str, list] = {}
     for model in models:
         if model == "xlinked" and x_pool is not None and gates is not None:
             from cli.xlinked import candidate_presence_sql as x_presence_sql
@@ -596,15 +597,19 @@ def collect_candidate_stats(
         partnered = model == "comphet" and scope is not None and scope.flags_variants
         cache = predicate + "#partners" if partnered else predicate
         if cache not in by_predicate:
-            sql = candidate_presence_sql(
-                model,
-                trio,
-                gates,
-                filter_present=filter_present,
-                x_guard=x_guard,
-                scope=scope,
-            )
-            data = query_rows(sess, sql)
+            # the SQL depends on the predicate alone: compound het reuses the
+            # dominant model's rows and only adds its partners
+            if predicate not in rows_by_predicate:
+                sql = candidate_presence_sql(
+                    model,
+                    trio,
+                    gates,
+                    filter_present=filter_present,
+                    x_guard=x_guard,
+                    scope=scope,
+                )
+                rows_by_predicate[predicate] = query_rows(sess, sql)
+            data = rows_by_predicate[predicate]
             if partnered:
                 partners = comphet_partner_sites(
                     sess,
