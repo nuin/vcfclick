@@ -882,9 +882,13 @@ def trio_text(analysis: TrioAnalysis, category: str | Sequence[str]) -> None:
         "all" in wanted or any(c in needs_reference for c in wanted)
     ):
         who = ", ".join(analysis.parents_lacking_reference) or "the parents"
+        # comphet is left out of a duo, so its note does not name it
+        models = (
+            "de-novo/dominant" if trio.kind != "trio" else "de-novo/dominant/comphet"
+        )
         click.echo(
-            f"  note: no stored 0/0 rows for {who}, so de-novo/dominant/"
-            "comphet cannot prove a parent is 0/0 (vs no-call). Re-ingest "
+            f"  note: no stored 0/0 rows for {who}, so {models} "
+            "cannot prove a parent is 0/0 (vs no-call). Re-ingest "
             "with `--keep-reference` (all samples) or `--keep-reference-"
             "samples` (the parents) for those models.",
             err=True,

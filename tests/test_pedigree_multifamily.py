@@ -563,6 +563,10 @@ def test_duo_text_and_comphet_refusal(ext_home, backend, mutable):
     assert "compound het needs both parents" in r.stderr
     r = db(ext_home, backend, "trio", "t", "--proband", "H1", "--category", "all")
     assert "the comphet model does not apply to proband H1" in r.stderr
+    # the reference-rows note names only the models a duo runs
+    for line in r.stderr.splitlines():
+        if "no stored 0/0 rows" in line:
+            assert "de-novo/dominant cannot prove" in line and "comphet" not in line
 
 
 def test_trio_json_keeps_integer_parent_genotypes(ext_home, backend):
