@@ -380,8 +380,22 @@ def _vcfclick_argv() -> list[str]:
     import sys
 
     # The running interpreter, so the child is the same install as the TUI
-    # (a second vcfclick earlier on PATH could be another version).
-    return [sys.executable, "-c", "from cli.main import cli; cli()"]
+    # (a second vcfclick earlier on PATH could be another version). `-I`
+    # keeps the current directory, PYTHONPATH and user site off sys.path, so
+    # a planted cli/ or click.py there is never imported; vcfclick comes
+    # only from the install root, which goes first on sys.path.
+    child = "import sys; sys.path.insert(0, sys.argv.pop(1)); from cli.main import cli; cli()"
+    return [sys.executable, "-I", "-c", child, _install_root()]
+
+
+def _install_root() -> str:
+    """Directory holding the `cli` package: the repo for an editable
+    install, site-packages otherwise."""
+    from pathlib import Path
+
+    import cli
+
+    return str(Path(cli.__file__).resolve().parent.parent)
 
 
 def ingest_vcf(
@@ -424,7 +438,7 @@ def ingest_vcf(
         )
     if not cohort:
         raise TuiServiceError("Enter a cohort label.")
-    vcf = Path(vcf_path.strip()).expanduser()
+    vcf = Path(vcf_path.strip()).expanduser().resolve()
     if not vcf.is_file():
         raise TuiServiceError(f"VCF file not found: {vcf}")
 
@@ -448,6 +462,7 @@ def ingest_vcf(
         try:
             proc = subprocess.Popen(
                 argv,
+                cwd=_install_root(),
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,

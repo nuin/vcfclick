@@ -176,6 +176,27 @@ def test_ingest_vcf_input_errors(vcfclick_home, tiny_vcf):
         ingest_vcf("here", str(tiny_vcf), create=True)
 
 
+def test_ingest_vcf_ignores_modules_in_cwd(
+    vcfclick_home, tiny_vcf, tmp_path, monkeypatch
+):
+    # A cli/ package and click.py planted in the current directory must not
+    # be imported by the child; a relative VCF path still resolves.
+    planted = tmp_path / "cwd"
+    (planted / "cli").mkdir(parents=True)
+    marker = tmp_path / "planted-ran"
+    code = f"open({str(marker)!r}, 'w').close()\n"
+    (planted / "cli" / "__init__.py").write_text(code)
+    (planted / "cli" / "main.py").write_text(code)
+    (planted / "click.py").write_text(code)
+    (planted / "in.vcf.gz").write_bytes(tiny_vcf.read_bytes())
+    tbi = tiny_vcf.with_name("tiny.vcf.gz.tbi")
+    (planted / "in.vcf.gz.tbi").write_bytes(tbi.read_bytes())
+    monkeypatch.chdir(planted)
+    result = ingest_vcf("cwdsafe", "in.vcf.gz", create=True, serial=True)
+    assert result.summary.variants == 5
+    assert not marker.exists()
+
+
 def test_ingest_vcf_reports_cli_failure(vcfclick_home, tmp_path):
     bad = tmp_path / "bad.vcf.gz"
     bad.write_text("not a vcf")
