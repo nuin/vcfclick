@@ -357,8 +357,9 @@ def _candidate_base(row: list) -> dict:
         "ref": ref,
         "alt": alt,
         "proband_gt": int(pgt),
-        "father_gt": int(fgt),
-        "mother_gt": int(mgt),
+        # null: that parent was not sequenced (a duo)
+        "father_gt": None if fgt is None else int(fgt),
+        "mother_gt": None if mgt is None else int(mgt),
         "af": _num(af),
     }
 
@@ -579,6 +580,8 @@ def _row_model(name: str, *, needs_reference: bool) -> ModelSpec:
         for i, row in enumerate(data):
             chrom, pos, ref, alt, pgt, fgt, mgt, af = row
             af_s = "NA" if af is None else f"{af}"
+            fgt = "." if fgt is None else fgt
+            mgt = "." if mgt is None else mgt
             click.echo(
                 f"  {chrom}:{pos} {ref}>{alt}  proband_gt={pgt} "
                 f"father_gt={fgt} mother_gt={mgt}  AF={af_s}"
@@ -711,7 +714,7 @@ register_model(_row_model("dominant", needs_reference=True))
 register_model(
     ModelSpec(
         "comphet",
-        lambda trio: True,
+        lambda trio: trio.kind == "trio",  # a duo has no two parental origins
         _build_comphet,
         _summary_comphet,
         _detail_comphet,
@@ -869,7 +872,7 @@ register_document_decorator(_phenotype_document)
 def trio_text(analysis: TrioAnalysis, category: str | Sequence[str]) -> None:
     trio = analysis.trio
     proband, father, mother = trio.proband, trio.father, trio.mother
-    click.echo(f"trio: proband={proband} father={father} mother={mother}")
+    click.echo(f"trio: proband={proband} father={father or '.'} mother={mother or '.'}")
     # lines a run with a preset adds right under `trio:` (cli/trio_gate_output.py)
     for line in analysis.stats.get("text_header", ()):
         click.echo(line)

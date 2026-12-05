@@ -692,9 +692,26 @@ about an allele from the other parent.
 
 A child with one parent declared (`--father 0`, or a PED row with a `0`
 parent) is a **duo**. It is stored, shown by `db families` (`kind: "duo"`, an
-`info` problem), and not offered as a proband: duo analysis is a separate
-feature. `db trio` skips duos without `--proband` and says so; naming one
-still gives the "missing a parent" error.
+`info` problem) and not offered as a proband. `db trio` skips duos without
+`--proband` and says so; naming one with `--proband` analyses it.
+
+On a duo, `denovo`, `recessive` and `dominant` read the one sequenced parent
+and report the other parent's genotype (`father_gt` or `mother_gt`) as `null`
+(`.` in text). The missing parent cannot be checked, so the hits are weaker
+than a trio's:
+
+| Model | Duo rule (P = the sequenced parent) | What stays unproven |
+|---|---|---|
+| `denovo` | proband carries, P is 0/0 | the other parent may carry it, so the hit is only a possible de novo |
+| `recessive` | proband hom-alt, P het | the other parent's allele is assumed |
+| `dominant` | proband het, P carries | the other parent is not shown hom-ref |
+
+`comphet` needs both parents to give each allele an origin: `--category all`
+leaves it out with a note, `--category comphet` is refused. `xlinked` reports
+`blocked_reason: "needs_parents"`. The quality gates (GQ, DP, allele balance,
+`--parent-alt-screen`) judge the proband and P only. A pedigree that declares a
+parent who is not a sample in the data is not a duo; it runs as a trio and
+finds nothing.
 
 ### Older databases
 
@@ -1116,7 +1133,8 @@ missing or changes type. So:
   asserts this on real output and is reusable by later models.
 
 Two reader rules hold for every model: a parent genotype in a candidate may be
-`null` (that parent was not sequenced; reserved, no model emits it yet), and
+`null` (that parent was not sequenced: `denovo`, `recessive` and `dominant`
+emit it for the missing parent of a duo, see [Duos](#duos)), and
 `-1` as a genotype means *a sequenced parent with no stored row at the site*
 (the `xlinked` model emits it for a son's no-call father). The stored `genotypes.gt` is never
 negative (see [SCHEMA.md](SCHEMA.md#identity--genotype-encoding)), so a `-1`

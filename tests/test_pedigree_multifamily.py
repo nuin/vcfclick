@@ -465,7 +465,7 @@ def test_zero_declares_a_duo(ext_home, backend, mutable):
     assert "cannot both be 0" in r.stderr
 
     # A duo is listed (with an info), is not a proband, and `db trio` skips
-    # it with a note; naming it is still the old error until duos are analysed.
+    # it with a note; naming it runs the duo models (see the duo tests below).
     doc = families_json(ext_home, backend)
     fam_a = next(f for f in doc["families"] if f["family_id"] == "famA")
     duos = [t for t in fam_a["trios"] if t["kind"] == "duo"]
@@ -479,8 +479,96 @@ def test_zero_declares_a_duo(ext_home, backend, mutable):
     assert [t["trio"]["proband"] for t in json.loads(r.stdout)["trios"]] == [
         "C1", "C2T", "H2", "K1", "K2", "XB",
     ]  # fmt: skip
-    r = db(ext_home, backend, "trio", "t", "--proband", "H1", ok=False)
-    assert "missing a parent" in r.stderr
+    r = db(ext_home, backend, "trio", "t", "--proband", "H1")
+    assert "trio: proband=H1 father=. mother=M2" in r.stdout
+    r = db(ext_home, backend, "trio", "t", "--proband", "MGF", ok=False)
+    assert "missing a parent" in r.stderr  # no parent at all is still refused
+
+
+# ───────────────────────────── duo analysis ─────────────────────────────
+
+
+def _duo_doc(home, backend, proband, *extra):
+    r = db(home, backend, "trio", "t", "--proband", proband, "--format", "json", *extra)
+    return json.loads(r.stdout)
+
+
+def _site_gts(home, backend, sample):
+    r = db(
+        home, backend, "query", "t",
+        "SELECT chrom, pos, ref, alt, gt FROM genotypes "
+        f"WHERE sample_id = '{sample}' ORDER BY chrom, pos",
+        "--format", "JSONCompact",
+    )  # fmt: skip
+    return {tuple(row[:4]): row[4] for row in json.loads(r.stdout)["data"]}
+
+
+def test_duo_emits_null_for_the_unsequenced_parent(ext_home, backend, mutable):
+    db(
+        ext_home, backend, "ped", "t", "--family", "famA", "--merge",
+        "--proband", "H1", "--father", "0", "--mother", "M2",
+    )  # fmt: skip
+    doc = _duo_doc(ext_home, backend, "H1", "--category", "all")
+    assert doc["trio"]["kind"] == "duo"
+    assert doc["trio"]["father"] is None and doc["trio"]["mother"] == "M2"
+    # compound het has no duo form; the other models run
+    assert list(doc["models"]) == ["denovo", "recessive", "dominant", "xlinked"]
+    assert doc["models"]["xlinked"]["blocked_reason"] == "needs_parents"
+    child, mother = (
+        _site_gts(ext_home, backend, "H1"),
+        _site_gts(ext_home, backend, "M2"),
+    )
+    seen = 0
+    for name, ok in (
+        ("denovo", lambda g, p: g > 0 and p == 0),
+        ("recessive", lambda g, p: g == 2 and p == 1),
+        ("dominant", lambda g, p: g == 1 and p > 0),
+    ):
+        for c in doc["models"][name]["candidates"]:
+            seen += 1
+            key = (c["chrom"], c["pos"], c["ref"], c["alt"])
+            assert c["father_gt"] is None  # not sequenced
+            assert (
+                c["mother_gt"] == mother.get(key, 0) and c["proband_gt"] == child[key]
+            )
+            assert ok(c["proband_gt"], c["mother_gt"])
+    assert seen > 0
+    assert doc["models"]["denovo"]["count"] == len(
+        doc["models"]["denovo"]["candidates"]
+    )
+
+
+def test_duo_with_only_a_father_nulls_the_mother(ext_home, backend, mutable):
+    db(
+        ext_home, backend, "ped", "t", "--family", "famA", "--merge",
+        "--proband", "H1", "--father", "F", "--mother", "0",
+    )  # fmt: skip
+    doc = _duo_doc(ext_home, backend, "H1", "--category", "dominant")
+    assert doc["trio"]["father"] == "F" and doc["trio"]["mother"] is None
+    cands = doc["models"]["dominant"]["candidates"]
+    assert all(c["mother_gt"] is None and c["father_gt"] > 0 for c in cands)
+
+
+def test_duo_text_and_comphet_refusal(ext_home, backend, mutable):
+    db(
+        ext_home, backend, "ped", "t", "--family", "famA", "--merge",
+        "--proband", "H1", "--father", "0", "--mother", "M2",
+    )  # fmt: skip
+    r = db(ext_home, backend, "trio", "t", "--proband", "H1", "--category", "denovo")
+    assert "father_gt=. mother_gt=0" in r.stdout and "father_gt=None" not in r.stdout
+    r = db(
+        ext_home, backend, "trio", "t", "--proband", "H1", "--category", "comphet",
+        ok=False,
+    )  # fmt: skip
+    assert "compound het needs both parents" in r.stderr
+    r = db(ext_home, backend, "trio", "t", "--proband", "H1", "--category", "all")
+    assert "the comphet model does not apply to proband H1" in r.stderr
+
+
+def test_trio_json_keeps_integer_parent_genotypes(ext_home, backend):
+    doc = _duo_doc(ext_home, backend, "C1", "--category", "dominant")
+    for c in doc["models"]["dominant"]["candidates"]:
+        assert isinstance(c["father_gt"], int) and isinstance(c["mother_gt"], int)
 
 
 # ───────────────────────────────── db families ─────────────────────────────────

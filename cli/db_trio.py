@@ -247,7 +247,9 @@ def db_trio(options: TrioOptions) -> None:
     if options.proband is not None:
         # The proband's own row decides the parents, as it always has; the
         # graph (read tolerantly) only adds the family and the siblings.
-        father, mother = _resolve_parents(sess, ingest_id, options.proband)
+        father, mother = _resolve_parents(
+            sess, ingest_id, options.proband, allow_duo=True
+        )
         graph = load_pedigree_graph(sess, ingest_id)
         picks = [make_pick(graph, options.proband, father, mother)]
         notes: list[str] = []
@@ -257,6 +259,16 @@ def db_trio(options: TrioOptions) -> None:
             graph, family=options.family, all_trios=options.all_trios
         )
         picks, notes = selection.picks, selection.notes
+    from cli.trio_output import selected_categories
+
+    if selected_categories(options.category) == ("comphet",):
+        duo = next((p.child for p in picks if None in (p.father, p.mother)), None)
+        if duo is not None:
+            raise click.ClickException(
+                f"{duo!r} has one declared parent (a duo); compound het needs "
+                "both parents to give each allele an origin. Use denovo, "
+                "recessive or dominant."
+            )
     for note in notes:
         click.echo(f"note: {note}", err=True)
     # Is INFO/AF this cohort's own frequency? Then --max-af would remove
