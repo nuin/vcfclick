@@ -1680,6 +1680,8 @@ def _effective_scope_sql(trio: Trio, gates: Gates, scope) -> list:
     out.append((variant_stats_sql(trio.ingest_id, scope=scope)[0], "stats", "v"))
     from cli.xlinked import candidate_presence_sql as x_presence_sql
 
+    # Scope-drift builder only: the run's own X pool takes the resolved build
+    # (trio_gate_report passes x_pool=(sex, ctx.region_build)).
     if trio.father and trio.mother:
         for sex in ("male", "female"):
             out.append(

@@ -175,7 +175,8 @@ class TrioOptions:
     help="Assembly of chrX, for its non-PAR region (xlinked and the X guard). "
     "auto: GRCh38 when a chrX position exceeds the GRCh37 chrX length "
     "(155,270,560), else unknown: the two bands where GRCh37 and GRCh38 "
-    "disagree are left out and counted. CHM13/T2T is not supported.",
+    "disagree are left out and counted. CHM13 (T2T-CHM13v2.0) is never "
+    "detected: pass --build CHM13.",
 )
 @click.option(
     "--x-guard/--no-x-guard",
@@ -453,7 +454,7 @@ def _phenotype_header(phenotype) -> str:
 
 
 def _database_build(options: TrioOptions, sess, ingest_id: str) -> str:
-    """GRCh37 / GRCh38 when --build says so or the chrX data proves it, else
+    """GRCh37 / GRCh38 / CHM13 when --build says so or the chrX data proves it, else
     `unknown` (cli/xchrom.resolve_build)."""
     from cli.xchrom import BUILDS, resolve_build
     from cli.xlinked import _max_x_pos

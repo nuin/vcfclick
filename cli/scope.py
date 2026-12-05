@@ -21,7 +21,7 @@ anyway): a panel that silently lost genes is the narrower search a clinician
 did not ask for. A gene is its GENCODE span start..end (introns and UTRs, so a
 splice-region variant is inside); promoters need `--gene-flank`. The store is
 GRCh38 with one locus per symbol and contig (a PAR gene is matched on chrX
-and chrY); a GRCh37 database cannot take a gene list.
+and chrY); a GRCh37 or CHM13 database cannot take a gene list.
 
 REGIONS. `chrN:FROM-TO`, 1-based and inclusive, or a BED file (0-based
 half-open, converted when read). Genes and regions together: a variant in
@@ -611,7 +611,7 @@ def _check_unresolved(flag: str, tokens, res: _Resolution, allow: bool) -> dict 
 
 def build_scope(request: ScopeRequest, *, build: str | None = None) -> Scope | None:
     """The Scope of a run, or None when nothing is asked. `build` is the
-    database's assembly when known (GRCh37 / GRCh38), else None or
+    database's assembly when known (GRCh37 / GRCh38 / CHM13), else None or
     `unknown`. Raises ScopeError."""
     if not request.any:
         return None
@@ -622,7 +622,7 @@ def build_scope(request: ScopeRequest, *, build: str | None = None) -> Scope | N
     region_ivs: list[tuple[str, int, int]] = []
     echo: dict[str, Any] = {}
     gene_symbols: frozenset[str] | None = None
-    known_build = build if build in ("GRCh37", "GRCh38") else None
+    known_build = build if build in ("GRCh37", "GRCh38", "CHM13") else None
 
     if request.genes or request.exclude_genes:
         from annotations.db import (
@@ -632,11 +632,11 @@ def build_scope(request: ScopeRequest, *, build: str | None = None) -> Scope | N
             resolve_gene_tokens,
         )
 
-        if known_build == "GRCh37":
+        if known_build in ("GRCh37", "CHM13"):
             raise ScopeError(
                 "a gene list needs a GRCh38 database: the gene coordinates in the "
-                "annotation store are GRCh38, and this database is GRCh37 "
-                "(use --region with GRCh37 coordinates instead)"
+                f"annotation store are GRCh38, and this database is {known_build} "
+                f"(use --region with {known_build} coordinates instead)"
             )
         conn = read_connection()
         try:

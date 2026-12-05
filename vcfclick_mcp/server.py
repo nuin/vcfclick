@@ -121,6 +121,8 @@ _TRIO_XLINKED = f"""\
    the rest is PAR (pseudo-autosomal) and behaves like an autosome. A chrX
    POS above {GRCH37_CHRX_LENGTH:,} proves GRCh38; without one the build is
    unknown and the bands where GRCh37 and GRCh38 disagree are left out.
+   CHM13 (T2T-CHM13v2.0, NPX 2,394,411-153,925,834) is never detected: pass
+   --build CHM13 to db trio, db qc or db segregate.
    On NPX a male het (gt=1, including a partial ./1) and a het father are
    artefacts. `vcfclick db trio` therefore applies an X GUARD to denovo,
    recessive, dominant and comphet (on by default, --no-x-guard off):
