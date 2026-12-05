@@ -313,6 +313,11 @@ def test_a_grch37_database_refuses_a_gene_list(world):
     assert "GRCh37" in r.stderr
 
 
+def test_a_chm13_database_refuses_a_gene_list(world):
+    r = trio(world, "c", "--genes", "C9orf72", "--build", "CHM13", ok=False)
+    assert "CHM13" in r.stderr and "GRCh38" in r.stderr
+
+
 # ───────────────────────────── regions ─────────────────────────────
 
 

@@ -39,8 +39,9 @@ vcfclick db qc fam1 --x-nonpar --build GRCh37
 
 `--build auto` (the default) uses GRCh38 when a chrX position exceeds the
 GRCh37 chrX length (155,270,560), and otherwise only the region that is
-non-PAR on both builds; an explicit `GRCh37` that the data contradicts is an
-error. The output keys are the same with or without the flag; a note on
+non-PAR on both builds; an explicit `GRCh37` or `CHM13` that the data contradicts is an
+error. `--build CHM13` takes the T2T-CHM13v2.0 PAR (chrX 1-2,394,410 and
+153,925,835-154,259,566) and is never auto-detected. The output keys are the same with or without the flag; a note on
 stderr says which region was used. See [TRIO.md](TRIO.md#chromosome-x) for the
 regions.
 

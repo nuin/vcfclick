@@ -1213,13 +1213,15 @@ Options:
                                   of 20 or fewer may miss none, a longer one
                                   at most 5%); they are left out of the scope
                                   and reported.
-  --build [auto|GRCh37|GRCh38]    Assembly of chrX, for its non-PAR region
+  --build [auto|GRCh37|GRCh38|CHM13]
+                                  Assembly of chrX, for its non-PAR region
                                   (xlinked and the X guard). auto: GRCh38 when
                                   a chrX position exceeds the GRCh37 chrX
                                   length (155,270,560), else unknown: the two
                                   bands where GRCh37 and GRCh38 disagree are
-                                  left out and counted. CHM13/T2T is not
-                                  supported.  [default: auto]
+                                  left out and counted. CHM13 (T2T-CHM13v2.0)
+                                  is never detected: pass --build CHM13.
+                                  [default: auto]
   --x-guard / --no-x-guard        On sure non-PAR chrX, drop a het father, and
                                   a het male proband, from denovo, recessive,
                                   dominant and comphet: a male has one X, so
@@ -1451,7 +1453,8 @@ Options:
                                   of 20 or fewer may miss none, a longer one
                                   at most 5%); they are left out of the scope
                                   and reported.
-  --build [auto|GRCh37|GRCh38]    Assembly of the database, for --genes /
+  --build [auto|GRCh37|GRCh38|CHM13]
+                                  Assembly of the database, for --genes /
                                   --region (auto: from chrX positions when the
                                   data prove it).  [default: auto]
   --absent [strict|called]        strict: only a stored 0/0 proves a parent or
@@ -1521,11 +1524,13 @@ Options:
   --x-nonpar                    Take the chrX het fraction on sure non-PAR X
                                 only (the region `db trio` infers sex on), so
                                 both commands report the same sex.
-  --build [auto|GRCh37|GRCh38]  With --x-nonpar: the assembly whose PAR is
+  --build [auto|GRCh37|GRCh38|CHM13]
+                                With --x-nonpar: the assembly whose PAR is
                                 left out. auto: GRCh38 when a chrX position
-                                exceeds the GRCh37 chrX length, else only the
-                                region that is non-PAR on both builds.
-                                CHM13/T2T is not supported.  [default: auto]
+                                exceeds the GRCh37 chrX length, else only
+                                the region that is non-PAR on both builds.
+                                CHM13 (T2T-CHM13v2.0) is never detected:
+                                pass --build CHM13.  [default: auto]
   --help                        Show this message and exit.
 ```
 
@@ -1793,10 +1798,10 @@ Options:
                                   --region).
   --exclude-region REGION         Leave out variants inside this region,
                                   chrN:FROM-TO (repeatable).
-  --regions-build [GRCh37|GRCh38]
+  --regions-build [GRCh37|GRCh38|CHM13]
                                   The assembly the regions are written in
-                                  (GRCh37 or GRCh38), checked against the
-                                  database's build when it is known.
+                                  (GRCh37, GRCh38 or CHM13), checked against
+                                  the database's build when it is known.
   --help                          Show this message and exit.
 ```
 

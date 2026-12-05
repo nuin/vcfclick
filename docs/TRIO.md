@@ -172,7 +172,7 @@ splice-region variant is inside it; a promoter is not, which is what
 symbol and contig: a pseudo-autosomal gene (SHOX, XG) is matched on chrX and
 chrY and counts as one gene. A store loaded before vcfclick kept both copies
 holds the chrX one only (the run says so; `vcfclick annotations load` again
-stores both). A database known to be GRCh37 (`--build GRCh37`) refuses a gene
+stores both). A database known to be GRCh37 or CHM13 (`--build`) refuses a gene
 list. When the
 build cannot be told from the data, the run notes that it is not verified.
 
@@ -221,23 +221,30 @@ change and no re-ingest are needed.
 |---|---|
 | GRCh38 | 2,781,480-155,701,382 |
 | GRCh37 | 2,699,521-154,931,043 and 155,260,561-155,270,560 |
+| CHM13 (T2T-CHM13v2.0) | 2,394,411-153,925,834 |
 | unknown | 2,781,480-154,931,043 and 155,260,561-155,701,382 (non-PAR on both) |
 
 Everything else on chrX is PAR and is treated exactly like an autosome. The
 build is never assumed:
 
-- `--build GRCh37|GRCh38` sets it (`build_source: option`).
+- `--build GRCh37|GRCh38|CHM13` sets it (`build_source: option`).
 - Otherwise a chrX position above 155,270,560 (the GRCh37 chrX length) proves
   GRCh38 (`build_source: data`).
 - Otherwise the build is `unknown`. The two bands where the builds disagree
   (2,699,521-2,781,479 and 154,931,044-155,260,560, about 410 kb) are left
   out of the X model and of the X guard. The proband's calls there are counted
   (`context.excluded.ambiguous_band`) and a `build_unknown` warning says so.
-- `--build GRCh37` with a position above 155,270,560 blocks the X model
+- `--build GRCh37` with a position above 155,270,560, or `--build CHM13` with
+  one above 154,259,566 (the CHM13 chrX length), blocks the X model
   (`build_conflict`).
 
-CHM13/T2T is not supported: its chrX never exceeds the GRCh37 length, so it
-resolves to `unknown`. A site is classified by its POS, so an indel that
+CHM13 uses the T2T-CHM13v2.0 (GCA_009914755.4) PAR: chrX PAR1 1-2,394,410 and
+PAR2 153,925,835-154,259,566. CHM13 is never detected: its chrX is shorter
+than GRCh37's, so without `--build CHM13` its data resolves to `unknown` and
+the GRCh37/GRCh38 bands are applied to CHM13 coordinates. Pass `--build CHM13`
+for a T2T database. A CHM13 database refuses a gene list (the annotation store
+is GRCh38); use `--region` with CHM13 coordinates and `--regions-build CHM13`.
+No liftover is done. A site is classified by its POS, so an indel that
 straddles a PAR edge is classified by its start.
 
 ### Sex
@@ -1021,7 +1028,7 @@ family](#declaring-a-family-without-a-ped-file) for the rest of the flags).
   | `no_x_data` | the trio has no chrX genotype rows | `xlinked` |
   | `needs_sex` | the proband's sex is neither declared nor inferable | `xlinked` |
   | `parent_sex_conflict` | a parent's declared or inferred sex contradicts the role | `xlinked` |
-  | `build_conflict` | `--build GRCh37`, but chrX has positions beyond its length | `xlinked` |
+  | `build_conflict` | `--build GRCh37` or `CHM13`, but chrX has positions beyond its length | `xlinked` |
   | `needs_parents` | the proband lacks a declared parent | `xlinked` |
 
   The vocabulary also reserves `needs_phase`, `needs_ad`, `needs_parent_ad`

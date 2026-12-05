@@ -509,7 +509,7 @@ register(
 # ───────────────────────────── the keys of Pr-b ─────────────────────────────
 # The scope: which genes and regions a run looks at (cli/scope.py).
 
-_BUILDS = ("GRCh37", "GRCh38")
+_BUILDS = ("GRCh37", "GRCh38", "CHM13")
 
 register(
     FilterKey(
@@ -618,7 +618,7 @@ register(
         kind=META,
         widening=False,
         choices=lambda: _BUILDS,
-        help="The assembly the regions are written in (GRCh37 or GRCh38), "
+        help="The assembly the regions are written in (GRCh37, GRCh38 or CHM13), "
         "checked against the database's build when it is known.",
     )
 )
