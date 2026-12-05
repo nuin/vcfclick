@@ -1516,7 +1516,7 @@ Options:
 
 ### db qc
 
-Per-sample QC: het/hom, Ti/Tv, chrX-het sex check. See [QC.md](QC.md).
+Per-sample QC: het/hom, Ti/Tv, call rate, chrX-het sex check. See [QC.md](QC.md).
 
 ```bash
 vcfclick db qc trio
@@ -1528,7 +1528,7 @@ vcfclick db qc trio --x-nonpar     # chrX het fraction on non-PAR X only
 ```
 Usage: vcfclick db qc [OPTIONS] NAME
 
-  Per-sample QC: het/hom ratio, Ti/Tv, and a chrX-het sex check.
+  Per-sample QC: het/hom ratio, Ti/Tv, call rate, and a chrX-het sex check.
 
 Options:
   --format [table|json]         [default: table]
