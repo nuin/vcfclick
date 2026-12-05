@@ -193,9 +193,6 @@ Use it when:
 - you want a simple single-file backend;
 - you are testing backend-portable behavior.
 
-Current caveat: `vcfclick db stats` is not yet implemented for DuckDB.
-Use `vcfclick db info` for basic counts.
-
 DuckDB lets one process open a database file at a time. A command that
 finds the file held by another `vcfclick` process waits up to 60 seconds
 for it, then stops with `Error: the database 'study' is in use by process

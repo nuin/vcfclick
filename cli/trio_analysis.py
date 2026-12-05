@@ -233,8 +233,8 @@ def _het_ad_present(alias: str) -> str:
     )
 
 
-# variants.filter holds NULL for both PASS and '.' (cyvcf2 reports neither),
-# and the label otherwise. The literals cover a store written another way.
+# variants.filter holds 'PASS', NULL for '.', and the label otherwise. Stores
+# ingested before 0.15.1 hold NULL for PASS too; NULL and the literals cover both.
 PASS_ONLY_SQL = "(v.filter IS NULL OR v.filter IN ('PASS', '.', ''))"
 
 

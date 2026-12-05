@@ -285,7 +285,7 @@ are exactly what they were.
 
 | Flag | Effect |
 |---|---|
-| `--pass-only` | keep only variants whose VCF `FILTER` is `PASS` or unset. It binds only where some variant carries another label: `FILTER` is stored as null for both `PASS` and `.`, so on a VCF that labels nothing it removes nothing, and the run says so (`pass_only_no_labels`) |
+| `--pass-only` | keep only variants whose VCF `FILTER` is `PASS` or unset. It binds only where some variant carries another label, so on a VCF whose `FILTER` is only `PASS` or `.` it removes nothing, and the run says so (`pass_only_no_labels`) |
 | `--consequence`, `--min-impact` | keep a site with at least one stored consequence entry for its ALT with one of the SO terms, or at the impact or higher ([CONSEQUENCES.md](CONSEQUENCES.md)). A preset may set either. They bind when the database has consequence rows; when some variants have none the run says so (`gate_partial`), and with no rows at all it applies nothing (`consequence_not_loaded`). `db segregate` does not take them: a preset that sets one is skipped there (`skipped_widening`) |
 | `--parent-alt-screen` | de novo only: a parent's stored 0/0 counts as "does not carry it" only when its alt reads stay under `--max-parent-alt-frac` (default 0.05; a parent 0/0 with two or more alt reads and a higher fraction is excluded). The most common false de novo is a parent called 0/0 with real alt support. |
 

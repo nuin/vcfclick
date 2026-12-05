@@ -446,6 +446,10 @@ Merge per-sample VCFs into one joint VCF (needs bcftools).
 vcfclick merge a.vcf.gz b.vcf.gz -o joint.vcf.gz
 ```
 
+`--multiallelic` passes a `bcftools merge -m` mode. The default, `none`,
+keeps records split one ALT per line, so the output can be ingested as it is
+(`db ingest` rejects multi-allelic sites).
+
 ### combine
 
 Combine callers' call sets with `set=` provenance (GATK3 CombineVariants). `--gatk3` reproduces GATK 3.8-1 `CombineVariants` record for record. See [COMBINE.md](COMBINE.md).
@@ -1804,7 +1808,7 @@ Options:
 
 ### preset set / unset / edit / rename / rm
 
-Change a preset of yours. Built-in and shared presets are read-only, and a
+Change a preset of yours. `preset delete` is another name for `preset rm`. Built-in and shared presets are read-only, and a
 preset with `meta.locked` refuses these without `--force`.
 
 `set` reads a number as JSON (`min_gq=25`, `max_af=0.002`) and a text, gene,

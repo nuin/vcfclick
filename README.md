@@ -272,6 +272,8 @@ the MCP tools.
   BCSQ fields that VEP, SnpEff or bcftools csq write; run one of them
   before ingest ([recipe](docs/CONSEQUENCES.md)).
 - ACMG/AMP classification is out of scope for this research preview.
+- Structural variants are out of scope: the analyses model SNVs and indels.
+- The MCP server runs over stdio only ([MCP](docs/MCP.md)).
 - The interface is the CLI and its JSON output; there is no supported
   Python API ([Interfaces](docs/API.md)).
 
