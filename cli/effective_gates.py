@@ -368,18 +368,12 @@ class CandidateStats:
         return sum(getattr(c, name) for c in picked) / rows if rows else None
 
 
-def _sites_sql(sites: Mapping[str, Sequence[int]]) -> str:
-    """`g.chrom` / `g.pos` in the listed sites ({chrom spelling: [pos]}); false
-    for none."""
-    from storage.contigs import chrom_aliases
+def _within_sql(within) -> str:
+    from cli.scope import SCOPE_SQL_EXACT_MAX
 
-    parts = [
-        f"(g.chrom IN ({', '.join(_q(a) for a in chrom_aliases(c))}) "
-        f"AND g.pos IN ({', '.join(str(int(p)) for p in sorted(set(ps)))}))"
-        for c, ps in sites.items()
-        if ps
-    ]
-    return "(" + " OR ".join(parts) + ")" if parts else "1 = 0"
+    if len(within) <= SCOPE_SQL_EXACT_MAX:
+        return within.sql("g")
+    return within.buckets_sql("g")
 
 
 def _q(text: str) -> str:
@@ -388,7 +382,25 @@ def _q(text: str) -> str:
     return sql_quote_str(text)
 
 
-def comphet_partner_sites(
+def _keepable_gene_span(scope):
+    """The loci of every gene the scope can keep for compound het (a listed
+    gene, or a gene overlapping a listed region), as an IntervalSet: a kept
+    gene's partners lie inside its own locus, so the partner scan reads only
+    these. None when the inclusions are neither (scan everything)."""
+    from annotations.db import GeneIndex
+    from cli.scope import IntervalSet
+
+    if scope.gene_symbols is None and scope.regions_include is None:
+        return None
+    index = GeneIndex()
+    genes = list(index.named(scope.gene_symbols or ()))
+    if scope.regions_include is not None:
+        for chrom, lo, hi in scope.regions_include.items():
+            genes.extend(index.overlapping(chrom, lo, hi))
+    return IntervalSet((g.chrom, g.start_pos, g.end_pos) for g in genes)
+
+
+def comphet_partner_rows(
     sess,
     trio: Trio,
     gates: Gates | None,
@@ -396,19 +408,26 @@ def comphet_partner_sites(
     *,
     filter_present: bool = True,
     x_guard: str | None = None,
-) -> dict[str, list[int]]:
-    """The compound-het candidate sites OUTSIDE `scope` that the run keeps as
-    partners ({chrom: [pos]}): the pool's own rows (compound het's genotype
-    pattern, the rarity and FILTER gates, no quality gate, the scope's
-    exclusions) grouped by gene as the run groups them, the scope's rule for
-    keeping a gene applied (a listed gene, or a gene with a variant in a listed
-    region). Their GQ / DP / AD are rows a clinician is shown, so the gates are
-    judged on them too. Empty without inclusions: every site is in scope."""
+) -> list[tuple]:
+    """The pool rows at the compound-het candidate sites OUTSIDE `scope` that
+    the run keeps as partners, one per row in `candidate_presence_sql`'s
+    grouped shape (gt, gt, gt, 1, presence flags). The sites are the pool's
+    own rows (compound het's genotype pattern, the rarity and FILTER gates, no
+    quality gate, the scope's exclusions) grouped by gene as the run groups
+    them, the scope's rule for keeping a gene applied (a listed gene, or a
+    gene with a variant in a listed region). Their GQ / DP / AD are rows a
+    clinician is shown, so the gates are judged on them too. Empty without
+    inclusions: every site is in scope. One query: the rows carry their own
+    presence flags, so the partners need no second count."""
     if scope is None or not scope.flags_variants:
-        return {}
+        return []
     from cli.scope import drop_excluded, genes_in_scope
     from cli.trio_analysis import _comphet_genes
+    from storage.contigs import canonical_chrom
 
+    within = _keepable_gene_span(scope)
+    if within is not None and not within:
+        return []  # no gene the scope can keep
     sql = candidate_presence_sql(
         "comphet",
         trio,
@@ -417,16 +436,22 @@ def comphet_partner_sites(
         x_guard=x_guard,
         scope=None,
         origin=True,
+        within=within,
     )
     rows = drop_excluded(query_rows(sess, sql), scope)
-    kept, _ = genes_in_scope(_comphet_genes(rows), scope)
-    out: dict[str, set[int]] = {}
-    for e in kept.values():
-        for side in ("paternal", "maternal"):
-            for chrom, pos, *_ in e[side]:
-                if not scope.contains(chrom, int(pos)):
-                    out.setdefault(chrom, set()).add(int(pos))
-    return {c: sorted(ps) for c, ps in out.items()}
+    kept, _ = genes_in_scope(_comphet_genes([r[:6] for r in rows]), scope)
+    sites = {
+        (canonical_chrom(chrom), int(pos))
+        for e in kept.values()
+        for side in ("paternal", "maternal")
+        for chrom, pos, *_ in e[side]
+        if not scope.contains(chrom, int(pos))
+    }
+    return [
+        (*r[6:9], 1, *r[9:])
+        for r in rows
+        if (canonical_chrom(r[0]), int(r[1])) in sites
+    ]
 
 
 def candidate_presence_sql(
@@ -437,8 +462,8 @@ def candidate_presence_sql(
     filter_present: bool = True,
     x_guard: str | None = None,
     scope=None,
-    only_sites: Mapping[str, Sequence[int]] | None = None,
     origin: bool = False,
+    within=None,
 ) -> str:
     """One grouped count over the join `trio_sql` runs for `model` (proband `g`,
     parents `f` and `m`, the model's genotype predicate and no quality gate): per
@@ -459,24 +484,29 @@ def candidate_presence_sql(
     columns (chrom, pos; or ("", 0) for a decided bucket), as its
     last two columns, for `_candidate_stats` to trim.
 
-    `only_sites` ({chrom: [pos, ...]}) restricts the pool to those sites (the
-    compound-het partners outside the scope, `comphet_partner_sites`).
+    `within` (an IntervalSet) keeps only rows inside it: exact SQL for a
+    short list, the bucket superset past it (the caller groups by gene and
+    drops what no kept gene holds).
     `origin` returns the candidate rows themselves, (chrom, pos, ref, alt, af,
-    origin), in place of the grouped count."""
+    origin, gt, gt, gt, presence flags), in place of the grouped count."""
     from cli.scope import stats_predicate
     from storage import count_expr, sql_quote_str
 
     scope_sql, site_cols = stats_predicate("g", scope)
     site = f", {site_cols}" if site_cols else ""
 
-    cols = []
-    for alias in ("g", "f", "m"):
-        cols += [
-            f"sum(CASE WHEN {alias}.gq IS NOT NULL THEN 1 ELSE 0 END)",
-            f"sum(CASE WHEN {alias}.dp IS NOT NULL THEN 1 ELSE 0 END)",
-            f"sum(CASE WHEN {alias}.ad_ref IS NOT NULL AND {alias}.ad_alt IS NOT NULL "
-            "THEN 1 ELSE 0 END)",
-        ]
+    # per role: GQ, DP and both AD fields present
+    present = [
+        cond
+        for alias in ("g", "f", "m")
+        for cond in (
+            f"{alias}.gq IS NOT NULL",
+            f"{alias}.dp IS NOT NULL",
+            f"{alias}.ad_ref IS NOT NULL AND {alias}.ad_alt IS NOT NULL",
+        )
+    ]
+    flags = [f"CASE WHEN {c} THEN 1 ELSE 0 END" for c in present]
+    cols = [f"sum({f})" for f in flags]
     site_gates = (
         site_gate_sql(
             trio, gates, MODEL_PREDICATES[model], filter_present=filter_present
@@ -498,7 +528,7 @@ def candidate_presence_sql(
             *([x_guard] if x_guard else []),
             *site_gates,
             *([scope_sql] if scope_sql else []),
-            *([_sites_sql(only_sites)] if only_sites is not None else []),
+            *([_within_sql(within)] if within is not None else []),
         ]
     )
     if origin:
@@ -507,7 +537,8 @@ def candidate_presence_sql(
             "WHEN m.gt > 0 AND f.gt = 0 THEN 'maternal' END"
         )
         return (
-            f"SELECT g.chrom, g.pos, g.ref, g.alt, 0.0, {tag} FROM genotypes g "
+            f"SELECT g.chrom, g.pos, g.ref, g.alt, 0.0, {tag}, g.gt, f.gt, m.gt, "
+            f"{', '.join(flags)} FROM genotypes g "
             f"{joins} WHERE g.ingest_id = {sql_quote_str(trio.ingest_id)} "
             f"AND g.sample_id = {sql_quote_str(trio.proband)} AND {where}"
         )
@@ -611,31 +642,19 @@ def collect_candidate_stats(
                 rows_by_predicate[predicate] = query_rows(sess, sql)
             data = rows_by_predicate[predicate]
             if partnered:
-                partners = comphet_partner_sites(
-                    sess,
-                    trio,
-                    gates,
-                    scope,
-                    filter_present=filter_present,
-                    x_guard=x_guard,
-                )
-                if partners:
-                    # the partners the run keeps outside the scope are rows the
-                    # gates act on too (their sites carry no scope columns)
-                    data = [
-                        *data,
-                        *query_rows(
-                            sess,
-                            candidate_presence_sql(
-                                model,
-                                trio,
-                                gates,
-                                filter_present=filter_present,
-                                x_guard=x_guard,
-                                only_sites=partners,
-                            ),
-                        ),
-                    ]
+                # the partners the run keeps outside the scope are rows the
+                # gates act on too (their rows carry no scope columns)
+                data = [
+                    *data,
+                    *comphet_partner_rows(
+                        sess,
+                        trio,
+                        gates,
+                        scope,
+                        filter_present=filter_present,
+                        x_guard=x_guard,
+                    ),
+                ]
             by_predicate[cache] = _candidate_stats(model, data, scope)
         out[model] = replace(by_predicate[cache], model=model)
     return out
