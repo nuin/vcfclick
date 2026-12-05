@@ -1,6 +1,7 @@
 """`vcfclick db qc` — per-sample quality-control metrics.
 
-Self-contained over the cohort's sparse genotypes table: heterozygous /
+Self-contained over the cohort's tables (sparse genotypes, variants,
+missing_genotypes): heterozygous /
 homozygous-alt counts and their ratio, the transition/transversion ratio
 (SNVs only), and a chromosome-X heterozygosity sex check that is flagged
 against the pedigree's declared sex when one is loaded.
@@ -137,18 +138,24 @@ def _qc_builds(sess, option: str) -> dict[str, tuple[str, str]]:
 def _call_rate_info(sess) -> dict[str, dict]:
     """{ingest_id: {"sites", "expected", "reason"}} for the call rate.
 
-    `expected` is the no-call count the per-site `variants.n_called` implies
-    (samples * sites - sum of n_called); `reason` is set when the rate cannot
-    be given: no `n_called` on some site (older DB).
+    `expected` is the full no-call count the per-site counts imply:
+    samples * sites - sum(n_called) - partial calls. `n_called` leaves out a
+    partial call (`./1`), which `missing_genotypes` does not hold either, so
+    the partial calls, an_called - 2 * n_called per site (diploid), come off.
+    `reason` is set when the rate cannot be given: no `n_called` on some
+    site (older DB).
     """
     raw = sess.query(
         "SELECT v.ingest_id, count(*), "
         "sum(CASE WHEN v.n_called IS NULL THEN 1 ELSE 0 END), "
-        "sum(coalesce(v.n_called, 0)) FROM variants v GROUP BY v.ingest_id",
+        "sum(coalesce(v.n_called, 0)), "
+        "sum(CASE WHEN v.an_called > 2 * v.n_called "
+        "THEN v.an_called - 2 * v.n_called ELSE 0 END) "
+        "FROM variants v GROUP BY v.ingest_id",
         "JSONCompact",
     )
     sites = {
-        r[0]: (int(r[1]), int(r[2]), int(r[3]))
+        r[0]: (int(r[1]), int(r[2]), int(r[3]), int(r[4] or 0))
         for r in json.loads(raw.bytes().decode())["data"]
     }
     raw = sess.query(
@@ -156,8 +163,8 @@ def _call_rate_info(sess) -> dict[str, dict]:
     )
     n_samples = {r[0]: int(r[1]) for r in json.loads(raw.bytes().decode())["data"]}
     out = {}
-    for ingest_id, (n_sites, n_null, called) in sites.items():
-        expected = n_sites * n_samples.get(ingest_id, 0) - called
+    for ingest_id, (n_sites, n_null, called, partial) in sites.items():
+        expected = n_sites * n_samples.get(ingest_id, 0) - called - partial
         reason = None
         if n_null:
             reason = (

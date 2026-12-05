@@ -1,7 +1,8 @@
 # Sample QC (`vcfclick db qc`)
 
 `vcfclick db qc <name>` reports per-sample quality-control metrics over a
-cohort, computed in one pass against the genotypes table. It works on
+cohort, computed from the genotypes, variants and missing_genotypes
+tables. It works on
 both backends and needs no external data.
 
 ```bash
@@ -167,7 +168,8 @@ To cross-check relatedness and the sex call against somalier, see
 The call rate of a sample is `1 - no-calls / sites`. `sites` is the number
 of variants in the sample's ingestion. `no-calls` is the sample's row count
 in `missing_genotypes`, where `db ingest` records every full no-call
-(`./.`) by default. Partially missing calls (`./1`) are not counted. JSON
+(`./.`) by default. Partially missing calls (`./1`) are not counted as
+no-calls and do not affect the availability check below. JSON
 adds `sites`, `no_calls`, `call_rate` (4 decimals) and
 `call_rate_unavailable` to each sample.
 
@@ -175,8 +177,11 @@ The rate is null, with the reason in `call_rate_unavailable` and on stderr,
 for an ingestion where the no-calls were not recorded: one made with
 `--no-record-missing`, or one older than the table or the per-site
 `variants.n_called` column (re-ingest to get a rate). `db qc` detects this
-by comparing the no-calls that `n_called` implies (samples x sites minus
-the sum of `n_called`) with the rows in `missing_genotypes`. A sample with
+by comparing the full no-calls the per-site counts imply (samples x sites
+minus the sum of `n_called` minus the partial calls, `an_called` - 2 x
+`n_called` per site) with the rows in `missing_genotypes`. A haploid call
+(chrX in males) next to a partial call at the same site can hide that
+partial call, which can only turn a rate off, never give a wrong one. A sample with
 no stored non-reference call has no QC row, so it has no call rate either.
 
 ## What it does not report

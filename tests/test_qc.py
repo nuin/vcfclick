@@ -133,11 +133,13 @@ _NOCALL_VCF = """##fileformat=VCFv4.2
 """
 
 
-def _nocall_db(home: Path, tmp_path: Path, *extra: str) -> list:
+def _nocall_db(
+    home: Path, tmp_path: Path, *extra: str, text: str = _NOCALL_VCF
+) -> list:
     from tests.conftest import bgzip_vcf
 
     src = tmp_path / "nc.vcf"
-    src.write_text(_NOCALL_VCF)
+    src.write_text(text)
     gz = bgzip_vcf(src, tmp_path / "nc.vcf.gz")
     _vc(home, "db", "create", "q")
     _vc(home, "db", "ingest", "q", str(gz), "--ingest-id", "i1", "--serial", *extra)
@@ -170,3 +172,14 @@ def test_qc_call_rate_null_without_recorded_missing(vcfclick_home, tmp_path):
         assert "no-record-missing" in s["call_rate_unavailable"]
     out = _vc(vcfclick_home, "db", "qc", "q")
     assert "n/a" in out.stdout and "call rate n/a" in out.stderr
+
+
+def test_qc_call_rate_survives_partial_calls(vcfclick_home, tmp_path):
+    """A partial call (./1) is neither a no-call nor a reason to switch the
+    call rate off."""
+    text = _NOCALL_VCF.replace("0/1\t./.\n1\t20", "./1\t./.\n1\t20", 1)
+    assert "./1" in text
+    by = {s["sample_id"]: s for s in _nocall_db(vcfclick_home, tmp_path, text=text)}
+    assert by["A"]["call_rate_unavailable"] is None
+    assert by["A"]["no_calls"] == 1 and by["A"]["call_rate"] == 0.75
+    assert by["B"]["no_calls"] == 2 and by["B"]["call_rate"] == 0.5
