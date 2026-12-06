@@ -6,7 +6,29 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.16.0]
+
 ### Fixed
+
+- With `--region` or a gene list, the effective-gate report for compound
+  het judges GQ / DP / AD on the partners the run keeps just outside the
+  region (`in_scope: false`) as well as the rows inside it. A gate whose
+  field is missing on such a partner now reports as unbound. The partner
+  check reuses the dominant model's candidate rows, so it adds one scan.
+- `db query --format CSVWithNames` on DuckDB printed one header for a
+  Tuple column; it now prints `t.a`, `t.b` as chDB does.
+
+- The TUI locus summary counted 0/0 rows as carriers and non-reference
+  genotype rows on a `--keep-reference` database; both now count `gt > 0`.
+- A chDB session open no longer hangs for about 304 s and then dies
+  with SIGABRT. chDB 26.5's parallel table loader crashed at open (9 of
+  600 bare opens, 3 of 400 CLI runs), and its signal handler parked the
+  crashed thread for 300 s. Sessions now load tables on one thread (0 of
+  1,400 bare opens, 0 of 400 CLI runs). A session open that takes over
+  60 s is stopped with a message and SIGKILL (`VCFCLICK_CHDB_OPEN_TIMEOUT`,
+  `VCFCLICK_CHDB_SERIAL_LOAD`; docs/BACKENDS.md, "Stuck chDB processes").
+  Sessions are also closed at exit, a precaution against a chDB exit
+  crash that was reproduced only with a live Python daemon thread.
 
 - `db ingest` stores `FILTER=PASS` as `'PASS'`. It stored `NULL` for both
   `PASS` and `.`, so `db export` wrote `.` where the input said `PASS`.
@@ -24,6 +46,13 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- `db query --format` on DuckDB prints 26 more chDB text formats, byte for
+  byte: `TSVRaw`, the `WithNamesAndTypes` forms, `CSVWithNamesAndTypes`,
+  `Values`, `Markdown`, `SQLInsert`, `XML`, `Null`, the `JSONStrings`,
+  `JSONCompactStrings`, `JSONColumns` and `JSONCompactEachRow` families,
+  `JSONObjectEachRow`, `JSONLines` and `NDJSON`. Binary and template formats
+  still fail with `Format X is not supported on the DuckDB backend`. The
+  parity reference is chDB 26.x (docs/BACKENDS.md).
 - macOS uses chdb 4.5.1 with chdb-core 26.11.1 (was 4.2.0 with 26.5.0).
   The new core loads on macOS 26+ and did not crash at session open in
   2,600 bare opens; 4.2.0 / 26.5.0 crashed in 16 of 2,600 on the same
@@ -31,6 +60,59 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   `chdb>=4.1.8`.
 
 ### Added
+
+- `--build CHM13` (T2T-CHM13v2.0) for `db trio`, `db qc` and `db segregate`:
+  chrX PAR1 1-2,394,410 and PAR2 153,925,835-154,259,566 drive the X-linked
+  model, the X guard, sex inference and `db qc --x-nonpar`. CHM13 is never
+  auto-detected. A chrX position above 154,259,566 is a build conflict, a
+  CHM13 database refuses `--genes`, and `--regions-build` accepts CHM13.
+- `db trio --proband` analyses a duo (a proband with one declared parent):
+  denovo, recessive and dominant run against the sequenced parent, and the
+  other parent's genotype is `null` in JSON (`.` in text). Compound het is
+  left out (`--category comphet` is refused) and xlinked reports
+  `needs_parents`. The unsequenced parent is not checked.
+- `db segregate` has an X-linked model (`--category xlinked`, included in
+  `all` and in presets that list it) on non-PAR chrX, with the pedigree sex
+  of each child: recessive (het mother; sons hom-alt, daughters of a hom-alt
+  father) and de novo (parents stored 0/0). Father and sons are hemizygous.
+  `--min-male-x-dp`, `--max-af-x` and `--min-hemi-ab` now apply to `db
+  segregate`, and the MCP `segregate` tool takes `build`. X-linked dominant,
+  X compound het and sex inference are not covered.
+- `db trio --denovo-posterior` adds `denovo_posterior` to each de novo
+  candidate: P(de novo | PL of child, father, mother), with Hardy-Weinberg
+  parent priors at INFO/AF or the cohort AF (floor 1e-6) and a 1e-8 mutation
+  rate. `--min-denovo-posterior P` keeps candidates that reach P. A candidate
+  without PL gets null, passes the gate unjudged and raises a warning.
+- `db popgen --include-sex-chroms` adds chrX and chrY with per-sample ploidy
+  (males haploid on non-PAR X and on Y, PAR diploid, females left out of Y),
+  sex from the pedigree or the chrX inference (`--sex-source`) and PAR from
+  `--build`. Without groups, sites with partially missing or haploid calls
+  are no longer dropped: n and k come from the exact per-site totals, and
+  those sites stay out of Ho/He/F (`sites.exact_from_site_totals`).
+- `db ingest --split-multiallelic` splits multi-allelic records into one row
+  per ALT, as `bcftools norm -m -any` does, on the serial and parallel
+  loaders. GT is recoded per ALT and Number=A/R/G values are subset; alleles
+  are not trimmed or left-aligned. Without the flag a multi-allelic record
+  is still an error. The parallel loader needs `bgzip` and `tabix`.
+- `combine --gatk3` options from GATK 3.8-1 CombineVariants:
+  `--genotype-merge uniquify|require-unique`, `--filtered-records-merge
+  keep-unconditional`, `--multiple-alleles-merge mix-types`, `--minimal-vcf`
+  and `--exclude-non-variants`. They follow the GATK source and were not
+  checked against a GATK run.
+- `annotations load-hpo-ontology hp.obo` and `db trio --hpo-method
+  ic|resnik` (`annotations hpo-genes --method`): a best-match Resnik score
+  that credits a gene annotated to a parent of a query term. Default stays
+  `ic`. Phenotype scoring also maps previous symbols, aliases and Entrez ids
+  through `annotations load-hgnc`, so a gene HPO and GENCODE spell
+  differently is no longer scored 0.
+- `db qc` reports a per-sample call rate (1 - no-calls / sites) from
+  `missing_genotypes`: JSON adds `sites`, `no_calls`, `call_rate` and
+  `call_rate_unavailable`, the table a `call` column. Ingestions made with
+  `--no-record-missing`, or before per-site called counts existed, give null
+  with a reason.
+- TUI: an Ingest screen (key 4) loads a VCF into a new or existing database
+  with cohort, `--serial` and `--keep-reference`, running `db ingest` in a
+  child process and showing its output. Show Stats now works on DuckDB.
 
 - `db ingest --keep-reference-samples IDS` stores hom-reference (0/0) rows for
   the listed samples only (comma-separated ids, `@FILE` with one id per line,
@@ -82,7 +164,7 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   `--hpo` the output is unchanged; presets never store either option.
 - `annotations hpo-genes` ranks by the same score, then term count, then
   symbol; `--format tsv` gains a `score` column and `--format json` is new.
-  Gene-level only, no ontology similarity (docs/PHENOTYPE.md).
+  `--method resnik` (above) adds an ontology-aware score.
 
 ### Docs
 
@@ -95,20 +177,6 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   signatures the page shows and runs the example.
 - README "Current Limits" says vcfclick computes no consequences (run
   VEP, SnpEff or bcftools csq first) and does no ACMG/AMP classification.
-
-### Fixed
-
-- The TUI locus summary counted 0/0 rows as carriers and non-reference
-  genotype rows on a `--keep-reference` database; both now count `gt > 0`.
-- A chDB session open no longer hangs for about 304 s and then dies
-  with SIGABRT. chDB 26.5's parallel table loader crashed at open (9 of
-  600 bare opens, 3 of 400 CLI runs), and its signal handler parked the
-  crashed thread for 300 s. Sessions now load tables on one thread (0 of
-  1,400 bare opens, 0 of 400 CLI runs). A session open that takes over
-  60 s is stopped with a message and SIGKILL (`VCFCLICK_CHDB_OPEN_TIMEOUT`,
-  `VCFCLICK_CHDB_SERIAL_LOAD`; docs/BACKENDS.md, "Stuck chDB processes").
-  Sessions are also closed at exit, a precaution against a chDB exit
-  crash that was reproduced only with a live Python daemon thread.
 
 ## [0.15.0]
 
