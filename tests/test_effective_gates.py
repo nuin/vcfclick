@@ -1704,3 +1704,188 @@ def test_median_from_a_histogram():
     assert median_from_histogram([(10, 1), (20, 1)]) == 15  # even: the two middles
     assert median_from_histogram([(40, 3), (10, 1), (50, 1)]) == 40
     assert median_from_histogram([(1, 1000), (100, 1)]) == 1
+
+
+# ───────────── the sample-wide and variant-wide counts are lazy ─────────────
+
+
+class CountingSamples:
+    """`LazySamples` over fixed stats that counts what it was asked to load."""
+
+    def __init__(self, stats):
+        from cli.effective_gates import LazySamples
+
+        self.calls: list[list[str]] = []
+        self.alone: list[bool] = []
+        by_role = {s.role: s for s in stats}
+
+        def load(roles, alone=False):
+            self.calls.append(list(roles))
+            self.alone.append(alone)
+            return {r: by_role[r] for r in roles}
+
+        self.lazy = LazySamples([s.role for s in stats], load)
+
+
+def lazy_variants(variants):
+    from cli.effective_gates import Lazy
+
+    calls: list[int] = []
+
+    def load():
+        calls.append(1)
+        return variants
+
+    return Lazy(load), calls
+
+
+def test_candidate_rows_judge_a_gate_without_counting_any_sample():
+    whole = trio(proband=sample("proband", gq=0))  # the sample-wide GQ share is 0
+    candidates = {
+        "denovo": at_sites(
+            "denovo",
+            10,
+            proband=dict(het=(10, 10, 10, 10)),
+            father=dict(ref=(10, 10, 10, 10)),
+            mother=dict(ref=(10, 10, 10, 10)),
+        )
+    }
+    counted = CountingSamples(whole)
+    variants, variant_calls = lazy_variants(VariantStats(100, 100))
+    rep = build_report(
+        stats=counted.lazy,
+        variants=variants,
+        gates=Gates(20, 0, 0.01, 0.25, 0.75, af_gate=AF_GATE_SKIPPED),
+        gnomad_max_af=None,
+        gnomad_loaded=False,
+        categories=["denovo"],
+        candidates=candidates,
+    )
+    assert rep.bound["min_gq"] is True
+    assert counted.calls == [] and variant_calls == []
+    assert dict.__getitem__(rep.document, "rows") is None  # not counted until read
+    rep.document.complete()
+    assert counted.calls == [["proband", "father", "mother"]]
+    assert rep.document["rows"] == {"proband": 100, "father": 100, "mother": 100}
+
+
+def test_a_model_with_no_candidate_rows_falls_back_to_the_sample_and_reads_the_same():
+    whole = trio(proband=sample("proband", gq=60))  # 60% of the proband's rows
+    candidates = {"denovo": at_sites("denovo", 0)}
+    kw = dict(
+        gates=Gates(20, 10, 0.01, 0.25, 0.75),
+        gnomad_max_af=None,
+        gnomad_loaded=False,
+        categories=["denovo"],
+        candidates=candidates,
+    )
+    eager = build_report(stats=whole, variants=VariantStats(100, 100), **kw)
+    counted = CountingSamples(whole)
+    variants, _ = lazy_variants(VariantStats(100, 100))
+    lazy = build_report(stats=counted.lazy, variants=variants, **kw)
+    assert counted.calls  # the fallback counted the samples
+    assert lazy.warnings == eager.warnings
+    assert lazy.bound == eager.bound
+    assert lazy.errors == eager.errors
+    # everything it reports was counted by the fallback: a plain dict
+    assert not hasattr(lazy.document, "complete")
+    assert json.dumps(lazy.document) == json.dumps(eager.document)
+
+
+def test_the_document_counts_the_samples_when_it_is_completed_and_reads_the_same():
+    whole = trio(proband=sample("proband", dp=70, depths=((10, 30), (40, 70))))
+    kw = dict(
+        gates=GATES,
+        gnomad_max_af=None,
+        gnomad_loaded=False,
+        categories=["denovo"],
+        candidates={
+            "denovo": at_sites(
+                "denovo",
+                5,
+                proband=dict(het=(5, 5, 5, 5)),
+                father=dict(ref=(5, 5, 5, 5)),
+                mother=dict(ref=(5, 5, 5, 5)),
+            )
+        },
+    )
+    eager = build_report(stats=whole, variants=VariantStats(100, 90, non_pass=4), **kw)
+    counted = CountingSamples(whole)
+    variants, variant_calls = lazy_variants(VariantStats(100, 90, non_pass=4))
+    lazy = build_report(stats=counted.lazy, variants=variants, **kw)
+    # the thin-coverage check reads the proband's rows alone
+    assert counted.calls in ([], [["proband"]])
+    lazy.document.complete()
+    assert json.dumps(lazy.document) == json.dumps(eager.document)
+    assert list(lazy.document) == list(eager.document)
+    assert variant_calls == [1]
+    assert lazy.warnings == eager.warnings
+
+
+def test_min_dp_counts_the_proband_alone_for_the_thin_coverage_check():
+    whole = trio(proband=sample("proband", depths=((12, 100),)))
+    candidates = {
+        "denovo": at_sites(
+            "denovo",
+            5,
+            proband=dict(het=(5, 5, 5, 5)),
+            father=dict(ref=(5, 5, 5, 5)),
+            mother=dict(ref=(5, 5, 5, 5)),
+        )
+    }
+    counted = CountingSamples(whole)
+    variants, _ = lazy_variants(VariantStats(100, 100))
+    rep = build_report(
+        stats=counted.lazy,
+        variants=variants,
+        gates=Gates(0, 10, 0.01, 0.25, 0.75),
+        gnomad_max_af=None,
+        gnomad_loaded=False,
+        categories=["denovo"],
+        candidates=candidates,
+    )
+    assert counted.calls == [["proband"]]
+    assert counted.alone == [True]  # a trio of one role still counts that one
+    assert by_code(rep, "thin_coverage")  # median 12 < 1.5 x min_dp 10
+
+
+def test_every_read_of_an_uncompleted_document_sees_the_counts():
+    import copy
+    import pickle
+
+    whole = trio(proband=sample("proband", dp=70, depths=((10, 30), (40, 70))))
+    kw = dict(
+        gates=Gates(20, 0, 0.01, 0.25, 0.75, af_gate=AF_GATE_SKIPPED),
+        gnomad_max_af=None,
+        gnomad_loaded=False,
+        categories=["denovo"],
+        candidates={
+            "denovo": at_sites(
+                "denovo",
+                10,
+                proband=dict(het=(10, 10, 10, 10)),
+                father=dict(ref=(10, 10, 10, 10)),
+                mother=dict(ref=(10, 10, 10, 10)),
+            )
+        },
+    )
+    want = build_report(stats=whole, variants=VariantStats(100, 90, non_pass=4), **kw)
+
+    def uncompleted():
+        variants, _ = lazy_variants(VariantStats(100, 90, non_pass=4))
+        return build_report(
+            stats=CountingSamples(whole).lazy, variants=variants, **kw
+        ).document
+
+    expected = json.dumps(want.document)
+    d = uncompleted()
+    assert hasattr(d, "complete") and d._fill is not None
+    assert d["rows"] == want.document["rows"]
+    assert json.dumps(uncompleted()) == expected
+    assert json.dumps(copy.deepcopy(uncompleted())) == expected
+    assert json.dumps(copy.copy(uncompleted())) == expected
+    assert json.dumps(uncompleted().copy()) == expected
+    assert json.dumps(pickle.loads(pickle.dumps(uncompleted()))) == expected
+    assert uncompleted().get("rows") == want.document["rows"]
+    assert dict(uncompleted().items()) == dict(want.document)
+    assert list(uncompleted().values()) == list(want.document.values())

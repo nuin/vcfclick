@@ -257,6 +257,9 @@ def _preset_document(doc: dict, render: Render) -> dict:
     if "preset_block" in stats:
         doc["preset"] = stats["preset_block"]
     if "effective_block" in stats:
+        complete = getattr(stats["effective_block"], "complete", None)
+        if complete is not None:
+            complete()  # count what the document reports on first
         effective = json.loads(json.dumps(stats["effective_block"]))
         analysis = render.analysis
         # the counts are about a loaded store: over an empty one every candidate is

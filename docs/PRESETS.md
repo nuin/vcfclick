@@ -151,7 +151,9 @@ store the cohort's database cannot join, so a field missing only on the sites gn
 removes still counts. That case is caught after the run, by `strict_missing_dropped`
 below, as a warning (it does not change the exit status). The
 `gq` / `dp` / `ad` shares in `effective` stay the whole sample's, a fact about the
-data and not the verdict; `bound` is the verdict of the gates that read the field
+data and not the verdict (they are counted only when a gate falls back to them or
+the JSON document is written, so a text run whose models all have candidate rows
+does not scan the samples' rows; a run with `--gnomad-max-af` and a loaded gnomAD store probes the variants, so it always counts them); `bound` is the verdict of the gates that read the field
 (`ad.bound` needs both `min_ab` and `parent_alt_screen`). The
 `FILTER` gate (`pass_only`) binds when some variant in the database carries a
 `FILTER` label other than `PASS` or unset: the column is null for both `PASS` and
