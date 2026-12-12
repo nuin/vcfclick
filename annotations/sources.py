@@ -82,7 +82,7 @@ _DATE = re.compile(r"(\d{4})-?(\d{2})-?(\d{2})")
 def gencode_release(path: Path) -> str | None:
     """`v47` from `gencode.v47.annotation.gff3.gz`, else None."""
     m = _GENCODE.search(Path(path).name)
-    return m.group(1).lower() if m else None
+    return m.group(1) if m else None
 
 
 def _vcf_header(path: Path) -> str:

@@ -106,8 +106,10 @@ altered (the disease column is dropped, rows are deduplicated, obsolete terms
 are skipped), so the flag is `no`: each user loads the files from an HPO
 release.
 
-- Licence: <https://human-phenotype-ontology.github.io/license.html> (the
-  repository's LICENSE.md points to the HPO website licence page)
+- Licence: <https://human-phenotype-ontology.github.io/license.html>. The
+  repository's [LICENSE.md](https://github.com/obophenotype/human-phenotype-ontology/blob/master/LICENSE.md)
+  links to `https://hpo.jax.org/app/license`, which returned 404 on
+  2026-12-12.
 - Download: <https://github.com/obophenotype/human-phenotype-ontology/releases>
 
 ## Older stores

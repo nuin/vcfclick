@@ -157,7 +157,7 @@ def test_clinvar_release_is_the_file_date(tmp_path, isolated_annotation_db):
     [
         ("gencode.v47.annotation.gff3.gz", "v47"),
         ("gencode.v45.basic.annotation.gff3", "v45"),
-        ("gencode.vM35.annotation.gff3.gz", "vm35"),
+        ("gencode.vM35.annotation.gff3.gz", "vM35"),
         ("genes.gff3.gz", None),
     ],
 )
@@ -253,6 +253,45 @@ def test_get_connection_adds_the_missing_columns(isolated_annotation_db):
     conn = adb.get_connection()  # a second open adds nothing
     assert adb.add_missing_columns(conn) == []
     conn.close()
+
+
+def test_a_column_is_added_to_an_indexed_table(tmp_path, isolated_annotation_db):
+    """transcripts carries a secondary index: ALTER TABLE ADD COLUMN still
+    works, the store reopens, the index answers and the loader writes."""
+    import annotations.db as adb
+    from annotations.loaders import gencode_transcripts
+
+    conn = duckdb.connect(str(isolated_annotation_db))
+    conn.execute(
+        "CREATE TABLE transcripts (transcript_id VARCHAR PRIMARY KEY, "
+        "gene_symbol VARCHAR NOT NULL, chrom VARCHAR NOT NULL, "
+        "start_pos UINTEGER NOT NULL, end_pos UINTEGER NOT NULL, strand VARCHAR, "
+        "biotype VARCHAR, is_canonical BOOLEAN NOT NULL DEFAULT FALSE)"
+    )
+    conn.execute("CREATE INDEX idx_transcripts_gene ON transcripts (gene_symbol)")
+    conn.execute(
+        "INSERT INTO transcripts VALUES ('T0', 'OLD', 'chr2', 1, 9, '+', 'pc', true)"
+    )
+    conn.close()
+
+    read = adb.read_connection()
+    assert read.execute(
+        "SELECT is_mane_plus FROM transcripts WHERE gene_symbol = 'OLD'"
+    ).fetchall() == [(None,)]
+    read.close()
+
+    adb.get_connection().close()
+    assert _file_columns(isolated_annotation_db, "transcripts")[-1] == "is_mane_plus"
+    conn = adb.get_connection()  # reopens after the ALTER
+    assert conn.execute(
+        "SELECT transcript_id, is_mane_plus FROM transcripts WHERE gene_symbol = 'OLD'"
+    ).fetchall() == [("T0", None)]
+    conn.close()
+    gencode_transcripts.load(_gencode(tmp_path), replace=False)
+    from annotations.transcripts import canonical_transcript
+
+    assert canonical_transcript("GENEX") is not None
+    assert _rows()["gencode_transcripts"]["release"] == "v47"
 
 
 def test_a_partial_annotation_sources_reads_null(isolated_annotation_db):
