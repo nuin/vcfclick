@@ -14,7 +14,7 @@ Which JSON outputs are stable for scripts, and the few Python functions usable a
 - **Family / trio analysis** — [`db ped`](#db-ped) · [`db families`](#db-families) · [`db trio`](#db-trio) · [`db segregate`](#db-segregate) · [`db qc`](#db-qc) · [`db relatedness`](#db-relatedness)
 - **Filter presets** — [`preset list`](#preset-list) · [`preset show`](#preset-show) · [`preset save`](#preset-save) · [`preset set` / `unset` / `edit` / `rename` / `rm`](#preset-set-unset-edit-rename-rm) · [`preset export` / `import`](#preset-export-import) · [`preset validate`](#preset-validate) · [`preset path`](#preset-path)
 - **Benchmarking** — [`benchmark`](#benchmark) · [`benchmark-cohort`](#benchmark-cohort)
-- **Annotations** — [`annotations load`](#annotations-load) · [`annotations load-clinvar`](#annotations-load-clinvar) · [`annotations load-transcripts`](#annotations-load-transcripts) · [`annotations load-gnomad`](#annotations-load-gnomad) · [`annotations load-hgnc`](#annotations-load-hgnc) · [`annotations load-hpo`](#annotations-load-hpo) · [`annotations load-hpo-ontology`](#annotations-load-hpo-ontology) · [`annotations hpo-genes`](#annotations-hpo-genes)
+- **Annotations** — [`annotations load`](#annotations-load) · [`annotations load-clinvar`](#annotations-load-clinvar) · [`annotations load-transcripts`](#annotations-load-transcripts) · [`annotations load-gnomad`](#annotations-load-gnomad) · [`annotations load-hgnc`](#annotations-load-hgnc) · [`annotations load-hpo`](#annotations-load-hpo) · [`annotations load-hpo-ontology`](#annotations-load-hpo-ontology) · [`annotations hpo-genes`](#annotations-hpo-genes) · [`annotations sources`](#annotations-sources)
 - **Export & sharing** — [`db export`](#db-export) · [`db dump`](#db-dump) · [`db ingest-parquet`](#db-ingest-parquet) · [`db push`](#db-push) · [`db pull`](#db-pull)
 - **Interactive UIs** — [`tui`](#tui) · [`web`](#web)
 
@@ -2499,6 +2499,64 @@ Options:
                              to a parent of a term; needs `annotations load-
                              hpo-ontology`).  [default: ic]
   --help                     Show this message and exit.
+```
+
+</details>
+
+### annotations sources
+
+Where each loaded annotation source came from: release, licence (SPDX id),
+redistribution flag, sha256 of the file loaded, load time (UTC) and the
+vcfclick version that loaded it. Every `annotations load*` command writes one
+row for its source and replaces it on a reload. Licences and how to obtain
+each source: [SOURCES.md](SOURCES.md).
+
+```bash
+vcfclick annotations sources
+vcfclick annotations sources --format json
+```
+
+The JSON is stable: an object with one key, `sources`, a list ordered by
+`source`, each entry with exactly these keys.
+
+```json
+{
+  "sources": [
+    {
+      "source": "clinvar",
+      "release": "2024-05-01",
+      "license_spdx": "LicenseRef-NCBI-public-domain",
+      "redistribution": "attribution",
+      "file_sha256": "9f2c…",
+      "loaded_at": "2026-12-12T10:04:31Z",
+      "loader_version": "0.16.0"
+    }
+  ]
+}
+```
+
+`release` is `null` when the file names none; `loader_version` is `null` for a
+row written before that column existed. A store with no row prints
+`{"sources": []}`.
+
+<details><summary>options</summary>
+
+```
+Usage: vcfclick annotations sources [OPTIONS]
+
+  Where each loaded annotation source came from, and its licence.
+
+  One row per loader (clinvar, gnomad, gencode_genes, gencode_transcripts,
+  hgnc_aliases, hpo, hpo_ontology): release, SPDX licence, redistribution
+  (allowed | attribution | no), sha256 of the file loaded, load time (UTC) and
+  the vcfclick version that loaded it. A source loaded before vcfclick
+  recorded provenance has no row until it is loaded again. See
+  docs/SOURCES.md.
+
+Options:
+  --format [text|json]  text: one line per source; json: {"sources": [...]}
+                        with every column.  [default: text]
+  --help                Show this message and exit.
 ```
 
 </details>

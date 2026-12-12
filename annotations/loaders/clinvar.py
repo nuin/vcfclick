@@ -149,6 +149,9 @@ def load(vcf_path: Path | None = None, replace: bool = True) -> int:
 
     # Bulk-insert via pyarrow → DuckDB. ~3M rows takes a few seconds vs.
     # minutes with executemany. The DELETE and the INSERT are one transaction.
+    from annotations.sources import clinvar_release, file_sha256, record_source
+
+    release, sha256 = clinvar_release(vcf_path), file_sha256(vcf_path)
     arrow_table = _to_arrow(rows)
     with store_transaction() as conn:
         if replace:
@@ -163,6 +166,7 @@ def load(vcf_path: Path | None = None, replace: bool = True) -> int:
             )
         finally:
             conn.unregister("clinvar_arrow")
+        record_source(conn, "clinvar", vcf_path, release, sha256)
         # Quick verification — anything pathogenic should be reachable.
         pathogenic = conn.execute(
             "SELECT count() FROM clinvar_variants WHERE clin_sig LIKE '%athogenic%'"

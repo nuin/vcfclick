@@ -85,6 +85,9 @@ def load(
         raise ValueError(f"{path.name}: no data rows")
     on = (today or datetime.date.today()).isoformat()
     release = release_from_name(path.name) or on
+    from annotations.sources import file_sha256, record_source
+
+    sha256 = file_sha256(path)
     with store_transaction() as conn:
         if replace:
             conn.execute("DELETE FROM hpo_gene_terms")
@@ -113,6 +116,7 @@ def load(
         finally:
             conn.unregister("_hpo_new")
         conn.execute("INSERT INTO hpo_meta VALUES (?, ?, ?)", [release, path.name, on])
+        record_source(conn, "hpo", path, release, sha256)
     log.info("[hpo] added %s term-gene rows (%s)", f"{added:,}", release)
     return added, release
 

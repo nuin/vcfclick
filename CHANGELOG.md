@@ -6,6 +6,17 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `annotation_sources` table in the annotation store: each of the 7
+  loaders records its source's release, SPDX licence, redistribution flag
+  (`allowed`, `attribution`, `no`), the sha256 of the file loaded, the load
+  time and the vcfclick version. `vcfclick annotations sources [--format
+  json]` lists the rows. Licences and their pages are in `docs/SOURCES.md`.
+- An annotation store made by an older vcfclick gains declared columns it
+  lacks: a loader adds them (`ALTER TABLE ... ADD COLUMN`, existing rows
+  NULL), and a read-only lookup sees them as NULL without writing the file.
+
 ### Changed
 
 - `db trio` with a preset or an opt-in gate counts the whole-sample rows

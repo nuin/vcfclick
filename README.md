@@ -142,6 +142,8 @@ Start here:
   candidates.
 - [Phenotype](docs/PHENOTYPE.md) - HPO terms to a `db trio --gene-file`
   list, and a recipe for Exomiser and LIRICAL.
+- [Sources](docs/SOURCES.md) - annotation sources, their licences and
+  `annotations sources`.
 - [Filter presets](docs/PRESETS.md) - named, shareable `db trio` filter
   sets (built-in starting points or your own), and a report of which
   gates actually bind in your data.

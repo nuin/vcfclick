@@ -323,3 +323,59 @@ def annotations_load_transcripts(gff: str | None, keep_existing: bool) -> None:
         f"\nloaded   {counts['transcripts']:,} transcripts, "
         f"{counts['exons']:,} exons, {counts['cds']:,} CDS rows"
     )
+
+
+@annotations.command(name="sources")
+@click.option(
+    "--format",
+    "fmt",
+    type=click.Choice(["text", "json"]),
+    default="text",
+    show_default=True,
+    help='text: one line per source; json: {"sources": [...]} with every column.',
+)
+def annotations_sources(fmt: str) -> None:
+    """Where each loaded annotation source came from, and its licence.
+
+    One row per loader (clinvar, gnomad, gencode_genes, gencode_transcripts,
+    hgnc_aliases, hpo, hpo_ontology): release, SPDX licence, redistribution
+    (allowed | attribution | no), sha256 of the file loaded, load time (UTC)
+    and the vcfclick version that loaded it. A source loaded before vcfclick
+    recorded provenance has no row until it is loaded again. See
+    docs/SOURCES.md.
+    """
+    from annotations.db import AnnotationStoreUnavailable, read_connection
+    from annotations.sources import list_sources
+
+    try:
+        conn = read_connection()
+    except AnnotationStoreUnavailable as e:
+        raise click.ClickException(str(e)) from None
+    try:
+        rows = list_sources(conn)
+    finally:
+        conn.close()
+    if fmt == "json":
+        click.echo(json.dumps({"sources": rows}, indent=2))
+        return
+    if not rows:
+        click.echo(
+            "no annotation sources recorded (a source loaded by vcfclick 0.16 or "
+            "earlier has a row once it is loaded again)"
+        )
+        return
+    head = ("source", "release", "license", "redistribution", "loaded_at", "sha256")
+    table = [
+        (
+            r["source"],
+            r["release"] or "-",
+            r["license_spdx"],
+            r["redistribution"],
+            r["loaded_at"] or "-",
+            (r["file_sha256"] or "-")[:12],
+        )
+        for r in rows
+    ]
+    widths = [max(len(str(x)) for x in col) for col in zip(head, *table)]
+    for line in (head, *table):
+        click.echo("  ".join(str(x).ljust(w) for x, w in zip(line, widths)).rstrip())

@@ -75,12 +75,16 @@ def load(path: Path, replace: bool = True) -> dict[str, int]:
     rows = list(dict.fromkeys(iter_aliases(path)))
     if not rows:
         raise ValueError(f"{path.name}: no approved genes found")
+    from annotations.sources import file_sha256, hgnc_release, record_source
+
+    release, sha256 = hgnc_release(path), file_sha256(path)
     with store_transaction() as conn:
         if replace:
             conn.execute("DELETE FROM gene_aliases")
         conn.executemany(
             "INSERT INTO gene_aliases (alias, kind, symbol) VALUES (?, ?, ?)", rows
         )
+        record_source(conn, "hgnc_aliases", path, release, sha256)
     counts: dict[str, int] = {}
     for _, kind, _ in rows:
         counts[kind] = counts.get(kind, 0) + 1
