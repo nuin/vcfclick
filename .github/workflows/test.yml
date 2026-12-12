@@ -184,7 +184,7 @@ jobs:
 
       - name: Run timing gates
         timeout-minutes: 20
-        run: uv run pytest tests/test_trio_timing.py tests/test_segregate_timing.py -v -rs -m timing
+        run: uv run pytest tests/ -v -rs -m timing
 
   # Wheel smoke test. The test matrix runs from the source tree, where every
   # package imports whether or not the build ships it. The 0.14.3 wheel
