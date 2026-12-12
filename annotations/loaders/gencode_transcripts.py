@@ -122,7 +122,9 @@ def load(gff_path: Path | None = None, replace: bool = True) -> dict[str, int]:
 
     if not batches["transcript"]:
         raise RuntimeError(f"No transcript features parsed from {gff_path}")
+    from annotations.sources import file_sha256, gencode_release, record_source
 
+    release, sha256 = gencode_release(Path(gff_path)), file_sha256(Path(gff_path))
     with store_transaction() as conn:
         if replace:
             for t in ("cds", "exons", "transcripts"):
@@ -147,6 +149,7 @@ def load(gff_path: Path | None = None, replace: bool = True) -> dict[str, int]:
         ):
             if rows:  # executemany refuses an empty list
                 conn.executemany(sql, rows)
+        record_source(conn, "gencode_transcripts", Path(gff_path), release, sha256)
     counts = {
         "transcripts": len(batches["transcript"]),
         "exons": len(batches["exon"]),

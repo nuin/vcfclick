@@ -97,6 +97,9 @@ def load(path: Path, today: datetime.date | None = None) -> tuple[int, int, str]
     if version:
         m = _VERSION.search(version)
         release = f"v{m.group(1)}" if m else version
+    from annotations.sources import file_sha256, record_source
+
+    sha256 = file_sha256(path)
     with store_transaction() as conn:
         conn.execute("DELETE FROM hpo_terms")
         conn.execute("DELETE FROM hpo_is_a")
@@ -106,6 +109,7 @@ def load(path: Path, today: datetime.date | None = None) -> tuple[int, int, str]
         conn.execute(
             "INSERT INTO hpo_ontology_meta VALUES (?, ?, ?)", [release, path.name, on]
         )
+        record_source(conn, "hpo_ontology", path, release, sha256)
     log.info("[hpo-ontology] %s terms, %s edges (%s)", len(names), len(edges), release)
     return len(names), len(edges), release
 

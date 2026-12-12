@@ -135,6 +135,22 @@ CREATE TABLE IF NOT EXISTS hpo_ontology_meta (
     source    VARCHAR NOT NULL,
     loaded_on VARCHAR NOT NULL
 );
+
+-- One row per loader (annotations/sources.py): where its rows came from and
+-- under what licence. A reload replaces the source's row.
+CREATE TABLE IF NOT EXISTS annotation_sources (
+    source         VARCHAR PRIMARY KEY, -- loader: clinvar, gnomad, gencode_genes, ...
+    release        VARCHAR,             -- the source's release, NULL when the file names none
+    license_spdx   VARCHAR NOT NULL,    -- SPDX id, or LicenseRef-... (docs/SOURCES.md)
+    redistribution VARCHAR NOT NULL,    -- allowed | attribution | no
+    file_sha256    VARCHAR,             -- sha256 of the input file's bytes
+    loaded_at      TIMESTAMP NOT NULL,  -- UTC
+    loader_version VARCHAR              -- vcfclick version that loaded it
+);
+
+-- A column added to an existing table above goes LAST in its CREATE TABLE:
+-- get_connection adds it to an older store with ALTER TABLE ADD COLUMN, which
+-- appends, and some loaders insert by position.
 """
 
 
@@ -155,6 +171,65 @@ def ensure_schema(conn: duckdb.DuckDBPyConnection) -> None:
     """Create every annotation table and index the store lacks. Writers only:
     the loaders, through `get_connection`."""
     conn.execute(_all_ddl())
+
+
+_DECLARED: dict[str, list[tuple[str, str]]] | None = None
+
+
+def _declared_columns() -> dict[str, list[tuple[str, str]]]:
+    """{table: [(column, type), ...] in DDL order}, read from the schema built
+    once in memory, so the types are DuckDB's own and no DDL is parsed."""
+    global _DECLARED
+    if _DECLARED is None:
+        mem = duckdb.connect(":memory:")
+        try:
+            ensure_schema(mem)
+            out: dict[str, list[tuple[str, str]]] = {}
+            for table, column, dtype in mem.execute(
+                "SELECT table_name, column_name, data_type FROM duckdb_columns() "
+                "WHERE schema_name = 'main' AND database_name = current_database() "
+                "ORDER BY table_name, column_index"
+            ).fetchall():
+                out.setdefault(table, []).append((column, dtype))
+        finally:
+            mem.close()
+        _DECLARED = out
+    return _DECLARED
+
+
+def _present_columns(conn: duckdb.DuckDBPyConnection) -> dict[str, list[str]]:
+    """{table: [column, ...]} of the store's own tables (temp objects left out)."""
+    out: dict[str, list[str]] = {}
+    for table, column in conn.execute(
+        "SELECT table_name, column_name FROM duckdb_columns() "
+        "WHERE database_name = current_database() AND schema_name = 'main' "
+        "ORDER BY table_name, column_index"
+    ).fetchall():
+        out.setdefault(table, []).append(column)
+    return out
+
+
+def _quote(name: str) -> str:
+    return '"' + name.replace('"', '""') + '"'
+
+
+def add_missing_columns(conn: duckdb.DuckDBPyConnection) -> list[tuple[str, str]]:
+    """ALTER TABLE ADD COLUMN for each declared column an existing table lacks.
+    Additive only: existing rows read NULL in the new column, nothing is
+    dropped or rewritten. Returns the (table, column) pairs added."""
+    present = _present_columns(conn)
+    added = []
+    for table, columns in _declared_columns().items():
+        have = present.get(table)
+        if have is None:
+            continue
+        for column, dtype in columns:
+            if column not in have:
+                conn.execute(
+                    f"ALTER TABLE {_quote(table)} ADD COLUMN {_quote(column)} {dtype}"
+                )
+                added.append((table, column))
+    return added
 
 
 def _table_ddl() -> dict[str, str]:
@@ -200,6 +275,7 @@ def get_connection() -> duckdb.DuckDBPyConnection:
     except duckdb.IOException as e:
         raise _unavailable(path, e, "for writing") from e
     ensure_schema(conn)
+    add_missing_columns(conn)
     return conn
 
 
@@ -209,7 +285,11 @@ def read_connection() -> duckdb.DuckDBPyConnection:
 
     A missing store is an empty in-memory one (nothing loaded, no file made).
     A table an older store lacks is an empty temporary table on this
-    connection only. Raises AnnotationStoreUnavailable when another process
+    connection only. A table that lacks a declared column is shadowed by a
+    temporary view of the same name, on this connection only, that reads
+    the stored table with the missing column as NULL: DuckDB resolves an
+    unqualified name to the temporary object first, and a view needs no
+    write to the file. Raises AnnotationStoreUnavailable when another process
     is writing the store or the file cannot be read."""
     path = _store_path()
     if not path.exists():
@@ -224,18 +304,28 @@ def read_connection() -> duckdb.DuckDBPyConnection:
         conn = duckdb.connect(str(path))
     except duckdb.IOException as e:
         raise _unavailable(path, e, "for reading") from e
-    present = {
-        r[0]
-        for r in conn.execute(
-            "SELECT table_name FROM duckdb_tables() "
-            "WHERE database_name = current_database() AND schema_name = 'main'"
-        ).fetchall()
-    }
+    present = _present_columns(conn)
+    declared = _declared_columns()
     for table, ddl in _table_ddl().items():
         if table not in present:
             conn.execute(
                 ddl.replace("CREATE TABLE IF NOT EXISTS", "CREATE TEMP TABLE", 1)
             )
+            continue
+        have = present[table]
+        if all(c in have for c, _ in declared[table]):
+            continue
+        # declared columns in DDL order, then any the file has beyond them
+        select = [
+            _quote(c) if c in have else f"CAST(NULL AS {t}) AS {_quote(c)}"
+            for c, t in declared[table]
+        ]
+        select += [_quote(c) for c in have if c not in dict(declared[table])]
+        db = conn.execute("SELECT current_database()").fetchone()[0]
+        conn.execute(
+            f"CREATE TEMP VIEW {_quote(table)} AS SELECT {', '.join(select)} "
+            f"FROM {_quote(db)}.main.{_quote(table)}"
+        )
     return conn
 
 

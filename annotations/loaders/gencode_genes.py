@@ -137,7 +137,9 @@ def load(gff_path: Path | None = None, replace: bool = True) -> int:
     rows = list(iter_genes(gff_path, dropped))
     if not rows:
         raise RuntimeError(f"No gene features parsed from {gff_path}")
+    from annotations.sources import file_sha256, gencode_release, record_source
 
+    release, sha256 = gencode_release(gff_path), file_sha256(gff_path)
     with store_transaction() as conn:
         if replace:
             _rebuild_table(conn)
@@ -147,6 +149,7 @@ def load(gff_path: Path | None = None, replace: bool = True) -> int:
             "VALUES (?, ?, ?, ?, ?, ?, ?)",
             rows,
         )
+        record_source(conn, "gencode_genes", gff_path, release, sha256)
         # Quick verification — the demo gene should be reachable.
         brca1 = conn.execute(
             "SELECT chrom, start_pos, end_pos FROM refseq_genes "

@@ -176,6 +176,9 @@ def load(vcf_path: Path, replace: bool = False) -> int:
         n, no_max = _stage(Path(vcf_path), stage_path)
         if not n:
             raise RuntimeError(f"No gnomAD variants parsed from {vcf_path}")
+        from annotations.sources import file_sha256, gnomad_release, record_source
+
+        release, sha256 = gnomad_release(Path(vcf_path)), file_sha256(Path(vcf_path))
         with store_transaction() as conn:
             conn.execute(
                 f"ATTACH {_duckdb_literal(str(stage_path))} AS stage (READ_ONLY)"
@@ -193,6 +196,7 @@ def load(vcf_path: Path, replace: bool = False) -> int:
                 "SELECT chrom, pos, ref, alt, af, af_grpmax FROM stage.rows"
             )
             refresh_gnomad_chroms(conn, new_rows=None if replace else "stage.rows")
+            record_source(conn, "gnomad", Path(vcf_path), release, sha256)
 
     log.info("[gnomad] loaded %s allele frequencies into gnomad_af", f"{n:,}")
     if no_max:
