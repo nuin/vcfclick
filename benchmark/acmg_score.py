@@ -21,7 +21,9 @@ negative call:
     FN truth met,     predicted not met   TN truth not met, predicted not met
 
 Precision TP / (TP + FP) and recall TP / (TP + FN) are null when the
-denominator is 0.
+denominator is 0. Counts are per record: a variant curated for three
+diseases adds three to each count. The report's `variants` gives the
+distinct variants beside the record counts.
 """
 
 from __future__ import annotations
@@ -219,6 +221,14 @@ def score(truth: dict, records: list[dict], predictions: dict, *, split: str) ->
             "erepo": len(erepo),
             "clinvar": len(records) - len(erepo),
             "predicted": sum(1 for r in records if r["record_id"] in by_id),
+        },
+        # Counts below are per record: a variant curated for k diseases or
+        # panels counts k times. `variants` gives the distinct variants.
+        "count_unit": "record",
+        "variants": {
+            "all": len({r["variant"] for r in records}),
+            "erepo": len({r["variant"] for r in erepo}),
+            "clinvar": len({r["variant"] for r in records if r["source"] == "clinvar"}),
         },
         "off_criteria": [*OFF_CRITERIA, "clinvar_match"],
         "ignored_predictions": dict(sorted(predictions["ignored"].items())),

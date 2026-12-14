@@ -505,6 +505,32 @@ def _norm_vcf(
     return mapping
 
 
+def split_vcf(truth_vcf: Path, records: list[dict], out_vcf: Path) -> Path:
+    """Write the rows of `truth_vcf` whose variant one of `records` holds to
+    `out_vcf` (bgzip + tabix), so a run on one split never sees the other's
+    variants."""
+    for tool in ("bgzip", "tabix"):
+        if shutil.which(tool) is None:
+            raise TruthError(f"{tool} not on PATH (brew install htslib)")
+    wanted = {r["variant"] for r in records}
+    out_vcf = Path(out_vcf)
+    out_vcf.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="acmg-split-") as tmp:
+        txt = Path(tmp) / "split.vcf"
+        with gzip.open(truth_vcf, "rt") as src, open(txt, "w") as dst:
+            for line in src:
+                if line.startswith("#"):
+                    dst.write(line)
+                    continue
+                f = line.split("\t", 5)
+                if f"{f[0]}:{f[1]}:{f[3]}:{f[4]}" in wanted:
+                    dst.write(line)
+        with open(out_vcf, "wb") as fh:
+            subprocess.run(["bgzip", "-c", str(txt)], stdout=fh, check=True)
+        subprocess.run(["tabix", "-f", "-p", "vcf", str(out_vcf)], check=True)
+    return out_vcf
+
+
 # ---------------------------------------------------------------- build
 
 
@@ -633,10 +659,21 @@ def build_truth(
     kept = _dedupe_and_split(placed, counts)
 
     genes = {rec["gene"]: gene_split(rec["gene"]) for rec in kept}
+    placed_in: dict[str, Counter] = {g: Counter() for g in genes}
+    for rec in kept:
+        placed_in[rec["gene"]][rec["split"]] += 1
+    # A variant curated under two genes takes one split, so a gene can have
+    # records in the split its hash did not pick; split.tsv shows where each
+    # gene's records went and the manifest lists the genes in both.
+    genes_in_both = sorted(g for g, c in placed_in.items() if all(c[s] for s in SPLITS))
     with open(out_dir / SPLIT_FILE, "w") as fh:
-        fh.write("gene\tsplit\n")
+        fh.write("gene\tsplit\t" + "\t".join(f"{s}_records" for s in SPLITS) + "\n")
         for g in sorted(genes):
-            fh.write(f"{g}\t{genes[g]}\n")
+            fh.write(
+                f"{g}\t{genes[g]}\t"
+                + "\t".join(str(placed_in[g][s]) for s in SPLITS)
+                + "\n"
+            )
 
     sources = [
         {
@@ -681,6 +718,7 @@ def build_truth(
             "rule": SPLIT_RULE,
             "dev_fraction": DEV_FRACTION,
             "genes": {s: sum(1 for v in genes.values() if v == s) for s in SPLITS},
+            "genes_in_both_splits": genes_in_both,
         },
         "counts": dict(sorted(counts.items())),
         "summary": summarise(kept),
@@ -712,11 +750,21 @@ def _dedupe_and_split(records: list[dict], counts: Counter) -> list[dict]:
         rec["split"] = gene_split(genes[rec["variant"]][1])
         if rec["split"] != gene_split(rec["gene"]):
             counts["split_set_by_variant_gene"] += 1
-    by_variant: dict[str, set] = {}
-    for rec in kept:
-        by_variant.setdefault(rec["variant"], set()).add(rec["split"])
-    assert all(len(s) == 1 for s in by_variant.values()), "variant in two splits"
+    check_one_split_per_variant(kept)
     return kept
+
+
+def check_one_split_per_variant(records: list[dict]) -> None:
+    """Raise TruthError when a variant has records in two splits."""
+    by_variant: dict[str, set] = {}
+    for rec in records:
+        by_variant.setdefault(rec["variant"], set()).add(rec["split"])
+    both = sorted(v for v, s in by_variant.items() if len(s) > 1)
+    if both:
+        raise TruthError(
+            f"{len(both)} variant(s) in two splits, first {both[0]}: "
+            "the split would leak between dev and held-out"
+        )
 
 
 def _vcf_file_date(path: Path) -> str | None:

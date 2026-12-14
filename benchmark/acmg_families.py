@@ -364,12 +364,24 @@ def score_families(manifest: dict, predictions: dict) -> dict:
     """Per family criterion: TP/FP/FN/TN, precision, recall, and the
     predicted-met count per scenario. `predictions` is
     {"predictions": [{"family_id", "criteria": {code: met|not_met|not_evaluable}}]}."""
-    items = (
-        predictions.get("predictions", predictions)
-        if isinstance(predictions, dict)
-        else predictions
-    )
-    by_id = {p["family_id"]: p.get("criteria", {}) for p in items}
+    if isinstance(predictions, dict):
+        if "predictions" not in predictions:
+            raise FamilyError('family predictions need a "predictions" list')
+        items = predictions["predictions"]
+    else:
+        items = predictions
+    if not isinstance(items, list):
+        raise FamilyError('"predictions" must be a list')
+    by_id: dict[str, dict] = {}
+    for p in items:
+        if not isinstance(p, dict) or not isinstance(p.get("family_id"), str):
+            raise FamilyError(f"family prediction without family_id: {p!r}")
+        crit = p.get("criteria", {})
+        if not isinstance(crit, dict):
+            raise FamilyError(f"{p['family_id']}: criteria must be an object")
+        if p["family_id"] in by_id:
+            raise FamilyError(f"duplicate family_id {p['family_id']!r}")
+        by_id[p["family_id"]] = crit
     out: dict = {}
     for code in FAMILY_CRITERIA:
         c = Counter()

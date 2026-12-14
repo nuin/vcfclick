@@ -2335,7 +2335,8 @@ Options:
                              module:function.
   --classifier-cmd TEXT      Command that writes predictions JSON to {out};
                              {records}, {vcf} and {db} are replaced with the
-                             input paths and the database name.
+                             input paths and the database name. {vcf} holds
+                             only the split's variants.
   --split [dev|heldout|all]  [default: dev]
   --csq-gff FILE             GFF3 for the consequence step. With --fasta, the
                              truth VCF is ingested with `db ingest --csq-gff
@@ -2343,8 +2344,9 @@ Options:
   --fasta FILE               Reference FASTA for the consequence step (with
                              --csq-gff).
   --db TEXT                  Database for the ingest (default
-                             acmg-<truth_version>). Reused when it already
-                             holds this truth version.
+                             acmg-<truth_version>-<split>). Reused when it
+                             already holds this truth version and split;
+                             refused when it holds another.
   -o, --output DIRECTORY     [required]
   --help                     Show this message and exit.
 ```

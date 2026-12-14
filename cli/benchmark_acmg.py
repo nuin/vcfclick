@@ -18,7 +18,7 @@ reports.
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 import click
@@ -64,13 +64,22 @@ def truth_cmd(erepo, clinvar_vcf, fasta, accessed, output) -> None:
     """Build the truth set: truth.json, truth.vcf.gz and split.tsv."""
     from benchmark.acmg_truth import TruthError, build_truth
 
+    if accessed is None:
+        accessed = date.today().isoformat()
+    else:
+        try:
+            accessed = datetime.strptime(accessed, "%Y-%m-%d").date().isoformat()
+        except ValueError:
+            raise click.BadParameter(
+                f"{accessed!r} is not a YYYY-MM-DD date", param_hint="--accessed"
+            ) from None
     try:
         manifest = build_truth(
             Path(erepo),
             Path(clinvar_vcf),
             Path(fasta),
             Path(output),
-            accessed=accessed or date.today().isoformat(),
+            accessed=accessed,
         )
     except TruthError as err:
         raise click.ClickException(str(err)) from None
@@ -117,7 +126,8 @@ def _echo_truth_summary(manifest: dict) -> None:
     "--classifier-cmd",
     default=None,
     help="Command that writes predictions JSON to {out}; {records}, {vcf} "
-    "and {db} are replaced with the input paths and the database name.",
+    "and {db} are replaced with the input paths and the database name. "
+    "{vcf} holds only the split's variants.",
 )
 @click.option("--split", type=click.Choice(_SPLITS), default="dev", show_default=True)
 @click.option(
@@ -135,8 +145,9 @@ def _echo_truth_summary(manifest: dict) -> None:
     "--db",
     "db_name",
     default=None,
-    help="Database for the ingest (default acmg-<truth_version>). Reused "
-    "when it already holds this truth version.",
+    help="Database for the ingest (default acmg-<truth_version>-<split>). "
+    "Reused when it already holds this truth version and split; refused "
+    "when it holds another.",
 )
 @click.option("-o", "--output", required=True, type=click.Path(file_okay=False))
 def run_cmd(
@@ -148,6 +159,7 @@ def run_cmd(
         ClassifierInput,
         classifier_records,
         resolve,
+        run_callable,
         run_command,
     )
     from benchmark.acmg_score import PredictionError, parse_predictions
@@ -157,12 +169,19 @@ def run_cmd(
         TruthError,
         load_truth,
         select_split,
+        split_vcf,
     )
+    from storage import db_path
 
     if (classifier is None) == (classifier_cmd is None):
         raise click.UsageError("give one of --classifier or --classifier-cmd")
     if (csq_gff is None) != (fasta is None):
         raise click.UsageError("--csq-gff and --fasta go together")
+    if db_name is not None:
+        try:
+            db_path(db_name)
+        except ValueError as err:
+            raise click.BadParameter(str(err), param_hint="--db") from None
     try:
         truth = load_truth(Path(truth_dir))
     except TruthError as err:
@@ -171,12 +190,20 @@ def run_cmd(
     out.mkdir(parents=True, exist_ok=True)
     records = select_split(truth["records"], split)
     vcf = Path(truth_dir) / TRUTH_VCF
+    if split != "all":
+        # The classifier and the database see only this split's variants.
+        try:
+            vcf = split_vcf(vcf, records, out / f"truth.{split}.vcf.gz")
+        except TruthError as err:
+            raise click.ClickException(str(err)) from None
 
     csq_summary = None
     db = None
     if csq_gff is not None:
-        db = db_name or f"acmg-{truth['truth_version']}"
-        csq_summary = _ingest_truth(db, vcf, truth["truth_version"], csq_gff, fasta)
+        db = db_name or f"acmg-{truth['truth_version']}-{split}"
+        csq_summary = _ingest_truth(
+            db, vcf, truth["truth_version"], split, csq_gff, fasta
+        )
 
     inputs = classifier_records(records)
     records_file = out / "records.json"
@@ -193,7 +220,7 @@ def run_cmd(
         if classifier_cmd is not None:
             predictions = run_command(classifier_cmd, inp, pred_file)
         else:
-            doc = resolve(classifier)(inp)
+            doc = run_callable(resolve(classifier), inp)
             pred_file.write_text(json.dumps(doc, indent=1) + "\n")
             predictions = parse_predictions(doc)
     except (ClassifierError, PredictionError) as err:
@@ -270,24 +297,38 @@ def _write_report(truth, records, predictions, split, out: Path, csq_summary) ->
     click.echo(f"report -> {out / 'report.json'}")
 
 
-def _ingest_truth(db: str, vcf: Path, version: str, gff: str, fasta: str) -> dict:
-    """Create `db` if needed and ingest the truth VCF through the consequence
-    step once per truth version. Returns variant / consequence counts."""
+def _ingest_truth(
+    db: str, vcf: Path, version: str, split: str, gff: str, fasta: str
+) -> dict:
+    """Create `db` if needed and ingest the split's truth VCF through the
+    consequence step once per truth version and split. A database holding
+    another truth ingest (another split or version) is refused, so a
+    classifier reading it never sees variants outside the split. Returns
+    variant / consequence counts."""
     from ingest.csq_step import CsqError, CsqInputs, check_inputs
     from ingest.vcf_load import ingest as ingest_serial
     from storage import apply_schema, db_path, get_session, query_rows, sql_quote_str
 
-    ingest_id = f"truth-{version}"
+    ingest_id = f"truth-{version}-{split}"
     fresh = not (db_path(db).exists() and any(db_path(db).iterdir()))
     _set_db(db)
     sess = get_session(db)
     if fresh:
         apply_schema()
-    done = query_rows(
-        sess,
-        f"SELECT count(*) FROM ingestions WHERE ingest_id = {sql_quote_str(ingest_id)}",
-    )[0][0]
-    if not int(done):
+    ids = {
+        str(row[0])
+        for row in query_rows(
+            sess,
+            "SELECT DISTINCT ingest_id FROM ingestions WHERE ingest_id LIKE 'truth-%'",
+        )
+    }
+    other = sorted(ids - {ingest_id})
+    if other:
+        raise click.ClickException(
+            f"database {db} already holds truth ingest {other[0]}; use one "
+            f"database per truth version and split (default acmg-{version}-{split})"
+        )
+    if ingest_id not in ids:
         csq = CsqInputs(gff, fasta)
         try:
             check_inputs(str(vcf), csq)
@@ -367,9 +408,9 @@ def score_families_cmd(fam_dir, predictions, output) -> None:
     try:
         manifest = load_families(Path(fam_dir))
         preds = json.loads(Path(predictions).read_text())
+        report = score_families(manifest, preds)
     except (FamilyError, OSError, json.JSONDecodeError) as err:
         raise click.ClickException(str(err)) from None
-    report = score_families(manifest, preds)
     text = json.dumps(report, indent=1) + "\n"
     if output:
         Path(output).write_text(text)

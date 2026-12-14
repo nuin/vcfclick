@@ -99,17 +99,47 @@ def resolve(name: str) -> Classifier:
         raise ClassifierError(f"cannot load classifier {name!r}: {err}") from err
 
 
+PLACEHOLDERS = ("records", "vcf", "db", "out")
+
+
+def run_callable(classifier: Classifier, inp: ClassifierInput) -> dict:
+    """Call a Python classifier; an exception it raises is a ClassifierError."""
+    try:
+        return classifier(inp)
+    except Exception as err:  # the callable is user code
+        raise ClassifierError(f"classifier raised {type(err).__name__}: {err}") from err
+
+
 def run_command(template: str, inp: ClassifierInput, out: Path) -> dict:
     """Run a classifier command. `{records}`, `{vcf}`, `{db}` and `{out}` in
-    the template are replaced; the command must write predictions to `{out}`."""
+    the template are replaced and other braces are left alone; the command
+    must write predictions to `{out}`. A file already at `{out}` is deleted
+    first, so a command that writes nothing cannot pass with an earlier
+    run's predictions."""
     values = {
         "records": str(inp.records_file),
         "vcf": str(inp.vcf),
         "db": inp.db or "",
         "out": str(out),
     }
-    argv = [tok.format(**values) for tok in shlex.split(template)]
-    proc = subprocess.run(argv, capture_output=True, text=True, env=dict(os.environ))
+    try:
+        tokens = shlex.split(template)
+    except ValueError as err:
+        raise ClassifierError(f"cannot parse classifier command: {err}") from err
+    if not tokens:
+        raise ClassifierError("empty classifier command")
+    argv = []
+    for tok in tokens:
+        for key in PLACEHOLDERS:
+            tok = tok.replace("{" + key + "}", values[key])
+        argv.append(tok)
+    out.unlink(missing_ok=True)
+    try:
+        proc = subprocess.run(
+            argv, capture_output=True, text=True, env=dict(os.environ)
+        )
+    except OSError as err:
+        raise ClassifierError(f"cannot run classifier command: {err}") from err
     if proc.returncode != 0:
         raise ClassifierError(
             f"classifier command exited {proc.returncode}: {proc.stderr.strip()[-500:]}"

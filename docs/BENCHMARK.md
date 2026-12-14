@@ -312,7 +312,10 @@ vcfclick benchmark-acmg truth --erepo erepo.tsv --clinvar clinvar.vcf.gz \
   hex digits of sha256(upper-case symbol), as an integer, are below
   0.30 * 2^32. A variant curated under two genes takes the split of the
   alphabetically first one (ERepo genes first), so no variant is in both
-  splits; `split_set_by_variant_gene` counts the records moved. The rule,
+  splits; `split_set_by_variant_gene` counts the records moved. A moved
+  record puts its gene in both splits: `split.tsv` gives each gene's hash
+  split and its record count per split, and `split.genes_in_both_splits`
+  in `truth.json` lists those genes (none in the 2026-12-14 run). The rule,
   `split.tsv` and the input sha256s are stored in `truth.json`;
   `truth_version` is a hash of them and the builder revision, so a new
   ERepo export is a new version.
@@ -329,11 +332,15 @@ vcfclick benchmark-acmg run --truth truth/ --classifier all-vus --split dev \
     --csq-gff gencode.v45.annotation.gff3.gz --fasta GRCh38.fa.gz -o out/
 ```
 
-With `--csq-gff` and `--fasta` the truth VCF is ingested once per truth
-version into the database `acmg-<truth_version>` (or `--db`) through the
-consequence step (`db ingest --csq-gff --fasta`, see
+A run on `dev` or `heldout` writes `truth.<split>.vcf.gz` to the output
+directory with only that split's variants; the classifier's `{vcf}` and
+the ingest use it, so a dev run never sees a held-out variant. With
+`--csq-gff` and `--fasta` that VCF is ingested once per truth version and
+split into the database `acmg-<truth_version>-<split>` (or `--db`) through
+the consequence step (`db ingest --csq-gff --fasta`, see
 [CONSEQUENCES.md](CONSEQUENCES.md)), so a classifier can read the
-`consequences` table. `report.json` records how many variants got a BCSQ
+`consequences` table. A `--db` that already holds another split or truth
+version is refused. `report.json` records how many variants got a BCSQ
 entry.
 
 A classifier is one of:
@@ -345,7 +352,10 @@ A classifier is one of:
   `benchmark.acmg_classifiers.ClassifierInput` and returning a predictions
   document;
 - `--classifier-cmd 'tool {records} {vcf} {db} {out}'`, any command that
-  writes the predictions document to `{out}`.
+  writes the predictions document to `{out}`. Only these four
+  placeholders are replaced; other braces pass through. A
+  `predictions.json` left in the output directory by an earlier run is
+  deleted first, so a command that writes nothing fails.
 
 `{records}` is a JSON list of `record_id`, `variant` (`chrom:pos:ref:alt`,
 normalised), `gene`, `disease`, `mondo`, `moi` and `source`. The
@@ -372,6 +382,11 @@ predicted met. Precision and recall are `null` when their denominator is 0.
 the truth class shares and a confusion table for all records, ERepo and
 ClinVar. The `echo-erepo` stub scores 1.00 on every criterion; `all-vus`
 agreement equals the truth set's VUS share.
+
+Counts are per record. A variant curated for three diseases or by two
+panels adds three (or two) to every count, so the figures lean toward
+heavily curated variants; `variants` in `report.json` gives the distinct
+variants beside `records`.
 
 ### Family criteria
 
@@ -425,7 +440,16 @@ and 33% of variants. ERepo approval dates: 4,233 records before 2023-11-01,
 9,926 on or after. The consequence step gave 23,488 of 23,572 variants a
 BCSQ entry (21,467 on a MANE Select transcript). `echo-erepo` scored 1.00
 precision and recall on all 11 criteria on DuckDB and chDB, with identical
-reports. `all-vus` agreement equals the VUS share: 0.1357 dev, 0.2065
+reports. That is a plumbing check: `echo-erepo` reads the truth file, so a
+truth builder that drops or mis-splits records also scores 1.00 against
+itself. The scorer's counts are checked against a hand-counted oracle in
+`tests/test_benchmark_acmg.py`.
+
+`tests/fixtures/acmg/real_7ec24a0f7d61.json` holds the input sha256s and
+the counts above. With `VCFCLICK_ACMG_EREPO`, `VCFCLICK_ACMG_CLINVAR` and
+`VCFCLICK_ACMG_FASTA` set to the three inputs,
+`test_real_truth_set_reproduces_the_documented_counts` rebuilds the truth
+set (about 20 s) and compares them; it is skipped otherwise. `all-vus` agreement equals the VUS share: 0.1357 dev, 0.2065
 held-out, 0.1833 overall (ERepo 0.2994, ClinVar 0.0088). Against `all-vus`
 (no criterion met), 2,618 ERepo records disagree only on BA1, BS1 or PM2,
 1,439 only on other criteria and 9,361 on both.

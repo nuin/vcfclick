@@ -9,6 +9,12 @@
   "clinvar": 3,
   "predicted": 32
  },
+ "count_unit": "record",
+ "variants": {
+  "all": 30,
+  "erepo": 27,
+  "clinvar": 3
+ },
  "off_criteria": [
   "PP5",
   "BP6",

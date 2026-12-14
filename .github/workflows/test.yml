@@ -15,6 +15,9 @@ permissions:
 # astral-sh/setup-uv@v6 until those release Node-24-native versions.
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  # Every job installs bgzip, tabix and bcftools; tests that use the
+  # VCFCLICK_REQUIRE_HTSLIB guard fail instead of skipping without them.
+  VCFCLICK_REQUIRE_HTSLIB: "1"
 
 # A single push that lands fast wins over many runs of the same SHA.
 # Newer pushes to the same ref cancel any in-flight run.

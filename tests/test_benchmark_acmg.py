@@ -20,13 +20,17 @@ from pathlib import Path
 import pytest
 
 from benchmark.acmg_classifiers import (
+    ClassifierError,
     ClassifierInput,
     all_vus,
     classifier_records,
     echo_erepo,
+    run_callable,
+    run_command,
 )
 from benchmark.acmg_families import (
     SCENARIOS,
+    FamilyError,
     generate_families,
     load_families,
     score_families,
@@ -36,7 +40,9 @@ from benchmark.acmg_truth import (
     FAMILY_CRITERIA,
     SCORED_CRITERIA,
     TRUTH_FILE,
+    TruthError,
     build_truth,
+    check_one_split_per_variant,
     contig_name,
     date_stratum,
     gene_split,
@@ -45,17 +51,36 @@ from benchmark.acmg_truth import (
     parse_code,
     parse_criteria,
     select_split,
+    split_vcf,
 )
 from tests.conftest import run_cli
 
 FIX = Path(__file__).resolve().parent / "fixtures" / "acmg"
 BACKENDS = ["duckdb", "chdb"]
 UPDATE = os.environ.get("VCFCLICK_UPDATE_GOLDENS") == "1"
+# Truth variants of the fixture with a BCSQ entry, and with one on a MANE
+# Select (canonical) transcript, out of 30.
+CSQ_VARIANTS = 30
+CSQ_MANE_VARIANTS = 29
 
-needs_bcftools = pytest.mark.skipif(
-    shutil.which("bcftools") is None or shutil.which("bgzip") is None,
-    reason="bcftools / bgzip not on PATH",
-)
+REQUIRE_TOOLS = os.environ.get("VCFCLICK_REQUIRE_HTSLIB") == "1"
+
+
+def _need_tools(*tools: str) -> None:
+    """Skip without the tools; fail instead when VCFCLICK_REQUIRE_HTSLIB=1
+    (set in CI), so a runner without them cannot pass by skipping."""
+    missing = [t for t in tools if shutil.which(t) is None]
+    if not missing:
+        return
+    msg = f"{', '.join(missing)} not on PATH"
+    if REQUIRE_TOOLS:
+        pytest.fail(msg + " and VCFCLICK_REQUIRE_HTSLIB=1")
+    pytest.skip(msg)
+
+
+@pytest.fixture
+def needs_bcftools() -> None:
+    _need_tools("bcftools", "bgzip", "tabix")
 
 
 # ------------------------------------------------------------ pure helpers
@@ -133,8 +158,7 @@ def test_contig_name_maps_clinvar_names_to_fasta():
 
 @pytest.fixture(scope="module")
 def truth_dir(tmp_path_factory) -> Path:
-    if shutil.which("bcftools") is None or shutil.which("bgzip") is None:
-        pytest.skip("bcftools / bgzip not on PATH")
+    _need_tools("bcftools", "bgzip", "tabix")
     out = tmp_path_factory.mktemp("acmg") / "truth"
     build_truth(
         FIX / "erepo_mini.tsv",
@@ -201,8 +225,46 @@ def test_split_is_by_gene_and_one_per_variant(truth_dir):
         r["source"] == "clinvar" and r["variant"] == "chr22:1189:GTT:G"
         for r in truth["records"]
     )
+    n = {
+        (g, s): sum(1 for r in truth["records"] if r["gene"] == g and r["split"] == s)
+        for g in ("GENEA", "GENEB")
+        for s in ("dev", "heldout")
+    }
+    assert n[("GENEA", "heldout")] == 0 and n[("GENEB", "dev")] == 1
     split_tsv = (truth_dir / "split.tsv").read_text().splitlines()
-    assert split_tsv == ["gene\tsplit", "GENEA\tdev", "GENEB\theldout"]
+    assert split_tsv == [
+        "gene\tsplit\tdev_records\theldout_records",
+        f"GENEA\tdev\t{n[('GENEA', 'dev')]}\t0",
+        f"GENEB\theldout\t1\t{n[('GENEB', 'heldout')]}",
+    ]
+    # GENEB hashes to held-out but one of its records is in dev.
+    assert truth["split"]["genes_in_both_splits"] == ["GENEB"]
+
+
+def test_variant_in_two_splits_is_a_truth_error():
+    recs = [
+        {"variant": "chr22:1:A:G", "split": "dev"},
+        {"variant": "chr22:1:A:G", "split": "heldout"},
+    ]
+    with pytest.raises(TruthError, match="two splits"):
+        check_one_split_per_variant(recs)
+    check_one_split_per_variant(recs[:1])
+
+
+def test_split_vcf_keeps_only_the_split_variants(truth_dir, tmp_path):
+    truth = load_truth(truth_dir)
+    dev = select_split(truth["records"], "dev")
+    out = split_vcf(truth_dir / "truth.vcf.gz", dev, tmp_path / "dev.vcf.gz")
+    keys = {
+        ":".join(line.split("\t")[i] for i in (0, 1, 3, 4))
+        for line in gzip.open(out, "rt")
+        if not line.startswith("#")
+    }
+    assert keys == {r["variant"] for r in dev}
+    assert keys.isdisjoint(
+        r["variant"] for r in select_split(truth["records"], "heldout")
+    )
+    assert (tmp_path / "dev.vcf.gz.tbi").exists()
 
 
 def test_truth_vcf_is_sorted_unique_and_indexed(truth_dir):
@@ -338,6 +400,118 @@ def test_pp5_bp6_predictions_are_ignored_and_counted():
     assert preds["ignored"] == {"PP5": 1, "BP6": 1}
 
 
+def test_score_counts_against_a_hand_counted_oracle():
+    """Expected counts are written by hand from the table below, not taken
+    from `score()`: echo-erepo agrees with itself, so it cannot check the
+    TP / FP / FN / TN bookkeeping."""
+
+    def rec(i, variant, assertion, **crit):
+        return {
+            "record_id": f"r{i}",
+            "source": "erepo",
+            "variant": variant,
+            "gene": "G",
+            "split": "dev",
+            "assertion": assertion,
+            "date_stratum": "unknown",
+            "criteria": {c: {"state": s, "strength": None} for c, s in crit.items()},
+        }
+
+    records = [
+        rec(1, "1:1:A:G", "P", BA1="met", PVS1="met"),  # BA1 TP, PVS1 TP
+        rec(2, "1:1:A:G", "B", BA1="met", PVS1="not_met"),  # BA1 FN, PVS1 FP
+        rec(3, "1:3:A:G", "VUS", BA1="met"),  # FN (not_evaluable)
+        rec(4, "1:4:A:G", "VUS", BA1="not_met"),  # FP
+        rec(5, "1:5:A:G", "VUS", BA1="not_met"),  # TN (no call)
+        rec(6, "1:6:A:G", "LB", BA1="not_met"),  # TN
+        rec(7, "1:7:A:G", "LP"),  # BA1 predicted met, unscored
+    ]
+    preds = parse_predictions(
+        [
+            {"record_id": "r1", "classification": "P", "criteria": {"BA1": "met", "PVS1": "met"}},
+            {"record_id": "r2", "classification": "P", "criteria": {"BA1": "not_met", "PVS1": "met"}},
+            {"record_id": "r3", "criteria": {"BA1": "not_evaluable"}},
+            {"record_id": "r4", "criteria": {"BA1": "met"}},
+            {"record_id": "r6", "criteria": {"BA1": "not_met"}},
+            {"record_id": "r7", "criteria": {"BA1": "met"}},
+        ]
+    )  # fmt: skip
+    report = score({"truth_version": "t"}, records, preds, split="dev")
+    ba1 = report["criteria"]["BA1"]
+    assert {k: ba1[k] for k in ba1} == {
+        "truth_met": 3,
+        "truth_not_met": 3,
+        "tp": 1,
+        "fp": 1,
+        "fn": 2,
+        "tn": 2,
+        "not_evaluable": 1,
+        "no_call": 1,
+        "predicted_met_unscored": 1,
+        "precision": 0.5,
+        "recall": 0.3333,
+    }
+    pvs1 = report["criteria"]["PVS1"]
+    assert (pvs1["tp"], pvs1["fp"], pvs1["fn"], pvs1["tn"]) == (1, 1, 0, 0)
+    assert (pvs1["precision"], pvs1["recall"]) == (0.5, 1.0)
+    cls = report["classification"]["all"]
+    assert (cls["predicted"], cls["agreement"]) == (2, 0.1429)
+    assert cls["confusion"]["B"] == {"P": 1}
+    # Seven records on six variants: counts are per record.
+    assert report["count_unit"] == "record"
+    assert report["records"]["all"] == 7 and report["variants"]["all"] == 6
+
+
+def _cmd_inp(tmp_path: Path) -> ClassifierInput:
+    records_file = tmp_path / "records.json"
+    records_file.write_text(json.dumps([{"record_id": "r1"}]))
+    return ClassifierInput(
+        records=[{"record_id": "r1"}],
+        records_file=records_file,
+        vcf=tmp_path / "truth.vcf.gz",
+        db=None,
+        truth_file=tmp_path / TRUTH_FILE,
+    )
+
+
+def test_run_command_refuses_a_stale_predictions_file(tmp_path):
+    out = tmp_path / "predictions.json"
+    out.write_text(json.dumps({"classifier": "run1", "predictions": []}))
+    with pytest.raises(ClassifierError, match="wrote no predictions"):
+        run_command(f"{sys.executable} -c pass", _cmd_inp(tmp_path), out)
+    assert not out.exists()
+
+
+def test_run_command_leaves_other_braces_alone(tmp_path):
+    script = tmp_path / "clf.py"
+    script.write_text(
+        "import json, sys\n"
+        "assert sys.argv[1] == '--opts' and sys.argv[2] == '{a:1}', sys.argv\n"
+        "recs = json.load(open(sys.argv[3]))\n"
+        "json.dump([{'record_id': r['record_id']} for r in recs], open(sys.argv[4], 'w'))\n"
+    )
+    out = tmp_path / "p.json"
+    preds = run_command(
+        f'{sys.executable} {script} --opts {{"a":1}} {{records}} {{out}}',
+        _cmd_inp(tmp_path),
+        out,
+    )
+    assert list(preds["by_id"]) == ["r1"]
+
+
+def test_run_command_and_callable_errors_are_classifier_errors(tmp_path):
+    with pytest.raises(ClassifierError, match="cannot run"):
+        run_command("vcfclick-no-such-binary {out}", _cmd_inp(tmp_path), tmp_path / "p")
+    with pytest.raises(ClassifierError, match="cannot parse"):
+        run_command("tool 'unclosed", _cmd_inp(tmp_path), tmp_path / "p")
+
+    def broken(inp):
+        raise KeyError("gene")
+
+    with pytest.raises(ClassifierError, match="KeyError"):
+        run_callable(broken, _cmd_inp(tmp_path))
+
+
 # ------------------------------------------------------------ CLI, both backends
 
 
@@ -352,7 +526,7 @@ def _golden(name: str, report: dict) -> None:
     assert _strip(report) == json.loads(path.read_text())
 
 
-@needs_bcftools
+@pytest.mark.usefixtures("needs_bcftools")
 @pytest.mark.parametrize("backend", BACKENDS)
 def test_cli_truth_run_and_golden(vcfclick_home, tmp_path, backend):
     truth = tmp_path / "truth"
@@ -365,6 +539,7 @@ def test_cli_truth_run_and_golden(vcfclick_home, tmp_path, backend):
         "-o", str(truth),
     )  # fmt: skip
     assert "dev      erepo     15  clinvar      2" in r.stdout
+    stderr = {}
     for name in ("echo-erepo", "all-vus"):
         out = tmp_path / name
         r = run_cli(
@@ -373,19 +548,48 @@ def test_cli_truth_run_and_golden(vcfclick_home, tmp_path, backend):
             "--csq-gff", str(FIX / "genes.gff3"), "--fasta", str(FIX / "ref.fa"),
             "--db", "acmg", "-o", str(out),
         )  # fmt: skip
+        stderr[name] = r.stderr
         report = json.loads((out / "report.json").read_text())
-        step = report["consequence_step"]
-        assert step["variants"] == 30
-        assert step["variants_with_consequence"] >= 20
-        assert step["variants_with_mane_consequence"] >= 20
+        # The fixture is fixed, so the consequence step's counts are exact on
+        # both backends; the goldens below strip this backend-dependent part.
+        assert report["consequence_step"] == {
+            "db": "acmg",
+            "ingest_id": f"truth-{report['truth_version']}-all",
+            "variants": 30,
+            "variants_with_consequence": CSQ_VARIANTS,
+            "variants_with_mane_consequence": CSQ_MANE_VARIANTS,
+        }
         _golden(name.replace("-", "_"), report)
-    # The second run reused the ingest.
-    assert "[ingest] done" not in r.stderr
+    # The first run ingested; the second reused the ingest.
+    assert "[ingest] done" in stderr["echo-erepo"]
+    assert "[ingest] done" not in stderr["all-vus"]
+    # A database holding the `all` ingest is refused for the dev split.
+    r = run_cli(
+        vcfclick_home, backend, "benchmark-acmg", "run",
+        "--truth", str(truth), "--classifier", "all-vus", "--split", "dev",
+        "--csq-gff", str(FIX / "genes.gff3"), "--fasta", str(FIX / "ref.fa"),
+        "--db", "acmg", "-o", str(tmp_path / "refused"), ok=False,
+    )  # fmt: skip
+    assert r.returncode != 0 and "already holds truth ingest" in r.stderr
+    # The dev split ingests only the dev variants, into its own database.
+    out = tmp_path / "dev"
+    run_cli(
+        vcfclick_home, backend, "benchmark-acmg", "run",
+        "--truth", str(truth), "--classifier", "all-vus", "--split", "dev",
+        "--csq-gff", str(FIX / "genes.gff3"), "--fasta", str(FIX / "ref.fa"),
+        "-o", str(out),
+    )  # fmt: skip
+    report = json.loads((out / "report.json").read_text())
+    step = report["consequence_step"]
+    dev_variants = load_truth(truth)["summary"]["variants"]["dev"]
+    assert step["db"] == f"acmg-{report['truth_version']}-dev"
+    assert step["variants"] == dev_variants == report["variants"]["all"]
+    assert step["variants"] < 30
 
 
-@needs_bcftools
-@pytest.mark.parametrize("backend", BACKENDS)
-def test_cli_classifier_command_and_score(vcfclick_home, tmp_path, backend, truth_dir):
+@pytest.mark.usefixtures("needs_bcftools")
+def test_cli_classifier_command_and_score(vcfclick_home, tmp_path, truth_dir):
+    backend = "duckdb"  # no --db: the run never opens storage
     script = tmp_path / "clf.py"
     script.write_text(
         "import json, sys\n"
@@ -426,13 +630,37 @@ def test_cli_run_needs_exactly_one_classifier(vcfclick_home, truth_dir, tmp_path
     assert "one of --classifier or --classifier-cmd" in r.stderr
 
 
+def test_cli_run_refuses_an_unsafe_db_name(vcfclick_home, truth_dir, tmp_path):
+    r = run_cli(
+        vcfclick_home, "duckdb", "benchmark-acmg", "run", "--truth", str(truth_dir),
+        "--classifier", "all-vus", "--csq-gff", str(FIX / "genes.gff3"),
+        "--fasta", str(FIX / "ref.fa"), "--db", "my db",
+        "-o", str(tmp_path / "o"), ok=False,
+    )  # fmt: skip
+    assert r.returncode == 2 and "Unsafe DB name" in r.stderr
+    assert "Traceback" not in r.stderr
+    assert not (tmp_path / "o").exists()
+
+
+@pytest.mark.parametrize("accessed", ["yesterday", "14/12/2026", "20261214"])
+def test_cli_truth_refuses_a_non_iso_access_date(vcfclick_home, tmp_path, accessed):
+    r = run_cli(
+        vcfclick_home, "duckdb", "benchmark-acmg", "truth",
+        "--erepo", str(FIX / "erepo_mini.tsv"),
+        "--clinvar", str(FIX / "clinvar_mini.vcf"),
+        "--fasta", str(FIX / "ref.fa"), "--accessed", accessed,
+        "-o", str(tmp_path / "t"), ok=False,
+    )  # fmt: skip
+    assert r.returncode == 2 and "YYYY-MM-DD" in r.stderr
+    assert not (tmp_path / "t").exists()
+
+
 # ------------------------------------------------------------ families
 
 
 @pytest.fixture(scope="module")
 def families(tmp_path_factory) -> Path:
-    if shutil.which("bgzip") is None or shutil.which("tabix") is None:
-        pytest.skip("bgzip/tabix not on PATH")
+    _need_tools("bgzip", "tabix")
     out = tmp_path_factory.mktemp("fam")
     generate_families(out)
     return out
@@ -519,6 +747,61 @@ def test_family_genotypes_match_their_scenario(families):
         assert fam["background_sites"] == n_bg
 
 
+def _background(path: Path) -> list[dict[str, str]]:
+    """{sample: GT} per background row (ID `.`)."""
+    rows, samples = [], []
+    for line in gzip.open(path, "rt"):
+        if line.startswith("#CHROM"):
+            samples = line.rstrip("\n").split("\t")[9:]
+        elif not line.startswith("#"):
+            f = line.rstrip("\n").split("\t")
+            if f[2] == ".":
+                rows.append(
+                    {s: c.split(":")[0] for s, c in zip(samples, f[9:], strict=True)}
+                )
+    return rows
+
+
+def _mendel_errors(rows: list[dict[str, str]], ped: Path) -> int:
+    """Background rows where some child's GT cannot take one allele from
+    each parent listed in the PED."""
+    trios = []
+    for line in ped.read_text().splitlines():
+        _, iid, fa, mo, *_ = line.split("\t")
+        if fa != "0" and mo != "0":
+            trios.append((iid, fa, mo))
+    errors = 0
+    for gts in rows:
+        for child, fa, mo in trios:
+            c = sorted(gts[child].split("/"))
+            if not any(
+                sorted((a, b)) == c
+                for a in gts[fa].split("/")
+                for b in gts[mo].split("/")
+            ):
+                errors += 1
+                break
+    return errors
+
+
+def test_family_background_matches_its_parentage(families):
+    """`contradicted` (the PS2 non-paternity negative) differs from a
+    confirmed de novo only in its background: it must carry Mendelian
+    errors, and confirmed or unconfirmed parentage none."""
+    manifest = load_families(families)
+    seen = set()
+    for fam in manifest["families"]:
+        rows = _background(families / fam["vcf"])
+        assert len(rows) == fam["background_sites"], fam["family_id"]
+        errors = _mendel_errors(rows, families / fam["ped"])
+        if fam["parentage"] == "contradicted":
+            assert errors >= 20, (fam["family_id"], errors)
+        else:
+            assert errors == 0, (fam["family_id"], errors)
+        seen.add(fam["parentage"])
+    assert seen == {"confirmed", "unconfirmed", "contradicted"}
+
+
 def test_score_families_hook(families):
     manifest = load_families(families)
     perfect = {
@@ -535,6 +818,37 @@ def test_score_families_hook(families):
     assert empty["criteria"]["PS2"]["precision"] is None
     assert empty["criteria"]["PS2"]["recall"] == 0.0
     assert empty["criteria"]["PS2"]["no_call"] == 100
+
+
+@pytest.mark.parametrize(
+    "doc, message",
+    [
+        ({"classifier": "x"}, '"predictions" list'),
+        ({"predictions": {"a": 1}}, "must be a list"),
+        ({"predictions": ["PS2-001"]}, "without family_id"),
+        ({"predictions": [{"family_id": "f", "criteria": ["PS2"]}]}, "object"),
+        (
+            {"predictions": [{"family_id": "f"}, {"family_id": "f"}]},
+            "duplicate family_id",
+        ),
+    ],
+)
+def test_score_families_refuses_bad_predictions(doc, message):
+    with pytest.raises(FamilyError, match=message):
+        score_families({"families": []}, doc)
+
+
+def test_cli_score_families_bad_predictions_exit_cleanly(
+    vcfclick_home, families, tmp_path
+):
+    bad = tmp_path / "p.json"
+    bad.write_text(json.dumps({"classifier": "x"}))
+    r = run_cli(
+        vcfclick_home, "duckdb", "benchmark-acmg", "score-families",
+        "--families", str(families), "--predictions", str(bad), ok=False,
+    )  # fmt: skip
+    assert r.returncode == 1 and '"predictions" list' in r.stderr
+    assert "Traceback" not in r.stderr
 
 
 @pytest.mark.parametrize("backend", BACKENDS)
@@ -566,3 +880,47 @@ def test_family_vcfs_ingest_with_pedigree(vcfclick_home, families, backend):
             "SELECT count(*) FROM variants", "--format", "JSONCompact",
         )  # fmt: skip
         assert int(json.loads(r.stdout)["data"][0][0]) == 1 + fam["background_sites"]
+
+
+# ------------------------------------------------------------ real data (opt-in)
+
+REAL_EXPECTED = FIX / "real_7ec24a0f7d61.json"
+REAL_ENV = ("VCFCLICK_ACMG_EREPO", "VCFCLICK_ACMG_CLINVAR", "VCFCLICK_ACMG_FASTA")
+
+
+def _real_counts(manifest: dict) -> dict:
+    s = manifest["summary"]
+    return {
+        "truth_version": manifest["truth_version"],
+        "build_revision": manifest["build_revision"],
+        "source_sha256": [src["sha256"] for src in manifest["sources"]],
+        "fai_sha256": manifest["fasta"]["fai_sha256"],
+        "counts": manifest["counts"],
+        "split_genes": manifest["split"]["genes"],
+        "genes_in_both_splits": manifest["split"]["genes_in_both_splits"],
+        "records": s["records"],
+        "variants": s["variants"],
+        "genes": s["genes"],
+        "criteria": s["criteria"]["all"],
+    }
+
+
+@pytest.mark.skipif(
+    not all(os.environ.get(k) for k in REAL_ENV),
+    reason="real ERepo / ClinVar / FASTA paths not set: " + ", ".join(REAL_ENV),
+)
+def test_real_truth_set_reproduces_the_documented_counts(tmp_path):
+    """Rebuild the truth set from the ERepo export of 2026-12-14, the ClinVar
+    VCF of 2026-12-08 and the GENCODE GRCh38 primary assembly; compare the
+    counts docs/BENCHMARK.md reports. The input sha256s are in the expected
+    file. Set VCFCLICK_ACMG_EREPO, VCFCLICK_ACMG_CLINVAR and
+    VCFCLICK_ACMG_FASTA; VCFCLICK_UPDATE_GOLDENS=1 rewrites the file."""
+    _need_tools("bcftools", "bgzip", "tabix")
+    erepo, clinvar, fasta = (Path(os.environ[k]) for k in REAL_ENV)
+    manifest = build_truth(
+        erepo, clinvar, fasta, tmp_path / "truth", accessed="2026-12-14"
+    )
+    got = _real_counts(manifest)
+    if UPDATE:
+        REAL_EXPECTED.write_text(json.dumps(got, indent=1) + "\n")
+    assert got == json.loads(REAL_EXPECTED.read_text())
