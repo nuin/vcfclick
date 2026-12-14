@@ -751,6 +751,60 @@ leaves it out with a note, `--category comphet` is refused. `xlinked` reports
 parent who is not a sample in the data is not a duo; it runs as a trio and
 finds nothing.
 
+### Parentage
+
+`db trio --parentage check` tests each declared parent before the models
+run. Per edge (proband, parent) it counts, over the sites where both are
+called, the heterozygous sites of each, the sites where both are
+heterozygous and the opposite-homozygote sites (IBS0), in one grouped SQL
+query per trio, and computes the KING-robust kinship of `db relatedness`
+from them. The markers are `db relatedness`'s defaults: autosomal A/C/G/T
+SNVs, FILTER PASS or unset, cohort MAF >= 0.01. On those sites the kinship,
+IBS0 and site count equal `db relatedness`'s numbers for the pair.
+
+| Status | Rule |
+|---|---|
+| `ok` | KING reads parent-child: kinship above 0.177 and at most 0.354, IBS0 fraction below 0.005 |
+| `fail` | anything else: unrelated, second or third degree, full siblings (IBS0 too high), a duplicate sample (kinship above 0.354) |
+| `not_evaluable` | the proband or parent has no genotypes, fewer than 1,000 marker SNVs or a span under 10 Mb, or fewer than 20 heterozygous sites for the pair |
+
+A duo has one edge. With markers from fewer than 10 autosomes the run adds a
+`warning`: there a full sibling can share an allele at every site and read
+as a parent. `--parentage require` exits with an error naming each edge that
+is not `ok` (a `fail` or a `not_evaluable`), so nothing is reported for a
+trio whose parentage is not confirmed; with several probands, one such trio
+refuses the run.
+
+The JSON document gains a top-level `parentage` object (absent without the
+flag):
+
+```json
+"parentage": {
+  "mode": "check",
+  "status": "ok",
+  "edges": [
+    {"parent": "FATHER", "role": "father", "status": "ok", "kinship": 0.2483,
+     "ibs0": 0.00061, "n_sites": 41210, "relationship": "parent-child",
+     "reason": null},
+    {"parent": "MOTHER", "role": "mother", "status": "ok", ...}
+  ],
+  "markers": {"snvs": "acgt", "autosomes_only": true, "pass_only": true,
+              "min_maf": 0.01, "sites": 41210, "span_bp": 16290000,
+              "autosomes": 1},
+  "warning": null
+}
+```
+
+`status` is the worst edge: `fail` over `not_evaluable` over `ok`. The text
+output prints one `parentage:` line under `trio:`.
+
+The counts are cached per edge in `<db>/cache/parentage.json` (the
+database directory, no table), keyed by the ingest_id, the pair, the marker
+rules and a fingerprint of the ingestion: each sample's ingest time,
+reference mode and genotype row count, and the marker site count. A
+re-ingest under the same `--ingest-id` changes the fingerprint and misses
+the cache. Deleting the file is always safe.
+
 ### Older databases
 
 A database that predates the pedigree table says `no pedigree loaded` (from

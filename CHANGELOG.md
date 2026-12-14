@@ -18,6 +18,15 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   `--exclude-omim-derived` drops `OMIM:` disease rows. `annotations
   load-mondo-xref` loads the MONDO SSSOM mappings into `disease_xref`. Each
   file writes its own `annotation_sources` row. See `docs/SOURCES.md`.
+- `db trio --parentage check|require` tests each declared parent against
+  the proband with KING-robust kinship and IBS0 over the `db relatedness`
+  markers (autosomal SNVs, PASS, cohort MAF >= 0.01), counted in one SQL
+  query per trio. Each edge is `ok`, `fail` or `not_evaluable`, in a new
+  top-level `parentage` object of the JSON (absent without the flag) and a
+  `parentage:` text line; `require` exits with an error unless every edge
+  is `ok`. Counts are cached per ingestion in `<db>/cache/parentage.json`.
+  `scripts/validate_parentage.py` checks true and swapped parents on the
+  1000 Genomes trios of `docs/VALIDATION.md` section 4.
 - `db ingest --csq-gff FILE --fasta FILE` runs `bcftools csq` on the input
   before parsing, so the `consequences` table fills from `BCSQ` for an
   unannotated VCF, on the serial and parallel loaders. A GENCODE GFF3 is

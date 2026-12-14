@@ -1167,6 +1167,15 @@ child and both parents (trio model; see
 keeps the candidates that reach `P` and turns the field on. A candidate with no
 PL has `denovo_posterior: null`, passes the gate unjudged, and the run warns.
 
+`--parentage check` tests each declared parent against the proband with the
+KING-robust kinship and IBS0 of `db relatedness` (same markers: autosomal
+A/C/G/T SNVs, PASS, cohort MAF >= 0.01). Each parent is `ok` (reads
+parent-child), `fail` (anything else) or `not_evaluable` (too few markers, too
+few shared heterozygous sites, no genotypes). The JSON gains a top-level
+`parentage` object and the text a `parentage:` header line.
+`--parentage require` exits with an error unless every parent is `ok`. See
+[TRIO.md](TRIO.md#parentage).
+
 `--hpo HP:0001250,HP:0001263` (comma list, repeats or `@file`) scores each
 candidate by how well its gene matches the proband's terms: `phenotype_score`
 (0..1) and `phenotype_terms` (the matched term ids) on every JSON candidate
@@ -1420,6 +1429,13 @@ Options:
                                   annotated to a parent of a term (best-match
                                   Resnik average, needs `annotations load-hpo-
                                   ontology`).  [default: ic]
+  --parentage [check|require]     Check each declared parent with KING-robust
+                                  kinship and IBS0 over the trio's autosomal
+                                  SNVs (PASS, cohort MAF >= 0.01): ok, fail or
+                                  not_evaluable per parent, in the `parentage`
+                                  object of the JSON and a header line.
+                                  require: refuse the run unless every parent
+                                  is ok.
   --preset NAME|PATH              Apply a filter preset (`vcfclick preset
                                   list`): its values are the defaults, and a
                                   flag typed here wins. NAME@FINGERPRINT fails
