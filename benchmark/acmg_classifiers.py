@@ -1,0 +1,119 @@
+"""Classifier interface for `vcfclick benchmark-acmg run`.
+
+A classifier is any callable `(ClassifierInput) -> dict` that returns a
+prediction document (benchmark.acmg_score, schema
+`vcfclick.acmg-predictions/1`), or any command that writes one to the
+`{out}` path. The input carries the truth-free records (record id,
+normalised variant, gene, disease, MONDO id, mode of inheritance), the
+normalised VCF and, when the run ingested it, the database name. It never
+carries the assertion, ClinVar significance or evidence codes.
+
+Two stubs ship:
+  - `echo-erepo` copies the ERepo met / not-met codes. It reads the truth
+    file, which a real classifier must not do, and scores 1.00 on every
+    criterion with a truth-met record.
+  - `all-vus` calls every record VUS with no criteria. Its classification
+    agreement is the truth set's VUS share.
+"""
+
+from __future__ import annotations
+
+import importlib
+import json
+import os
+import shlex
+import subprocess
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+from benchmark.acmg_score import PREDICTIONS_SCHEMA, read_predictions
+
+INPUT_FIELDS = ("record_id", "variant", "gene", "disease", "mondo", "moi", "source")
+
+
+@dataclass(frozen=True)
+class ClassifierInput:
+    records: list[dict]  # INPUT_FIELDS only
+    records_file: Path
+    vcf: Path
+    db: str | None
+    truth_file: Path  # for the echo stub only
+
+
+Classifier = Callable[[ClassifierInput], dict]
+
+
+def classifier_records(records: list[dict]) -> list[dict]:
+    return [{k: r.get(k) for k in INPUT_FIELDS} for r in records]
+
+
+def echo_erepo(inp: ClassifierInput) -> dict:
+    truth = json.loads(inp.truth_file.read_text())
+    wanted = {r["record_id"] for r in inp.records}
+    preds = []
+    for rec in truth["records"]:
+        if rec["record_id"] not in wanted:
+            continue
+        preds.append(
+            {
+                "record_id": rec["record_id"],
+                "classification": rec["assertion"],
+                "criteria": {c: v["state"] for c, v in rec["criteria"].items()},
+            }
+        )
+    return {
+        "schema": PREDICTIONS_SCHEMA,
+        "classifier": "echo-erepo",
+        "predictions": preds,
+    }
+
+
+def all_vus(inp: ClassifierInput) -> dict:
+    preds = [
+        {"record_id": r["record_id"], "classification": "VUS", "criteria": {}}
+        for r in inp.records
+    ]
+    return {"schema": PREDICTIONS_SCHEMA, "classifier": "all-vus", "predictions": preds}
+
+
+BUILTIN: dict[str, Classifier] = {"echo-erepo": echo_erepo, "all-vus": all_vus}
+
+
+class ClassifierError(Exception):
+    """The classifier failed or wrote no valid predictions."""
+
+
+def resolve(name: str) -> Classifier:
+    """A built-in name, or `module:function` for a Python callable."""
+    if name in BUILTIN:
+        return BUILTIN[name]
+    module, sep, func = name.partition(":")
+    if not sep:
+        raise ClassifierError(
+            f"unknown classifier {name!r}: use {', '.join(BUILTIN)} or module:function"
+        )
+    try:
+        return getattr(importlib.import_module(module), func)
+    except (ImportError, AttributeError) as err:
+        raise ClassifierError(f"cannot load classifier {name!r}: {err}") from err
+
+
+def run_command(template: str, inp: ClassifierInput, out: Path) -> dict:
+    """Run a classifier command. `{records}`, `{vcf}`, `{db}` and `{out}` in
+    the template are replaced; the command must write predictions to `{out}`."""
+    values = {
+        "records": str(inp.records_file),
+        "vcf": str(inp.vcf),
+        "db": inp.db or "",
+        "out": str(out),
+    }
+    argv = [tok.format(**values) for tok in shlex.split(template)]
+    proc = subprocess.run(argv, capture_output=True, text=True, env=dict(os.environ))
+    if proc.returncode != 0:
+        raise ClassifierError(
+            f"classifier command exited {proc.returncode}: {proc.stderr.strip()[-500:]}"
+        )
+    if not out.exists():
+        raise ClassifierError(f"classifier command wrote no predictions to {out}")
+    return read_predictions(out)

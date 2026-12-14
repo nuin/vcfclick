@@ -13,7 +13,7 @@ Which JSON outputs are stable for scripts, and the few Python functions usable a
 - **Population genetics** — [`db panel`](#db-panel) · [`db popgen`](#db-popgen) ([`summary`](#db-popgen-summary) · [`sfs`](#db-popgen-sfs) · [`fst`](#db-popgen-fst) · [`windows`](#db-popgen-windows) · [`pca`](#db-popgen-pca))
 - **Family / trio analysis** — [`db ped`](#db-ped) · [`db families`](#db-families) · [`db trio`](#db-trio) · [`db segregate`](#db-segregate) · [`db qc`](#db-qc) · [`db relatedness`](#db-relatedness)
 - **Filter presets** — [`preset list`](#preset-list) · [`preset show`](#preset-show) · [`preset save`](#preset-save) · [`preset set` / `unset` / `edit` / `rename` / `rm`](#preset-set-unset-edit-rename-rm) · [`preset export` / `import`](#preset-export-import) · [`preset validate`](#preset-validate) · [`preset path`](#preset-path)
-- **Benchmarking** — [`benchmark`](#benchmark) · [`benchmark-cohort`](#benchmark-cohort)
+- **Benchmarking** — [`benchmark`](#benchmark) · [`benchmark-cohort`](#benchmark-cohort) · [`benchmark-acmg`](#benchmark-acmg)
 - **Annotations** — [`annotations load`](#annotations-load) · [`annotations load-clinvar`](#annotations-load-clinvar) · [`annotations load-transcripts`](#annotations-load-transcripts) · [`annotations load-gnomad`](#annotations-load-gnomad) · [`annotations load-hgnc`](#annotations-load-hgnc) · [`annotations load-hpo`](#annotations-load-hpo) · [`annotations load-hpo-ontology`](#annotations-load-hpo-ontology) · [`annotations load-gene-disease`](#annotations-load-gene-disease) · [`annotations load-mondo-xref`](#annotations-load-mondo-xref) · [`annotations hpo-genes`](#annotations-hpo-genes) · [`annotations sources`](#annotations-sources)
 - **Export & sharing** — [`db export`](#db-export) · [`db dump`](#db-dump) · [`db ingest-parquet`](#db-ingest-parquet) · [`db push`](#db-push) · [`db pull`](#db-pull)
 - **Interactive UIs** — [`tui`](#tui) · [`web`](#web)
@@ -2282,6 +2282,124 @@ Options:
   --label TEXT                    Label for the history row (e.g. a pipeline
                                   version).  [default: run]
   --help                          Show this message and exit.
+```
+
+</details>
+
+### benchmark-acmg
+
+Score ACMG criteria against ClinGen Evidence Repository curations and ClinVar
+3- and 4-star records, and write synthetic pedigrees for the family criteria.
+See [BENCHMARK.md](BENCHMARK.md#acmg-criteria-benchmark-acmg).
+
+```bash
+vcfclick benchmark-acmg truth --erepo erepo.tsv --clinvar clinvar.vcf.gz --fasta GRCh38.fa.gz -o truth/
+vcfclick benchmark-acmg run --truth truth/ --classifier echo-erepo --csq-gff gencode.gff3.gz --fasta GRCh38.fa.gz -o out/
+vcfclick benchmark-acmg score --truth truth/ --predictions p.json -o out/
+vcfclick benchmark-acmg families -o fam/
+vcfclick benchmark-acmg score-families --families fam/ --predictions fp.json
+```
+
+<details><summary>truth options</summary>
+
+```
+Usage: vcfclick benchmark-acmg truth [OPTIONS]
+
+  Build the truth set: truth.json, truth.vcf.gz and split.tsv.
+
+Options:
+  --erepo FILE            ClinGen Evidence Repository tab-separated export
+                          (user-fetched).  [required]
+  --clinvar FILE          ClinVar GRCh38 VCF (clinvar.vcf.gz).  [required]
+  --fasta FILE            GRCh38 FASTA with a .fai index, for bcftools norm.
+                          [required]
+  --accessed TEXT         Date the ERepo export was downloaded (YYYY-MM-DD),
+                          recorded with the CC0 attribution. Default: today.
+  -o, --output DIRECTORY  [required]
+  --help                  Show this message and exit.
+```
+
+</details>
+
+<details><summary>run options</summary>
+
+```
+Usage: vcfclick benchmark-acmg run [OPTIONS]
+
+  Ingest the truth VCF, run a classifier, score its predictions.
+
+Options:
+  --truth DIRECTORY          Truth directory from `benchmark-acmg truth`.
+                             [required]
+  --classifier TEXT          Built-in classifier (echo-erepo, all-vus) or
+                             module:function.
+  --classifier-cmd TEXT      Command that writes predictions JSON to {out};
+                             {records}, {vcf} and {db} are replaced with the
+                             input paths and the database name.
+  --split [dev|heldout|all]  [default: dev]
+  --csq-gff FILE             GFF3 for the consequence step. With --fasta, the
+                             truth VCF is ingested with `db ingest --csq-gff
+                             --fasta` before the classifier runs.
+  --fasta FILE               Reference FASTA for the consequence step (with
+                             --csq-gff).
+  --db TEXT                  Database for the ingest (default
+                             acmg-<truth_version>). Reused when it already
+                             holds this truth version.
+  -o, --output DIRECTORY     [required]
+  --help                     Show this message and exit.
+```
+
+</details>
+
+<details><summary>score options</summary>
+
+```
+Usage: vcfclick benchmark-acmg score [OPTIONS]
+
+  Score a predictions file against the truth set.
+
+Options:
+  --truth DIRECTORY          Truth directory from `benchmark-acmg truth`.
+                             [required]
+  --predictions FILE         Predictions JSON (or JSON Lines).  [required]
+  --split [dev|heldout|all]  [default: dev]
+  -o, --output DIRECTORY     [required]
+  --help                     Show this message and exit.
+```
+
+</details>
+
+<details><summary>families options</summary>
+
+```
+Usage: vcfclick benchmark-acmg families [OPTIONS]
+
+  Write synthetic pedigrees for PS2, PM6, PM3, PP1 and BS4.
+
+Options:
+  --per-class INTEGER RANGE  Families per criterion where it is met, and as
+                             many where it is not.  [default: 50; 1<=x<=10000]
+  --seed INTEGER             Random seed (default 20261214).
+  -o, --output DIRECTORY     [required]
+  --help                     Show this message and exit.
+```
+
+</details>
+
+<details><summary>score-families options</summary>
+
+```
+Usage: vcfclick benchmark-acmg score-families [OPTIONS]
+
+  Score family-criterion predictions against the synthetic pedigrees.
+
+Options:
+  --families PATH     Directory from `benchmark-acmg families` (or its
+                      families.json).  [required]
+  --predictions FILE  Family predictions JSON: {"predictions": [{"family_id",
+                      "criteria"}]}.  [required]
+  -o, --output FILE
+  --help              Show this message and exit.
 ```
 
 </details>
