@@ -63,6 +63,7 @@ from cli.trio_analysis import (
 from cli.trio_analysis import _comphet_genes as _comphet_genes
 from cli.trio_analysis import trio_sql as trio_sql
 import cli.denovo_posterior  # noqa: F401  (registers the output hooks)
+import cli.parentage  # noqa: F401  (registers the document hook)
 from cli.trio_gate_output import show_parent_reads
 from cli.trio_gate_report import attach_gate_reports, needs_report
 from cli.trio_output import _trio_json, omitted_models, trio_text
@@ -117,6 +118,7 @@ class TrioOptions:
     min_denovo_posterior: float | None = None
     denovo_posterior: bool = False
     hpo_method: str = "ic"
+    parentage: str | None = None
 
     @property
     def gates(self) -> Gates:
@@ -242,6 +244,15 @@ class TrioOptions:
     "credits a gene annotated to a parent of a term (best-match Resnik "
     "average, needs `annotations load-hpo-ontology`).",
 )
+@click.option(
+    "--parentage",
+    type=click.Choice(["check", "require"]),
+    default=None,
+    help="Check each declared parent with KING-robust kinship and IBS0 over "
+    "the trio's autosomal SNVs (PASS, cohort MAF >= 0.01): ok, fail or "
+    "not_evaluable per parent, in the `parentage` object of the JSON and a "
+    "header line. require: refuse the run unless every parent is ok.",
+)
 @preset_option()
 @command_options(TrioOptions)
 def db_trio(options: TrioOptions) -> None:
@@ -300,6 +311,7 @@ def db_trio(options: TrioOptions) -> None:
             )
     for note in notes:
         click.echo(f"note: {note}", err=True)
+    parentage = _parentage(options, sess, ingest_id, picks)
     # Is INFO/AF this cohort's own frequency? Then --max-af would remove
     # every private candidate: say so, and skip the gate unless --max-af was
     # typed on the command line (an explicit threshold is always honoured).
@@ -397,6 +409,15 @@ def db_trio(options: TrioOptions) -> None:
     if scope is not None:
         for analysis in analyses:
             _attach_scope(analysis, scope)
+    if parentage is not None:
+        from cli.parentage import text_line
+
+        for analysis, block in zip(analyses, parentage, strict=True):
+            analysis.stats["parentage"] = block
+            analysis.stats["text_header"] = [
+                *analysis.stats.get("text_header", ()),
+                text_line(block),
+            ]
     if phenotype is not None:
         for analysis in analyses:
             stats = analysis.stats
@@ -466,6 +487,34 @@ def _build_scope(
     for note in scope.notes:
         click.echo(f"note: {note}", err=True)
     return scope
+
+
+def _parentage(options: TrioOptions, sess, ingest_id: str, picks) -> list | None:
+    """One `parentage` block per pick under --parentage, else None. Under
+    `require`, a ClickException unless every declared parent is ok."""
+    if options.parentage is None:
+        return None
+    from cli.parentage import CACHE_FILE, check_parentage, refusal
+    from storage import db_path
+
+    cache = db_path(options.name) / CACHE_FILE
+    blocks = [
+        check_parentage(
+            sess,
+            ingest_id,
+            p.child,
+            p.father,
+            p.mother,
+            mode=options.parentage,
+            cache_path=cache,
+        )
+        for p in picks
+    ]
+    if options.parentage == "require":
+        message = refusal([(p.child, b) for p, b in zip(picks, blocks, strict=True)])
+        if message:
+            raise click.ClickException(message)
+    return blocks
 
 
 def _phenotype(options: TrioOptions):
