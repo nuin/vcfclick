@@ -425,7 +425,7 @@ The full sets are meant for the Mac Studio, queued so they do not hold an
 interactive session:
 
 ```bash
-D=/Users/nuin/Projects/tertiary-plan/data/m4   # absolute: the job runs in its own worktree
+D=/absolute/path/to/m4   # absolute: the job runs in its own worktree
 agent-job --queue ~/Projects/vcfclick "Run the rank benchmark held-out split: uv sync --extra benchmark; \
   uv run vcfclick benchmark-rank run --cases $D/cases.jsonl --pool $D/bg/pool.tsv \
   --background $D/bg/background.csq.vcf.gz --gff $D/ref/gencode.v45.annotation.gff3.gz \
@@ -434,9 +434,7 @@ agent-job --queue ~/Projects/vcfclick "Run the rank benchmark held-out split: uv
   then report $D/heldout/summary.json. Do not commit anything." 20
 ```
 
-Before this branch is merged, prefix the command with
-`AGENT_JOB_BASE=origin/feat/benchmark-rank` so the job's worktree has the
-harness. The data must be on the Mac Studio at the same path.
+The data must be on the Mac Studio at that path.
 
 Run the same with `--split train` (no `--limit`) for the whole dev split.
 
@@ -481,6 +479,9 @@ Top-k, pessimistic rank, causal gene among all candidate genes:
 | trio | ic | AR | 296 | 260 (87.8%) | 277 (93.6%) | 284 (95.9%) | 817 |
 | trio | ic | XLR | 33 | 25 (75.8%) | 29 (87.9%) | 29 (87.9%) | 792 |
 | trio | resnik | all | 700 | 547 (78.1%) | 631 (90.1%) | 652 (93.1%) | 814.5 |
+| trio | resnik | AD | 371 | 264 (71.2%) | 325 (87.6%) | 340 (91.6%) | 813 |
+| trio | resnik | AR | 296 | 259 (87.5%) | 277 (93.6%) | 283 (95.6%) | 817 |
+| trio | resnik | XLR | 33 | 24 (72.7%) | 29 (87.9%) | 29 (87.9%) | 792 |
 | singleton | ic | all | 700 | 550 (78.6%) | 630 (90.0%) | 655 (93.6%) | 822.5 |
 | singleton | resnik | all | 700 | 547 (78.1%) | 631 (90.1%) | 652 (93.1%) | 822.5 |
 

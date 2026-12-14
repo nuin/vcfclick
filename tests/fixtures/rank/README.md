@@ -15,6 +15,8 @@ Files:
 
 - `cases_chr22.jsonl`: 50 cases whose causal variants are on chr22 (21 AD,
   29 AR), variants checked against GRCh38 and annotated by `bcftools csq`.
+  The disease id is blanked (it is often an OMIM id and the run does not
+  read it); HPO ids and labels come from the phenopackets.
 - `phenotype_to_genes.txt`: HPO terms observed in the Phenopacket Store cases
   of 15 chr22 genes, the 50 smoke cases left out. It is not the HPO
   annotation file; `disease_id` is `PPS:<gene>`.
