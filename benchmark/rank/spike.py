@@ -7,7 +7,8 @@ samples) and, for each case, a trio of new samples:
 - `<tag>_P`: the proband, one allele from each parent at every background
   site (a per-case, per-site hash picks which parental haplotype). On
   non-PAR chrX a son inherits his mother's allele only and is written
-  haploid.
+  haploid. A proband of unknown sex (PED sex 0) is written diploid, like
+  a daughter: it is never given a son's haploid X.
 
 The causal variant(s) are then spiked by mode of inheritance:
 
@@ -76,6 +77,13 @@ class BatchCase:
         return f"{self.tag}_M"
 
 
+def _son(case: Case) -> bool:
+    """Haploid on non-PAR chrX. Only a declared male (PED sex 1); an
+    unknown sex is PED sex 0 and written diploid. `cases` already makes
+    an unknown-sex XLR subject male."""
+    return case.sex == "male"
+
+
 def _bit(seed: int, chrom: str, pos: int, who: str) -> int:
     h = hashlib.blake2b(f"{seed}:{chrom}:{pos}:{who}".encode(), digest_size=1)
     return h.digest()[0] & 1
@@ -115,7 +123,7 @@ def _parent_out(gt: str, male: bool, npx: bool) -> str:
 def spiked_genotypes(bc: BatchCase) -> dict[str, dict[str, str]]:
     """{variant key: {sample: GT}} for the case's trio."""
     c = bc.case
-    son = c.sex != "female"
+    son = _son(c)
     out: dict[str, dict[str, str]] = {}
     vs = c.variants
     if c.moi in ("AD", "XLD"):
@@ -242,7 +250,7 @@ def write_batch(
         ]
         if missing:
             raise ValueError(f"background lacks samples: {sorted(set(missing))[:5]}")
-        sex_of = {bc.tag: bc.case.sex != "female" for bc in cases}
+        sex_of = {bc.tag: _son(bc.case) for bc in cases}
 
         def emit_spike(v: Variant, bcsq: str) -> None:
             gts = spikes[v.key()]
