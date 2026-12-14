@@ -19,6 +19,10 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   a VEP truth TSV on the MANE Select transcript (worst SO term and protein
   change, paths from `CSQ_VEP_*` environment variables). A 70-record HG002
   chr22 subset with VEP 113 truth is committed in `tests/fixtures/csq_vep`.
+- `db ingest --csq-gff` stops with an error when no VCF contig is in the
+  GFF3 or no record gets a `BCSQ` entry (other build, renamed contigs);
+  bcftools exits 0 there under `--allow mig`. Contigs the GFF3 lacks are
+  named in one warning.
 
 ### Fixed
 

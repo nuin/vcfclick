@@ -18,7 +18,10 @@ The step:
   4. Runs `bcftools csq --local-csq -s -`: one record at a time, samples
      ignored, so the output keeps GT as it was and gains no FORMAT field.
      `--allow mig` (where the build has it) lets records on a contig the
-     GFF3 lacks pass through without BCSQ; bcftools' warning is logged.
+     GFF3 lacks pass through without BCSQ; bcftools' warning is logged,
+     and a summary names the contigs left without consequences. When no
+     VCF contig is in the GFF3, or no record gets a BCSQ entry, the step
+     fails (CsqError) and nothing is ingested.
      The output is bgzipped and tabix-indexed (the parallel loader reads
      regions) under the database's staging directory, removed on exit.
 """
@@ -307,4 +310,76 @@ def csq_source(vcf_path: str, inputs: CsqInputs, tmp_root: Path) -> Iterator[Csq
             if "is not present in" in line:
                 log.warning("[csq] %s", line.strip())
         _run_bcftools(["bcftools", "index", "-t", str(out)], "bcftools index")
+        check_coverage(str(out), summary.seqids, unify is not None)
         yield CsqResult(str(out), summary.mane_select or None)
+
+
+def _contig_records(vcf: str) -> dict[str, int]:
+    """Records per contig, from the tabix index (`bcftools index -s`)."""
+    r = subprocess.run(
+        ["bcftools", "index", "-s", vcf],
+        capture_output=True,
+        text=True,
+        errors="replace",
+    )
+    counts: dict[str, int] = {}
+    for line in r.stdout.splitlines():
+        fields = line.split("\t")
+        if len(fields) >= 3 and fields[2].isdigit():
+            counts[fields[0]] = int(fields[2])
+    return counts
+
+
+def _has_bcsq_record(vcf: str) -> bool:
+    """Whether any record of `vcf` carries a BCSQ value; stops at the
+    first one."""
+    cmd = ["bcftools", "view", "-H", "-i", 'INFO/BCSQ!="."', vcf]
+    with subprocess.Popen(
+        cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+    ) as proc:
+        found = bool(proc.stdout.readline())
+        proc.kill()
+        _, err = proc.communicate()
+    if not found and proc.returncode not in (0, -9):
+        raise CsqError(f"bcftools view failed on the csq output:\n{err.strip()}")
+    return found
+
+
+def check_coverage(vcf: str, gff_seqids: frozenset[str], unify: bool) -> None:
+    """Fail when the GFF3 annotated nothing: no VCF contig is in the
+    GFF3, or no record got a BCSQ entry (wrong build, renamed contigs).
+    `--allow mig` makes bcftools exit 0 in both cases. A partial match
+    warns with the contigs left without consequences."""
+    counts = _contig_records(vcf)
+    total = sum(counts.values())
+    if total == 0:
+        return
+
+    def norm(name: str) -> str:
+        return name.removeprefix("chr") if unify else name
+
+    known = {norm(s) for s in gff_seqids}
+    missing = sorted(c for c in counts if norm(c) not in known)
+    if len(missing) == len(counts):
+        gff_names = ", ".join(sorted(gff_seqids)[:5])
+        raise CsqError(
+            f"--csq-gff: no contig of the VCF ({', '.join(missing[:5])}) is in "
+            f"the GFF3 ({gff_names}); bcftools csq annotated none of {total:,} "
+            "records. Check the genome build and contig names."
+        )
+    if missing:
+        skipped = sum(counts[c] for c in missing)
+        log.warning(
+            "[csq] %d of %d VCF contigs (%s records) are not in the GFF3 and "
+            "get no consequences: %s",
+            len(missing),
+            len(counts),
+            f"{skipped:,}",
+            ", ".join(missing[:10]) + (" ..." if len(missing) > 10 else ""),
+        )
+    if not _has_bcsq_record(vcf):
+        raise CsqError(
+            f"--csq-gff: bcftools csq wrote no BCSQ entry for any of {total:,} "
+            "records; no variant falls in a GFF3 transcript. Check the genome "
+            "build of the GFF3."
+        )

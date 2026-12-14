@@ -276,6 +276,53 @@ def test_csq_step_reports_bcftools_failure(vcfclick_home, inputs):
     assert int(n[0][0]) == 0
 
 
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_csq_step_fails_when_gff_contigs_match_none(vcfclick_home, inputs, backend):
+    """A GFF3 whose contigs match no VCF contig (wrong build, renamed
+    contig): bcftools exits 0 under `--allow mig` with no BCSQ, so the
+    step fails and stores nothing."""
+    gff = inputs["tmp"] / "chr1.gff3"
+    gff.write_text(_gff("chr1"))
+    r = _ingest(
+        vcfclick_home,
+        backend,
+        inputs["vcf"],
+        "--csq-gff",
+        str(gff),
+        "--fasta",
+        str(inputs["fasta"]),
+        ok=False,
+    )
+    assert r.returncode != 0
+    assert "no contig of the VCF (chr22) is in the GFF3 (chr1)" in r.stderr
+    n = _rows(vcfclick_home, backend, "SELECT count(*) FROM variants")
+    assert int(n[0][0]) == 0
+
+
+def test_csq_step_fails_when_no_record_gets_bcsq(vcfclick_home, inputs):
+    """Contig names match, but no variant falls in a GFF3 transcript:
+    zero BCSQ records fails the step."""
+    lines = _vcf("chr22").splitlines()
+    path = inputs["tmp"] / "intergenic.vcf"
+    path.write_text(
+        "\n".join(line for line in lines if line.startswith("#") or "\t900\t" in line)
+        + "\n"
+    )
+    r = _ingest(
+        vcfclick_home,
+        "duckdb",
+        bgzip_vcf(path, inputs["tmp"] / "intergenic.vcf.gz"),
+        "--csq-gff",
+        str(inputs["gff"]),
+        "--fasta",
+        str(inputs["fasta"]),
+        ok=False,
+    )
+    assert "wrote no BCSQ entry for any of 1 records" in r.stderr
+    n = _rows(vcfclick_home, "duckdb", "SELECT count(*) FROM variants")
+    assert int(n[0][0]) == 0
+
+
 def test_prepare_gff_gencode(tmp_path):
     src = tmp_path / "g.gff3"
     src.write_text(_gff())
@@ -363,6 +410,7 @@ def test_csq_step_after_split_and_contig_without_genes(
         serial=serial,
     )
     assert 'chromosome "chrX" is not present' in r.stderr
+    assert "1 of 2 VCF contigs (1 records) are not in the GFF3" in r.stderr
     rows = _rows(
         vcfclick_home,
         backend,

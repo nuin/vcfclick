@@ -114,6 +114,10 @@ The step:
    Records on a contig the GFF3 lacks (`chrM`, alt, decoy) are ingested
    without an entry, and bcftools' `not present` warning is logged. A
    bcftools build without `--allow` runs without it.
+5. Checks the output. Contigs with records that the GFF3 lacks are named
+   in one warning (`[csq] 1 of 2 VCF contigs (1 records) are not in the
+   GFF3 and get no consequences: chrX`). When no VCF contig is in the
+   GFF3, or no record got a BCSQ entry, the ingest stops.
 
 The ingest log shows the step:
 
@@ -132,6 +136,8 @@ Errors:
 | bcftools not on PATH | error before anything is staged |
 | the VCF header declares `CSQ`, `ANN` or `BCSQ` | refused, exit 1, with the `bcftools annotate -x INFO/...` command that removes it |
 | bcftools fails (REF differs from the FASTA, contig missing from the FASTA) | its last lines of stderr, exit 1, nothing ingested |
+| no VCF contig is in the GFF3 (other build, renamed contigs) | refused, exit 1, nothing ingested |
+| contigs match but no record gets a BCSQ entry | refused, exit 1, nothing ingested |
 
 A VCF that already carries an annotation is refused rather than annotated a
 second time: the table would hold two sources per site, and the worst entry
@@ -200,7 +206,7 @@ CSQ_VEP_OUT=rows.tsv uv run python -m benchmark.csq_vep
 
 The truth TSV has `chrom pos ref alt transcript_id worst_so_term hgvsp`.
 The command exits 1 below 98% term or 97% protein agreement
-(`CSQ_VEP_MIN_TERM`, `CSQ_VEP_MIN_HGVSP`). A 70-record subset (60 truth
+(`CSQ_VEP_MIN_TERM`, `CSQ_VEP_MIN_HGVSP`). A 70-record subset (61 truth
 pairs covering every class above) runs in CI from `tests/fixtures/csq_vep`.
 
 ## What is stored
