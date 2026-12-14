@@ -82,10 +82,13 @@ def test_bcsq_vep_known_disagreement_on_subset(
     assert extra == []
     s = summary(results, extra)
     assert s["vcfclick_only_coding_or_splice"] == 0
-    assert (s["n_compared"], s["term_agree"]) == (61, 50)
-    assert s["term_discordant"] == {
-        "splice_polypyrimidine_tract_variant -> (no entry)": 6,
-        "splice_donor_region_variant -> splice_region_variant": 5,
+    # The 11 rows with a term bcftools cannot write are counted apart.
+    assert (s["n_compared"], s["n_shared_term"], s["term_agree"]) == (61, 50, 50)
+    assert s["term_discordant"] == {}
+    assert s["n_vep_only_term"] == 11
+    assert s["vep_only_terms"] == {
+        "splice_polypyrimidine_tract_variant": 6,
+        "splice_donor_region_variant": 5,
     }
     assert (s["n_hgvsp"], s["hgvsp_agree"]) == (42, 36)
     assert Counter(t["hgvsp_cause"] for t in TRUTH) == {
@@ -102,7 +105,8 @@ def test_bcsq_vep_known_disagreement_on_subset(
     no_fbxo7 = [t for t in TRUTH if t["pos"] != "32479203"]
     assert extra_rows(no_fbxo7, rows) == [FBXO7]
 
-    # The gate of `main`: 50/61 terms (81.97%), 36/42 proteins (85.71%).
+    # The gate of `main`: 50/50 shared-term rows (100%), 36/42 proteins
+    # (85.71%).
     monkeypatch.setattr(csq_vep, "ingest_and_query", lambda *a: rows)
     for k in INPUT_VARS:
         monkeypatch.setenv(k, "unused")
@@ -110,16 +114,57 @@ def test_bcsq_vep_known_disagreement_on_subset(
     monkeypatch.delenv("CSQ_VEP_OUT", raising=False)
     assert csq_vep.main() == 1  # defaults: 98% terms, 97% proteins
     printed = json.loads(capsys.readouterr().out)
-    assert (printed["term_pct"], printed["hgvsp_pct"]) == (81.97, 85.71)
+    assert (printed["term_pct"], printed["hgvsp_pct"]) == (100.0, 85.71)
     assert printed["vcfclick_only_coding_or_splice"] == 0
-    monkeypatch.setenv("CSQ_VEP_MIN_TERM", "81.97")
     monkeypatch.setenv("CSQ_VEP_MIN_HGVSP", "85.71")
-    assert csq_vep.main() == 0
+    assert csq_vep.main() == 0  # 98% terms passes, proteins at the bar
     monkeypatch.setenv("CSQ_VEP_MIN_HGVSP", "85.72")
     assert csq_vep.main() == 1
     monkeypatch.setenv("CSQ_VEP_MIN_HGVSP", "85.71")
-    monkeypatch.setenv("CSQ_VEP_MIN_TERM", "81.98")
-    assert csq_vep.main() == 1
+    monkeypatch.setenv("CSQ_VEP_MIN_TERM", "100.01")
+    assert csq_vep.main() == 1  # the term gate alone fails
+
+
+def _result(vep_term, agree):
+    return {
+        "vep_term": vep_term,
+        "vcfclick_term": "" if not agree else vep_term,
+        "term_agree": agree,
+        "hgvsp_agree": None,
+        "stored_hgvsp": "",
+        "vep_hgvsp": "",
+        "n_rows": 1,
+        "canonical": "1",
+    }
+
+
+def test_vep_only_term_row_does_not_count():
+    """A truth row whose VEP term bcftools cannot write leaves the term
+    agreement unchanged and is listed by term."""
+    base = [_result("missense_variant", True), _result("stop_gained", False)]
+    s = summary(base)
+    assert (s["n_shared_term"], s["term_agree"], s["term_pct"]) == (2, 1, 50.0)
+    for term in csq_vep.VEP_ONLY_TERMS:
+        t = summary([*base, _result(term, False)])
+        assert (t["n_shared_term"], t["term_agree"], t["term_pct"]) == (2, 1, 50.0)
+        assert t["n_compared"] == 3
+        assert t["vep_only_terms"] == {term: 1}
+        assert t["term_discordant"] == {"stop_gained -> (no entry)": 1}
+
+
+def test_vep_only_terms_are_not_bcftools_terms():
+    from ingest.consequence_terms import BCSQ_TERMS
+
+    bcftools_so = set(BCSQ_TERMS.values()) | {
+        "stop_gained",
+        "stop_lost",
+        "start_lost",
+        "inframe_insertion",
+        "inframe_deletion",
+        "feature_elongation",
+    }
+    assert not csq_vep.VEP_ONLY_TERMS & bcftools_so
+    assert csq_vep.VEP_ONLY_TERMS <= csq_vep.CODING_OR_SPLICE
 
 
 def test_csq_vep_main_needs_inputs(monkeypatch, capsys):
