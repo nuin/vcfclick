@@ -772,9 +772,8 @@ only genotype errors and deletions give it opposite homozygotes. A full
 sibling has about a quarter of an unrelated pair's IBS0, a second-degree
 relative about half. The kinship floor is the second-degree cut (0.0884),
 not the first-degree cut of `db relatedness` (0.177): over one 16 Mb region
-of chr22 a true parent's KING-robust kinship ranged from 0.14 to 0.31 on
-the 1000 Genomes trios (a run of homozygosity in one of the pair lowers it),
-so `relationship`, KING's reading of the same numbers, can say
+of chr22 a true parent's KING-robust kinship ranged from 0.142 to 0.304 on
+the 20 1000 Genomes trios of [VALIDATION.md](VALIDATION.md#parentage), so `relationship`, KING's reading of the same numbers, can say
 `second-degree` on an `ok` edge.
 | `not_evaluable` | the proband or parent has no genotypes, fewer than 1,000 marker SNVs or a span under 10 Mb, or fewer than 20 heterozygous sites for the pair |
 
@@ -794,14 +793,14 @@ flag):
   "status": "ok",
   "edges": [
     {"parent": "FATHER", "role": "father", "status": "ok", "kinship": 0.2483,
-     "ibs0": 0.00061, "n_sites": 41210, "relationship": "parent-child",
+     "ibs0": 0.00061, "n_sites": 83285, "relationship": "parent-child",
      "reason": null},
     {"parent": "MOTHER", "role": "mother", "status": "ok", ...}
   ],
   "markers": {"snvs": "acgt", "autosomes_only": true, "pass_only": true,
-              "min_maf": 0.01, "sites": 41210, "span_bp": 16290000,
+              "min_maf": 0.01, "sites": 83831, "span_bp": 16299655,
               "autosomes": 1},
-  "warning": null
+  "warning": "markers come from 1 autosome (fewer than 10): a full sibling can read as parent-child there"
 }
 ```
 
