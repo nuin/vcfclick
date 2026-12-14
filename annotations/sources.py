@@ -51,6 +51,9 @@ LICENCES: dict[str, SourceLicence] = {
     "orphanet_genes": SourceLicence("CC-BY-4.0", "attribution"),
     "orphanet_phenotypes": SourceLicence("CC-BY-4.0", "attribution"),
     "mondo_sssom": SourceLicence("CC-BY-4.0", "attribution"),
+    "clingen_dosage": SourceLicence("CC0-1.0", "attribution"),
+    # CC0 covers gnomAD's primary data only; constraint is derived data
+    "gnomad_constraint": SourceLicence("LicenseRef-gnomAD-terms", "attribution"),
 }
 
 COLUMNS = (
@@ -132,6 +135,28 @@ def hgnc_release(path: Path) -> str | None:
     YYYY-MM-DD, else None: the TSV carries no version."""
     m = re.search(r"(\d{4})-(\d{2})-(\d{2})", Path(path).name)
     return f"{m.group(1)}-{m.group(2)}-{m.group(3)}" if m else None
+
+
+_CONSTRAINT_NAME = re.compile(r"gnomad\.v(\d+(?:\.\d+)*)\.", re.IGNORECASE)
+
+
+def constraint_release(path: Path) -> str | None:
+    """`v4.1.2` from `gnomad.v4.1.2.constraint_metrics.tsv.bgz`, else None."""
+    m = _CONSTRAINT_NAME.search(Path(path).name)
+    return f"v{m.group(1)}" if m else None
+
+
+def clingen_release(header_lines: list[str]) -> str | None:
+    """The date line of a ClinGen curation list (`#14 Dec,2026`) as
+    YYYY-MM-DD, else None."""
+    for line in header_lines:
+        text = line.lstrip("#").strip().replace(", ", ",")
+        try:
+            day = datetime.datetime.strptime(text, "%d %b,%Y")
+        except ValueError:
+            continue
+        return day.date().isoformat()
+    return None
 
 
 def record_source(

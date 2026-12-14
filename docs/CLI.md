@@ -13,8 +13,8 @@ Which JSON outputs are stable for scripts, and the few Python functions usable a
 - **Population genetics** — [`db panel`](#db-panel) · [`db popgen`](#db-popgen) ([`summary`](#db-popgen-summary) · [`sfs`](#db-popgen-sfs) · [`fst`](#db-popgen-fst) · [`windows`](#db-popgen-windows) · [`pca`](#db-popgen-pca))
 - **Family / trio analysis** — [`db ped`](#db-ped) · [`db families`](#db-families) · [`db trio`](#db-trio) · [`db segregate`](#db-segregate) · [`db qc`](#db-qc) · [`db relatedness`](#db-relatedness)
 - **Filter presets** — [`preset list`](#preset-list) · [`preset show`](#preset-show) · [`preset save`](#preset-save) · [`preset set` / `unset` / `edit` / `rename` / `rm`](#preset-set-unset-edit-rename-rm) · [`preset export` / `import`](#preset-export-import) · [`preset validate`](#preset-validate) · [`preset path`](#preset-path)
-- **Benchmarking** — [`benchmark`](#benchmark) · [`benchmark-cohort`](#benchmark-cohort)
-- **Annotations** — [`annotations load`](#annotations-load) · [`annotations load-clinvar`](#annotations-load-clinvar) · [`annotations load-transcripts`](#annotations-load-transcripts) · [`annotations load-gnomad`](#annotations-load-gnomad) · [`annotations load-hgnc`](#annotations-load-hgnc) · [`annotations load-hpo`](#annotations-load-hpo) · [`annotations load-hpo-ontology`](#annotations-load-hpo-ontology) · [`annotations load-gene-disease`](#annotations-load-gene-disease) · [`annotations load-mondo-xref`](#annotations-load-mondo-xref) · [`annotations hpo-genes`](#annotations-hpo-genes) · [`annotations sources`](#annotations-sources)
+- **Benchmarking** — [`benchmark`](#benchmark) · [`benchmark-cohort`](#benchmark-cohort) · [`benchmark-rank`](#benchmark-rank)
+- **Annotations** — [`annotations load`](#annotations-load) · [`annotations load-clinvar`](#annotations-load-clinvar) · [`annotations load-transcripts`](#annotations-load-transcripts) · [`annotations load-gnomad`](#annotations-load-gnomad) · [`annotations load-hgnc`](#annotations-load-hgnc) · [`annotations load-hpo`](#annotations-load-hpo) · [`annotations load-hpo-ontology`](#annotations-load-hpo-ontology) · [`annotations load-gene-disease`](#annotations-load-gene-disease) · [`annotations load-mondo-xref`](#annotations-load-mondo-xref) · [`annotations load-dosage`](#annotations-load-dosage) · [`annotations load-constraint`](#annotations-load-constraint) · [`annotations hpo-genes`](#annotations-hpo-genes) · [`annotations sources`](#annotations-sources)
 - **Export & sharing** — [`db export`](#db-export) · [`db dump`](#db-dump) · [`db ingest-parquet`](#db-ingest-parquet) · [`db push`](#db-push) · [`db pull`](#db-pull)
 - **Interactive UIs** — [`tui`](#tui) · [`web`](#web)
 
@@ -2305,6 +2305,197 @@ Options:
 
 </details>
 
+### benchmark-rank
+
+How high `db trio` broad-first-pass with `--hpo` scoring ranks the causal gene of Phenopacket Store cases spiked into 1000 Genomes backgrounds. Six subcommands; see [BENCHMARK.md](BENCHMARK.md#rank-benchmark).
+
+#### benchmark-rank pool
+
+Pick the background pool: unrelated 1000 Genomes founders, equal per superpopulation and sex.
+
+```bash
+vcfclick benchmark-rank pool 20130606_g1k_3202_samples_ped_population.txt -o pool.tsv
+```
+
+<details><summary>options</summary>
+
+```
+Usage: vcfclick benchmark-rank pool [OPTIONS] PED
+
+  Pick the background pool from the 1000 Genomes 3,202-sample PED
+  (20130606_g1k_3202_samples_ped_population.txt): unrelated founders, an equal
+  number per superpopulation and sex. Writes OUT (id, sex, superpopulation)
+  and OUT with suffix .ids (one id per line, for the fetch script).
+
+Options:
+  -o, --out PATH             [required]
+  --per-group INTEGER RANGE  Samples per superpopulation and sex (5 x 2
+                             groups).  [default: 6; x>=2]
+  --help                     Show this message and exit.
+```
+
+</details>
+
+#### benchmark-rank exome-bed
+
+Exome regions from a GFF3's CDS, padded and merged.
+
+```bash
+vcfclick benchmark-rank exome-bed gencode.v45.annotation.gff3.gz -o exome.bed
+```
+
+<details><summary>options</summary>
+
+```
+Usage: vcfclick benchmark-rank exome-bed [OPTIONS] GFF
+
+  Exome regions: the GFF3's CDS on chr1..22 and chrX, padded and merged.
+
+Options:
+  -o, --out PATH       [required]
+  --pad INTEGER RANGE  [default: 20; x>=0]
+  --gap INTEGER RANGE  Merge intervals closer than this (2000 for the coarse
+                       fetch regions).  [default: 0; x>=0]
+  --help               Show this message and exit.
+```
+
+</details>
+
+#### benchmark-rank cases
+
+Select Phenopacket Store cases (GRCh38 SNV/indel), split them by gene, and with --fasta/--gff check REF and add BCSQ.
+
+```bash
+vcfclick benchmark-rank cases all_phenopackets.zip -o cases.jsonl \
+    --fasta GRCh38.fa.gz --gff gencode.v45.annotation.gff3.gz
+```
+
+<details><summary>options</summary>
+
+```
+Usage: vcfclick benchmark-rank cases [OPTIONS] SOURCE
+
+  Select the cases of a Phenopacket Store release (the release zip or an
+  unpacked directory): GRCh38 SNV/indel, a supported genotype, an observed HPO
+  term. With --fasta and --gff the variants are checked against the reference,
+  left-aligned and annotated with bcftools csq. Writes OUT (JSON lines) and
+  OUT.report.json (counts per drop reason, split and mode of inheritance).
+
+Options:
+  -o, --out PATH  [required]
+  --fasta FILE    GRCh38 FASTA (indexed).
+  --gff FILE      GENCODE GFF3 for bcftools csq.
+  --help          Show this message and exit.
+```
+
+</details>
+
+#### benchmark-rank background-csq
+
+Add bcftools csq consequences (INFO/BCSQ) to the background once.
+
+```bash
+vcfclick benchmark-rank background-csq background.vcf.gz -o background.csq.vcf.gz \
+    --fasta GRCh38.fa.gz --gff gencode.v45.annotation.gff3.gz
+```
+
+<details><summary>options</summary>
+
+```
+Usage: vcfclick benchmark-rank background-csq [OPTIONS] VCF
+
+  Add INFO/BCSQ (bcftools csq, GT kept) to the background once.
+
+Options:
+  -o, --out PATH  [required]
+  --fasta FILE    [required]
+  --gff FILE      [required]
+  --help          Show this message and exit.
+```
+
+</details>
+
+#### benchmark-rank run
+
+Spike, ingest, rank and summarise; resumable. See [BENCHMARK.md](BENCHMARK.md#rank-benchmark).
+
+```bash
+vcfclick benchmark-rank run --cases cases.jsonl --pool pool.tsv \
+    --background background.csq.vcf.gz --gff gencode.v45.annotation.gff3.gz \
+    --hpo-genes phenotype_to_genes.txt --hp-obo hp.obo --split train --minutes 60 -o dev/
+```
+
+<details><summary>options</summary>
+
+```
+Usage: vcfclick benchmark-rank run [OPTIONS]
+
+  Spike, ingest, rank and summarise. The backend is VCFCLICK_BACKEND; the
+  batches live in OUT/home, the annotation store is OUT/annotations.duckdb.
+  Appends to OUT/results.jsonl (a rerun resumes) and writes OUT/summary.json.
+
+Options:
+  --cases FILE                    [required]
+  --pool FILE                     [required]
+  --background FILE               bgzipped, indexed.  [required]
+  --gff FILE                      Gene table (annotations load).  [required]
+  --hpo-genes FILE                phenotype_to_genes.txt  [required]
+  --hp-obo FILE                   hp.obo (resnik).  [required]
+  --hgnc FILE                     Optional HGNC aliases TSV.
+  -o, --out PATH                  [required]
+  --split [train|held_out|all]    train is the dev split.  [default: train]
+  --limit INTEGER RANGE           At most this many cases, in frozen hash
+                                  order. held_out is capped at 500 whatever is
+                                  given.  [x>=1]
+  --batch-size INTEGER RANGE      [default: 25; x>=1]
+  --methods TEXT                  [default: ic,resnik]
+  --modes TEXT                    [default: singleton,trio]
+  --minutes FLOAT RANGE           Start no batch after this many minutes.
+                                  [x>=0]
+  --background-max-af FLOAT RANGE
+                                  Skip background records with INFO/AF above
+                                  this (the preset's ceiling is 0.01).
+                                  [default: 0.05; 0<=x<=1]
+  --af-source [popmax|all]        INFO/AF written for a background record: the
+                                  highest 1000 Genomes superpopulation AF
+                                  (like a gnomAD grpmax gate) or the
+                                  3,202-sample AF.  [default: popmax]
+  --keep-db                       Keep each batch database.
+  --exomiser-jar FILE             Optional: also rank each trio with this
+                                  Exomiser CLI jar (not installed by
+                                  vcfclick).
+  --exomiser-java TEXT            [default: java]
+  --exomiser-arg TEXT             Extra argument for Exomiser (repeatable),
+                                  e.g. --spring.config.location=application.pr
+                                  operties.
+  --help                          Show this message and exit.
+```
+
+</details>
+
+#### benchmark-rank summary
+
+Top-1/5/10 by mode, method and MOI, and the background gate, from a results file.
+
+```bash
+vcfclick benchmark-rank summary dev/results.jsonl
+```
+
+<details><summary>options</summary>
+
+```
+Usage: vcfclick benchmark-rank summary [OPTIONS] RESULTS
+
+  Summarise a results.jsonl: top-1/5/10 by mode, method and MOI, and the
+  background gate.
+
+Options:
+  --format [text|json]
+  --help                Show this message and exit.
+```
+
+</details>
+
 ## Annotations
 
 The shared DuckDB reference store (genes, ClinVar, gnomAD). See [MCP and annotations](MCP.md).
@@ -2606,6 +2797,78 @@ Options:
 
 </details>
 
+### annotations load-dosage
+
+Optional: the ClinGen dosage sensitivity gene list (`gene_dosage`), one row
+per curated gene with its haploinsufficiency (HI) and triplosensitivity (TS)
+score. Scores keep ClinGen's numbers: 0 no evidence, 1 little, 2 some,
+3 sufficient evidence for dosage pathogenicity, 30 gene associated with an
+autosomal recessive phenotype, 40 dosage sensitivity unlikely. `Not yet
+evaluated` is NULL. ClinGen data are CC0, so without `--file` the GRCh38 list
+is downloaded from the ClinGen FTP site (cached for 7 days). See
+[SOURCES.md](SOURCES.md#clingen-dosage-sensitivity).
+
+```bash
+vcfclick annotations load-dosage
+vcfclick annotations load-dosage --file ClinGen_gene_curation_list_GRCh38.tsv
+```
+
+<details><summary>options</summary>
+
+```
+Usage: vcfclick annotations load-dosage [OPTIONS]
+
+  Load the ClinGen dosage sensitivity gene list into gene_dosage.
+
+  One row per curated gene: haploinsufficiency (HI) and triplosensitivity (TS)
+  scores as ClinGen numbers them (0 no evidence, 1 little, 2 some, 3
+  sufficient evidence, 30 autosomal recessive phenotype, 40 dosage sensitivity
+  unlikely; NULL not yet evaluated), with the disease ids and PMIDs. ClinGen
+  data are CC0. Replaces any list loaded before. See docs/SOURCES.md.
+
+Options:
+  --file FILE  Local ClinGen_gene_curation_list_GRCh38.tsv. Downloads the
+               current list from the ClinGen FTP site if omitted.
+  --help       Show this message and exit.
+```
+
+</details>
+
+### annotations load-constraint
+
+Optional: gnomAD gene constraint (`gene_constraint`): LOEUF, pLI, missense Z
+and the observed/expected pLoF ratio, one row per Ensembl gene from its MANE
+Select transcript, else its canonical transcript. Pass the constraint metrics
+TSV from the gnomAD downloads page; nothing is fetched, because the gnomAD
+terms name no licence for constraint data. v4.1 (autosomes only) and v4.1.2
+(adds chrX and chrY) both load. See
+[SOURCES.md](SOURCES.md#gnomad-gene-constraint).
+
+```bash
+vcfclick annotations load-constraint --file gnomad.v4.1.2.constraint_metrics.tsv.bgz
+```
+
+<details><summary>options</summary>
+
+```
+Usage: vcfclick annotations load-constraint [OPTIONS]
+
+  Load gene constraint (LOEUF, pLI, missense Z) into gene_constraint.
+
+  One row per Ensembl gene, from its MANE Select transcript, else its
+  canonical transcript; RefSeq rows are skipped. The file is read from a local
+  path because the gnomAD terms name no licence for constraint data
+  (docs/SOURCES.md). Replaces any table loaded before.
+
+Options:
+  --file FILE  The gene constraint metrics TSV from the gnomAD downloads page
+               (gnomad.v4.1.2.constraint_metrics.tsv.bgz, or v4.1 .tsv). Not
+               downloaded.  [required]
+  --help       Show this message and exit.
+```
+
+</details>
+
 ### annotations hpo-genes
 
 Gene symbols annotated to HPO terms, one per line, ranked by phenotype score
@@ -2694,12 +2957,12 @@ Usage: vcfclick annotations sources [OPTIONS]
   Where each loaded annotation source came from, and its licence.
 
   One row per loader (clinvar, gnomad, gencode_genes, gencode_transcripts,
-  hgnc_aliases, hpo, hpo_ontology) and per gene-disease file (hpoa,
-  hpo_genes_to_disease, gencc, clingen_validity, orphanet_genes,
-  orphanet_phenotypes, mondo_sssom): release, SPDX licence, redistribution
-  (allowed | attribution | no), sha256 of the file loaded, load time (UTC) and
-  the vcfclick version that loaded it. A source loaded before vcfclick
-  recorded provenance has no row until it is loaded again. See
+  hgnc_aliases, hpo, hpo_ontology, clingen_dosage, gnomad_constraint) and per
+  gene-disease file (hpoa, hpo_genes_to_disease, gencc, clingen_validity,
+  orphanet_genes, orphanet_phenotypes, mondo_sssom): release, SPDX licence,
+  redistribution (allowed | attribution | no), sha256 of the file loaded, load
+  time (UTC) and the vcfclick version that loaded it. A source loaded before
+  vcfclick recorded provenance has no row until it is loaded again. See
   docs/SOURCES.md.
 
 Options:
