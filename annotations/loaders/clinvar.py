@@ -187,6 +187,12 @@ def _to_arrow(rows: list) -> pa.Table:
     )
 
 
+def _arrow(rel) -> pa.Table:
+    """A result as an Arrow table: to_arrow_table from DuckDB 1.4,
+    fetch_arrow_table (which then warns) before it."""
+    return (getattr(rel, "to_arrow_table", None) or rel.fetch_arrow_table)()
+
+
 def _literal(text: str) -> str:
     return "'" + text.replace("'", "''") + "'"
 
@@ -238,12 +244,14 @@ def read_summary(path: Path) -> tuple[pa.Table, dict[str, int]]:
         total, grch38 = con.execute(
             "SELECT count(*), count(*) FILTER (WHERE assembly = 'GRCh38') FROM s"
         ).fetchone()
-        table = con.execute(
-            "SELECT clinvar_id, max(n_submitters) AS n_submitters, "
-            "max(last_evaluated) AS last_evaluated, "
-            "count(DISTINCT (n_submitters, last_evaluated)) AS variants "
-            "FROM s WHERE assembly = 'GRCh38' GROUP BY clinvar_id"
-        ).fetch_arrow_table()
+        table = _arrow(
+            con.execute(
+                "SELECT clinvar_id, max(n_submitters) AS n_submitters, "
+                "max(last_evaluated) AS last_evaluated, "
+                "count(DISTINCT (n_submitters, last_evaluated)) AS variants "
+                "FROM s WHERE assembly = 'GRCh38' GROUP BY clinvar_id"
+            )
+        )
     finally:
         con.close()
     variants = table.column("variants").to_pylist()
@@ -357,11 +365,13 @@ def load(
             # allows one row per allele
             conn.register("clinvar_arrow_all", arrow_table)
             try:
-                arrow_table = conn.execute(
-                    "SELECT * FROM clinvar_arrow_all a WHERE NOT EXISTS (SELECT 1 "
-                    "FROM clinvar_variants v WHERE v.chrom = a.chrom AND "
-                    "v.pos = a.pos AND v.ref = a.ref AND v.alt = a.alt)"
-                ).fetch_arrow_table()
+                arrow_table = _arrow(
+                    conn.execute(
+                        "SELECT * FROM clinvar_arrow_all a WHERE NOT EXISTS (SELECT 1 "
+                        "FROM clinvar_variants v WHERE v.chrom = a.chrom AND "
+                        "v.pos = a.pos AND v.ref = a.ref AND v.alt = a.alt)"
+                    )
+                )
             finally:
                 conn.unregister("clinvar_arrow_all")
         conn.register("clinvar_arrow", arrow_table)
