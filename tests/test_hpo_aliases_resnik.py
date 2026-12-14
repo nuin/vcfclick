@@ -147,6 +147,19 @@ def test_load_ontology_rejects_a_file_that_is_not_obo(isolated_annotation_db, tm
     assert "no HP [Term]" in _cli("load-hpo-ontology", str(f), ok=False).output
 
 
+def test_parse_ontology_drops_is_a_qualifiers(tmp_path):
+    # hp.obo v2026-06-06 has 46 lines like this one
+    from annotations.loaders.hpo_ontology import parse
+
+    f = tmp_path / "x.obo"
+    f.write_text(
+        "[Term]\nid: HP:0000001\nname: a\n\n[Term]\nid: HP:0000002\nname: b\n"
+        'is_a: HP:0000001 {xref="PMID:3972225"} ! a\n'
+    )
+    names, edges, _ = parse(f)
+    assert edges == [("HP:0000002", "HP:0000001")] and len(names) == 2
+
+
 def test_load_ontology_rejects_an_unknown_parent(isolated_annotation_db, tmp_path):
     f = tmp_path / "x.obo"
     f.write_text("[Term]\nid: HP:0000001\nname: a\nis_a: HP:0000002 ! b\n")
