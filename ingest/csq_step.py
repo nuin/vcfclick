@@ -12,16 +12,24 @@ The step:
      BCSQ names the gene by symbol. Ensembl GFF3 passes unchanged.
   2. Collects the transcripts tagged `MANE_Select`. The parser writes
      `canonical` = 1 for a BCSQ entry on one of them, 0 for the others.
-  3. Compares the first contig name of the VCF, GFF3 and FASTA. When they
-     differ in a `chr` prefix, `--unify-chr-names` strips it for the
-     lookup; the output keeps the VCF's own names.
-  4. Runs `bcftools csq --local-csq -s -`: one record at a time, samples
-     ignored, so the output keeps GT as it was and gains no FORMAT field.
-     `--allow mig` (where the build has it) lets records on a contig the
-     GFF3 lacks pass through without BCSQ; bcftools' warning is logged,
-     and a summary names the contigs left without consequences. When no
-     VCF contig is in the GFF3, or no record gets a BCSQ entry, the step
-     fails (CsqError) and nothing is ingested.
+  3. Lists the VCF contigs that hold records (`bcftools index -s`, or one
+     streaming pass for an unindexed file). When the first GFF3 seqid and
+     the first VCF contig differ in a `chr` prefix, the GFF3 copy takes the
+     VCF's naming. When no VCF contig is in the GFF3 the step fails
+     (CsqError) before bcftools runs.
+  4. Gives each VCF contig the GFF3 lacks (chrM, alt, decoy) a one-base
+     `region` line in the GFF3 copy. bcftools then knows the contig, and
+     its records pass through without BCSQ on every bcftools version
+     (1.22 has no `--allow mig` and stops at an unknown contig). One
+     warning names those contigs.
+  5. Runs `bcftools csq --local-csq -s -`: one record at a time, samples
+     ignored, so the output keeps GT and record order as they were and
+     gains no FORMAT field. When the FASTA differs from the VCF in the
+     `chr` prefix, `--unify-chr-names` strips it for the lookup (the list
+     form, as in bcftools 1.22, or the older 1|0 form, on by default in
+     1.19);
+     the output keeps the VCF's own names. When no record gets a BCSQ
+     entry the step fails (CsqError) and nothing is ingested.
      The output is bgzipped and tabix-indexed (the parallel loader reads
      regions) under the database's staging directory, removed on exit.
 """
@@ -65,6 +73,7 @@ class GffSummary:
     seqids: frozenset[str]
     mane_select: frozenset[str]
     rewritten: int  # feature lines given biotype= or Name=
+    renamed: bool = False  # seqids given the VCF's chr prefix style
 
 
 def _open_text(path: str):
@@ -111,11 +120,19 @@ def _rewrite_attributes(kind: str, text: str, attrs: dict[str, str]) -> str | No
     return ";".join([body, *extra])
 
 
-def prepare_gff(src: str, dst: str) -> GffSummary:
+def _restyle(seqid: str, chr_prefix: bool) -> str:
+    if chr_prefix:
+        return seqid if seqid.startswith("chr") else "chr" + seqid
+    return seqid.removeprefix("chr")
+
+
+def prepare_gff(src: str, dst: str, vcf_first: str | None = None) -> GffSummary:
     """Copy the GFF3 `src` to the plain-text `dst`, adding `biotype=` and
     gene `Name=` where GENCODE leaves them out, and collect its seqids and
-    MANE Select transcript ids."""
+    MANE Select transcript ids. When the first seqid and `vcf_first`
+    differ in a `chr` prefix, every seqid takes the VCF's style."""
     first: str | None = None
+    rename = False
     seqids: set[str] = set()
     mane: set[str] = set()
     rewritten = 0
@@ -133,6 +150,12 @@ def prepare_gff(src: str, dst: str) -> GffSummary:
                 continue
             seqid, kind = fields[0], fields[2]
             if first is None:
+                rename = vcf_first is not None and _has_chr(seqid) != _has_chr(
+                    vcf_first
+                )
+            if rename:
+                seqid = fields[0] = _restyle(seqid, _has_chr(vcf_first))
+            if first is None:
                 first = seqid
             seqids.add(seqid)
             attrs = _attributes(fields[8])
@@ -140,13 +163,34 @@ def prepare_gff(src: str, dst: str) -> GffSummary:
             if tid and "MANE_Select" in attrs.get("tag", "").split(","):
                 mane.add(tid)
             new = _rewrite_attributes(kind, fields[8], attrs)
-            if new is None:
+            if new is None and not rename:
                 fout.write(line)
                 continue
-            rewritten += 1
-            fields[8] = new
-            fout.write("\t".join(fields) + "\n")
-    return GffSummary(first, frozenset(seqids), frozenset(mane), rewritten)
+            if new is not None:
+                rewritten += 1
+                fields[8] = new
+            out = "\t".join(fields)
+            fout.write(out if out.endswith("\n") else out + "\n")
+    return GffSummary(first, frozenset(seqids), frozenset(mane), rewritten, rename)
+
+
+def add_placeholders(gff: str, contigs: list[str]) -> None:
+    """Append a one-base `region` line per contig to the GFF3 copy `gff`.
+    bcftools csq stops at a VCF contig its GFF3 lacks unless `--allow mig`
+    (absent in 1.22) is given; a contig it knows, with no transcript, lets
+    the records pass through without BCSQ on every version."""
+    with open(gff, "rb") as fh:
+        ends_open = False
+        if fh.seek(0, 2) > 0:
+            fh.seek(-1, 2)
+            ends_open = fh.read(1) != b"\n"
+    with open(gff, "a", encoding="utf-8", errors="surrogateescape") as fh:
+        if ends_open:
+            fh.write("\n")
+        for i, contig in enumerate(contigs):
+            fh.write(
+                f"{contig}\tvcfclick\tregion\t1\t1\t.\t+\t.\tID=vcfclick_nogenes_{i}\n"
+            )
 
 
 def fasta_first_name(fasta: str) -> str | None:
@@ -181,18 +225,6 @@ def vcf_annotation_fields(vcf_path: str) -> list[str]:
     finally:
         vcf.close()
     return [f for f in ANNOTATION_FIELDS if f in found]
-
-
-def _vcf_first_chrom(vcf_path: str) -> str | None:
-    from cyvcf2 import VCF
-
-    vcf = VCF(vcf_path)
-    try:
-        for variant in vcf:
-            return variant.CHROM
-        return None
-    finally:
-        vcf.close()
 
 
 def _has_chr(name: str | None) -> bool:
@@ -257,18 +289,16 @@ def _csq_command(
     usage = _csq_help()
     cmd = ["bcftools", "csq", "--local-csq", "-s", "-", "-f", inputs.fasta]
     cmd += ["-g", str(gff), "-Oz", "-o", str(out)]
-    if "--allow" in usage:
-        # bcftools 1.2x stops at a VCF contig the GFF3 lacks (chrM, alt,
-        # decoy); its records then pass through without BCSQ.
-        cmd += ["--allow", "mig"]
     if unify:
-        if "--unify-chr-names" not in usage:
+        if "--unify-chr-names 0|LIST" in usage:
+            cmd += ["--unify-chr-names", unify]
+        elif "--unify-chr-names 1|0" not in usage:
+            # The 1|0 form (bcftools 1.19) unifies by default: no flag.
             raise CsqError(
-                "the VCF, GFF3 and FASTA differ in the chr prefix and this "
-                "bcftools has no --unify-chr-names (bcftools 1.16 or later "
-                "has it); rename the contigs of one of them"
+                "the VCF and FASTA differ in the chr prefix and this "
+                "bcftools has no --unify-chr-names; rename the contigs of "
+                "one of them"
             )
-        cmd += ["--unify-chr-names", unify]
     cmd.append(vcf_path)
     return cmd
 
@@ -290,32 +320,41 @@ def csq_source(vcf_path: str, inputs: CsqInputs, tmp_root: Path) -> Iterator[Csq
     tmp_root.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=tmp_root, prefix="csq-") as tmp:
         gff = Path(tmp) / "genes.gff3"
-        summary = prepare_gff(inputs.gff, str(gff))
+        counts = vcf_contig_records(vcf_path)
+        vcf_first = next(iter(counts), None)
+        summary = prepare_gff(inputs.gff, str(gff), vcf_first)
         if not summary.seqids:
             raise CsqError(f"--csq-gff: no feature lines in {inputs.gff}")
-        vcf_first = _vcf_first_chrom(vcf_path)
-        unify = unify_chr_names(
-            vcf_first, summary.first_seqid, fasta_first_name(inputs.fasta)
-        )
         log.info(
             "[csq] GFF3: %d contigs, %d lines given biotype=/Name=, "
-            "%d MANE Select transcripts",
+            "%d MANE Select transcripts%s",
             len(summary.seqids),
             summary.rewritten,
             len(summary.mane_select),
+            ", seqids renamed to the VCF's chr style" if summary.renamed else "",
+        )
+        missing = check_coverage(counts, summary.seqids)
+        if missing:
+            add_placeholders(str(gff), missing)
+        unify = unify_chr_names(
+            vcf_first, summary.first_seqid, fasta_first_name(inputs.fasta)
         )
         out = Path(tmp) / "csq.vcf.gz"
-        stderr = _run_bcftools(_csq_command(vcf_path, inputs, gff, out, unify))
-        for line in stderr.splitlines():
-            if "is not present in" in line:
-                log.warning("[csq] %s", line.strip())
+        _run_bcftools(_csq_command(vcf_path, inputs, gff, out, unify))
         _run_bcftools(["bcftools", "index", "-t", str(out)], "bcftools index")
-        check_coverage(str(out), summary.seqids, unify is not None)
+        total = sum(counts.values())
+        if total and not _has_bcsq_record(str(out)):
+            raise CsqError(
+                f"--csq-gff: bcftools csq wrote no BCSQ entry for any of "
+                f"{total:,} records; no variant falls in a GFF3 transcript. "
+                "Check the genome build of the GFF3."
+            )
         yield CsqResult(str(out), summary.mane_select or None)
 
 
-def _contig_records(vcf: str) -> dict[str, int]:
-    """Records per contig, from the tabix index (`bcftools index -s`)."""
+def vcf_contig_records(vcf: str) -> dict[str, int]:
+    """Records per contig, in file order: from the index (`bcftools index
+    -s`) when there is one, else from one streaming pass over CHROM."""
     r = subprocess.run(
         ["bcftools", "index", "-s", vcf],
         capture_output=True,
@@ -323,10 +362,23 @@ def _contig_records(vcf: str) -> dict[str, int]:
         errors="replace",
     )
     counts: dict[str, int] = {}
-    for line in r.stdout.splitlines():
-        fields = line.split("\t")
-        if len(fields) >= 3 and fields[2].isdigit():
-            counts[fields[0]] = int(fields[2])
+    if r.returncode == 0:
+        for line in r.stdout.splitlines():
+            fields = line.split("\t")
+            if len(fields) >= 3 and fields[2].isdigit():
+                counts[fields[0]] = int(fields[2])
+        if counts:
+            return counts
+    cmd = ["bcftools", "query", "-f", "%CHROM\n", vcf]
+    with subprocess.Popen(
+        cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+    ) as proc:
+        for line in proc.stdout:
+            chrom = line.rstrip("\n")
+            counts[chrom] = counts.get(chrom, 0) + 1
+        _, err = proc.communicate()
+    if proc.returncode != 0:
+        raise CsqError(f"bcftools query failed on {vcf}:\n{err.strip()}")
     return counts
 
 
@@ -345,27 +397,20 @@ def _has_bcsq_record(vcf: str) -> bool:
     return found
 
 
-def check_coverage(vcf: str, gff_seqids: frozenset[str], unify: bool) -> None:
-    """Fail when the GFF3 annotated nothing: no VCF contig is in the
-    GFF3, or no record got a BCSQ entry (wrong build, renamed contigs).
-    `--allow mig` makes bcftools exit 0 in both cases. A partial match
-    warns with the contigs left without consequences."""
-    counts = _contig_records(vcf)
+def check_coverage(counts: dict[str, int], gff_seqids: frozenset[str]) -> list[str]:
+    """The VCF contigs holding records that the GFF3 lacks. Fails when that
+    is every contig (wrong build, renamed contigs); a partial match warns
+    with the contigs left without consequences."""
     total = sum(counts.values())
     if total == 0:
-        return
-
-    def norm(name: str) -> str:
-        return name.removeprefix("chr") if unify else name
-
-    known = {norm(s) for s in gff_seqids}
-    missing = sorted(c for c in counts if norm(c) not in known)
+        return []
+    missing = [c for c in counts if c not in gff_seqids]
     if len(missing) == len(counts):
         gff_names = ", ".join(sorted(gff_seqids)[:5])
         raise CsqError(
             f"--csq-gff: no contig of the VCF ({', '.join(missing[:5])}) is in "
-            f"the GFF3 ({gff_names}); bcftools csq annotated none of {total:,} "
-            "records. Check the genome build and contig names."
+            f"the GFF3 ({gff_names}); bcftools csq would annotate none of "
+            f"{total:,} records. Check the genome build and contig names."
         )
     if missing:
         skipped = sum(counts[c] for c in missing)
@@ -377,9 +422,4 @@ def check_coverage(vcf: str, gff_seqids: frozenset[str], unify: bool) -> None:
             f"{skipped:,}",
             ", ".join(missing[:10]) + (" ..." if len(missing) > 10 else ""),
         )
-    if not _has_bcsq_record(vcf):
-        raise CsqError(
-            f"--csq-gff: bcftools csq wrote no BCSQ entry for any of {total:,} "
-            "records; no variant falls in a GFF3 transcript. Check the genome "
-            "build of the GFF3."
-        )
+    return missing
