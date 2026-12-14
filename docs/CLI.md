@@ -14,7 +14,7 @@ Which JSON outputs are stable for scripts, and the few Python functions usable a
 - **Family / trio analysis** — [`db ped`](#db-ped) · [`db families`](#db-families) · [`db trio`](#db-trio) · [`db segregate`](#db-segregate) · [`db qc`](#db-qc) · [`db relatedness`](#db-relatedness)
 - **Filter presets** — [`preset list`](#preset-list) · [`preset show`](#preset-show) · [`preset save`](#preset-save) · [`preset set` / `unset` / `edit` / `rename` / `rm`](#preset-set-unset-edit-rename-rm) · [`preset export` / `import`](#preset-export-import) · [`preset validate`](#preset-validate) · [`preset path`](#preset-path)
 - **Benchmarking** — [`benchmark`](#benchmark) · [`benchmark-cohort`](#benchmark-cohort)
-- **Annotations** — [`annotations load`](#annotations-load) · [`annotations load-clinvar`](#annotations-load-clinvar) · [`annotations load-transcripts`](#annotations-load-transcripts) · [`annotations load-gnomad`](#annotations-load-gnomad) · [`annotations load-hgnc`](#annotations-load-hgnc) · [`annotations load-hpo`](#annotations-load-hpo) · [`annotations load-hpo-ontology`](#annotations-load-hpo-ontology) · [`annotations load-gene-disease`](#annotations-load-gene-disease) · [`annotations load-mondo-xref`](#annotations-load-mondo-xref) · [`annotations hpo-genes`](#annotations-hpo-genes) · [`annotations sources`](#annotations-sources)
+- **Annotations** — [`annotations load`](#annotations-load) · [`annotations load-clinvar`](#annotations-load-clinvar) · [`annotations load-transcripts`](#annotations-load-transcripts) · [`annotations load-gnomad`](#annotations-load-gnomad) · [`annotations load-hgnc`](#annotations-load-hgnc) · [`annotations load-hpo`](#annotations-load-hpo) · [`annotations load-hpo-ontology`](#annotations-load-hpo-ontology) · [`annotations load-gene-disease`](#annotations-load-gene-disease) · [`annotations load-mondo-xref`](#annotations-load-mondo-xref) · [`annotations load-dosage`](#annotations-load-dosage) · [`annotations load-constraint`](#annotations-load-constraint) · [`annotations hpo-genes`](#annotations-hpo-genes) · [`annotations sources`](#annotations-sources)
 - **Export & sharing** — [`db export`](#db-export) · [`db dump`](#db-dump) · [`db ingest-parquet`](#db-ingest-parquet) · [`db push`](#db-push) · [`db pull`](#db-pull)
 - **Interactive UIs** — [`tui`](#tui) · [`web`](#web)
 
@@ -2587,6 +2587,78 @@ Options:
 
 </details>
 
+### annotations load-dosage
+
+Optional: the ClinGen dosage sensitivity gene list (`gene_dosage`), one row
+per curated gene with its haploinsufficiency (HI) and triplosensitivity (TS)
+score. Scores keep ClinGen's numbers: 0 no evidence, 1 little, 2 some,
+3 sufficient evidence for dosage pathogenicity, 30 gene associated with an
+autosomal recessive phenotype, 40 dosage sensitivity unlikely. `Not yet
+evaluated` is NULL. ClinGen data are CC0, so without `--file` the GRCh38 list
+is downloaded from the ClinGen FTP site (cached for 7 days). See
+[SOURCES.md](SOURCES.md#clingen-dosage-sensitivity).
+
+```bash
+vcfclick annotations load-dosage
+vcfclick annotations load-dosage --file ClinGen_gene_curation_list_GRCh38.tsv
+```
+
+<details><summary>options</summary>
+
+```
+Usage: vcfclick annotations load-dosage [OPTIONS]
+
+  Load the ClinGen dosage sensitivity gene list into gene_dosage.
+
+  One row per curated gene: haploinsufficiency (HI) and triplosensitivity (TS)
+  scores as ClinGen numbers them (0 no evidence, 1 little, 2 some, 3
+  sufficient evidence, 30 autosomal recessive phenotype, 40 dosage sensitivity
+  unlikely; NULL not yet evaluated), with the disease ids and PMIDs. ClinGen
+  data are CC0. Replaces any list loaded before. See docs/SOURCES.md.
+
+Options:
+  --file FILE  Local ClinGen_gene_curation_list_GRCh38.tsv. Downloads the
+               current list from the ClinGen FTP site if omitted.
+  --help       Show this message and exit.
+```
+
+</details>
+
+### annotations load-constraint
+
+Optional: gnomAD gene constraint (`gene_constraint`): LOEUF, pLI, missense Z
+and the observed/expected pLoF ratio, one row per Ensembl gene from its MANE
+Select transcript, else its canonical transcript. Pass the constraint metrics
+TSV from the gnomAD downloads page; nothing is fetched, because the gnomAD
+terms name no licence for constraint data. v4.1 (autosomes only) and v4.1.2
+(adds chrX and chrY) both load. See
+[SOURCES.md](SOURCES.md#gnomad-gene-constraint).
+
+```bash
+vcfclick annotations load-constraint --file gnomad.v4.1.2.constraint_metrics.tsv.bgz
+```
+
+<details><summary>options</summary>
+
+```
+Usage: vcfclick annotations load-constraint [OPTIONS]
+
+  Load gene constraint (LOEUF, pLI, missense Z) into gene_constraint.
+
+  One row per Ensembl gene, from its MANE Select transcript, else its
+  canonical transcript; RefSeq rows are skipped. The file is read from a local
+  path because the gnomAD terms name no licence for constraint data
+  (docs/SOURCES.md). Replaces any table loaded before.
+
+Options:
+  --file FILE  The gene constraint metrics TSV from the gnomAD downloads page
+               (gnomad.v4.1.2.constraint_metrics.tsv.bgz, or v4.1 .tsv). Not
+               downloaded.  [required]
+  --help       Show this message and exit.
+```
+
+</details>
+
 ### annotations hpo-genes
 
 Gene symbols annotated to HPO terms, one per line, ranked by phenotype score
@@ -2675,12 +2747,12 @@ Usage: vcfclick annotations sources [OPTIONS]
   Where each loaded annotation source came from, and its licence.
 
   One row per loader (clinvar, gnomad, gencode_genes, gencode_transcripts,
-  hgnc_aliases, hpo, hpo_ontology) and per gene-disease file (hpoa,
-  hpo_genes_to_disease, gencc, clingen_validity, orphanet_genes,
-  orphanet_phenotypes, mondo_sssom): release, SPDX licence, redistribution
-  (allowed | attribution | no), sha256 of the file loaded, load time (UTC) and
-  the vcfclick version that loaded it. A source loaded before vcfclick
-  recorded provenance has no row until it is loaded again. See
+  hgnc_aliases, hpo, hpo_ontology, clingen_dosage, gnomad_constraint) and per
+  gene-disease file (hpoa, hpo_genes_to_disease, gencc, clingen_validity,
+  orphanet_genes, orphanet_phenotypes, mondo_sssom): release, SPDX licence,
+  redistribution (allowed | attribution | no), sha256 of the file loaded, load
+  time (UTC) and the vcfclick version that loaded it. A source loaded before
+  vcfclick recorded provenance has no row until it is loaded again. See
   docs/SOURCES.md.
 
 Options:

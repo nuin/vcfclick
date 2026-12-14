@@ -411,6 +411,70 @@ def annotations_load_transcripts(gff: str | None, keep_existing: bool) -> None:
     )
 
 
+@annotations.command(name="load-dosage")
+@click.option(
+    "--file",
+    "path",
+    type=click.Path(exists=True, dir_okay=False),
+    default=None,
+    help="Local ClinGen_gene_curation_list_GRCh38.tsv. Downloads the current "
+    "list from the ClinGen FTP site if omitted.",
+)
+def annotations_load_dosage(path: str | None) -> None:
+    """Load the ClinGen dosage sensitivity gene list into gene_dosage.
+
+    One row per curated gene: haploinsufficiency (HI) and triplosensitivity
+    (TS) scores as ClinGen numbers them (0 no evidence, 1 little, 2 some,
+    3 sufficient evidence, 30 autosomal recessive phenotype, 40 dosage
+    sensitivity unlikely; NULL not yet evaluated), with the disease ids and
+    PMIDs. ClinGen data are CC0. Replaces any list loaded before. See
+    docs/SOURCES.md.
+    """
+    from annotations.loaders.clingen_dosage import load
+
+    try:
+        counts = load(Path(path) if path else None)
+    except ValueError as e:
+        raise click.ClickException(str(e)) from None
+    click.echo(
+        f"\nloaded   {counts['genes']:,} ClinGen dosage genes "
+        f"({counts['hi_scored']:,} with an HI score, {counts['ts_scored']:,} with "
+        f"a TS score; release {counts['release'] or 'unknown'}) into the "
+        "annotation store"
+    )
+
+
+@annotations.command(name="load-constraint")
+@click.option(
+    "--file",
+    "path",
+    type=click.Path(exists=True, dir_okay=False),
+    required=True,
+    help="The gene constraint metrics TSV from the gnomAD downloads page "
+    "(gnomad.v4.1.2.constraint_metrics.tsv.bgz, or v4.1 .tsv). Not downloaded.",
+)
+def annotations_load_constraint(path: str) -> None:
+    """Load gene constraint (LOEUF, pLI, missense Z) into gene_constraint.
+
+    One row per Ensembl gene, from its MANE Select transcript, else its
+    canonical transcript; RefSeq rows are skipped. The file is read from a
+    local path because the gnomAD terms name no licence for constraint data
+    (docs/SOURCES.md). Replaces any table loaded before.
+    """
+    from annotations.loaders.gnomad_constraint import load
+
+    try:
+        s = load(Path(path))
+    except ValueError as e:
+        raise click.ClickException(str(e)) from None
+    click.echo(
+        f"\nloaded   {s['genes']:,} genes ({s['mane']:,} MANE Select, "
+        f"{s['canonical']:,} canonical; {s['refseq_skipped']:,} RefSeq rows "
+        f"skipped, {s['dropped']:,} genes with neither transcript dropped; "
+        f"release {s['release'] or 'unknown'}) into the annotation store"
+    )
+
+
 @annotations.command(name="sources")
 @click.option(
     "--format",
@@ -424,13 +488,13 @@ def annotations_sources(fmt: str) -> None:
     """Where each loaded annotation source came from, and its licence.
 
     One row per loader (clinvar, gnomad, gencode_genes, gencode_transcripts,
-    hgnc_aliases, hpo, hpo_ontology) and per gene-disease file (hpoa,
-    hpo_genes_to_disease, gencc, clingen_validity, orphanet_genes,
-    orphanet_phenotypes, mondo_sssom): release, SPDX licence, redistribution
-    (allowed | attribution | no), sha256 of the file loaded, load time (UTC)
-    and the vcfclick version that loaded it. A source loaded before vcfclick
-    recorded provenance has no row until it is loaded again. See
-    docs/SOURCES.md.
+    hgnc_aliases, hpo, hpo_ontology, clingen_dosage, gnomad_constraint) and per
+    gene-disease file (hpoa, hpo_genes_to_disease, gencc, clingen_validity,
+    orphanet_genes, orphanet_phenotypes, mondo_sssom): release, SPDX licence,
+    redistribution (allowed | attribution | no), sha256 of the file loaded,
+    load time (UTC) and the vcfclick version that loaded it. A source loaded
+    before vcfclick recorded provenance has no row until it is loaded again.
+    See docs/SOURCES.md.
     """
     from annotations.db import AnnotationStoreUnavailable, read_connection
     from annotations.sources import list_sources

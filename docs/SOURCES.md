@@ -9,7 +9,7 @@ table; `vcfclick annotations sources` lists them ([CLI.md](CLI.md#annotations-so
 
 | Column | Type | Meaning |
 |---|---|---|
-| `source` | VARCHAR, key | The loader: `clinvar`, `gnomad`, `gencode_genes`, `gencode_transcripts`, `hgnc_aliases`, `hpo`, `hpo_ontology`; for gene-disease, one per file: `hpoa`, `hpo_genes_to_disease`, `gencc`, `clingen_validity`, `orphanet_genes`, `orphanet_phenotypes`, `mondo_sssom` |
+| `source` | VARCHAR, key | The loader: `clinvar`, `gnomad`, `gencode_genes`, `gencode_transcripts`, `hgnc_aliases`, `hpo`, `hpo_ontology`; for gene-disease, one per file: `hpoa`, `hpo_genes_to_disease`, `gencc`, `clingen_validity`, `orphanet_genes`, `orphanet_phenotypes`, `mondo_sssom`; `clingen_dosage`, `gnomad_constraint` |
 | `release` | VARCHAR | The source's release, read as the table below says. NULL when the file names none. |
 | `license_spdx` | VARCHAR | An [SPDX](https://spdx.org/licenses/) id, or `LicenseRef-...` for a licence SPDX does not list |
 | `redistribution` | VARCHAR | `allowed`, `attribution` or `no` (below) |
@@ -56,6 +56,8 @@ annotation store today: `db push` bundles hold only cohort tables (`variants`,
 | Orphadata genes (`orphanet_genes`) | `CC-BY-4.0` | `attribution` | the JDBOR `date` attribute | `annotations load-gene-disease --source orphanet` downloads `en_product6.xml`, or `--file` |
 | Orphadata HPO frequencies (`orphanet_phenotypes`) | `CC-BY-4.0` | `attribution` | the JDBOR `date` attribute | the same command, `en_product4.xml` |
 | MONDO mappings (`mondo_sssom`) | `CC-BY-4.0` | `attribution` | a date in the file name, else the load date | `annotations load-mondo-xref` downloads `mondo.sssom.tsv`, or `--file` |
+| ClinGen dosage sensitivity (`clingen_dosage`) | `CC0-1.0` | `attribution` | the date line of the file (`#14 Dec,2026` is `2026-12-14`), else NULL | `annotations load-dosage` downloads the GRCh38 gene list from the ClinGen FTP site, or `--file` a local copy |
+| gnomAD gene constraint (`gnomad_constraint`) | `LicenseRef-gnomAD-terms` | `attribution` | file name (`gnomad.v4.1.2.constraint_metrics...` is `v4.1.2`), else NULL | `annotations load-constraint --file <tsv>`, the constraint metrics TSV from the gnomAD downloads page; nothing is fetched |
 
 ### ClinVar
 
@@ -198,6 +200,81 @@ covers the release files, so the row is `CC-BY-4.0`, flag `attribution`.
 
 - Licence: <https://github.com/monarch-initiative/mondo/blob/master/LICENSE>
 - Download: <https://purl.obolibrary.org/obo/mondo/mappings/mondo.sssom.tsv>
+
+## Dosage and constraint sources
+
+### ClinGen dosage sensitivity
+
+The ClinGen terms of use: "All curated content published by ClinGen is
+available free of restriction under the CC0 1.0 Universal (CC0 1.0) Public
+Domain Dedication", naming dosage sensitivity among that content. ClinGen
+"requests that you give attribution to ClinGen and provide the date accessed",
+so the flag is `attribution`. The release recorded is the file's date line,
+which serves as the date accessed. Because the licence is CC0, `annotations
+load-dosage` downloads the file itself.
+
+- Terms: <https://clinicalgenome.org/docs/terms-of-use/> (read 2026-12-14)
+- Download: <https://ftp.clinicalgenome.org/ClinGen_gene_curation_list_GRCh38.tsv>
+
+Every gene row of the file is stored (1,546 on 2026-12-14). Scores keep
+ClinGen's numbers, for haploinsufficiency (`hi_score`) and triplosensitivity
+(`ts_score`) alike:
+
+| Score | Meaning |
+|---|---|
+| 0 | No evidence available |
+| 1 | Little evidence for dosage pathogenicity |
+| 2 | Some evidence for dosage pathogenicity |
+| 3 | Sufficient evidence for dosage pathogenicity |
+| 30 | Gene associated with an autosomal recessive phenotype (a recessive disorder: one lost copy is not expected to cause disease) |
+| 40 | Dosage sensitivity unlikely |
+| NULL | Not yet evaluated, or a token outside this set |
+
+A score of 30 or 40 is a category, not a stronger 3: a query for
+haploinsufficient genes is `hi_score = 3`, never `hi_score >= 3`. The file's
+own token stays in `hi_score_text` / `ts_score_text` (on 2026-12-14 one gene,
+VCAN, has TS `-1` with no description, stored as NULL). `ncbi_gene_id` is the
+file's `Gene ID`, an NCBI Gene id; the file carries no HGNC id.
+
+### gnomAD gene constraint
+
+The gnomAD terms put "the primary data from the gnomAD exomes and genomes"
+under CC0. Constraint metrics are derived from those data, and the terms name
+no licence for derived files; their general sentence is "All data here are
+released openly and publicly for the benefit of the wider biomedical
+community. You can freely download and search the data". The AWS Open Data
+registry lists gnomAD as "MIT; terms of use", where MIT is the licence of the
+gnomad_methods code. No SPDX id covers this, hence `LicenseRef-gnomAD-terms`.
+The flag is `attribution` because gnomAD asks tools to state "This tool
+includes data from the gnomAD v4.1 release". Until gnomAD states a licence for
+constraint data, `annotations load-constraint` fetches nothing and reads the
+TSV from `--file`.
+
+- Terms: <https://gnomad.broadinstitute.org/policies>, source text in
+  <https://github.com/broadinstitute/gnomad-browser/blob/main/browser/about/policies/terms.md>
+  (read 2026-12-14)
+- Registry: <https://registry.opendata.aws/broad-gnomad/>
+- Download: <https://gnomad.broadinstitute.org/downloads#v4-constraint>
+  (`gnomad.v4.1.2.constraint_metrics.tsv.bgz`; the v4.1 file
+  `release/4.1/constraint/gnomad.v4.1.constraint_metrics.tsv` also loads)
+
+The file has one row per transcript. The table has one row per Ensembl gene:
+
+1. RefSeq rows (`gene_id` an NCBI Gene id) are skipped: 110,556 of 211,523
+   rows in v4.1, 115,252 of 221,898 in v4.1.2. They repeat the genes on
+   another annotation and carry their own `mane_select` flags.
+2. The gene's MANE Select transcript is used; a gene without one uses its
+   canonical transcript (`mane_select` false). gnomAD ranks LOEUF over the
+   same choice (README of `lof.oe_ci.upper_rank`).
+3. A gene with neither is dropped: 5 genes in each release.
+
+v4.1 gives 18,623 genes (17,481 MANE Select, 1,142 canonical), chr1 to chr22
+only. v4.1.2 gives 20,076 (18,411 MANE Select, 1,665 canonical) and adds chrX
+and chrY. A gene with no row was not assessed; that is not "unconstrained".
+`gene_symbol` is NULL where the file says `NA` (508 genes in v4.1, 560 in
+v4.1.2), and a few symbols (MATR3, TBCE, ...) name two Ensembl genes. `loeuf`
+is `lof.oe_ci.upper`, `pli` is `lof.pLI` (high-confidence pLoF), `mis_z` is
+`mis.z_score`; `NA` values are NULL.
 
 ## Older stores
 

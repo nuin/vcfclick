@@ -29,6 +29,8 @@ GNOMAD = FIXTURES / "gnomad_cftr.vcf.gz"
 HGNC = FIXTURES / "hgnc_aliases.tsv"
 HPO = FIXTURES / "phenotype_to_genes.txt"
 OBO = FIXTURES / "hp_mini.obo"
+DOSAGE = FIXTURES / "clingen_dosage_mini.tsv"
+CONSTRAINT = FIXTURES / "gnomad.v4.1.2.constraint_mini.tsv"
 
 GFF = (
     "##gff-version 3\n"
@@ -65,10 +67,12 @@ def _gencode(tmp_path: Path) -> Path:
 
 def _load_all(tmp_path: Path) -> dict[str, Path]:
     from annotations.loaders import (
+        clingen_dosage,
         clinvar,
         gencode_genes,
         gencode_transcripts,
         gnomad,
+        gnomad_constraint,
         hgnc_aliases,
         hpo,
         hpo_ontology,
@@ -101,6 +105,8 @@ def _load_all(tmp_path: Path) -> dict[str, Path]:
         "orphanet_phenotypes": gd / "en_product4.xml",
         "mondo_sssom": gd / "mondo.sssom.tsv",
     }
+    clingen_dosage.load(DOSAGE)
+    gnomad_constraint.load(CONSTRAINT)
     return files | {
         "gencode_genes": gff,
         "gencode_transcripts": gff,
@@ -109,6 +115,8 @@ def _load_all(tmp_path: Path) -> dict[str, Path]:
         "hgnc_aliases": HGNC,
         "hpo": HPO,
         "hpo_ontology": OBO,
+        "clingen_dosage": DOSAGE,
+        "gnomad_constraint": CONSTRAINT,
     }
 
 
@@ -134,6 +142,9 @@ def test_every_loader_writes_its_row(tmp_path, isolated_annotation_db):
     assert rows["hpo_ontology"]["release"] == "v2026-09-01"
     assert rows["gnomad"]["license_spdx"] == "CC0-1.0"
     assert rows["hpo"]["redistribution"] == "no"
+    assert rows["clingen_dosage"]["release"] == "2026-12-14"
+    assert rows["clingen_dosage"]["license_spdx"] == "CC0-1.0"
+    assert rows["gnomad_constraint"]["release"] == "v4.1.2"
 
 
 def test_a_reload_replaces_the_row(tmp_path, isolated_annotation_db):
