@@ -148,6 +148,19 @@ WHERE source = 'BCSQ' AND canonical = 1
 
 `BCSQ` has no HGVS strings, so `hgvsc` and `hgvsp` stay NULL.
 
+Measured on GIAB HG002 v4.2.1 chr22 (50,861 records after `bcftools norm
+-m -`), GENCODE v45 chr22 GFF3 and the UCSC hg38 chr22 FASTA, bcftools
+1.25: 423 MANE Select transcripts, 56,243 entries, 5.5 s wall time for the
+whole ingest with 4 workers. Against VEP 113 on the MANE Select transcript
+of 519 coding and splice sites, the worst term agrees on 476 (91.7%). The
+43 others are terms bcftools does not write:
+
+| VEP 113 | bcftools csq | Sites |
+|---|---|---|
+| `splice_polypyrimidine_tract_variant` | no entry (intron) | 34 |
+| `splice_donor_region_variant` | `splice_region_variant` | 5 |
+| `splice_region_variant` on a synonymous change | `synonymous_variant` | 4 |
+
 ## What is stored
 
 One row per entry, in `consequences` ([SCHEMA.md](SCHEMA.md#consequences)):
