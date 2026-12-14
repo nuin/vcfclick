@@ -550,8 +550,13 @@ def parse_clingen(path: Path, out: Parsed, exclude_omim: bool, today: str):
 def _orphanet_root(path: Path):
     """The parsed JDBOR root, after the licence check. A file declaring a
     DTD is refused before parsing, so no entity is ever expanded."""
-    head = _head(path)
-    if "<!DOCTYPE" in head or "<!ENTITY" in head:
+    opener = gzip.open if path.suffix == ".gz" else open
+    with opener(path, "rb") as fh:
+        head = fh.read(1 << 20).decode("utf-8", "replace")
+    prolog = head.split("<JDBOR", 1)
+    if len(prolog) == 1:
+        raise ValueError(f"{path.name}: no JDBOR root element in the first MiB")
+    if "<!DOCTYPE" in prolog[0] or "<!ENTITY" in prolog[0]:
         raise ValueError(f"{path.name}: declares a DTD; Orphadata files do not")
     opener = gzip.open if path.suffix == ".gz" else open
     with opener(path, "rb") as fh:

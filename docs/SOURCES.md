@@ -135,7 +135,9 @@ loader alters them (inheritance rows become a mode column, one row per mode),
 so both rows are `no` and the user supplies the files. 8,495 of the
 `phenotype.hpoa` diseases are OMIM entries (its `#description` line), and
 `genes_to_disease.txt` takes its OMIM rows from NCBI `mim2gene_medgen`;
-`--exclude-omim-derived` drops every `OMIM:` disease row. The test fixtures
+`--exclude-omim-derived` drops every `OMIM:` disease row. In the 2026-12-09
+release no row of a non-OMIM disease cites an `OMIM:` reference, so the
+disease id catches every OMIM-sourced row. The test fixtures
 use invented `OMIM:9000xx` ids and names, no OMIM row.
 
 - Download: <https://github.com/obophenotype/human-phenotype-ontology/releases>
@@ -146,7 +148,10 @@ The GenCC terms: "The GenCC data are available free of restriction under a
 CC0 1.0 Universal (CC0 1.0) Public Domain Dedication", and "The GenCC
 requests that you give attribution to GenCC and the contributing sources
 whenever possible and appropriate". The flag is `attribution`. Each
-submitter's name is kept in `submitter`.
+submitter's name is kept in `submitter`. A submission made against an OMIM
+id (16,736 of 31,853 on 2026-12-14) is stored under GenCC's MONDO id and
+MONDO title; the OMIM id and title GenCC also lists are not stored, and
+`--exclude-omim-derived` keeps these rows.
 
 - Terms: <https://thegencc.org/terms>
 - Download: <https://search.thegencc.org/download/action/submissions-export-tsv>
@@ -158,6 +163,12 @@ available free of restriction under a CC0 1.0 Universal (CC0 1.0) Public
 Domain Dedication", and "ClinGen requests that you give attribution to
 ClinGen and provide the date accessed whenever possible and appropriate".
 The flag is `attribution`; the release is the CSV's `FILE CREATED` date.
+
+The host's certificate chains to GlobalSign Root R46, which some trust stores
+lack (the macOS `/private/etc/ssl/cert.pem` that a uv-managed Python reads,
+on 2026-12-14): the download then fails with `CERTIFICATE_VERIFY_FAILED`.
+Run it with `SSL_CERT_FILE="$(python -m certifi)"`, or download the CSV and
+pass `--file`.
 
 - Terms: <https://www.clinicalgenome.org/docs/terms-of-use/>
 - Download: <https://search.clinicalgenome.org/kb/gene-validity/download>
