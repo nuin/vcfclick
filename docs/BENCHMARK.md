@@ -295,11 +295,14 @@ vcfclick benchmark-acmg truth --erepo erepo.tsv --clinvar clinvar.vcf.gz \
   diseases is two records on one VCF row. Retracted rows are dropped.
 - Coordinates come from the ClinVar VCF row whose ID is the ERepo
   `ClinVar Variation Id`. A row ClinVar lacks falls back to its
-  `NC_...:g.<pos><ref>><alt>` GRCh38 expression (SNVs only).
+  `NC_...:g.` GRCh38 expression: an SNV directly, a `del`, `dup`, `ins` or
+  `delins` with its anchor base read from the FASTA.
 - ClinVar records reviewed by an expert panel (3 stars) or a practice
   guideline (4 stars) whose VariationID no ERepo row names are
-  classification-only records. Compound significances
-  (`Pathogenic/Likely_pathogenic`) are dropped and counted.
+  classification-only records. One on a variant an ERepo record holds is
+  dropped (it is usually the same VCEP curation without its codes).
+  Compound significances (`Pathogenic/Likely_pathogenic`) are dropped and
+  counted.
 - ClinVar contig names are mapped to the FASTA's (`1` to `chr1`, `MT` to
   `chrM`). `bcftools norm -m - -c x` left-aligns every variant and drops a
   variant whose REF disagrees with the FASTA.
@@ -307,9 +310,12 @@ vcfclick benchmark-acmg truth --erepo erepo.tsv --clinvar clinvar.vcf.gz \
   `Supporting`. Scoring uses the base code. A code in both lists is met.
 - Split: 30% dev, 70% held-out, by gene. A gene is `dev` when the first 8
   hex digits of sha256(upper-case symbol), as an integer, are below
-  0.30 * 2^32. The rule, `split.tsv` and the input sha256s are stored in
-  `truth.json`; `truth_version` is a hash of them, so a new ERepo export is
-  a new version.
+  0.30 * 2^32. A variant curated under two genes takes the split of the
+  alphabetically first one (ERepo genes first), so no variant is in both
+  splits; `split_set_by_variant_gene` counts the records moved. The rule,
+  `split.tsv` and the input sha256s are stored in `truth.json`;
+  `truth_version` is a hash of them and the builder revision, so a new
+  ERepo export is a new version.
 - Curation date strata: ERepo `Approval Date` before or on/after
   2023-11-01 (the gnomAD v4 release); ClinVar records are `unknown`.
 
@@ -389,14 +395,16 @@ No classifier for these criteria exists yet; `score-families` is the hook.
 
 ERepo export of 2026-12-14 (14,214 rows, sha256 in `truth.json`), ClinVar
 VCF of 2026-12-08, GENCODE GRCh38 primary assembly and GFF3 v45. Truth
-version `77de8a3711fb`: 14,159 ERepo records (6 retracted, 48 without
-coordinates, 3 with a non-ACGT allele dropped), 10,889 ClinVar-only 3- and
-4-star records, 23,572 variants, 181 genes.
+version `7ec24a0f7d61`: 14,159 ERepo records (6 retracted, 48 without
+coordinates and 1 with a non-ACGT allele dropped; 1,547 placed through
+their HGVS expression), 9,425 ClinVar-only 3- and 4-star records (1,464 on
+an ERepo variant, 124 with a compound significance and 2 with a non-ACGT
+allele dropped), 23,572 variants, 181 genes.
 
 | Split | Genes | ERepo records | ClinVar records | Variants |
 |---|---|---|---|---|
-| dev | 45 | 3,550 | 4,599 | 7,752 |
-| held-out | 136 | 10,609 | 6,290 | 15,841 |
+| dev | 45 | 3,550 | 4,202 | 7,752 |
+| held-out | 136 | 10,609 | 5,223 | 15,820 |
 
 | Criterion | Met | Not met | Dev met / not met |
 |---|---|---|---|
@@ -417,5 +425,7 @@ and 33% of variants. ERepo approval dates: 4,233 records before 2023-11-01,
 9,926 on or after. The consequence step gave 23,488 of 23,572 variants a
 BCSQ entry (21,467 on a MANE Select transcript). `echo-erepo` scored 1.00
 precision and recall on all 11 criteria on DuckDB and chDB, with identical
-reports. `all-vus` agreement equals the VUS share: 0.1387 dev, 0.2113
-held-out, 0.1877 overall (ERepo 0.2994, ClinVar 0.0424).
+reports. `all-vus` agreement equals the VUS share: 0.1357 dev, 0.2065
+held-out, 0.1833 overall (ERepo 0.2994, ClinVar 0.0088). Against `all-vus`
+(no criterion met), 2,618 ERepo records disagree only on BA1, BS1 or PM2,
+1,439 only on other criteria and 9,361 on both.

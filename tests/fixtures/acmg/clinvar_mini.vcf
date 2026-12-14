@@ -27,6 +27,7 @@
 22	1178	1007	T	C	.	.	CLNREVSTAT=reviewed_by_expert_panel;CLNSIG=Uncertain_significance;GENEINFO=GENEB:1
 22	1180	1902	A	G	.	.	CLNREVSTAT=reviewed_by_expert_panel;CLNSIG=Benign;GENEINFO=GENEB:1
 22	1184	1009	A	G	.	.	CLNREVSTAT=reviewed_by_expert_panel;CLNSIG=Benign;GENEINFO=GENEB:1
+22	1189	2100	GTT	G	.	.	CLNREVSTAT=reviewed_by_expert_panel;CLNSIG=Pathogenic;GENEINFO=GENEA:1
 22	1190	1011	T	C	.	.	CLNREVSTAT=reviewed_by_expert_panel;CLNSIG=Likely_pathogenic;GENEINFO=GENEB:1
 22	1196	1013	C	T	.	.	CLNREVSTAT=reviewed_by_expert_panel;CLNSIG=Likely_benign;GENEINFO=GENEB:1
 22	1202	1015	A	G	.	.	CLNREVSTAT=reviewed_by_expert_panel;CLNSIG=Pathogenic;GENEINFO=GENEB:1

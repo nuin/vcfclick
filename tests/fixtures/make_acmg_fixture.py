@@ -8,19 +8,20 @@ Writes tests/fixtures/acmg/:
   genes.gff3          GENEA (101-700, dev split) and GENEB (1101-1700,
                       heldout split), GENCODE layout, one MANE_Select
                       transcript each (the tests/test_csq_step.py gene)
-  erepo_mini.tsv      ERepo export layout, 30 rows
+  erepo_mini.tsv      ERepo export layout, 32 rows
   clinvar_mini.vcf    ClinVar VCF layout, chromosome `22` and `MT`
 
 No row comes from a real curation: genes, diseases and ids are invented.
 The 22 main ERepo rows put every scored criterion met on 2 rows and not met
 on 2 rows, in both genes, half approved before 2023-11-01. Edge rows: a
-retracted row, a row found only through its NC_000022.11 HGVS, a deletion and a
-duplication with no ClinVar id (HGVS plus the FASTA), an MT
-variant (no MT contig: dropped), a REF mismatch (dropped by bcftools norm),
-a right-shifted deletion that norm left-aligns, two rows on one
-VariationID, a PP5 code (dropped) and a non-ACMG code. ClinVar adds
-3- and 4-star records, a compound significance (dropped) and a 1-star
-record (ignored).
+retracted row, a row found only through its NC_000022.11 HGVS, a deletion
+and a duplication with no ClinVar id (HGVS plus the FASTA), an MT variant
+(no MT contig: dropped), a REF mismatch (dropped by bcftools norm), a
+right-shifted deletion that norm left-aligns, two rows on one VariationID,
+a variant curated under two genes (one split for the variant), a PP5
+code (dropped) and a non-ACMG code. ClinVar adds 3- and 4-star records, a
+3-star record on an ERepo variant (dropped), a compound significance
+(dropped) and a 1-star record (ignored).
 """
 
 from __future__ import annotations
@@ -147,6 +148,22 @@ def rows(seq: str):
             assertion="Likely Pathogenic",
         )
     )
+    # One variant (no ClinVar id, found through HGVS) curated under GENEB
+    # and GENEA: it takes the split of GENEA, its alphabetically first gene.
+    pos = 1260
+    for k, gene in enumerate(("GENEB", "GENEA")):
+        erepo.append(
+            dict(
+                erepo[1],
+                vid="-",
+                uuid=f"00000000-0000-4000-8000-00000000012{k}",
+                gene=gene,
+                hgvs=f"NC_000022.11:g.{pos}{seq[pos - 1]}>{_alt(seq[pos - 1])}",
+                met=["PS1"],
+                not_met=["BA1"],
+                assertion="Pathogenic",
+            )
+        )
     # Retracted.
     erepo.append(
         dict(erepo[1], uuid="00000000-0000-4000-8000-000000000101", retracted="true")
@@ -236,6 +253,20 @@ def rows(seq: str):
             "A",
             "reviewed_by_expert_panel",
             "Uncertain_significance",
+            "GENEA",
+        )
+    )
+    # A 3-star ClinVar record on the variant of the HGVS-only deletion,
+    # under another gene: dropped, the ERepo record holds the variant.
+    clinvar.append(
+        (
+            "22",
+            1189,
+            "2100",
+            seq[1188:1191],
+            seq[1188],
+            "reviewed_by_expert_panel",
+            "Pathogenic",
             "GENEA",
         )
     )

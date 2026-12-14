@@ -1,13 +1,13 @@
 {
  "schema": "vcfclick.acmg-benchmark/1",
- "truth_version": "635bd8fc33be",
+ "truth_version": "8e4b1dd18222",
  "classifier": "all-vus",
  "split": "all",
  "records": {
-  "all": 30,
-  "erepo": 27,
+  "all": 32,
+  "erepo": 29,
   "clinvar": 3,
-  "predicted": 30
+  "predicted": 32
  },
  "off_criteria": [
   "PP5",
@@ -19,13 +19,13 @@
  "criteria": {
   "BA1": {
    "truth_met": 3,
-   "truth_not_met": 2,
+   "truth_not_met": 4,
    "tp": 0,
    "fp": 0,
    "fn": 3,
-   "tn": 2,
+   "tn": 4,
    "not_evaluable": 0,
-   "no_call": 5,
+   "no_call": 7,
    "predicted_met_unscored": 0,
    "precision": null,
    "recall": 0.0
@@ -148,14 +148,14 @@
    "recall": 0.0
   },
   "PS1": {
-   "truth_met": 2,
+   "truth_met": 4,
    "truth_not_met": 2,
    "tp": 0,
    "fp": 0,
-   "fn": 2,
+   "fn": 4,
    "tn": 2,
    "not_evaluable": 0,
-   "no_call": 4,
+   "no_call": 6,
    "predicted_met_unscored": 0,
    "precision": null,
    "recall": 0.0
@@ -165,13 +165,13 @@
   "before_2023_11": {
    "BA1": {
     "truth_met": 2,
-    "truth_not_met": 1,
+    "truth_not_met": 3,
     "tp": 0,
     "fp": 0,
     "fn": 2,
-    "tn": 1,
+    "tn": 3,
     "not_evaluable": 0,
-    "no_call": 3,
+    "no_call": 5,
     "predicted_met_unscored": 0,
     "precision": null,
     "recall": 0.0
@@ -294,14 +294,14 @@
     "recall": 0.0
    },
    "PS1": {
-    "truth_met": 1,
+    "truth_met": 3,
     "truth_not_met": 1,
     "tp": 0,
     "fp": 0,
-    "fn": 1,
+    "fn": 3,
     "tn": 1,
     "not_evaluable": 0,
-    "no_call": 2,
+    "no_call": 4,
     "predicted_met_unscored": 0,
     "precision": null,
     "recall": 0.0
@@ -602,13 +602,13 @@
   "all": {
    "agree": 0,
    "frequency": 7,
-   "non_frequency": 20,
+   "non_frequency": 22,
    "mixed": 0
   },
   "before_2023_11": {
    "agree": 0,
    "frequency": 4,
-   "non_frequency": 12,
+   "non_frequency": 14,
    "mixed": 0
   },
   "after_2023_11": {
@@ -626,19 +626,19 @@
  },
  "classification": {
   "all": {
-   "records": 30,
-   "predicted": 30,
-   "agreement": 0.1667,
+   "records": 32,
+   "predicted": 32,
+   "agreement": 0.1562,
    "truth_share": {
-    "P": 0.2333,
-    "LP": 0.2,
-    "VUS": 0.1667,
-    "LB": 0.2,
-    "B": 0.2
+    "P": 0.2812,
+    "LP": 0.1875,
+    "VUS": 0.1562,
+    "LB": 0.1875,
+    "B": 0.1875
    },
    "confusion": {
     "P": {
-     "VUS": 7
+     "VUS": 9
     },
     "LP": {
      "VUS": 6
@@ -655,19 +655,19 @@
    }
   },
   "erepo": {
-   "records": 27,
-   "predicted": 27,
-   "agreement": 0.1481,
+   "records": 29,
+   "predicted": 29,
+   "agreement": 0.1379,
    "truth_share": {
-    "P": 0.2222,
-    "LP": 0.2222,
-    "VUS": 0.1481,
-    "LB": 0.2222,
-    "B": 0.1852
+    "P": 0.2759,
+    "LP": 0.2069,
+    "VUS": 0.1379,
+    "LB": 0.2069,
+    "B": 0.1724
    },
    "confusion": {
     "P": {
-     "VUS": 6
+     "VUS": 8
     },
     "LP": {
      "VUS": 6

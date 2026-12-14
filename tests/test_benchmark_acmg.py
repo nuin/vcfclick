@@ -149,13 +149,15 @@ def truth_dir(tmp_path_factory) -> Path:
 def test_truth_counts_drops_and_normalisation(truth_dir):
     truth = load_truth(truth_dir)
     assert truth["counts"] == {
+        "dropped_clinvar_on_erepo_variant": 1,
         "dropped_clinvar_other_significance": 1,
-        "dropped_contig_not_in_fasta": 1,
-        "dropped_ref_mismatch": 1,
-        "erepo_hgvs_fallback": 3,
+        "dropped_erepo_contig_not_in_fasta": 1,
+        "dropped_erepo_ref_mismatch": 1,
+        "erepo_hgvs_fallback": 5,
         "erepo_retracted": 1,
-        "erepo_rows": 30,
+        "erepo_rows": 32,
         "erepo_unknown_codes": 1,
+        "split_set_by_variant_gene": 1,
     }
     recs = {r["record_id"]: r for r in truth["records"]}
     # Right-shifted deletion left-aligned by bcftools norm.
@@ -179,18 +181,26 @@ def test_truth_counts_drops_and_normalisation(truth_dir):
 def test_truth_covers_every_scored_criterion_in_both_splits(truth_dir):
     summary = load_truth(truth_dir)["summary"]
     for split in ("dev", "heldout"):
-        assert summary["genes"][split] == 1
         for code in SCORED_CRITERIA:
             counts = summary["criteria"][split][code]
             assert counts["met"] >= 1 and counts["not_met"] >= 1, (split, code)
 
 
-def test_split_is_by_gene(truth_dir):
+def test_split_is_by_gene_and_one_per_variant(truth_dir):
     truth = load_truth(truth_dir)
-    by_gene: dict[str, set] = {}
+    by_variant: dict[str, set] = {}
     for rec in truth["records"]:
-        by_gene.setdefault(rec["gene"], set()).add(rec["split"])
-    assert all(len(s) == 1 for s in by_gene.values())
+        by_variant.setdefault(rec["variant"], set()).add(rec["split"])
+    assert all(len(s) == 1 for s in by_variant.values())
+    moved = [r for r in truth["records"] if r["split"] != gene_split(r["gene"])]
+    # One variant curated under GENEB and GENEA: GENEA (dev) decides.
+    assert [(r["record_id"][-3:], r["gene"], r["split"]) for r in moved] == [
+        ("120", "GENEB", "dev")
+    ]
+    assert not any(
+        r["source"] == "clinvar" and r["variant"] == "chr22:1189:GTT:G"
+        for r in truth["records"]
+    )
     split_tsv = (truth_dir / "split.tsv").read_text().splitlines()
     assert split_tsv == ["gene\tsplit", "GENEA\tdev", "GENEB\theldout"]
 
@@ -202,7 +212,7 @@ def test_truth_vcf_is_sorted_unique_and_indexed(truth_dir):
         if not line.startswith("#")
     ]
     keys = [(r[0], int(r[1]), r[3], r[4]) for r in rows]
-    assert keys == sorted(keys) and len(set(keys)) == len(keys) == 29
+    assert keys == sorted(keys) and len(set(keys)) == len(keys) == 30
     assert (truth_dir / "truth.vcf.gz.tbi").exists()
 
 
@@ -354,7 +364,7 @@ def test_cli_truth_run_and_golden(vcfclick_home, tmp_path, backend):
         "--accessed", "2026-12-14",
         "-o", str(truth),
     )  # fmt: skip
-    assert "erepo     13  clinvar      2" in r.stdout
+    assert "dev      erepo     15  clinvar      2" in r.stdout
     for name in ("echo-erepo", "all-vus"):
         out = tmp_path / name
         r = run_cli(
@@ -365,7 +375,7 @@ def test_cli_truth_run_and_golden(vcfclick_home, tmp_path, backend):
         )  # fmt: skip
         report = json.loads((out / "report.json").read_text())
         step = report["consequence_step"]
-        assert step["variants"] == 29
+        assert step["variants"] == 30
         assert step["variants_with_consequence"] >= 20
         assert step["variants_with_mane_consequence"] >= 20
         _golden(name.replace("-", "_"), report)

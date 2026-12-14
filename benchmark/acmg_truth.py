@@ -46,6 +46,9 @@ TRUTH_SCHEMA = "vcfclick.acmg-truth/1"
 TRUTH_FILE = "truth.json"
 TRUTH_VCF = "truth.vcf.gz"
 SPLIT_FILE = "split.tsv"
+# Bumped when the builder changes which records or variants a given input
+# yields; it is part of truth_version.
+BUILD_REVISION = 2
 
 # Locally computable criteria scored against ERepo met / not-met.
 SCORED_CRITERIA = (
@@ -535,13 +538,15 @@ def build_truth(
     sites: dict[tuple[str, int, str, str], str] = {}
     site_of: dict[str, str] = {}  # record_id -> site id
 
-    def add_site(record_id: str, chrom: str, pos: int, ref: str, alt: str) -> bool:
+    def add_site(
+        source: str, record_id: str, chrom: str, pos: int, ref: str, alt: str
+    ) -> bool:
         name = contig_name(chrom, contigs)
         if name is None:
-            counts["dropped_contig_not_in_fasta"] += 1
+            counts[f"dropped_{source}_contig_not_in_fasta"] += 1
             return False
         if not (_ALLELE.match(ref) and _ALLELE.match(alt)) or ref == alt:
-            counts["dropped_non_acgt_allele"] += 1
+            counts[f"dropped_{source}_non_acgt_allele"] += 1
             return False
         key = (name, pos, ref, alt)
         sid = sites.setdefault(key, f"s{len(sites) + 1}")
@@ -563,7 +568,7 @@ def build_truth(
         if r.assertion is None:
             counts["dropped_erepo_unknown_assertion"] += 1
             continue
-        if not add_site(r.uuid, *coords):
+        if not add_site("erepo", r.uuid, *coords):
             continue
         records.append(
             {
@@ -593,7 +598,7 @@ def build_truth(
             counts["dropped_clinvar_other_significance"] += 1
             continue
         rid = f"clinvar:{vid}"
-        if not add_site(rid, cv.chrom, cv.pos, cv.ref, cv.alt):
+        if not add_site("clinvar", rid, cv.chrom, cv.pos, cv.ref, cv.alt):
             continue
         records.append(
             {
@@ -617,17 +622,17 @@ def build_truth(
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     mapping = _norm_vcf(sites, contigs, fasta, out_dir / TRUTH_VCF)
-    kept: list[dict] = []
+    placed: list[dict] = []
     for rec in records:
         variant = mapping.get(site_of[rec["record_id"]])
         if variant is None:
-            counts["dropped_ref_mismatch"] += 1
+            counts[f"dropped_{rec['source']}_ref_mismatch"] += 1
             continue
         rec["variant"] = variant
-        rec["split"] = gene_split(rec["gene"])
-        kept.append(rec)
+        placed.append(rec)
+    kept = _dedupe_and_split(placed, counts)
 
-    genes = {rec["gene"]: rec["split"] for rec in kept}
+    genes = {rec["gene"]: gene_split(rec["gene"]) for rec in kept}
     with open(out_dir / SPLIT_FILE, "w") as fh:
         fh.write("gene\tsplit\n")
         for g in sorted(genes):
@@ -654,10 +659,17 @@ def build_truth(
     ]
     fai_sha = sha256_file(Path(str(fasta) + ".fai"))
     version_src = json.dumps(
-        [TRUTH_SCHEMA, SPLIT_RULE, [s["sha256"] for s in sources], fai_sha]
+        [
+            TRUTH_SCHEMA,
+            BUILD_REVISION,
+            SPLIT_RULE,
+            [s["sha256"] for s in sources],
+            fai_sha,
+        ]
     )
     manifest = {
         "schema": TRUTH_SCHEMA,
+        "build_revision": BUILD_REVISION,
         "truth_version": hashlib.sha256(version_src.encode()).hexdigest()[:12],
         "built_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "sources": sources,
@@ -677,6 +689,34 @@ def build_truth(
         json.dump({**manifest, "records": kept}, fh, indent=1, sort_keys=False)
         fh.write("\n")
     return manifest
+
+
+def _dedupe_and_split(records: list[dict], counts: Counter) -> list[dict]:
+    """Drop a ClinVar-only record on a variant an ERepo record holds (the
+    VCEP curation is usually the same one, without its codes), then give
+    every record on one variant the same split: that of the alphabetically
+    first gene among the variant's ERepo records (or all its records when
+    none is ERepo). Records moved off their own gene's split are counted."""
+    erepo_variants = {r["variant"] for r in records if r["source"] == "erepo"}
+    kept = []
+    for rec in records:
+        if rec["source"] == "clinvar" and rec["variant"] in erepo_variants:
+            counts["dropped_clinvar_on_erepo_variant"] += 1
+            continue
+        kept.append(rec)
+    genes: dict[str, tuple[int, str]] = {}
+    for rec in kept:
+        key = (0 if rec["source"] == "erepo" else 1, rec["gene"])
+        genes[rec["variant"]] = min(genes.get(rec["variant"], key), key)
+    for rec in kept:
+        rec["split"] = gene_split(genes[rec["variant"]][1])
+        if rec["split"] != gene_split(rec["gene"]):
+            counts["split_set_by_variant_gene"] += 1
+    by_variant: dict[str, set] = {}
+    for rec in kept:
+        by_variant.setdefault(rec["variant"], set()).add(rec["split"])
+    assert all(len(s) == 1 for s in by_variant.values()), "variant in two splits"
+    return kept
 
 
 def _vcf_file_date(path: Path) -> str | None:
