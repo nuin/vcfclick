@@ -25,10 +25,14 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   top-level `parentage` object of the JSON (absent without the flag) and a
   `parentage:` text line; `require` exits with an error unless every edge
   is `ok`. Counts are cached per ingestion in `<db>/cache/parentage.json`.
-  An edge is `ok` for IBS0 below 0.005 and kinship in (0.0884, 0.354].
+  An edge is `ok` for IBS0 below 0.005 and kinship in (0.0884, 0.354]
+  over markers from 10 or more autosomes; over fewer it is
+  `not_evaluable`, and `parent_rule` keeps the rule's verdict.
   `scripts/validate_parentage.py` checks true and swapped parents on the
-  20 1000 Genomes trios of `docs/VALIDATION.md` section 4: 39 of 40 true
-  parents `ok`, 0 of 760 swapped parents `ok`, at most 0.29 s per check.
+  20 1000 Genomes trios of `docs/VALIDATION.md` section 4 (chr22): 39 of
+  40 true parents meet the rule, 0 of 760 swapped parents do, the numbers
+  agree across backends, storage modes and `db relatedness`, at most
+  0.27 s per check.
 - `db ingest --csq-gff FILE --fasta FILE` runs `bcftools csq` on the input
   before parsing, so the `consequences` table fills from `BCSQ` for an
   unannotated VCF, on the serial and parallel loaders. A GENCODE GFF3 is
