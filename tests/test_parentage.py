@@ -21,11 +21,15 @@ REL_PED = FIX / "related.ped"
 BACKENDS = ["chdb", "duckdb"]
 
 
-def _build(home: Path, backend: str, *, keep_reference: bool = False) -> None:
+def _build(home: Path, backend: str, *, keep_reference: str | bool = False) -> None:
+    """keep_reference: True stores every sample's 0/0 rows, a comma list
+    only those samples' (the rest stay sparse)."""
     run_cli(home, backend, "db", "create", "r")
     args = ["db", "ingest", "r", str(REL_VCF), "--ingest-id", "i1", "--serial"]
-    if keep_reference:
+    if keep_reference is True:
         args.append("--keep-reference")
+    elif keep_reference:
+        args += ["--keep-reference-samples", keep_reference]
     run_cli(home, backend, *args)
     run_cli(home, backend, "db", "ped", "r", str(REL_PED))
 
@@ -138,11 +142,12 @@ def _relatedness_pair(home, backend, a, b) -> dict:
 
 
 @pytest.mark.parametrize("backend", BACKENDS)
-@pytest.mark.parametrize("keep_reference", [False, True])
+@pytest.mark.parametrize("keep_reference", [False, True, "F,M,D"])
 def test_numbers_match_db_relatedness(tmp_path, backend, keep_reference):
     """Same markers, same estimator: the SQL counts give `db relatedness`'s
-    kinship, IBS0 and site count, sparse or with stored 0/0 rows, including
-    a sample with no-calls (U2)."""
+    kinship, IBS0 and site count, sparse, with stored 0/0 rows, or mixed
+    (the parents kept, the children sparse), including a sample with
+    no-calls (U2)."""
     _build(tmp_path, backend, keep_reference=keep_reference)
     # U2 (3% no-calls) as the child of F and D
     run_cli(

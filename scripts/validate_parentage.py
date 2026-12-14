@@ -88,7 +88,10 @@ def worker(name: str, ped: Path) -> dict:
     kin = [e["kinship"] for e in true_edges if e["kinship"] is not None]
     ibs = [e["ibs0"] for e in true_edges if e["ibs0"] is not None]
     skin = [e["kinship"] for e in swapped_edges if e["kinship"] is not None]
+    from storage import query_rows
+
     return {
+        "variants": int(query_rows(sess, "SELECT count(*) FROM variants")[0][0]),
         "markers": markers,
         "true_edges": len(true_edges),
         "true_ok": sum(e["status"] == OK for e in true_edges),
