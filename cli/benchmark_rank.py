@@ -179,6 +179,14 @@ def _csv(value: str, allowed: tuple[str, ...], flag: str) -> tuple[str, ...]:
     help="Skip background records with INFO/AF above this (the preset's "
     "ceiling is 0.01).",
 )
+@click.option(
+    "--af-source",
+    type=click.Choice(["popmax", "all"]),
+    default="popmax",
+    show_default=True,
+    help="INFO/AF written for a background record: the highest 1000 Genomes "
+    "superpopulation AF (like a gnomAD grpmax gate) or the 3,202-sample AF.",
+)
 @click.option("--keep-db", is_flag=True, help="Keep each batch database.")
 @click.option(
     "--exomiser-jar",
@@ -210,6 +218,7 @@ def run_cmd(
     modes: str,
     minutes: float | None,
     background_max_af: float,
+    af_source: str,
     keep_db: bool,
     exomiser_jar: Path | None,
     exomiser_java: str,
@@ -275,6 +284,7 @@ def run_cmd(
         keep_db=keep_db,
         log=lambda m: click.echo(m, err=True),
         exomiser=exomiser,
+        popmax=af_source == "popmax",
     )
     doc = summary(read_results(results_path))
     (out / "summary.json").write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n")

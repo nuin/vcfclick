@@ -23,9 +23,12 @@ A spiked site that is also a background site keeps the background
 genotypes of every other sample. A spiked record carries no INFO/AF
 (absent counts as rare) and the case's BCSQ string when it has one.
 
-Background records with INFO/AF above `max_af` are skipped: no model of the
-broad-first-pass preset keeps them (its ceiling is 1%), and dropping them
-makes the batch about ten times smaller.
+INFO/AF of a background record is written as its highest superpopulation
+frequency (AF_AFR, AF_AMR, AF_EAS, AF_EUR, AF_SAS of the 1000 Genomes
+panel), the panel's counterpart of a gnomAD grpmax gate (`popmax=False`
+keeps the 3,202-sample INFO/AF). Records above `max_af` are skipped: no
+model of the broad-first-pass preset keeps them (its ceiling is 1%), and
+dropping them makes the batch about ten times smaller.
 """
 
 from __future__ import annotations
@@ -148,6 +151,27 @@ def _info_get(info: str, key: str) -> str | None:
     return None
 
 
+SUPERPOPS = ("AFR", "AMR", "EAS", "EUR", "SAS")
+
+
+def _popmax_af(info: str) -> str | None:
+    """The highest superpopulation INFO/AF_<pop> of a 1000 Genomes record
+    (its INFO/AF when it has none): the panel's counterpart of a gnomAD
+    grpmax gate. A variant at 3% in one superpopulation is about 0.9%
+    over all 3,202 samples and would pass a 1% gate on INFO/AF."""
+    values = []
+    for pop in SUPERPOPS:
+        v = _info_get(info, f"AF_{pop}")
+        if v not in (None, "."):
+            try:
+                values.append(float(v.split(",")[0]))
+            except ValueError:
+                pass
+    if not values:
+        return _info_get(info, "AF")
+    return f"{max(values):.6g}"
+
+
 def _keep_af(af: str | None, max_af: float) -> bool:
     if af is None or af == ".":
         return True
@@ -171,6 +195,7 @@ def write_batch(
     cases: list[BatchCase],
     out_vcf: Path,
     max_af: float = 0.05,
+    popmax: bool = True,
 ) -> BatchStats:
     """Write the batch VCF (plain text; the caller bgzips it)."""
     spikes: dict[str, dict[str, str]] = {}
@@ -257,7 +282,7 @@ def write_batch(
                 pi += 1
             key = f"{chrom}-{pos}-{f[3]}-{f[4]}"
             spike = spikes.get(key)
-            af = _info_get(f[7], "AF")
+            af = _popmax_af(f[7]) if popmax else _info_get(f[7], "AF")
             if spike is None and (not _keep_af(af, max_af) or f[4].startswith("<")):
                 continue
             npx = _npx(chrom, pos)

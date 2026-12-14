@@ -541,3 +541,11 @@ def test_smoke_chr22_golden(tmp_path, backend, monkeypatch):
         if (c["chrom"], c["pos"], c["ref"], c["alt"]) == (chrom, int(pos), ref, alt)
     )
     assert row["phenotype_score"] == first["ranks"]["trio"]["ic"]["causal_score"]
+
+
+def test_popmax_af_is_the_highest_superpopulation():
+    from benchmark.rank.spike import _popmax_af
+
+    assert _popmax_af("AF=0.009;AF_AFR=0.03;AF_EUR=0.001;AC=3") == "0.03"
+    assert _popmax_af("AF=0.009;AC=3") == "0.009"
+    assert _popmax_af("AC=3") is None

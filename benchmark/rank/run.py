@@ -194,11 +194,14 @@ def run_batch(
     background_max_af: float = 0.05,
     keep_db: bool = False,
     exomiser=None,
+    popmax: bool = True,
 ) -> list[dict]:
     t0 = time.monotonic()
     workdir.mkdir(parents=True, exist_ok=True)
     vcf = workdir / f"{name}.vcf"
-    stats = write_batch(background, pool, batch, vcf, max_af=background_max_af)
+    stats = write_batch(
+        background, pool, batch, vcf, max_af=background_max_af, popmax=popmax
+    )
     gz = bgzip_index(vcf)
     ped = workdir / f"{name}.ped"
     write_ped(pool, batch, ped)
@@ -359,6 +362,7 @@ def run(
     keep_db: bool = False,
     log: Callable[[str], None] = lambda _m: None,
     exomiser=None,
+    popmax: bool = True,
 ) -> Path:
     """Run `cases` in batches, appending to `out/results.jsonl`. Stops
     starting batches after `deadline` (time.monotonic())."""
@@ -391,6 +395,7 @@ def run(
             background_max_af,
             keep_db,
             exomiser,
+            popmax,
         )
         with open(results_path, "a", encoding="utf-8") as fh:
             for r in results:
