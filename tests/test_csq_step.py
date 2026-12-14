@@ -22,11 +22,15 @@ from pathlib import Path
 
 import pytest
 
+import ingest.csq_step as csq_step
 from ingest.csq_step import (
+    CsqError,
     CsqInputs,
+    add_placeholders,
     check_inputs,
     prepare_gff,
     unify_chr_names,
+    vcf_contig_records,
 )
 from tests.conftest import bgzip_vcf, run_cli
 
@@ -218,6 +222,32 @@ def test_csq_step_unifies_chr_prefix(vcfclick_home, inputs, backend):
     assert rows == [["22", p] for p in sorted(EXPECTED)]
 
 
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_csq_step_renames_gff_seqids(vcfclick_home, inputs, backend):
+    """An Ensembl-style GFF3 (`22`) against a VCF and FASTA with `chr22`:
+    the GFF3 copy takes the VCF's names, so no --unify-chr-names is
+    needed and the run does not depend on the bcftools version."""
+    gff = inputs["tmp"] / "bare.gff3"
+    gff.write_text(_gff("22"))
+    r = _ingest(
+        vcfclick_home,
+        backend,
+        inputs["vcf"],
+        "--csq-gff",
+        str(gff),
+        "--fasta",
+        str(inputs["fasta"]),
+    )
+    assert "seqids renamed to the VCF's chr style" in r.stderr
+    assert "--unify-chr-names" not in r.stderr
+    rows = _rows(
+        vcfclick_home,
+        backend,
+        f"SELECT DISTINCT chrom, pos FROM {_table(backend)} ORDER BY pos",
+    )
+    assert rows == [["chr22", p] for p in sorted(EXPECTED)]
+
+
 @pytest.mark.parametrize(
     "extra, message",
     [
@@ -279,8 +309,8 @@ def test_csq_step_reports_bcftools_failure(vcfclick_home, inputs):
 @pytest.mark.parametrize("backend", BACKENDS)
 def test_csq_step_fails_when_gff_contigs_match_none(vcfclick_home, inputs, backend):
     """A GFF3 whose contigs match no VCF contig (wrong build, renamed
-    contig): bcftools exits 0 under `--allow mig` with no BCSQ, so the
-    step fails and stores nothing."""
+    contig): the step fails before bcftools runs, with the same message
+    on every bcftools version, and stores nothing."""
     gff = inputs["tmp"] / "chr1.gff3"
     gff.write_text(_gff("chr1"))
     r = _ingest(
@@ -295,6 +325,7 @@ def test_csq_step_fails_when_gff_contigs_match_none(vcfclick_home, inputs, backe
     )
     assert r.returncode != 0
     assert "no contig of the VCF (chr22) is in the GFF3 (chr1)" in r.stderr
+    assert "bcftools csq --local-csq" not in r.stderr
     n = _rows(vcfclick_home, backend, "SELECT count(*) FROM variants")
     assert int(n[0][0]) == 0
 
@@ -384,8 +415,9 @@ def test_csq_step_after_split_and_contig_without_genes(
     vcfclick_home, inputs, backend, serial
 ):
     """`--split-multiallelic --csq-gff`: each split row is annotated for
-    its own ALT. A contig the GFF3 lacks (chrX, in the FASTA) passes
-    through without an entry and logs bcftools' warning."""
+    its own ALT. A contig the GFF3 lacks (chrX, in the FASTA) gets a
+    placeholder line in the GFF3 copy and passes through without an entry,
+    on bcftools builds with and without `--allow mig`."""
     tmp = inputs["tmp"]
     fasta = tmp / "ref_x.fa"
     fasta.write_text(inputs["fasta"].read_text() + ">chrX\n" + "ACGT" * 30 + "\n")
@@ -409,7 +441,7 @@ def test_csq_step_after_split_and_contig_without_genes(
         str(fasta),
         serial=serial,
     )
-    assert 'chromosome "chrX" is not present' in r.stderr
+    assert "--allow" not in r.stderr
     assert "1 of 2 VCF contigs (1 records) are not in the GFF3" in r.stderr
     rows = _rows(
         vcfclick_home,
@@ -427,3 +459,78 @@ def test_csq_step_after_split_and_contig_without_genes(
     ]
     n = _rows(vcfclick_home, backend, "SELECT count() FROM variants")
     assert int(n[0][0]) == 8  # 6 chr22 rows (160 split in two), 900, chrX
+    x = _rows(vcfclick_home, backend, "SELECT pos FROM variants WHERE chrom = 'chrX'")
+    assert x == [[10]]
+
+
+def test_prepare_gff_renames_to_vcf_style(tmp_path):
+    src = tmp_path / "g.gff3"
+    src.write_text(_gff("22"))
+    out = tmp_path / "out.gff3"
+    summary = prepare_gff(str(src), str(out), "chr22")
+    assert summary.renamed
+    assert summary.first_seqid == "chr22"
+    assert summary.seqids == frozenset({"chr22"})
+    body = [line for line in out.read_text().splitlines() if not line.startswith("#")]
+    assert all(line.startswith("chr22\t") for line in body)
+    same = prepare_gff(str(src), str(tmp_path / "same.gff3"), "22")
+    assert not same.renamed
+    kept = (tmp_path / "same.gff3").read_text().splitlines()[1:]
+    assert len(kept) == len(body)
+    assert all(line.startswith("22\t") for line in kept)
+
+
+def test_add_placeholders_after_unterminated_line(tmp_path):
+    gff = tmp_path / "g.gff3"
+    gff.write_text("##gff-version 3\nchr22\tx\tgene\t1\t9\t.\t+\t.\tID=g")
+    add_placeholders(str(gff), ["chrX", "chrM"])
+    lines = gff.read_text().splitlines()
+    assert lines[1].endswith("ID=g")
+    assert lines[2].split("\t")[:5] == ["chrX", "vcfclick", "region", "1", "1"]
+    assert lines[3].startswith("chrM\t")
+
+
+def test_vcf_contig_records_with_and_without_index(inputs):
+    plain = inputs["tmp"] / "two.vcf"
+    text = _vcf("chr22").replace(
+        "##contig=<ID=chr22,length=1000>",
+        "##contig=<ID=chr22,length=1000>\n##contig=<ID=chrX,length=120>",
+    )
+    plain.write_text(text + "chrX\t10\t.\tC\tG\t50\tPASS\t.\tGT\t0/1\t0/0\n")
+    expected = {"chr22": 6, "chrX": 1}
+    assert vcf_contig_records(str(plain)) == expected
+    indexed = bgzip_vcf(plain, inputs["tmp"] / "two.vcf.gz")
+    assert vcf_contig_records(str(indexed)) == expected
+
+
+_HELP_LIST = "       --unify-chr-names 0|LIST      Unify chromosome naming\n"
+_HELP_BOOL = "       --unify-chr-names 1|0         Automatically unify [1]\n"
+
+
+@pytest.mark.parametrize(
+    "usage, expected",
+    [
+        (_HELP_LIST, ["--unify-chr-names", "-,-,chr"]),  # bcftools 1.22+
+        (_HELP_BOOL, []),  # bcftools 1.19: on by default
+    ],
+)
+def test_csq_command_unify_forms(monkeypatch, tmp_path, usage, expected):
+    monkeypatch.setattr(csq_step, "_csq_help", lambda: usage)
+    cmd = csq_step._csq_command(
+        "in.vcf.gz",
+        CsqInputs("g.gff3", "ref.fa"),
+        tmp_path / "g",
+        tmp_path / "o",
+        "-,-,chr",
+    )
+    assert "--allow" not in cmd
+    tail = cmd[cmd.index("-o") + 2 : -1]
+    assert tail == expected
+
+
+def test_csq_command_without_unify_option(monkeypatch, tmp_path):
+    monkeypatch.setattr(csq_step, "_csq_help", lambda: "")
+    with pytest.raises(CsqError, match="no --unify-chr-names"):
+        csq_step._csq_command(
+            "in.vcf.gz", CsqInputs("g", "f"), tmp_path / "g", tmp_path / "o", "chr,-,-"
+        )
