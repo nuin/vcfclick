@@ -224,7 +224,12 @@ def parse_entries(
 
     `mane` is the MANE Select transcript ids of the GFF3 `db ingest
     --csq-gff` ran bcftools csq with: a BCSQ entry's `canonical` is then 1
-    for those transcripts and 0 for the others (NULL without it).
+    for those transcripts and 0 for the others (NULL without it, and NULL
+    for an entry with no transcript, such as bcftools' `intron|GENE||..`).
+
+    BCSQ entries on the same transcript become one row (the first entry's
+    index, the terms of all of them), as VEP writes one entry per
+    transcript.
 
     A row is (source, entry, allele, terms, worst, impact, gene_symbol,
     gene_id, feature_type, feature_id, biotype, hgvsc, hgvsp, canonical).
@@ -249,6 +254,7 @@ def parse_entries(
                     accept = frozenset((alt,))
                     break
     rows: list[tuple] = []
+    by_transcript: dict[str, int] = {}
     dropped = 0
     for entry, text in enumerate(raw.split(",")):
         if not text.strip():
@@ -282,8 +288,24 @@ def parse_entries(
         canonical = None
         if "canonical" in idx:
             canonical = 1 if field("canonical") == "YES" else 0
-        elif source == "BCSQ" and mane is not None:
+        elif source == "BCSQ" and mane is not None and feature_id:
             canonical = 1 if feature_id in mane else 0
+        if source == "BCSQ" and feature_id in by_transcript:
+            # bcftools writes a splice_region hit and the coding change of
+            # the same transcript as two entries; VEP writes one. Merge
+            # them so a transcript has one row and one worst term.
+            i = by_transcript[feature_id]
+            merged = rows[i][3] + [t for t in terms if t not in rows[i][3]]
+            rows[i] = (
+                *rows[i][:3],
+                merged,
+                worst_term(merged),
+                derived_impact(merged),
+                *rows[i][6:],
+            )
+            continue
+        if source == "BCSQ" and feature_id:
+            by_transcript[feature_id] = len(rows)
         rows.append(
             (
                 source,

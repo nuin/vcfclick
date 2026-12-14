@@ -502,7 +502,9 @@ GROUP BY m.chrom, m.pos, p.population;
 
 One row per entry of a record's VEP `CSQ`, SnpEff `ANN` or bcftools
 `BCSQ` INFO field that belongs to the row's ALT. A record has one entry
-per transcript, so the entries do not fit a `variants` column. Written
+per transcript, so the entries do not fit a `variants` column. `BCSQ`
+entries that name the same transcript (bcftools writes `splice_region` and
+the coding change separately) are one row, with the terms of both. Written
 at ingest by default (`db ingest --no-record-consequences` skips it); a
 VCF with none of the three fields leaves the table empty, and a database
 ingested before the table existed gets it, empty, at the next ingest.
@@ -518,7 +520,7 @@ ingested before the table existed gets it, empty, at the next ingest.
 | `impact` | `LowCardinality(String)` | `HIGH`, `MODERATE`, `LOW` or `MODIFIER`, never NULL: the annotator's own value, else the highest impact of the terms (all of `BCSQ`) |
 | `gene_symbol`, `gene_id`, `feature_type`, `feature_id`, `biotype` | `Nullable(String)` | `SYMBOL`, `Gene`, `Feature_type`, `Feature`, `BIOTYPE` for `CSQ`; `Gene_Name`, `Gene_ID`, `Feature_Type`, `Feature_ID`, `Transcript_BioType` for `ANN`; `gene`, none, `Transcript`, `transcript`, `biotype` for `BCSQ` |
 | `hgvsc`, `hgvsp` | `Nullable(String)` | `HGVSc` / `HGVSp` (`CSQ`), `HGVS.c` / `HGVS.p` (`ANN`); NULL for `BCSQ` |
-| `canonical` | `Nullable(UInt8)` | `CSQ`: 1 for `CANONICAL=YES`, else 0. `BCSQ` from `db ingest --csq-gff`: 1 for the GFF3's MANE Select transcripts, else 0. NULL when neither applies |
+| `canonical` | `Nullable(UInt8)` | `CSQ`: 1 for `CANONICAL=YES`, else 0. `BCSQ` from `db ingest --csq-gff`: 1 for the GFF3's MANE Select transcripts, else 0, NULL for an entry with no transcript. NULL when neither applies |
 | `ingested_at` | `DateTime` | |
 
 An empty field is NULL. `CSQ` fields are percent-decoded (`%3D`, `%2C`,
