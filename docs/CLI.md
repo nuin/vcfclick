@@ -2810,13 +2810,13 @@ Usage: vcfclick annotations sources [OPTIONS]
   Where each loaded annotation source came from, and its licence.
 
   One row per loader (clinvar, gnomad, gencode_genes, gencode_transcripts,
-  hgnc_aliases, hpo, hpo_ontology, clingen_dosage, gnomad_constraint) and per
-  gene-disease file (hpoa, hpo_genes_to_disease, gencc, clingen_validity,
-  orphanet_genes, orphanet_phenotypes, mondo_sssom): release, SPDX licence,
-  redistribution (allowed | attribution | no), sha256 of the file loaded, load
-  time (UTC) and the vcfclick version that loaded it. A source loaded before
-  vcfclick recorded provenance has no row until it is loaded again. See
-  docs/SOURCES.md.
+  hgnc_aliases, hpo, hpo_ontology, clingen_dosage, gnomad_constraint,
+  gnomad_coverage) and per gene-disease file (hpoa, hpo_genes_to_disease,
+  gencc, clingen_validity, orphanet_genes, orphanet_phenotypes, mondo_sssom):
+  release, SPDX licence, redistribution (allowed | attribution | no), sha256
+  of the file loaded, load time (UTC) and the vcfclick version that loaded it.
+  A source loaded before vcfclick recorded provenance has no row until it is
+  loaded again. See docs/SOURCES.md.
 
 Options:
   --format [text|json]  text: one line per source; json: {"sources": [...]}
