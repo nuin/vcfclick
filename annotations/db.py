@@ -26,6 +26,7 @@ jobs that run on a cron, not part of the query path.
 
 from __future__ import annotations
 
+import datetime
 import os
 from bisect import bisect_right
 from collections.abc import Iterable
@@ -72,6 +73,13 @@ CREATE TABLE IF NOT EXISTS clinvar_variants (
     review_status VARCHAR,           -- ClinVar gold-stars equivalent
     clinvar_id    VARCHAR,           -- VCV accession
     condition     VARCHAR,           -- semicolon-joined trait names
+    -- NULL in a row loaded before these columns existed (docs/SOURCES.md)
+    stars         UTINYINT,          -- 0..4 from review_status (CLNREVSTAT)
+    conflict      BOOLEAN,           -- CLNSIG or CLNREVSTAT says conflicting
+    mc            VARCHAR,           -- molecular consequence, INFO/MC as given
+    n_submitters  UINTEGER,          -- variant_summary.txt NumberSubmitters
+    last_evaluated DATE,             -- variant_summary.txt LastEvaluated
+    codon_key     VARCHAR,           -- '<MANE Select transcript>:<codon>', SNVs only
     PRIMARY KEY (chrom, pos, ref, alt)
 );
 
@@ -82,7 +90,31 @@ CREATE TABLE IF NOT EXISTS gnomad_af (
     alt       VARCHAR NOT NULL,
     af        DOUBLE,                -- overall population allele frequency
     af_grpmax DOUBLE,                -- highest genetic-ancestry-group AF (popmax)
+    -- NULL in a row loaded before these columns existed. Each from one allowlisted
+    -- INFO key (annotations/loaders/gnomad.py COLUMN_KEYS)
+    ac        INTEGER,               -- AC, alternate allele count
+    an        INTEGER,               -- AN, alleles called at the site
+    nhomalt   INTEGER,               -- nhomalt, homozygous individuals
+    faf95_grpmax DOUBLE,             -- fafmax_faf95_max (v4), filtering AF
+    filters   VARCHAR,               -- FILTER: PASS, or the labels joined by semicolons
+    dataset   VARCHAR,               -- exomes | genomes: the file the row came from
     PRIMARY KEY (chrom, pos, ref, alt)
+);
+
+-- Optional (`vcfclick annotations load-coverage`): the gnomAD coverage
+-- summary in fixed bins of bin_size bases. Each bin aggregates the per-base
+-- rows the file has inside it: median_depth is the LOWEST per-base median
+-- in the bin, so a bin reads >= 20 only when every base the file lists does.
+CREATE TABLE IF NOT EXISTS gnomad_coverage (
+    chrom        VARCHAR NOT NULL,
+    start_pos    UINTEGER NOT NULL,  -- first base of the bin, 1-based
+    end_pos      UINTEGER NOT NULL,  -- last base of the bin, inclusive
+    dataset      VARCHAR NOT NULL,   -- exomes | genomes
+    n_sites      UINTEGER NOT NULL,  -- bases in the bin the file has a row for
+    median_depth DOUBLE,             -- min over those bases of the median depth
+    mean_depth   DOUBLE,             -- mean over those bases of the mean depth
+    over_20      DOUBLE,             -- min over those bases of the share of samples over 20x
+    PRIMARY KEY (chrom, start_pos, dataset)
 );
 
 -- The chromosomes gnomad_af has records on, written by the gnomAD loader so
@@ -470,6 +502,14 @@ class ClinVarRecord:
     review_status: str | None
     clinvar_id: str | None
     condition: str | None
+    # None in a store loaded before these columns existed, and n_submitters /
+    # last_evaluated unless `load-clinvar --summary` was given
+    stars: int | None = None
+    conflict: bool | None = None
+    mc: str | None = None
+    n_submitters: int | None = None
+    last_evaluated: datetime.date | None = None
+    codon_key: str | None = None
 
 
 @dataclass(frozen=True)
@@ -480,6 +520,13 @@ class GnomadAF:
     alt: str
     af: float | None
     af_grpmax: float | None
+    # None in a store loaded before these columns existed
+    ac: int | None = None
+    an: int | None = None
+    nhomalt: int | None = None
+    faf95_grpmax: float | None = None
+    filters: str | None = None
+    dataset: str | None = None
 
     @property
     def popmax(self) -> float | None:
@@ -653,8 +700,14 @@ class GeneIndex:
 # a store loaded before the loaders canonicalised may say either. An answer
 # carries the caller's spelling, and the canonical spelling wins a tie.
 
-_CLINVAR_COLS = "chrom, pos, ref, alt, clin_sig, review_status, clinvar_id, condition"
-_GNOMAD_COLS = "chrom, pos, ref, alt, af, af_grpmax"
+_CLINVAR_COLS = (
+    "chrom, pos, ref, alt, clin_sig, review_status, clinvar_id, condition, "
+    "stars, conflict, mc, n_submitters, last_evaluated, codon_key"
+)
+_GNOMAD_COLS = (
+    "chrom, pos, ref, alt, af, af_grpmax, ac, an, nhomalt, faf95_grpmax, "
+    "filters, dataset"
+)
 
 
 def _spellings(chrom: str) -> list[str]:
@@ -795,6 +848,49 @@ def gnomad_af_many(
     none, the store is opened and closed here."""
     found = _many_lookup("gnomad_af", _GNOMAD_COLS, alleles, conn)
     return {k: GnomadAF(*row) for k, row in found.items()}
+
+
+@dataclass(frozen=True)
+class CoverageBin:
+    """One `gnomad_coverage` bin (`annotations load-coverage`)."""
+
+    chrom: str
+    start_pos: int
+    end_pos: int
+    dataset: str
+    n_sites: int
+    median_depth: float | None  # the lowest per-base median in the bin
+    mean_depth: float | None
+    over_20: float | None
+
+
+_COVERAGE_COLS = (
+    "chrom, start_pos, end_pos, dataset, n_sites, median_depth, mean_depth, over_20"
+)
+
+
+def coverage_at(
+    chrom: str, pos: int, conn: duckdb.DuckDBPyConnection | None = None
+) -> list[CoverageBin]:
+    """The coverage bins holding `pos`, one per dataset loaded (exomes,
+    genomes), `chrom` in any spelling of the contig. Empty when no coverage
+    file covers the position: unknown coverage, not zero depth."""
+    names = _spellings(chrom)
+    marks = ", ".join("?" for _ in names)
+    own = conn is None
+    if conn is None:
+        conn = read_connection()
+    try:
+        rows = conn.execute(
+            f"SELECT {_COVERAGE_COLS} FROM gnomad_coverage WHERE chrom IN ({marks}) "
+            "AND start_pos <= TRY_CAST(? AS UINTEGER) "
+            "AND end_pos >= TRY_CAST(? AS UINTEGER) ORDER BY dataset, start_pos",
+            [*names, pos, pos],
+        ).fetchall()
+    finally:
+        if own:
+            conn.close()
+    return [CoverageBin(chrom, *r[1:]) for r in rows]
 
 
 # How a token found its gene, best first: a token that is a current symbol is

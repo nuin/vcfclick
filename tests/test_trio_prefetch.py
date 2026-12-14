@@ -33,10 +33,10 @@ for line in open(sys.argv[2]):
     alleles.append((f[0], int(f[1]), f[3], f[4]))
 gn = [(c, p, r, a, 0.2 if i % 3 == 0 else 0.0001, None if i % 2 else 0.3)
       for i, (c, p, r, a) in enumerate(alleles[::2])]
-conn.executemany("INSERT INTO gnomad_af VALUES (?, ?, ?, ?, ?, ?)", gn)
+conn.executemany("INSERT INTO gnomad_af (chrom, pos, ref, alt, af, af_grpmax) VALUES (?, ?, ?, ?, ?, ?)", gn)
 cv = [(c, p, r, a, "Pathogenic" if i % 2 else "Benign", "criteria_provided", f"VCV{i}", "x")
       for i, (c, p, r, a) in enumerate(alleles[::5])]
-conn.executemany("INSERT INTO clinvar_variants VALUES (?, ?, ?, ?, ?, ?, ?, ?)", cv)
+conn.executemany("INSERT INTO clinvar_variants (chrom, pos, ref, alt, clin_sig, review_status, clinvar_id, condition) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", cv)
 conn.close()
 """
 

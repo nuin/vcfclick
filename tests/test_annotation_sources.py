@@ -69,6 +69,7 @@ def _load_all(tmp_path: Path) -> dict[str, Path]:
     from annotations.loaders import (
         clingen_dosage,
         clinvar,
+        coverage,
         gencode_genes,
         gencode_transcripts,
         gnomad,
@@ -107,7 +108,11 @@ def _load_all(tmp_path: Path) -> dict[str, Path]:
     }
     clingen_dosage.load(DOSAGE)
     gnomad_constraint.load(CONSTRAINT)
+    cov = tmp_path / "gnomad.exomes.v4.0.coverage.summary.tsv"
+    cov.write_text("locus\tmean\tmedian_approx\tover_20\nchr1:5\t30.0\t29\t0.9\n")
+    coverage.load(cov)
     return files | {
+        "gnomad_coverage": cov,
         "gencode_genes": gff,
         "gencode_transcripts": gff,
         "clinvar": CLINVAR,
@@ -258,7 +263,10 @@ def test_read_connection_reads_absent_columns_as_null(isolated_annotation_db):
     try:
         assert conn.execute("SELECT * FROM annotation_sources").fetchall() == []
         cols = [d[0] for d in conn.execute("SELECT * FROM gnomad_af").description]
-        assert cols == ["chrom", "pos", "ref", "alt", "af", "af_grpmax"]
+        assert cols[:6] == ["chrom", "pos", "ref", "alt", "af", "af_grpmax"]
+        assert cols[6:] == [
+            "ac", "an", "nhomalt", "faf95_grpmax", "filters", "dataset",
+        ]  # fmt: skip
     finally:
         conn.close()
     assert isolated_annotation_db.read_bytes() == before  # read-only: no DDL
@@ -273,6 +281,7 @@ def test_get_connection_adds_the_missing_columns(isolated_annotation_db):
     conn.close()
     assert _file_columns(isolated_annotation_db, "gnomad_af") == [
         "chrom", "pos", "ref", "alt", "af", "af_grpmax",
+        "ac", "an", "nhomalt", "faf95_grpmax", "filters", "dataset",
     ]  # fmt: skip
     assert "loader_version" in _file_columns(
         isolated_annotation_db, "annotation_sources"

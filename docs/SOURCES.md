@@ -9,7 +9,7 @@ table; `vcfclick annotations sources` lists them ([CLI.md](CLI.md#annotations-so
 
 | Column | Type | Meaning |
 |---|---|---|
-| `source` | VARCHAR, key | The loader: `clinvar`, `gnomad`, `gencode_genes`, `gencode_transcripts`, `hgnc_aliases`, `hpo`, `hpo_ontology`; for gene-disease, one per file: `hpoa`, `hpo_genes_to_disease`, `gencc`, `clingen_validity`, `orphanet_genes`, `orphanet_phenotypes`, `mondo_sssom`; `clingen_dosage`, `gnomad_constraint` |
+| `source` | VARCHAR, key | The loader: `clinvar`, `gnomad`, `gnomad_coverage`, `gencode_genes`, `gencode_transcripts`, `hgnc_aliases`, `hpo`, `hpo_ontology`; for gene-disease, one per file: `hpoa`, `hpo_genes_to_disease`, `gencc`, `clingen_validity`, `orphanet_genes`, `orphanet_phenotypes`, `mondo_sssom`; `clingen_dosage`, `gnomad_constraint` |
 | `release` | VARCHAR | The source's release, read as the table below says. NULL when the file names none. |
 | `license_spdx` | VARCHAR | An [SPDX](https://spdx.org/licenses/) id, or `LicenseRef-...` for a licence SPDX does not list |
 | `redistribution` | VARCHAR | `allowed`, `attribution` or `no` (below) |
@@ -44,6 +44,7 @@ annotation store today: `db push` bundles hold only cohort tables (`variants`,
 |---|---|---|---|---|
 | ClinVar (`clinvar`) | `LicenseRef-NCBI-public-domain` | `attribution` | `##fileDate` header | `annotations load-clinvar` downloads the weekly GRCh38 VCF, or `--vcf` a local copy |
 | gnomAD (`gnomad`) | `CC0-1.0` | `attribution` | file name (`gnomad.genomes.v4.1...` is `v4.1`), else a header line naming it | `annotations load-gnomad <vcf>`, a sites VCF or a slice of one the user downloads |
+| gnomAD coverage (`gnomad_coverage`) | `CC0-1.0` | `attribution` | file name (`gnomad.exomes.v4.0.coverage...` is `v4.0`) | `annotations load-coverage --file <tsv>`, a coverage summary the user downloads |
 | GENCODE genes (`gencode_genes`) | `LicenseRef-EMBL-EBI-terms-of-use` | `attribution` | file name (`gencode.v47...` is `v47`) | `annotations load` downloads release 45 from EBI, or `--gff` a local GFF3 |
 | GENCODE transcripts (`gencode_transcripts`) | `LicenseRef-EMBL-EBI-terms-of-use` | `attribution` | file name | `annotations load-transcripts`, the same GFF3 |
 | HGNC (`hgnc_aliases`) | `CC0-1.0` | `attribution` | a date in the file name (`hgnc_complete_set_2024-01-01.txt`), else NULL | `annotations load-hgnc <tsv>`, the complete set from genenames.org |
@@ -67,6 +68,38 @@ submitters may claim rights in some records, which NCBI cannot assess. No SPDX
 id covers this policy, hence `LicenseRef-NCBI-public-domain`. The flag is
 `attribution`: cite ClinVar and its release date.
 
+Columns read beyond significance, review status, id and condition:
+
+- `stars`: 0 to 4 from `CLNREVSTAT`, as ClinVar's review-status page assigns
+  them: `practice_guideline` 4, `reviewed_by_expert_panel` 3,
+  `criteria_provided,_multiple_submitters,_no_conflicts` 2,
+  `criteria_provided,_conflicting_classifications` and
+  `criteria_provided,_single_submitter` 1, the `no_assertion...` and
+  `no_classification...` statuses 0. A record with no `CLNREVSTAT` (a
+  somatic-only record) or an unlisted status stores NULL.
+- `conflict`: true when `CLNSIG` or `CLNREVSTAT` says conflicting.
+- `mc`: `INFO/MC` as given (`SO:0001583|missense_variant,...`).
+- `n_submitters`, `last_evaluated`: from `variant_summary.txt`
+  (`--summary`, in <https://ftp.ncbi.nlm.nih.gov/pub/clinvar/tab_delimited/>),
+  the GRCh38 rows joined on `VariationID` (the VCF `ID`). The VCF carries
+  neither, so both are NULL without `--summary`. A VariationID with several
+  GRCh38 rows takes the largest count and the latest date. `load-clinvar
+  --summary` without `--vcf` downloads the current weekly VCF, which can be
+  newer than the summary file given; the load warns when fewer rows match
+  than were loaded.
+- `codon_key`: `<transcript_id>:<codon>` for an SNV inside the CDS of exactly
+  one MANE Select transcript in the store (`annotations load-transcripts`
+  before `load-clinvar`). The codon is counted from the CDS start in
+  transcription order: CDS length before the segment, plus the offset in it
+  (from the segment's 3' end on the minus strand), divided by 3. A transcript
+  is used only when every segment's GFF3 phase agrees with that count, so a
+  CDS with an incomplete 5' end gives no key. Indels, MNVs, SNVs outside every
+  MANE Select CDS and SNVs inside two (overlapping genes) get NULL. The key
+  does not say the change is missense; `mc` does. A codon is the same codon
+  for two alleles exactly when their keys are equal, which is what a
+  same-codon comparison needs; amino-acid identity (the M1 consequence step)
+  is not checked here.
+
 - Policy: <https://www.ncbi.nlm.nih.gov/home/about/policies/> (section "Molecular Data Usage")
 - Download: <https://ftp.ncbi.nlm.nih.gov/pub/clinvar/vcf_GRCh38/>
 
@@ -79,6 +112,65 @@ only primary data (`AF` and the group-max AF). The flag is `attribution`
 because gnomAD asks for it. Prediction scores that some gnomAD VCFs carry in
 INFO (SpliceAI, CADD, REVEL, Pangolin) keep their own non-commercial terms;
 the loader does not read them.
+
+The loader reads INFO through an explicit allowlist (`INFO_ALLOWLIST` in
+`annotations/loaders/gnomad.py`); `tests/test_gnomad_allowlist.py` pins the
+set and fails when a stored column is fed by any other key, or when a
+record's restricted scores reach the store.
+
+| Column | INFO key | Meaning |
+|---|---|---|
+| `af` | `AF` | allele frequency |
+| `af_grpmax` | `AF_grpmax` (v4), `AF_popmax` (v2.1.1, v3) | highest genetic-ancestry-group AF |
+| `ac` | `AC` | allele count |
+| `an` | `AN` | alleles called at the site |
+| `nhomalt` | `nhomalt` | homozygous individuals |
+| `faf95_grpmax` | `fafmax_faf95_max` (v4 exomes and genomes) | highest group filtering AF, Poisson 95% CI; NULL before v4 |
+| `filters` | FILTER | `PASS`, or the labels joined by `;` (`AC0`, `AS_VQSR`, `InbreedingCoeff`) |
+| `dataset` | none | `exomes` or `genomes`, from the file name or `--dataset` |
+
+A multi-allelic record is split: each ALT takes its own value of a Number=A
+key and shares `AN` and FILTER.
+
+The exomes and the genomes load into the same table, one row per allele.
+When the second dataset loaded holds an allele the first stored, the row
+with the higher AF is kept whole: its `ac`, `an`, `nhomalt`,
+`faf95_grpmax` and `filters` all come from the dataset `dataset` names. The
+other dataset's values are dropped, not summed, so `ac` and `an` are never
+a mix of the two cohorts. A tie goes to the larger `an`, then to the stored
+row. A NULL AF loses. A reload of the same dataset replaces its rows, so
+reloading one dataset after the merge cannot bring back an allele's row from
+the other dataset that it now beats; reload both (`--replace`, then each
+dataset) to rebuild the merge exactly.
+
+Two consequences of choosing the row on `af`: `popmax` (what `db trio
+--gnomad-max-af` reads) is the winning row's `af_grpmax`, which can be lower
+than the other dataset's `af_grpmax`; and a row that fails a gnomAD filter
+(`AS_VQSR`, `AC0`) can beat a PASS row from the other dataset. `filters` says
+which happened.
+
+### gnomAD coverage
+
+The licence is inferred: the coverage summaries are gnomAD primary data, so
+the terms page's CC0 clause for "the primary data from the gnomAD exomes and
+genomes" covers them. The page names no exception for them, the files carry
+no third-party scores, and the README in the coverage Hail table only names
+the Hail version. The bucket holds
+`release/4.0/coverage/exomes/gnomad.exomes.v4.0.coverage.summary.tsv.bgz`
+(4.1 GB) and `release/3.0.1/coverage/genomes/gnomad.genomes.r3.0.1.coverage.summary.tsv.bgz`
+(81 GB). On 2026-12-14 the bucket listed no `release/4.1/coverage/` and no
+`release/4.0/coverage/genomes/`. Neither file has a tabix index. v2.1
+files in a `chrom`/`pos`/`median` layout, which the loader also reads.
+
+`annotations load-coverage` stores fixed bins of `--bin-size` bases (100 by
+default) in `gnomad_coverage(chrom, start_pos, end_pos, dataset, n_sites,
+median_depth, mean_depth, over_20)`. `median_depth` is the lowest per-base
+`median_approx` (or `median`) in the bin and `over_20` the lowest share of
+samples above 20x, so a bin reads `median_depth >= 20` only when every base
+the file lists in it does. `n_sites` counts those bases; a base the file
+does not list counts as unknown, not as zero. 100-base bins hold about 31
+million rows for the genome-wide genomes file. `annotations.db.coverage_at`
+returns the bins holding a position, one per dataset.
 
 - Terms: <https://gnomad.broadinstitute.org/policies>, source text in
   <https://github.com/broadinstitute/gnomad-browser/blob/main/browser/about/policies/terms.md>

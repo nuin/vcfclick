@@ -235,7 +235,7 @@ def world(backend, tmp_path_factory):
         )
         for pos, popmax in TRUTH["gnomad_popmax"].items():
             conn.execute(
-                "INSERT INTO gnomad_af VALUES ('chr1', ?, 'A', 'G', ?, ?)",
+                "INSERT INTO gnomad_af (chrom, pos, ref, alt, af, af_grpmax) VALUES ('chr1', ?, 'A', 'G', ?, ?)",
                 [int(pos), popmax / 2, popmax],
             )
         # the 30 common filler sites are in gnomAD too, as common variants are: a
@@ -243,7 +243,7 @@ def world(backend, tmp_path_factory):
         # the pre-run probe of the cohort's own variants asks for
         for i in range(30):
             conn.execute(
-                "INSERT INTO gnomad_af VALUES ('chr1', ?, 'A', 'G', 0.1, 0.2)",
+                "INSERT INTO gnomad_af (chrom, pos, ref, alt, af, af_grpmax) VALUES ('chr1', ?, 'A', 'G', 0.1, 0.2)",
                 [20000 + 100 * i],
             )
         conn.close()
@@ -253,7 +253,8 @@ def world(backend, tmp_path_factory):
         with mock.patch.dict(os.environ, {"VCFCLICK_ANNOTATIONS_DB": str(ann[key])}):
             conn = get_connection()
             conn.execute(
-                "INSERT INTO gnomad_af VALUES (?, 5, 'A', 'G', 0.0001, 0.0002)", [chrom]
+                "INSERT INTO gnomad_af (chrom, pos, ref, alt, af, af_grpmax) VALUES (?, 5, 'A', 'G', 0.0001, 0.0002)",
+                [chrom],
             )
             conn.close()
 
@@ -261,7 +262,7 @@ def world(backend, tmp_path_factory):
         conn = get_connection()
         for i in range(1, 30, 2):  # trio_sites: the odd sites are the inherited ones
             conn.execute(
-                "INSERT INTO gnomad_af VALUES ('chr1', ?, 'A', 'G', 0.0001, 0.0002)",
+                "INSERT INTO gnomad_af (chrom, pos, ref, alt, af, af_grpmax) VALUES ('chr1', ?, 'A', 'G', 0.0001, 0.0002)",
                 [1000 + i * 1000],
             )
         conn.close()

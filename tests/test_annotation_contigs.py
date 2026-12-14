@@ -18,11 +18,14 @@ def _seed(rows_clinvar=(), rows_gnomad=()):
     conn = get_connection()
     for r in rows_clinvar:
         conn.execute(
-            "INSERT INTO clinvar_variants VALUES (?, ?, ?, ?, ?, 'reviewed', 'V1', 'c')",
+            "INSERT INTO clinvar_variants (chrom, pos, ref, alt, clin_sig, review_status, clinvar_id, condition) VALUES (?, ?, ?, ?, ?, 'reviewed', 'V1', 'c')",
             list(r),
         )
     for r in rows_gnomad:
-        conn.execute("INSERT INTO gnomad_af VALUES (?, ?, ?, ?, ?, ?)", list(r))
+        conn.execute(
+            "INSERT INTO gnomad_af (chrom, pos, ref, alt, af, af_grpmax) VALUES (?, ?, ?, ?, ?, ?)",
+            list(r),
+        )
     conn.close()
 
 

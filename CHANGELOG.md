@@ -47,6 +47,21 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   `--exclude-omim-derived` drops `OMIM:` disease rows. `annotations
   load-mondo-xref` loads the MONDO SSSOM mappings into `disease_xref`. Each
   file writes its own `annotation_sources` row. See `docs/SOURCES.md`.
+- `db trio --parentage check|require` tests each declared parent against
+  the proband with KING-robust kinship and IBS0 over the `db relatedness`
+  markers (autosomal SNVs, PASS, cohort MAF >= 0.01), counted in one SQL
+  query per trio. Each edge is `ok`, `fail` or `not_evaluable`, in a new
+  top-level `parentage` object of the JSON (absent without the flag) and a
+  `parentage:` text line; `require` exits with an error unless every edge
+  is `ok`. Counts are cached per ingestion in `<db>/cache/parentage.json`.
+  An edge is `ok` for IBS0 below 0.005 and kinship in (0.0884, 0.354]
+  over markers from 10 or more autosomes; over fewer it is
+  `not_evaluable`, and `parent_rule` keeps the rule's verdict.
+  `scripts/validate_parentage.py` checks true and swapped parents on the
+  20 1000 Genomes trios of `docs/VALIDATION.md` section 4 (chr22): 39 of
+  40 true parents meet the rule, 0 of 760 swapped parents do, the numbers
+  agree across backends, storage modes and `db relatedness`, at most
+  0.27 s per check.
 - `annotations load-dosage [--file PATH]` loads the ClinGen dosage
   sensitivity gene list into `gene_dosage` (HI and TS scores as ClinGen
   numbers them, 30 and 40 included; disease ids, PMIDs). ClinGen data are
@@ -84,8 +99,26 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   bcftools builds without `--allow mig` (1.22), and are named in one
   warning. A GFF3 whose seqids differ from the VCF's in a `chr` prefix is
   renamed to the VCF's style.
+- `gnomad_af` gains `ac`, `an`, `nhomalt`, `faf95_grpmax` (v4
+  `fafmax_faf95_max`), `filters` and `dataset`, read through an explicit
+  INFO allowlist; SpliceAI, CADD, REVEL, Pangolin and phyloP INFO fields are
+  never read. Multi-allelic records are split (they were skipped). Exomes
+  and genomes load into one table: an allele in both keeps the whole row of
+  the dataset with the higher AF. `annotations load-gnomad --dataset`.
+- `annotations load-coverage --file` loads a gnomAD coverage summary into
+  `gnomad_coverage`, in 100-base bins (`--bin-size`) holding the lowest
+  per-base median depth; `annotations.db.coverage_at` reads it.
+- `clinvar_variants` gains `stars` (from `CLNREVSTAT`), `conflict`, `mc`,
+  `n_submitters`, `last_evaluated` and a MANE Select `codon_key` for SNVs.
+  `annotations load-clinvar --summary variant_summary.txt.gz` fills the
+  submitter count and date. The MCP `clinvar_lookup` and `gnomad_lookup`
+  tools return the new fields. Columns are NULL in an older store until the
+  source is loaded again. See `docs/SOURCES.md`.
 
 ### Fixed
+
+- `annotations load-clinvar --keep-existing` skips alleles already stored
+  instead of failing on the primary key.
 
 - `annotations load-hpo-ontology` reads `is_a` lines with trailing OBO
   qualifiers (`is_a: HP:0030991 {xref="PMID:3972225"} ! ...`); hp.obo
