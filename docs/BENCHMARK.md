@@ -384,3 +384,38 @@ affected non-carrier for PP1, full cosegregation or an unaffected carrier
 for BS4. Background sites (200, or 5 where parentage is meant to stay
 unconfirmed) follow Mendelian inheritance. The seed is fixed (20261214).
 No classifier for these criteria exists yet; `score-families` is the hook.
+
+### Validation run (2026-12-14)
+
+ERepo export of 2026-12-14 (14,214 rows, sha256 in `truth.json`), ClinVar
+VCF of 2026-12-08, GENCODE GRCh38 primary assembly and GFF3 v45. Truth
+version `77de8a3711fb`: 14,159 ERepo records (6 retracted, 48 without
+coordinates, 3 with a non-ACGT allele dropped), 10,889 ClinVar-only 3- and
+4-star records, 23,572 variants, 181 genes.
+
+| Split | Genes | ERepo records | ClinVar records | Variants |
+|---|---|---|---|---|
+| dev | 45 | 3,550 | 4,599 | 7,752 |
+| held-out | 136 | 10,609 | 6,290 | 15,841 |
+
+| Criterion | Met | Not met | Dev met / not met |
+|---|---|---|---|
+| BA1 | 1,207 | 4,298 | 305 / 805 |
+| BS1 | 816 | 4,771 | 210 / 924 |
+| PM2 | 9,956 | 2,322 | 2,634 / 459 |
+| PVS1 | 3,191 | 2,641 | 915 / 452 |
+| PP3 | 4,591 | 4,327 | 1,308 / 751 |
+| BP4 | 2,501 | 3,556 | 586 / 781 |
+| BP7 | 1,184 | 2,845 | 225 / 468 |
+| PM4 | 262 | 3,298 | 69 / 474 |
+| BP3 | 23 | 2,634 | 11 / 353 |
+| PM5 | 1,439 | 4,332 | 296 / 895 |
+| PS1 | 235 | 3,953 | 82 / 696 |
+
+The split is by gene, so the dev share is 25% of genes and ERepo records
+and 33% of variants. ERepo approval dates: 4,233 records before 2023-11-01,
+9,926 on or after. The consequence step gave 23,488 of 23,572 variants a
+BCSQ entry (21,467 on a MANE Select transcript). `echo-erepo` scored 1.00
+precision and recall on all 11 criteria on DuckDB and chDB, with identical
+reports. `all-vus` agreement equals the VUS share: 0.1387 dev, 0.2113
+held-out, 0.1877 overall (ERepo 0.2994, ClinVar 0.0424).
