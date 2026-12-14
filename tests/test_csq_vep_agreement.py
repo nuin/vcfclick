@@ -120,6 +120,9 @@ def test_bcsq_vep_known_disagreement_on_subset(
     assert csq_vep.main() == 0  # 98% terms passes, proteins at the bar
     monkeypatch.setenv("CSQ_VEP_MIN_HGVSP", "85.72")
     assert csq_vep.main() == 1
+    monkeypatch.setenv("CSQ_VEP_MIN_HGVSP", "85.71")
+    monkeypatch.setenv("CSQ_VEP_MIN_TERM", "100.01")
+    assert csq_vep.main() == 1  # the term gate alone fails
 
 
 def _result(vep_term, agree):

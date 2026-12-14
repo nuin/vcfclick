@@ -264,13 +264,14 @@ CODING_OR_SPLICE = frozenset(
 
 
 # VEP terms bcftools csq has no name for. Its term list (`csq_strings`
-# in bcftools csq.c, 1.25; mapped to SO in ingest.consequence_terms
+# in samtools/bcftools csq.c; mapped to SO in ingest.consequence_terms
 # .BCSQ_TERMS) has intron, splice_acceptor, splice_donor, splice_region,
 # stop_lost, stop_gained, start_lost, stop_retained, missense, synonymous,
 # frameshift, inframe_insertion, inframe_deletion, inframe_altering,
 # start_retained, 5_prime_utr, 3_prime_utr, non_coding, coding_sequence,
-# feature_elongation. A truth row with one of these terms can never agree,
-# so it is left out of the term agreement and counted apart.
+# feature_elongation, feature_truncation. A truth row with one of the
+# terms below can never agree, so it is left out of the term agreement
+# and counted apart.
 VEP_ONLY_TERMS = frozenset(
     {
         "splice_polypyrimidine_tract_variant",
