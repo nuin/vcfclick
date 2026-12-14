@@ -37,7 +37,7 @@ import shutil
 import subprocess
 import tempfile
 from collections import Counter
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -114,6 +114,9 @@ _NC_GRCH38 = {
     "NC_012920.1": "MT",
 }
 _HGVS_SNV = re.compile(r"^(NC_\d+\.\d+):g\.(\d+)([ACGT])>([ACGT])$")
+_HGVS_INDEL = re.compile(
+    r"^(NC_\d+\.\d+):g\.(\d+)(?:_(\d+))?(delins|del|dup|ins)([ACGT]*)$"
+)
 
 
 class TruthError(Exception):
@@ -238,7 +241,7 @@ def read_erepo(path: Path, counts: Counter) -> list[ErepoRow]:
             rows.append(
                 ErepoRow(
                     uuid=r["Uuid"].strip(),
-                    clinvar_id=(r["ClinVar Variation Id"] or "").strip(),
+                    clinvar_id=(r["ClinVar Variation Id"] or "").strip().strip("-"),
                     allele_id=(r.get("Allele Registry Id") or "").strip(),
                     hgvs=[
                         h.strip() for h in (r.get("HGVS Expressions") or "").split(",")
@@ -257,13 +260,85 @@ def read_erepo(path: Path, counts: Counter) -> list[ErepoRow]:
     return rows
 
 
-def hgvs_fallback(hgvs: Iterable[str]) -> tuple[str, int, str, str] | None:
-    """(chrom, pos, ref, alt) from a GRCh38 `NC_...:g.NA>B` expression."""
+def hgvs_fallback(
+    hgvs: Iterable[str], fetch: Callable[[str, int, int], str | None] | None = None
+) -> tuple[str, int, str, str] | None:
+    """(chrom, pos, ref, alt) from a GRCh38 `NC_...:g.` expression.
+
+    SNVs (`g.5A>G`) need no reference. With `fetch(chrom, start, end)`
+    (1-based, inclusive, upper-case bases or None), `del`, `dup`, `ins` and
+    `delins` are written VCF-style with the preceding base as anchor where
+    one is needed; bcftools norm left-aligns them afterwards."""
     for expr in hgvs:
         m = _HGVS_SNV.match(expr)
         if m and m.group(1) in _NC_GRCH38:
             return _NC_GRCH38[m.group(1)], int(m.group(2)), m.group(3), m.group(4)
+    if fetch is None:
+        return None
+    for expr in hgvs:
+        m = _HGVS_INDEL.match(expr)
+        if not m or m.group(1) not in _NC_GRCH38:
+            continue
+        chrom = _NC_GRCH38[m.group(1)]
+        start = int(m.group(2))
+        end = int(m.group(3) or start)
+        kind, seq = m.group(4), m.group(5) or ""
+        if kind == "del":
+            span = fetch(chrom, start - 1, end)
+            if span:
+                return chrom, start - 1, span, span[0]
+        elif kind == "dup":
+            span = fetch(chrom, start, end)
+            if span:
+                return chrom, end, span[-1], span[-1] + span
+        elif kind == "ins" and seq and end == start + 1:
+            base = fetch(chrom, start, start)
+            if base:
+                return chrom, start, base, base + seq
+        elif kind == "delins" and seq:
+            span = fetch(chrom, start, end)
+            if span and span != seq:
+                return chrom, start, span, seq
     return None
+
+
+def fasta_fetcher(fasta: Path):
+    """A `fetch(chrom, start, end)` over an indexed FASTA, plain or bgzipped
+    (`.gzi` needed, read with `bgzip -b OFFSET -s SIZE`)."""
+    fasta = Path(fasta)
+    layout: dict[str, tuple[int, int, int, int]] = {}
+    for line in Path(str(fasta) + ".fai").read_text().splitlines():
+        name, length, offset, bases, width = line.split("\t")[:5]
+        layout[name] = (int(length), int(offset), int(bases), int(width))
+    with open(fasta, "rb") as fh:
+        bgzf = fh.read(2) == b"\x1f\x8b"
+
+    def fetch(chrom: str, start: int, end: int) -> str | None:
+        name = contig_name(chrom, {k: v[0] for k, v in layout.items()})
+        if name is None:
+            return None
+        length, offset, bases, width = layout[name]
+        if start < 1 or end > length or end < start:
+            return None
+        first = offset + (start - 1) // bases * width + (start - 1) % bases
+        last = offset + (end - 1) // bases * width + (end - 1) % bases
+        size = last - first + 1
+        if bgzf:
+            proc = subprocess.run(
+                ["bgzip", "-c", "-b", str(first), "-s", str(size), str(fasta)],
+                capture_output=True,
+            )
+            if proc.returncode != 0:
+                return None
+            raw = proc.stdout
+        else:
+            with open(fasta, "rb") as fh:
+                fh.seek(first)
+                raw = fh.read(size)
+        seq = raw.decode().replace("\n", "").replace("\r", "").upper()
+        return seq if len(seq) == end - start + 1 else None
+
+    return fetch
 
 
 # ---------------------------------------------------------------- ClinVar
@@ -473,13 +548,14 @@ def build_truth(
         site_of[record_id] = sid
         return True
 
+    fetch = fasta_fetcher(fasta)
     records: list[dict] = []
     for r in live:
         cv = clinvar.get(r.clinvar_id)
         if cv is not None:
             coords = (cv.chrom, cv.pos, cv.ref, cv.alt)
         else:
-            coords = hgvs_fallback(r.hgvs)
+            coords = hgvs_fallback(r.hgvs, fetch)
             if coords is None:
                 counts["dropped_erepo_no_coordinates"] += 1
                 continue

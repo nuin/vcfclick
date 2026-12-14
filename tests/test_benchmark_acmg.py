@@ -103,6 +103,23 @@ def test_hgvs_fallback_reads_grch38_snv_only():
     assert hgvs_fallback(["NC_000012.12:g.5del"]) is None
 
 
+def test_hgvs_fallback_writes_indels_with_an_anchor_base():
+    seq = "ACGTTGCA"  # positions 1..8 on chromosome 7
+
+    def fetch(chrom, start, end):
+        assert chrom == "7"
+        return seq[start - 1 : end]
+
+    nc = "NC_000007.14"
+    assert hgvs_fallback([f"{nc}:g.3_4del"], fetch) == ("7", 2, "CGT", "C")
+    assert hgvs_fallback([f"{nc}:g.5del"], fetch) == ("7", 4, "TT", "T")
+    assert hgvs_fallback([f"{nc}:g.3_4dup"], fetch) == ("7", 4, "T", "TGT")
+    assert hgvs_fallback([f"{nc}:g.2_3insAA"], fetch) == ("7", 2, "C", "CAA")
+    assert hgvs_fallback([f"{nc}:g.2_3delinsT"], fetch) == ("7", 2, "CG", "T")
+    assert hgvs_fallback([f"{nc}:g.3_4del"]) is None
+    assert hgvs_fallback(["NC_000007.13:g.3_4del"], fetch) is None
+
+
 def test_contig_name_maps_clinvar_names_to_fasta():
     contigs = {"chr1": 1, "chrM": 1}
     assert contig_name("1", contigs) == "chr1"
@@ -135,9 +152,9 @@ def test_truth_counts_drops_and_normalisation(truth_dir):
         "dropped_clinvar_other_significance": 1,
         "dropped_contig_not_in_fasta": 1,
         "dropped_ref_mismatch": 1,
-        "erepo_hgvs_fallback": 1,
+        "erepo_hgvs_fallback": 3,
         "erepo_retracted": 1,
-        "erepo_rows": 28,
+        "erepo_rows": 30,
         "erepo_unknown_codes": 1,
     }
     recs = {r["record_id"]: r for r in truth["records"]}
@@ -149,6 +166,10 @@ def test_truth_counts_drops_and_normalisation(truth_dir):
         == recs["00000000-0000-4000-8000-000000000100"]["variant"]
     )
     assert recs["00000000-0000-4000-8000-000000000102"]["variant"] == "chr22:1170:T:C"
+    # No ClinVar id: the deletion and the duplication from HGVS plus FASTA.
+    assert recs["00000000-0000-4000-8000-000000000110"]["variant"] == "chr22:1189:GTT:G"
+    assert recs["00000000-0000-4000-8000-000000000110"]["clinvar_id"] is None
+    assert recs["00000000-0000-4000-8000-000000000111"]["variant"] == "chr22:1199:A:AG"
     assert {r["source"] for r in truth["records"]} == {"erepo", "clinvar"}
     assert all("PP5" not in r["criteria"] for r in truth["records"])
     assert truth["sources"][0]["license_spdx"] == "CC0-1.0"
@@ -181,7 +202,7 @@ def test_truth_vcf_is_sorted_unique_and_indexed(truth_dir):
         if not line.startswith("#")
     ]
     keys = [(r[0], int(r[1]), r[3], r[4]) for r in rows]
-    assert keys == sorted(keys) and len(set(keys)) == len(keys) == 27
+    assert keys == sorted(keys) and len(set(keys)) == len(keys) == 29
     assert (truth_dir / "truth.vcf.gz.tbi").exists()
 
 
@@ -344,7 +365,7 @@ def test_cli_truth_run_and_golden(vcfclick_home, tmp_path, backend):
         )  # fmt: skip
         report = json.loads((out / "report.json").read_text())
         step = report["consequence_step"]
-        assert step["variants"] == 27
+        assert step["variants"] == 29
         assert step["variants_with_consequence"] >= 20
         assert step["variants_with_mane_consequence"] >= 20
         _golden(name.replace("-", "_"), report)

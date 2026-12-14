@@ -8,13 +8,14 @@ Writes tests/fixtures/acmg/:
   genes.gff3          GENEA (101-700, dev split) and GENEB (1101-1700,
                       heldout split), GENCODE layout, one MANE_Select
                       transcript each (the tests/test_csq_step.py gene)
-  erepo_mini.tsv      ERepo export layout, 27 rows
+  erepo_mini.tsv      ERepo export layout, 30 rows
   clinvar_mini.vcf    ClinVar VCF layout, chromosome `22` and `MT`
 
 No row comes from a real curation: genes, diseases and ids are invented.
 The 22 main ERepo rows put every scored criterion met on 2 rows and not met
 on 2 rows, in both genes, half approved before 2023-11-01. Edge rows: a
-retracted row, a row found only through its NC_000022.11 HGVS, an MT
+retracted row, a row found only through its NC_000022.11 HGVS, a deletion and a
+duplication with no ClinVar id (HGVS plus the FASTA), an MT
 variant (no MT contig: dropped), a REF mismatch (dropped by bcftools norm),
 a right-shifted deletion that norm left-aligns, two rows on one
 VariationID, a PP5 code (dropped) and a non-ACMG code. ClinVar adds
@@ -165,6 +166,20 @@ def rows(seq: str):
             assertion="Benign",
         )
     )
+    # No ClinVar id ("-"): a deletion and a duplication found through HGVS
+    # and the FASTA.
+    for k, hgvs in enumerate(("NC_000022.11:g.1190_1191del", "NC_000022.11:g.1200dup")):
+        erepo.append(
+            dict(
+                erepo[3],
+                vid="-",
+                uuid=f"00000000-0000-4000-8000-00000000011{k}",
+                gene="GENEB",
+                hgvs=hgvs,
+                met=["PM4"],
+                not_met=["BP3"],
+            )
+        )
     # MT: no contig in the FASTA.
     erepo.append(
         dict(erepo[3], vid="1901", uuid="00000000-0000-4000-8000-000000000103")
