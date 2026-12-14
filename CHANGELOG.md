@@ -28,6 +28,10 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   files both load. Nothing is fetched for constraint: the gnomAD terms name
   no licence for derived data. Both write an `annotation_sources` row. See
   `docs/SOURCES.md`.
+- Annotation downloads check certificates against certifi's bundle when it
+  is installed (`SSL_CERT_FILE` / `SSL_CERT_DIR` still win), so a Python
+  whose OpenSSL bundle lacks GlobalSign Root R46 can reach the ClinGen FTP
+  site.
 - `db ingest --csq-gff FILE --fasta FILE` runs `bcftools csq` on the input
   before parsing, so the `consequences` table fills from `BCSQ` for an
   unannotated VCF, on the serial and parallel loaders. A GENCODE GFF3 is

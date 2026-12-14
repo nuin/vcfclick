@@ -33,8 +33,9 @@ def served(monkeypatch):
     calls: list[str] = []
     state = {"body": b"new", "length": 3}
 
-    def urlopen(url, timeout=None):
+    def urlopen(url, timeout=None, context=None):
         assert timeout, "a download must have a timeout"
+        assert context is not None, "a download must check certificates"
         calls.append(url)
         return _Resp(state["body"], state["length"])
 
@@ -98,3 +99,28 @@ def test_gencode_cache_is_kept(tmp_path, monkeypatch, served):
     os.utime(cached, (old, old))
     assert gg.download_gencode().read_bytes() == b"new"
     assert len(calls) == 1
+
+
+def test_tls_context_prefers_certifi_unless_the_environment_names_a_bundle(
+    monkeypatch,
+):
+    import ssl
+
+    import certifi
+
+    from annotations.loaders import _download as dl
+
+    seen = []
+    real = ssl.create_default_context
+
+    def spy(*args, **kw):
+        seen.append(kw.get("cafile"))
+        return real(*args, **kw)
+
+    monkeypatch.setattr(dl.ssl, "create_default_context", spy)
+    monkeypatch.delenv("SSL_CERT_FILE", raising=False)
+    monkeypatch.delenv("SSL_CERT_DIR", raising=False)
+    assert dl.tls_context().verify_mode == ssl.CERT_REQUIRED
+    monkeypatch.setenv("SSL_CERT_FILE", certifi.where())
+    dl.tls_context()
+    assert seen == [certifi.where(), None]

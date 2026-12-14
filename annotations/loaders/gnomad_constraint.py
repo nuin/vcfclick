@@ -5,8 +5,8 @@
 Nothing is downloaded. The gnomAD terms put the primary exome and genome data
 under CC0; they name no licence for derived files such as constraint, so the
 user downloads the TSV from the gnomAD downloads page (docs/SOURCES.md). Plain
-and gzip/bgzip files both read. The v4.1 layout (55 columns) and the v4.1.1 /
-v4.1.2 layout (113 columns) both work: columns are read by header name.
+and gzip/bgzip files both read. The v4.1 layout (55 columns) and the v4.1.2
+layout (113 columns) both load: columns are read by header name.
 
 The file has one row per transcript, for Ensembl and RefSeq transcripts. The
 table keeps one row per Ensembl gene (`gene_id` ENSG...):
@@ -23,7 +23,7 @@ table keeps one row per Ensembl gene (`gene_id` ENSG...):
 `gene` is `NA` for some Ensembl genes; their `gene_symbol` is NULL and they
 stay reachable by `gene_id`. A few symbols name two Ensembl genes (MATR3,
 TBCE, ...), so a lookup by symbol can return two rows. v4.1 covers chr1 to
-chr22 only; v4.1.1 and later add chrX and chrY. A gene with no row was not
+chr22 only; v4.1.2 adds chrX and chrY. A gene with no row was not
 assessed, which does not mean it is unconstrained.
 
 `NA` values are stored as NULL.
