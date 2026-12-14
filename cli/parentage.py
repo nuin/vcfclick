@@ -14,7 +14,13 @@ An edge is
                  duplicate sample);
   not_evaluable  the parent has no genotypes in the ingestion, the markers
                  are too few or too local (fewer than 1,000 SNVs or under
-                 10 Mb), or the pair has fewer than 20 heterozygous sites.
+                 10 Mb), the pair has fewer than 20 heterozygous sites, or
+                 the edge meets the rule but the markers come from fewer
+                 than 10 autosomes (a full sibling can share an allele at
+                 every site of a few chromosomes and read as a parent).
+
+`parent_rule` on an edge is the rule's verdict on its numbers (true, false,
+or null when there are no numbers to judge), before the autosome guard.
 
 Counts are cached per edge in `<db>/cache/parentage.json`, keyed by the
 ingest_id, the pair, the marker rules and a fingerprint of the ingestion
@@ -210,16 +216,27 @@ class _Cache:
         self.entries: dict = {}
         self.dirty = False
         if path is not None and path.exists():
+            # a cache that cannot be read or has another shape is empty
             try:
                 data = json.loads(path.read_text())
-                if data.get("version") == METHOD_VERSION:
-                    self.entries = data.get("entries", {})
             except (OSError, ValueError):
-                self.entries = {}
+                data = None
+            if isinstance(data, dict) and data.get("version") == METHOD_VERSION:
+                entries = data.get("entries")
+                self.entries = entries if isinstance(entries, dict) else {}
 
     def get(self, key: str) -> PairCounts | None:
         hit = self.entries.get(key)
-        return PairCounts(**hit) if isinstance(hit, dict) else None
+        if not isinstance(hit, dict):
+            return None
+        try:
+            counts = PairCounts(**hit)
+        except TypeError:
+            return None
+        values = counts.__dict__.values()
+        if not all(isinstance(v, int) and not isinstance(v, bool) for v in values):
+            return None
+        return counts
 
     def put(self, key: str, counts: PairCounts) -> None:
         self.entries[key] = counts.__dict__.copy()
@@ -248,6 +265,7 @@ def _edge(parent: str, role: str, counts: PairCounts | None, reason: str | None)
         "ibs0": None,
         "n_sites": None,
         "relationship": None,
+        "parent_rule": None,
         "reason": reason,
     }
     if counts is None:
@@ -265,7 +283,8 @@ def _edge(parent: str, role: str, counts: PairCounts | None, reason: str | None)
     if reason is not None:
         return edge
     edge["relationship"] = classify(k, frac if frac is not None else float("nan"))
-    if is_parent(k, frac):
+    edge["parent_rule"] = is_parent(k, frac)
+    if edge["parent_rule"]:
         edge["status"] = OK
     else:
         edge["status"] = FAIL
@@ -283,8 +302,10 @@ def is_parent(kinship: float, ibs0_frac: float | None) -> bool:
     relatedness (above the second-degree cut, 0.0884). The first-degree cut
     of `db relatedness` (0.177) is not used: over one short region a
     parent's KING-robust kinship ranged 0.142 to 0.304 on 20 1000 Genomes
-    trios (chr22, 16.3 Mb), while IBS0 stayed at or below 0.0053. Full siblings (IBS0 about a quarter of an unrelated
-    pair's) and second-degree relatives (about half) fail on IBS0."""
+    trios (chr22, 16.3 Mb), while IBS0 stayed at or below 0.0053. Over
+    10 or more autosomes, full siblings (IBS0 about a quarter of an
+    unrelated pair's) and second-degree relatives (about half) fail on
+    IBS0; over fewer, `check_parentage` does not confirm an edge."""
     if ibs0_frac is None:
         return False
     return _SECOND < kinship <= _DUPLICATE and ibs0_frac < _PO_MAX_IBS0
@@ -371,6 +392,12 @@ def check_parentage(
             + f" (fewer than {_MIN_AUTOSOMES_FOR_PO_SPLIT}): a full sibling can "
             "read as parent-child there"
         )
+        # the rule cannot tell a parent from a full sibling here: an edge
+        # that meets it is not confirmed (`parent_rule` keeps the verdict)
+        for e in edges:
+            if e["status"] == OK:
+                e["status"] = NOT_EVALUABLE
+                e["reason"] = warning
     return {
         "mode": mode,
         "status": overall(edges),

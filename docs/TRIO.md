@@ -764,8 +764,9 @@ IBS0 and site count equal `db relatedness`'s numbers for the pair.
 
 | Status | Rule |
 |---|---|
-| `ok` | IBS0 fraction below 0.005, kinship above 0.0884 and at most 0.354 |
+| `ok` | IBS0 fraction below 0.005, kinship above 0.0884 and at most 0.354, markers from 10 or more autosomes |
 | `fail` | anything else: unrelated, second or third degree, full siblings (IBS0 too high), a duplicate sample (kinship above 0.354) |
+| `not_evaluable` | the proband or parent has no genotypes, fewer than 1,000 marker SNVs or a span under 10 Mb, fewer than 20 heterozygous sites for the pair, or an edge that meets the `ok` rule with markers from fewer than 10 autosomes |
 
 IBS0 decides: a parent shares an allele with the child at every site, so
 only genotype errors and deletions give it opposite homozygotes. A full
@@ -773,29 +774,33 @@ sibling has about a quarter of an unrelated pair's IBS0, a second-degree
 relative about half. The kinship floor is the second-degree cut (0.0884),
 not the first-degree cut of `db relatedness` (0.177): over one 16 Mb region
 of chr22 a true parent's KING-robust kinship ranged from 0.142 to 0.304 on
-the 20 1000 Genomes trios of [VALIDATION.md](VALIDATION.md#parentage), so `relationship`, KING's reading of the same numbers, can say
-`second-degree` on an `ok` edge.
-| `not_evaluable` | the proband or parent has no genotypes, fewer than 1,000 marker SNVs or a span under 10 Mb, or fewer than 20 heterozygous sites for the pair |
+the 20 1000 Genomes trios of [VALIDATION.md](VALIDATION.md#parentage), so
+`relationship`, KING's reading of the same numbers, can say `second-degree`
+on an `ok` edge.
 
-A duo has one edge. With markers from fewer than 10 autosomes the run adds a
-`warning`: there a full sibling can share an allele at every site and read
-as a parent. `--parentage require` exits with an error naming each edge that
-is not `ok` (a `fail` or a `not_evaluable`), so nothing is reported for a
-trio whose parentage is not confirmed; with several probands, one such trio
-refuses the run.
+Over fewer than 10 autosomes a full sibling can share an allele at every
+site and read as a parent. There an edge that meets the rule is
+`not_evaluable`, its `reason` and the block's `warning` say why, and
+`parent_rule: true` keeps the rule's verdict (`false` for an edge that does
+not meet it, `null` when there are no numbers to judge). A `fail` stays a
+`fail`. A duo has one edge. `--parentage require` exits with an error
+naming each edge that is not `ok` (a `fail` or a `not_evaluable`), so
+nothing is reported for a trio whose parentage is not confirmed; with
+several probands, one such trio refuses the run.
 
 The JSON document gains a top-level `parentage` object (absent without the
-flag):
+flag). On the one-chromosome slice of VALIDATION.md:
 
 ```json
 "parentage": {
   "mode": "check",
-  "status": "ok",
+  "status": "not_evaluable",
   "edges": [
-    {"parent": "FATHER", "role": "father", "status": "ok", "kinship": 0.2483,
-     "ibs0": 0.00061, "n_sites": 83285, "relationship": "parent-child",
-     "reason": null},
-    {"parent": "MOTHER", "role": "mother", "status": "ok", ...}
+    {"parent": "FATHER", "role": "father", "status": "not_evaluable",
+     "kinship": 0.2483, "ibs0": 0.00061, "n_sites": 83285,
+     "relationship": "parent-child", "parent_rule": true,
+     "reason": "markers come from 1 autosome (fewer than 10): a full sibling can read as parent-child there"},
+    {"parent": "MOTHER", "role": "mother", "status": "not_evaluable", ...}
   ],
   "markers": {"snvs": "acgt", "autosomes_only": true, "pass_only": true,
               "min_maf": 0.01, "sites": 83831, "span_bp": 16299655,
@@ -803,6 +808,9 @@ flag):
   "warning": "markers come from 1 autosome (fewer than 10): a full sibling can read as parent-child there"
 }
 ```
+
+Over 10 or more autosomes the same edges read `"status": "ok"` with
+`"reason": null`, and `warning` is null.
 
 `status` is the worst edge: `fail` over `not_evaluable` over `ok`. The text
 output prints one `parentage:` line under `trio:`.
@@ -812,7 +820,10 @@ database directory, no table), keyed by the ingest_id, the pair, the marker
 rules and a fingerprint of the ingestion: each sample's ingest time,
 reference mode and genotype row count, and the marker site count. A
 re-ingest under the same `--ingest-id` changes the fingerprint and misses
-the cache. Deleting the file is always safe.
+the cache (the ingest time has whole-second resolution: a re-ingest of the
+same rows within the same second would hit). A cache file that cannot be
+read or has another shape is ignored and rewritten. Deleting the file is
+always safe.
 
 ### Older databases
 

@@ -1170,8 +1170,11 @@ PL has `denovo_posterior: null`, passes the gate unjudged, and the run warns.
 `--parentage check` tests each declared parent against the proband with the
 KING-robust kinship and IBS0 of `db relatedness` (same markers: autosomal
 A/C/G/T SNVs, PASS, cohort MAF >= 0.01). Each parent is `ok` (IBS0
-below 0.005, kinship above 0.0884 and at most 0.354), `fail` (anything else) or `not_evaluable` (too few markers, too
-few shared heterozygous sites, no genotypes). The JSON gains a top-level
+below 0.005, kinship above 0.0884 and at most 0.354, markers from 10 or
+more autosomes), `fail` (anything else) or `not_evaluable` (too few
+markers, too few shared heterozygous sites, no genotypes, or the `ok` rule
+met over fewer than 10 autosomes, where a full sibling can read as a
+parent; `parent_rule` keeps the rule's verdict). The JSON gains a top-level
 `parentage` object and the text a `parentage:` header line.
 `--parentage require` exits with an error unless every parent is `ok`. See
 [TRIO.md](TRIO.md#parentage).
