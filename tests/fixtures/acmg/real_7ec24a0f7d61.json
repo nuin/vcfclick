@@ -1,0 +1,115 @@
+{
+ "truth_version": "7ec24a0f7d61",
+ "build_revision": 2,
+ "source_sha256": [
+  "4cac3934856027cb57135dab020a3c05a98734e150bb548f56a93ddb839ed1d5",
+  "cfdad8dd8215e51d385a34184fd20699dc840924182c14224bdf66d572e295e6"
+ ],
+ "fai_sha256": "a2c323ea4cff34d7123ace4578f7e122b2d2f5a22f40dc23eb8b97d17723d169",
+ "counts": {
+  "dropped_clinvar_non_acgt_allele": 2,
+  "dropped_clinvar_on_erepo_variant": 1464,
+  "dropped_clinvar_other_significance": 124,
+  "dropped_erepo_no_coordinates": 48,
+  "dropped_erepo_non_acgt_allele": 1,
+  "erepo_hgvs_fallback": 1547,
+  "erepo_retracted": 6,
+  "erepo_rows": 14214,
+  "erepo_unknown_codes": 0
+ },
+ "split_genes": {
+  "dev": 45,
+  "heldout": 136
+ },
+ "genes_in_both_splits": [],
+ "records": {
+  "dev": {
+   "erepo": 3550,
+   "clinvar": 4202
+  },
+  "heldout": {
+   "erepo": 10609,
+   "clinvar": 5223
+  },
+  "all": {
+   "erepo": 14159,
+   "clinvar": 9425
+  }
+ },
+ "variants": {
+  "dev": 7752,
+  "heldout": 15820,
+  "all": 23572
+ },
+ "genes": {
+  "dev": 45,
+  "heldout": 136,
+  "all": 181
+ },
+ "criteria": {
+  "BA1": {
+   "met": 1207,
+   "not_met": 4298
+  },
+  "BS1": {
+   "met": 816,
+   "not_met": 4771
+  },
+  "PM2": {
+   "met": 9956,
+   "not_met": 2322
+  },
+  "PVS1": {
+   "met": 3191,
+   "not_met": 2641
+  },
+  "PP3": {
+   "met": 4591,
+   "not_met": 4327
+  },
+  "BP4": {
+   "met": 2501,
+   "not_met": 3556
+  },
+  "BP7": {
+   "met": 1184,
+   "not_met": 2845
+  },
+  "PM4": {
+   "met": 262,
+   "not_met": 3298
+  },
+  "BP3": {
+   "met": 23,
+   "not_met": 2634
+  },
+  "PM5": {
+   "met": 1439,
+   "not_met": 4332
+  },
+  "PS1": {
+   "met": 235,
+   "not_met": 3953
+  },
+  "PS2": {
+   "met": 453,
+   "not_met": 3589
+  },
+  "PM6": {
+   "met": 366,
+   "not_met": 3127
+  },
+  "PM3": {
+   "met": 2832,
+   "not_met": 3256
+  },
+  "PP1": {
+   "met": 1718,
+   "not_met": 3767
+  },
+  "BS4": {
+   "met": 34,
+   "not_met": 3277
+  }
+ }
+}

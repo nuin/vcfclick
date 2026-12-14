@@ -31,6 +31,7 @@ benchmark many callers at once, and track metrics across pipeline versions.
 - [Comparing to hap.py](#comparing-to-happy)
 - [Troubleshooting](#troubleshooting)
 - [Rank benchmark (`vcfclick benchmark-rank`)](#rank-benchmark)
+- [ACMG criteria (`benchmark-acmg`)](#acmg-criteria-benchmark-acmg)
 
 ## Install
 
@@ -514,3 +515,193 @@ What the numbers mean:
 - INFO/AF gate: applied in all 700 trios. Gates GQ, DP and AD are unbound
   (GT-only background). `xlinked` was reported blocked in 22 trios whose
   proband has unknown sex (12 AD, 10 AR cases; it ran in every XLR case).
+
+## ACMG criteria (`benchmark-acmg`)
+
+`vcfclick benchmark-acmg` measures an ACMG criteria classifier against
+public expert curations before any rule or weight is tuned. It scores 11
+locally computable criteria (BA1, BS1, PM2, PVS1, PP3, BP4, BP7, PM4, BP3,
+PM5, PS1) against the met / not-met codes of the ClinGen Evidence Repository
+(ERepo), and the five-tier classification against ERepo and ClinVar 3- and
+4-star records. PP5, BP6 and any ClinVar-match evidence are off: a
+prediction of PP5 or BP6 is ignored and counted, and the classifier input
+carries no ClinVar significance. Research preview: no output is clinical.
+
+### Inputs
+
+| Input | Licence | How to get it |
+|---|---|---|
+| ERepo export | CC0 1.0 (ClinGen terms of use; ClinGen asks for attribution and the access date) | `curl -o erepo.tsv 'https://erepo.clinicalgenome.org/evrepo/api/classifications/all?format=tabbed'` |
+| ClinVar GRCh38 VCF | NCBI public domain | `annotations load-clinvar` downloads it, or <https://ftp.ncbi.nlm.nih.gov/pub/clinvar/vcf_GRCh38/clinvar.vcf.gz> |
+| GRCh38 FASTA (bgzipped, `.fai` and `.gzi`) | open | GENCODE `GRCh38.primary_assembly.genome.fa.gz`, recompressed with `bgzip` and indexed with `samtools faidx` |
+| GENCODE GFF3 | open | the file `annotations load` downloads (`gencode.v45.annotation.gff3.gz`) |
+
+### Truth set
+
+```bash
+vcfclick benchmark-acmg truth --erepo erepo.tsv --clinvar clinvar.vcf.gz \
+    --fasta GRCh38.fa.gz --accessed 2026-12-14 -o truth/
+```
+
+- One truth record per ERepo curation (`Uuid`); a variant curated for two
+  diseases is two records on one VCF row. Retracted rows are dropped.
+- Coordinates come from the ClinVar VCF row whose ID is the ERepo
+  `ClinVar Variation Id`. A row ClinVar lacks falls back to its
+  `NC_...:g.` GRCh38 expression: an SNV directly, a `del`, `dup`, `ins` or
+  `delins` with its anchor base read from the FASTA.
+- ClinVar records reviewed by an expert panel (3 stars) or a practice
+  guideline (4 stars) whose VariationID no ERepo row names are
+  classification-only records. One on a variant an ERepo record holds is
+  dropped (it is usually the same VCEP curation without its codes).
+  Compound significances (`Pathogenic/Likely_pathogenic`) are dropped and
+  counted.
+- ClinVar contig names are mapped to the FASTA's (`1` to `chr1`, `MT` to
+  `chrM`). `bcftools norm -m - -c x` left-aligns every variant and drops a
+  variant whose REF disagrees with the FASTA.
+- Codes are split on the first `_`: `PM2_Supporting` is `PM2`, strength
+  `Supporting`. Scoring uses the base code. A code in both lists is met.
+- Split: 30% dev, 70% held-out, by gene. A gene is `dev` when the first 8
+  hex digits of sha256(upper-case symbol), as an integer, are below
+  0.30 * 2^32. A variant curated under two genes takes the split of the
+  alphabetically first one (ERepo genes first), so no variant is in both
+  splits; `split_set_by_variant_gene` counts the records moved. A moved
+  record puts its gene in both splits: `split.tsv` gives each gene's hash
+  split and its record count per split, and `split.genes_in_both_splits`
+  in `truth.json` lists those genes (none in the 2026-12-14 run). The rule,
+  `split.tsv` and the input sha256s are stored in `truth.json`;
+  `truth_version` is a hash of them and the builder revision, so a new
+  ERepo export is a new version.
+- Curation date strata: ERepo `Approval Date` before or on/after
+  2023-11-01 (the gnomAD v4 release); ClinVar records are `unknown`.
+
+Output: `truth.json` (manifest, counts, per-split summary, records),
+`truth.vcf.gz` (+ `.tbi`, one sample `TRUTH`, 0/1) and `split.tsv`.
+
+### Running a classifier
+
+```bash
+vcfclick benchmark-acmg run --truth truth/ --classifier all-vus --split dev \
+    --csq-gff gencode.v45.annotation.gff3.gz --fasta GRCh38.fa.gz -o out/
+```
+
+A run on `dev` or `heldout` writes `truth.<split>.vcf.gz` to the output
+directory with only that split's variants; the classifier's `{vcf}` and
+the ingest use it, so a dev run never sees a held-out variant. With
+`--csq-gff` and `--fasta` that VCF is ingested once per truth version and
+split into the database `acmg-<truth_version>-<split>` (or `--db`) through
+the consequence step (`db ingest --csq-gff --fasta`, see
+[CONSEQUENCES.md](CONSEQUENCES.md)), so a classifier can read the
+`consequences` table. A `--db` that already holds another split or truth
+version is refused. `report.json` records how many variants got a BCSQ
+entry.
+
+A classifier is one of:
+
+- a built-in: `echo-erepo` (copies the ERepo codes; reads the truth file,
+  so it only checks the harness) or `all-vus` (every record VUS, no
+  criteria);
+- `--classifier module:function`, a Python callable taking a
+  `benchmark.acmg_classifiers.ClassifierInput` and returning a predictions
+  document;
+- `--classifier-cmd 'tool {records} {vcf} {db} {out}'`, any command that
+  writes the predictions document to `{out}`. Only these four
+  placeholders are replaced; other braces pass through. A
+  `predictions.json` left in the output directory by an earlier run is
+  deleted first, so a command that writes nothing fails.
+
+`{records}` is a JSON list of `record_id`, `variant` (`chrom:pos:ref:alt`,
+normalised), `gene`, `disease`, `mondo`, `moi` and `source`. The
+predictions document:
+
+```json
+{"schema": "vcfclick.acmg-predictions/1", "classifier": "name",
+ "predictions": [{"record_id": "...", "classification": "VUS",
+                  "criteria": {"PM2": "met", "BA1": "not_met", "PVS1": "not_evaluable"}}]}
+```
+
+`benchmark-acmg score --predictions p.json` scores a file made elsewhere.
+
+### Reading the report
+
+Per criterion, only records where ERepo lists the code count. `not_met`,
+`not_evaluable` and no entry are negative calls: TP is truth met and
+predicted met, FP truth not met and predicted met, FN truth met and not
+predicted met. Precision and recall are `null` when their denominator is 0.
+`criteria_by_date` repeats the table per curation stratum.
+`criteria_disagreements` sorts each ERepo record with a scored code into
+`agree`, `frequency` (every disagreeing code is BA1, BS1 or PM2),
+`non_frequency` or `mixed`, per stratum. `classification` gives agreement,
+the truth class shares and a confusion table for all records, ERepo and
+ClinVar. The `echo-erepo` stub scores 1.00 on every criterion; `all-vus`
+agreement equals the truth set's VUS share.
+
+Counts are per record. A variant curated for three diseases or by two
+panels adds three (or two) to every count, so the figures lean toward
+heavily curated variants; `variants` in `report.json` gives the distinct
+variants beside `records`.
+
+### Family criteria
+
+PS2, PM6, PM3, PP1 and BS4 need a family, which ERepo rows do not carry.
+
+```bash
+vcfclick benchmark-acmg families -o fam/          # 50 met + 50 not met per criterion
+vcfclick benchmark-acmg score-families --families fam/ --predictions fp.json
+```
+
+Each family is a bgzipped, indexed VCF (GT:AD:DP:GQ) and a PED file;
+`families.json` holds the expected state, scenario and parentage. Negatives
+are near misses: an inherited variant or non-paternity for PS2, a parent
+no-call for PM6, in cis or a benign partner for PM3, one meiosis or an
+affected non-carrier for PP1, full cosegregation or an unaffected carrier
+for BS4. Background sites (200, or 5 where parentage is meant to stay
+unconfirmed) follow Mendelian inheritance. The seed is fixed (20261214).
+No classifier for these criteria exists yet; `score-families` is the hook.
+
+### Validation run (2026-12-14)
+
+ERepo export of 2026-12-14 (14,214 rows, sha256 in `truth.json`), ClinVar
+VCF of 2026-12-08, GENCODE GRCh38 primary assembly and GFF3 v45. Truth
+version `7ec24a0f7d61`: 14,159 ERepo records (6 retracted, 48 without
+coordinates and 1 with a non-ACGT allele dropped; 1,547 placed through
+their HGVS expression), 9,425 ClinVar-only 3- and 4-star records (1,464 on
+an ERepo variant, 124 with a compound significance and 2 with a non-ACGT
+allele dropped), 23,572 variants, 181 genes.
+
+| Split | Genes | ERepo records | ClinVar records | Variants |
+|---|---|---|---|---|
+| dev | 45 | 3,550 | 4,202 | 7,752 |
+| held-out | 136 | 10,609 | 5,223 | 15,820 |
+
+| Criterion | Met | Not met | Dev met / not met |
+|---|---|---|---|
+| BA1 | 1,207 | 4,298 | 305 / 805 |
+| BS1 | 816 | 4,771 | 210 / 924 |
+| PM2 | 9,956 | 2,322 | 2,634 / 459 |
+| PVS1 | 3,191 | 2,641 | 915 / 452 |
+| PP3 | 4,591 | 4,327 | 1,308 / 751 |
+| BP4 | 2,501 | 3,556 | 586 / 781 |
+| BP7 | 1,184 | 2,845 | 225 / 468 |
+| PM4 | 262 | 3,298 | 69 / 474 |
+| BP3 | 23 | 2,634 | 11 / 353 |
+| PM5 | 1,439 | 4,332 | 296 / 895 |
+| PS1 | 235 | 3,953 | 82 / 696 |
+
+The split is by gene, so the dev share is 25% of genes and ERepo records
+and 33% of variants. ERepo approval dates: 4,233 records before 2023-11-01,
+9,926 on or after. The consequence step gave 23,488 of 23,572 variants a
+BCSQ entry (21,467 on a MANE Select transcript). `echo-erepo` scored 1.00
+precision and recall on all 11 criteria on DuckDB and chDB, with identical
+reports. That is a plumbing check: `echo-erepo` reads the truth file, so a
+truth builder that drops or mis-splits records also scores 1.00 against
+itself. The scorer's counts are checked against a hand-counted oracle in
+`tests/test_benchmark_acmg.py`.
+
+`tests/fixtures/acmg/real_7ec24a0f7d61.json` holds the input sha256s and
+the counts above. With `VCFCLICK_ACMG_EREPO`, `VCFCLICK_ACMG_CLINVAR` and
+`VCFCLICK_ACMG_FASTA` set to the three inputs,
+`test_real_truth_set_reproduces_the_documented_counts` rebuilds the truth
+set (about 20 s) and compares them; it is skipped otherwise. `all-vus` agreement equals the VUS share: 0.1357 dev, 0.2065
+held-out, 0.1833 overall (ERepo 0.2994, ClinVar 0.0088). Against `all-vus`
+(no criterion met), 2,618 ERepo records disagree only on BA1, BS1 or PM2,
+1,439 only on other criteria and 9,361 on both.

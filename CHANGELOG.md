@@ -8,6 +8,22 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `vcfclick benchmark-acmg` scores ACMG criteria against public truth.
+  `truth` builds a truth set from a ClinGen Evidence Repository export
+  (CC0 1.0) and ClinVar 3- and 4-star records on a `bcftools norm`
+  GRCh38 VCF, with a frozen 30% dev / 70% held-out split by gene (sha256
+  of the symbol). `run` cuts the truth VCF to the chosen split, ingests it
+  through `db ingest --csq-gff --fasta` into `acmg-<version>-<split>`,
+  runs a classifier (built-in `echo-erepo` and `all-vus` stubs, a Python
+  callable or any command writing `vcfclick.acmg-predictions/1` JSON) and
+  reports precision and recall for BA1, BS1, PM2, PVS1, PP3, BP4, BP7,
+  PM4, BP3, PM5 and PS1, by curation date before and after 2023-11-01,
+  with frequency-driven disagreements counted apart. Counts are per
+  record; the report gives distinct variants beside them. PP5 and BP6 are
+  off.
+  `families` writes 50 met and 50 not-met synthetic pedigrees each for
+  PS2, PM6, PM3, PP1 and BS4; `score-families` scores them. See
+  `docs/BENCHMARK.md`.
 - `vcfclick benchmark-rank` measures how high `db trio` broad-first-pass,
   ordered by the `--hpo` gene score (ic and resnik), ranks the causal gene of
   Phenopacket Store cases (GRCh38 SNV/indel, split 70/30 by gene, held-out

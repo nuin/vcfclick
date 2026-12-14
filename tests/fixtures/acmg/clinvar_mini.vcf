@@ -1,0 +1,39 @@
+##fileformat=VCFv4.1
+##fileDate=2026-12-08
+##source=synthetic ClinVar layout
+##reference=GRCh38
+##INFO=<ID=CLNREVSTAT,Number=.,Type=String,Description="Review status">
+##INFO=<ID=CLNSIG,Number=.,Type=String,Description="Significance">
+##INFO=<ID=GENEINFO,Number=1,Type=String,Description="Gene">
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO
+22	160	1000	C	T	.	.	CLNREVSTAT=reviewed_by_expert_panel;CLNSIG=Pathogenic;GENEINFO=GENEA:1
+22	166	1002	A	G	.	.	CLNREVSTAT=reviewed_by_expert_panel;CLNSIG=Uncertain_significance;GENEINFO=GENEA:1
+22	172	1004	T	C	.	.	CLNREVSTAT=reviewed_by_expert_panel;CLNSIG=Benign;GENEINFO=GENEA:1
+22	178	1006	T	C	.	.	CLNREVSTAT=reviewed_by_expert_panel;CLNSIG=Likely_pathogenic;GENEINFO=GENEA:1
+22	184	1008	A	G	.	.	CLNREVSTAT=reviewed_by_expert_panel;CLNSIG=Likely_benign;GENEINFO=GENEA:1
+22	190	1010	T	C	.	.	CLNREVSTAT=reviewed_by_expert_panel;CLNSIG=Pathogenic;GENEINFO=GENEA:1
+22	196	1012	C	T	.	.	CLNREVSTAT=reviewed_by_expert_panel;CLNSIG=Uncertain_significance;GENEINFO=GENEA:1
+22	202	1014	A	G	.	.	CLNREVSTAT=reviewed_by_expert_panel;CLNSIG=Benign;GENEINFO=GENEA:1
+22	208	1016	A	G	.	.	CLNREVSTAT=reviewed_by_expert_panel;CLNSIG=Likely_pathogenic;GENEINFO=GENEA:1
+22	214	1018	A	G	.	.	CLNREVSTAT=reviewed_by_expert_panel;CLNSIG=Likely_benign;GENEINFO=GENEA:1
+22	230	2000	G	A	.	.	CLNREVSTAT=practice_guideline;CLNSIG=Pathogenic;GENEINFO=GENEA:1
+22	240	2002	C	T	.	.	CLNREVSTAT=reviewed_by_expert_panel;CLNSIG=Uncertain_significance;GENEINFO=GENEA:1
+22	250	2004	T	C	.	.	CLNREVSTAT=criteria_provided,_single_submitter;CLNSIG=Pathogenic;GENEINFO=GENEA:1
+22	406	1903	AA	A	.	.	CLNREVSTAT=reviewed_by_expert_panel;CLNSIG=Uncertain_significance;GENEINFO=GENEA:1
+22	570	1020	T	C	.	.	CLNREVSTAT=reviewed_by_expert_panel;CLNSIG=Pathogenic;GENEINFO=GENEA:1
+22	1160	1001	C	T	.	.	CLNREVSTAT=reviewed_by_expert_panel;CLNSIG=Likely_pathogenic;GENEINFO=GENEB:1
+22	1166	1003	A	G	.	.	CLNREVSTAT=reviewed_by_expert_panel;CLNSIG=Likely_benign;GENEINFO=GENEB:1
+22	1172	1005	T	C	.	.	CLNREVSTAT=reviewed_by_expert_panel;CLNSIG=Pathogenic;GENEINFO=GENEB:1
+22	1178	1007	T	C	.	.	CLNREVSTAT=reviewed_by_expert_panel;CLNSIG=Uncertain_significance;GENEINFO=GENEB:1
+22	1180	1902	A	G	.	.	CLNREVSTAT=reviewed_by_expert_panel;CLNSIG=Benign;GENEINFO=GENEB:1
+22	1184	1009	A	G	.	.	CLNREVSTAT=reviewed_by_expert_panel;CLNSIG=Benign;GENEINFO=GENEB:1
+22	1189	2100	GTT	G	.	.	CLNREVSTAT=reviewed_by_expert_panel;CLNSIG=Pathogenic;GENEINFO=GENEA:1
+22	1190	1011	T	C	.	.	CLNREVSTAT=reviewed_by_expert_panel;CLNSIG=Likely_pathogenic;GENEINFO=GENEB:1
+22	1196	1013	C	T	.	.	CLNREVSTAT=reviewed_by_expert_panel;CLNSIG=Likely_benign;GENEINFO=GENEB:1
+22	1202	1015	A	G	.	.	CLNREVSTAT=reviewed_by_expert_panel;CLNSIG=Pathogenic;GENEINFO=GENEB:1
+22	1208	1017	A	G	.	.	CLNREVSTAT=reviewed_by_expert_panel;CLNSIG=Uncertain_significance;GENEINFO=GENEB:1
+22	1214	1019	A	G	.	.	CLNREVSTAT=reviewed_by_expert_panel;CLNSIG=Benign;GENEINFO=GENEB:1
+22	1240	2001	C	T	.	.	CLNREVSTAT=reviewed_by_expert_panel;CLNSIG=Benign;GENEINFO=GENEB:1
+22	1250	2003	T	C	.	.	CLNREVSTAT=reviewed_by_expert_panel;CLNSIG=Pathogenic/Likely_pathogenic;GENEINFO=GENEB:1
+22	1570	1021	T	C	.	.	CLNREVSTAT=reviewed_by_expert_panel;CLNSIG=Likely_pathogenic;GENEINFO=GENEB:1
+MT	3243	1901	A	G	.	.	CLNREVSTAT=reviewed_by_expert_panel;CLNSIG=Pathogenic;GENEINFO=MT-TL1:1
