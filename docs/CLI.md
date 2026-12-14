@@ -349,6 +349,15 @@ stored rows equal those of ingesting the `bcftools norm -m -any` output
 (`tests/test_split_multiallelic.py`). Without the flag a multi-allelic
 record is an error that names the bcftools command.
 
+`--csq-gff FILE --fasta FILE` runs `bcftools csq` on the input (after
+`--split-multiallelic`, when given) and ingests the annotated copy, so the
+`consequences` table fills from `BCSQ` for a VCF that carries no
+annotation. A GENCODE GFF3 works as downloaded; MANE Select transcripts get
+`canonical = 1`. One flag without the other, or either with
+`--no-record-consequences`, is a usage error (exit 2). A VCF that already
+carries `CSQ`, `ANN` or `BCSQ` is refused. See
+[Consequence annotation](CONSEQUENCES.md#annotate-at-ingest).
+
 ```bash
 vcfclick db ingest cohort cohort.vcf.gz --keep-reference-samples CHILD,FATHER,MOTHER
 vcfclick db ingest cohort cohort.vcf.gz --keep-reference-samples @trio_members.txt
@@ -428,6 +437,18 @@ Options:
                                   VCF under the database directory; the
                                   parallel loader also needs bgzip and tabix
                                   on PATH.
+  --csq-gff FILE                  Run `bcftools csq` with this GFF3 (Ensembl
+                                  or GENCODE, plain or gzipped) and --fasta
+                                  before parsing, so the consequences table
+                                  fills from its BCSQ field; MANE Select
+                                  transcripts get canonical = 1. Needs
+                                  bcftools on PATH. A VCF that already carries
+                                  CSQ, ANN or BCSQ is refused. See
+                                  docs/CONSEQUENCES.md.
+  --fasta FILE                    Reference FASTA for --csq-gff (indexed, or
+                                  indexable by bcftools). A `chr` prefix that
+                                  differs between the VCF, GFF3 and FASTA is
+                                  reconciled.
   --help                          Show this message and exit.
 ```
 

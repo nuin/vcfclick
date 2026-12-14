@@ -8,6 +8,13 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `db ingest --csq-gff FILE --fasta FILE` runs `bcftools csq` on the input
+  before parsing, so the `consequences` table fills from `BCSQ` for an
+  unannotated VCF, on the serial and parallel loaders. A GENCODE GFF3 is
+  given the `biotype=` and gene `Name=` bcftools needs; a `chr` prefix that
+  differs between VCF, GFF3 and FASTA is reconciled; MANE Select
+  transcripts get `canonical = 1`. A VCF that already carries CSQ, ANN or
+  BCSQ is refused. See `docs/CONSEQUENCES.md`.
 - `annotation_sources` table in the annotation store: each of the 7
   loaders records its source's release, SPDX licence, redistribution flag
   (`allowed`, `attribution`, `no`), the sha256 of the file loaded, the load

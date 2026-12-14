@@ -212,10 +212,19 @@ def _clean_terms(source: str, value: str, vep: bool = False) -> list[str]:
 
 
 def parse_entries(
-    source: str, raw: str, layout: Layout, ref: str, alt: str
+    source: str,
+    raw: str,
+    layout: Layout,
+    ref: str,
+    alt: str,
+    mane: frozenset[str] | None = None,
 ) -> tuple[list[tuple], int]:
     """The allele-matched entries of one INFO string as row tuples, and
     the number dropped for another allele.
+
+    `mane` is the MANE Select transcript ids of the GFF3 `db ingest
+    --csq-gff` ran bcftools csq with: a BCSQ entry's `canonical` is then 1
+    for those transcripts and 0 for the others (NULL without it).
 
     A row is (source, entry, allele, terms, worst, impact, gene_symbol,
     gene_id, feature_type, feature_id, biotype, hgvsc, hgvsp, canonical).
@@ -273,6 +282,8 @@ def parse_entries(
         canonical = None
         if "canonical" in idx:
             canonical = 1 if field("canonical") == "YES" else 0
+        elif source == "BCSQ" and mane is not None:
+            canonical = 1 if feature_id in mane else 0
         rows.append(
             (
                 source,
@@ -312,7 +323,8 @@ class ConsequenceColumns:
     survive `clear()`.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, mane: frozenset[str] | None = None) -> None:
+        self.mane = mane
         self.kept = 0
         self.dropped = 0
         self.clear()
@@ -338,7 +350,7 @@ class ConsequenceColumns:
             raw = _raw(info.get(source))
             if not raw:
                 continue
-            rows, dropped = parse_entries(source, raw, layout, ref, alt)
+            rows, dropped = parse_entries(source, raw, layout, ref, alt, self.mane)
             n_dropped += dropped
             for row in rows:
                 self.cols[0].append(ingest_id)

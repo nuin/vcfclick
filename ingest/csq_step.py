@@ -1,0 +1,306 @@
+"""Consequence step at ingest: `db ingest --csq-gff FILE --fasta FILE`.
+
+Runs `bcftools csq` on the input before parsing and ingests the
+BCSQ-annotated copy, so the `consequences` table fills through the BCSQ
+parser (ingest.consequence) for a VCF that carries no annotation.
+
+The step:
+  1. Rewrites the GFF3 where bcftools cannot read it. GENCODE writes
+     `transcript_type=` / `gene_type=`; bcftools reads `biotype=` and,
+     finding none, indexes 0 transcripts. A missing `biotype=` is copied
+     from the type, and a gene line without `Name=` gets `gene_name=`, so
+     BCSQ names the gene by symbol. Ensembl GFF3 passes unchanged.
+  2. Collects the transcripts tagged `MANE_Select`. The parser writes
+     `canonical` = 1 for a BCSQ entry on one of them, 0 for the others.
+  3. Compares the first contig name of the VCF, GFF3 and FASTA. When they
+     differ in a `chr` prefix, `--unify-chr-names` strips it for the
+     lookup; the output keeps the VCF's own names.
+  4. Runs `bcftools csq --local-csq -s -`: one record at a time, samples
+     ignored, so the output keeps GT as it was and gains no FORMAT field.
+     The output is bgzipped and tabix-indexed (the parallel loader reads
+     regions) under the database's staging directory, removed on exit.
+"""
+
+from __future__ import annotations
+
+import gzip
+import logging
+import shutil
+import subprocess
+import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+
+log = logging.getLogger(__name__)
+
+ANNOTATION_FIELDS = ("CSQ", "ANN", "BCSQ")
+_TRANSCRIPT_PREFIX = "transcript:"
+_STDERR_TAIL = 6
+
+
+class CsqError(Exception):
+    """The consequence step cannot run or bcftools csq failed."""
+
+
+@dataclass(frozen=True)
+class CsqInputs:
+    """The `--csq-gff` and `--fasta` files of one ingest."""
+
+    gff: str
+    fasta: str
+
+
+@dataclass(frozen=True)
+class GffSummary:
+    """What one pass over the GFF3 found."""
+
+    first_seqid: str | None
+    seqids: frozenset[str]
+    mane_select: frozenset[str]
+    rewritten: int  # feature lines given biotype= or Name=
+
+
+def _open_text(path: str):
+    with open(path, "rb") as fh:
+        magic = fh.read(2)
+    opener = gzip.open if magic == b"\x1f\x8b" else open
+    return opener(path, "rt", encoding="utf-8", errors="surrogateescape", newline="")
+
+
+def _attributes(text: str) -> dict[str, str]:
+    attrs: dict[str, str] = {}
+    for item in text.rstrip("\r\n").split(";"):
+        key, eq, value = item.partition("=")
+        if eq:
+            attrs[key.strip()] = value
+    return attrs
+
+
+def _transcript_id(attrs: dict[str, str]) -> str | None:
+    """The id of a transcript line, as BCSQ writes it: Ensembl's
+    `ID=transcript:ENST..`, or GENCODE's `ID` equal to `transcript_id`.
+    Exon and CDS lines carry the same tags under another ID, so they
+    give None."""
+    raw = attrs.get("ID", "")
+    if raw.startswith(_TRANSCRIPT_PREFIX):
+        return raw.removeprefix(_TRANSCRIPT_PREFIX) or None
+    return raw if raw and raw == attrs.get("transcript_id") else None
+
+
+def _rewrite_attributes(kind: str, text: str, attrs: dict[str, str]) -> str | None:
+    """The attribute column with what bcftools needs added, or None when
+    nothing is missing."""
+    extra = []
+    if "biotype" not in attrs:
+        if kind == "transcript" and "transcript_type" in attrs:
+            extra.append(f"biotype={attrs['transcript_type']}")
+        elif kind == "gene" and "gene_type" in attrs:
+            extra.append(f"biotype={attrs['gene_type']}")
+    if kind == "gene" and "Name" not in attrs and attrs.get("gene_name"):
+        extra.append(f"Name={attrs['gene_name']}")
+    if not extra:
+        return None
+    body = text.rstrip("\r\n").rstrip(";")
+    return ";".join([body, *extra])
+
+
+def prepare_gff(src: str, dst: str) -> GffSummary:
+    """Copy the GFF3 `src` to the plain-text `dst`, adding `biotype=` and
+    gene `Name=` where GENCODE leaves them out, and collect its seqids and
+    MANE Select transcript ids."""
+    first: str | None = None
+    seqids: set[str] = set()
+    mane: set[str] = set()
+    rewritten = 0
+    with (
+        _open_text(src) as fin,
+        open(dst, "w", encoding="utf-8", errors="surrogateescape", newline="") as fout,
+    ):
+        for line in fin:
+            if line.startswith("#") or not line.strip():
+                fout.write(line)
+                continue
+            fields = line.split("\t")
+            if len(fields) < 9:
+                fout.write(line)
+                continue
+            seqid, kind = fields[0], fields[2]
+            if first is None:
+                first = seqid
+            seqids.add(seqid)
+            attrs = _attributes(fields[8])
+            tid = _transcript_id(attrs)
+            if tid and "MANE_Select" in attrs.get("tag", "").split(","):
+                mane.add(tid)
+            new = _rewrite_attributes(kind, fields[8], attrs)
+            if new is None:
+                fout.write(line)
+                continue
+            rewritten += 1
+            fields[8] = new
+            fout.write("\t".join(fields) + "\n")
+    return GffSummary(first, frozenset(seqids), frozenset(mane), rewritten)
+
+
+def fasta_first_name(fasta: str) -> str | None:
+    """The first sequence name of a FASTA: from its .fai when there is one,
+    else from the first `>` line."""
+    fai = Path(fasta + ".fai")
+    if fai.exists():
+        with open(fai) as fh:
+            line = fh.readline()
+        return line.split("\t")[0].strip() or None
+    with _open_text(fasta) as fh:
+        for line in fh:
+            if line.startswith(">"):
+                return line[1:].split()[0] if line[1:].strip() else None
+    return None
+
+
+def vcf_annotation_fields(vcf_path: str) -> list[str]:
+    """The CSQ / ANN / BCSQ INFO fields the VCF header declares."""
+    from cyvcf2 import VCF
+
+    vcf = VCF(vcf_path)
+    found: set[str] = set()
+    try:
+        for h in vcf.header_iter():
+            try:
+                d = h.info(extra=True)
+            except Exception:
+                continue
+            if str(d.get("HeaderType", "")).upper() == "INFO":
+                found.add(str(d.get("ID")))
+    finally:
+        vcf.close()
+    return [f for f in ANNOTATION_FIELDS if f in found]
+
+
+def _vcf_first_chrom(vcf_path: str) -> str | None:
+    from cyvcf2 import VCF
+
+    vcf = VCF(vcf_path)
+    try:
+        for variant in vcf:
+            return variant.CHROM
+        return None
+    finally:
+        vcf.close()
+
+
+def _has_chr(name: str | None) -> bool:
+    return bool(name) and name.startswith("chr")
+
+
+def unify_chr_names(vcf: str | None, gff: str | None, fasta: str | None) -> str | None:
+    """The `--unify-chr-names` value for these first contig names, or None
+    when they agree on the `chr` prefix. A source whose name has the prefix
+    is stripped (`chr`), the others are left (`-`)."""
+    names = (vcf, gff, fasta)
+    if any(n is None for n in names):
+        return None
+    flags = [_has_chr(n) for n in names]
+    if all(flags) or not any(flags):
+        return None
+    return ",".join("chr" if f else "-" for f in flags)
+
+
+def check_inputs(vcf_path: str, inputs: CsqInputs) -> None:
+    """Fail before anything is staged: bcftools missing, an input file
+    missing, or a VCF that is already annotated."""
+    if shutil.which("bcftools") is None:
+        raise CsqError(
+            "--csq-gff needs bcftools on PATH (brew install bcftools, or "
+            "conda install -c bioconda bcftools)"
+        )
+    for flag, path in (("--csq-gff", inputs.gff), ("--fasta", inputs.fasta)):
+        if not Path(path).is_file():
+            raise CsqError(f"{flag}: no such file: {path}")
+    present = vcf_annotation_fields(vcf_path)
+    if present:
+        raise CsqError(
+            f"{vcf_path} already carries {', '.join(present)}; --csq-gff would "
+            "store a second annotation of every site. Ingest it without "
+            "--csq-gff/--fasta to keep the existing annotation, or remove it "
+            "first: bcftools annotate -x " + ",".join(f"INFO/{f}" for f in present)
+        )
+
+
+def _run_bcftools(cmd: list[str]) -> None:
+    log.info("[csq] %s", " ".join(cmd))
+    r = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
+    if r.returncode != 0:
+        tail = "\n".join(r.stderr.strip().splitlines()[-_STDERR_TAIL:])
+        raise CsqError(f"bcftools csq failed (exit {r.returncode}):\n{tail}")
+
+
+@dataclass(frozen=True)
+class CsqResult:
+    """The annotated copy and the MANE Select ids of its GFF3 (None when
+    the GFF3 tags none, so `canonical` stays NULL)."""
+
+    path: str
+    mane_select: frozenset[str] | None
+
+
+@contextmanager
+def csq_source(vcf_path: str, inputs: CsqInputs, tmp_root: Path) -> Iterator[CsqResult]:
+    """A bgzipped, tabix-indexed copy of `vcf_path` with a BCSQ INFO field,
+    removed on exit."""
+    check_inputs(vcf_path, inputs)
+    tmp_root.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=tmp_root, prefix="csq-") as tmp:
+        gff = Path(tmp) / "genes.gff3"
+        summary = prepare_gff(inputs.gff, str(gff))
+        if not summary.seqids:
+            raise CsqError(f"--csq-gff: no feature lines in {inputs.gff}")
+        vcf_first = _vcf_first_chrom(vcf_path)
+        unify = unify_chr_names(
+            vcf_first, summary.first_seqid, fasta_first_name(inputs.fasta)
+        )
+        _warn_unannotated_contig(vcf_first, summary.seqids)
+        log.info(
+            "[csq] GFF3: %d contigs, %d lines given biotype=/Name=, "
+            "%d MANE Select transcripts",
+            len(summary.seqids),
+            summary.rewritten,
+            len(summary.mane_select),
+        )
+        out = Path(tmp) / "csq.vcf.gz"
+        cmd = [
+            "bcftools",
+            "csq",
+            "--local-csq",
+            "-s",
+            "-",
+            "-f",
+            inputs.fasta,
+            "-g",
+            str(gff),
+            "-Oz",
+            "-o",
+            str(out),
+            "--write-index=tbi",
+        ]
+        if unify:
+            cmd += ["--unify-chr-names", unify]
+        cmd.append(vcf_path)
+        _run_bcftools(cmd)
+        yield CsqResult(str(out), summary.mane_select or None)
+
+
+def _warn_unannotated_contig(vcf_first: str | None, seqids: frozenset[str]) -> None:
+    """Warn when the VCF's first contig has no GFF3 feature under any of
+    its aliases: bcftools then annotates none of its records."""
+    if vcf_first is None:
+        return
+    from storage.contigs import canonical_chrom
+
+    if canonical_chrom(vcf_first) not in {canonical_chrom(s) for s in seqids}:
+        log.warning(
+            "[csq] warning: contig %s has no feature in the GFF3; its records "
+            "get no consequence",
+            vcf_first,
+        )

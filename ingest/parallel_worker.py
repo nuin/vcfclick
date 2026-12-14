@@ -129,6 +129,7 @@ def _worker(args: tuple) -> tuple[str, int, int, int, int, int]:
         keep_reference,
         record_missing,
         record_consequences,
+        mane,
     ) = args
     take_clamp_count()  # a reused pool process starts from 0
     vcf = VCF(vcf_path)
@@ -149,7 +150,7 @@ def _worker(args: tuple) -> tuple[str, int, int, int, int, int]:
     # count, its sample indices) and expanded to columns when written.
     genotypes = _Rows()
     missing = _Rows()
-    consequences = ConsequenceColumns()
+    consequences = ConsequenceColumns(mane)
     genotype_rest: list[list] = [[] for _ in GENOTYPES_ARROW_SCHEMA][6:]
     total_variants = 0
     batch_idx = 0

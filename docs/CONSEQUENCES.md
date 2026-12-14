@@ -2,8 +2,9 @@
 
 `db ingest` stores the consequence entries of a VEP `CSQ`, SnpEff `ANN` or
 bcftools csq `BCSQ` INFO field in the `consequences` table, and
-`db trio --consequence` / `--min-impact` filter on it. vcfclick does not run an
-annotator. Annotate the VCF first, then ingest it.
+`db trio --consequence` / `--min-impact` filter on it. Annotate the VCF first,
+or let `db ingest --csq-gff FILE --fasta FILE` run bcftools csq for you
+([below](#annotate-at-ingest)).
 
 > Research preview, not clinical. The impact of each term is the one Ensembl
 > lists for VEP and SnpEff lists for its own terms; check both against your
@@ -34,7 +35,8 @@ SnpEff:
 snpEff ann -noStats <db> split.vcf.gz | bgzip > annot.vcf.gz
 ```
 
-bcftools csq (bcftools 1.25, run on 1000 Genomes chr22 with GENCODE v50):
+bcftools csq by hand (bcftools 1.25, run on 1000 Genomes chr22 with GENCODE
+v50; `--csq-gff` does the same at ingest):
 
 ```bash
 bcftools csq -f ref.fa -g genes.gff3.gz --local-csq --phase a split.vcf.gz \
@@ -79,6 +81,70 @@ The ingest log gains one line before the `total:` line:
 A non-zero dropped count means entries belonged to another ALT. The usual
 cause is annotating before splitting.
 
+## Annotate at ingest
+
+```bash
+vcfclick db ingest cohort split.vcf.gz --csq-gff gencode.v47.annotation.gff3.gz --fasta GRCh38.fa
+```
+
+`db ingest` then runs `bcftools csq` (bcftools on PATH; vcfclick downloads
+nothing) on the input, after `--split-multiallelic` when that is given, and
+ingests the annotated copy through the `BCSQ` parser. Serial and parallel
+ingest both do it. The copy is written bgzipped and indexed under the
+database's `staging/` directory and removed afterwards. `ingestions.vcf_path`
+keeps the path you gave.
+
+The step:
+
+1. Copies the GFF3, adding what GENCODE leaves out: `biotype=` from
+   `transcript_type=` on transcript lines (and from `gene_type=` on gene
+   lines), and `Name=` from `gene_name=` on gene lines. Without `biotype=`
+   bcftools indexes 0 transcripts and stops (`No usable transcripts
+   found`); with `Name=`, `gene_symbol` is the symbol (`GENEA`), not the
+   versioned Ensembl gene id. An Ensembl GFF3 passes unchanged. This does
+   what the awk recipe below does, in one pass, for plain or gzipped input.
+2. Collects the transcripts tagged `MANE_Select`. A `BCSQ` row on one of
+   them gets `canonical = 1`, a row on another transcript `0`. A GFF3 with
+   no MANE tag leaves `canonical` NULL.
+3. Compares the first contig name of the VCF, GFF3 and FASTA. When they
+   differ in a `chr` prefix (`22` against `chr22`) it passes
+   `--unify-chr-names` to bcftools; the stored contig stays the VCF's.
+   A VCF contig with no GFF3 feature under any alias logs a warning.
+4. Runs `bcftools csq --local-csq -s -`: each record on its own, samples
+   ignored, so GT is unchanged and no FORMAT field is added.
+
+The ingest log shows the step:
+
+```
+[csq] GFF3: 1 contigs, 3 lines given biotype=/Name=, 1 MANE Select transcripts
+[csq] bcftools csq --local-csq -s - -f ref.fa -g .../genes.gff3 -Oz -o .../csq.vcf.gz --write-index=tbi in.vcf.gz
+```
+
+Errors:
+
+| Case | Result |
+|---|---|
+| `--csq-gff` without `--fasta`, or the reverse | usage error, exit 2 |
+| either with `--no-record-consequences` | usage error, exit 2 |
+| bcftools not on PATH | error before anything is staged |
+| the VCF header declares `CSQ`, `ANN` or `BCSQ` | refused, exit 1, with the `bcftools annotate -x INFO/...` command that removes it |
+| bcftools fails (REF differs from the FASTA, contig missing from the FASTA) | its last lines of stderr, exit 1, nothing ingested |
+
+A VCF that already carries an annotation is refused rather than annotated a
+second time: the table would hold two sources per site, and the worst entry
+of a site would mix them. Ingest it without the flags to keep its
+annotation.
+
+The worst term on the MANE Select transcript of each site:
+
+```sql
+SELECT chrom, pos, ref, alt, worst_consequence, gene_symbol, feature_id
+FROM consequences
+WHERE source = 'BCSQ' AND canonical = 1
+```
+
+`BCSQ` has no HGVS strings, so `hgvsc` and `hgvsp` stay NULL.
+
 ## What is stored
 
 One row per entry, in `consequences` ([SCHEMA.md](SCHEMA.md#consequences)):
@@ -93,7 +159,9 @@ One row per entry, in `consequences` ([SCHEMA.md](SCHEMA.md#consequences)):
   terms. It is never NULL.
 - `gene_symbol`, `gene_id`, `feature_id`, `biotype`, `hgvsc`, `hgvsp`,
   `canonical`: what the annotator wrote, NULL where it wrote nothing. `BCSQ`
-  has no HGVS strings, so both are NULL.
+  has no HGVS strings, so both are NULL. For `BCSQ` written by
+  `--csq-gff`, `canonical` marks the MANE Select transcript (1) when the
+  GFF3 tags one.
 
 The raw `CSQ` / `ANN` / `BCSQ` string stays in `info_extra`, so `db export`
 still writes it back.

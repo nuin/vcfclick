@@ -25,6 +25,7 @@ import logging
 import shutil
 import time
 import uuid
+from contextlib import ExitStack
 from dataclasses import dataclass
 from collections.abc import Sequence
 from pathlib import Path
@@ -42,6 +43,7 @@ from ingest._arrow import (
     write_parquet_columns,
 )
 from ingest.consequence import ConsequenceColumns, consequence_layouts
+from ingest.csq_step import CsqInputs
 from ingest._rollback import handle_ingest_failure
 from ingest.routing import classify_header
 from ingest.progress import IngestProgress
@@ -111,12 +113,15 @@ def ingest(
     record_consequences: bool = True,
     keep_reference_samples: Sequence[str] | None = None,
     split_multiallelic: bool = False,
+    csq: CsqInputs | None = None,
 ) -> str:
     """Load a normalised VCF into the embedded chDB store.
 
     `split_multiallelic` splits multi-allelic records first, as
     `bcftools norm -m -any` does (ingest.split_multiallelic); without it
-    such a record is an error. The ingestions row keeps the given path.
+    such a record is an error. `csq` runs `bcftools csq` with its GFF3
+    and FASTA after the split (ingest.csq_step), so the consequences
+    table fills from BCSQ. The ingestions row keeps the given path.
 
     `keep_reference` stores every sample's 0/0 calls as `gt = 0` rows;
     `keep_reference_samples` stores them for the named samples only (the
@@ -162,28 +167,48 @@ def ingest(
     # ingest` calls can't race on the staging dir, rollback, or
     # bulk-import. See storage.db.ingest_id_lock docstring.
     keep = combine_keep_reference(keep_reference, keep_reference_samples)
-    with ingest_id_lock(ingest_id):
-        if split_multiallelic:
-            from ingest.split_multiallelic import split_source
-
-            with split_source(vcf_path, False, db_path() / "staging") as split_path:
-                return _ingest_locked(
-                    split_path,
-                    cohort,
-                    ingest_id,
-                    keep,
-                    record_missing,
-                    record_consequences,
-                    recorded_path=vcf_path,
-                )
+    with ingest_id_lock(ingest_id), ExitStack() as stack:
+        source, mane = prepare_source(
+            stack, vcf_path, split_multiallelic, csq, indexed=False
+        )
         return _ingest_locked(
-            vcf_path,
+            source,
             cohort,
             ingest_id,
             keep,
             record_missing,
             record_consequences,
+            recorded_path=vcf_path if source != vcf_path else None,
+            mane=mane,
         )
+
+
+def prepare_source(
+    stack: ExitStack,
+    vcf_path: str,
+    split_multiallelic: bool,
+    csq: CsqInputs | None,
+    indexed: bool,
+) -> tuple[str, frozenset[str] | None]:
+    """The file the loader parses and the MANE Select ids for `canonical`:
+    `vcf_path` itself, or a temporary copy split (ingest.split_multiallelic)
+    and then annotated by bcftools csq (ingest.csq_step). `indexed` asks
+    for a tabix-indexed copy (the parallel loader reads regions). The
+    copies live until `stack` closes."""
+    source, mane = vcf_path, None
+    staging = db_path() / "staging"
+    if split_multiallelic:
+        from ingest.split_multiallelic import split_source
+
+        source = stack.enter_context(
+            split_source(source, indexed and csq is None, staging)
+        )
+    if csq is not None:
+        from ingest.csq_step import csq_source
+
+        result = stack.enter_context(csq_source(source, csq, staging))
+        source, mane = result.path, result.mane_select
+    return source, mane
 
 
 def _prepare_vcf(vcf_path: str):
@@ -254,13 +279,14 @@ class StageOptions:
     keep_reference: bool | tuple[str, ...] = False
     record_missing: bool = True
     record_consequences: bool = True
+    mane: frozenset[str] | None = None
 
 
 def _stage_vcf(vcf, options: StageOptions, staging_path: Path, started: float) -> int:
     variants_batch: list[list] = []
     genotypes_batch: list[list] = []
     missing_batch: list[list] = []
-    consequences = ConsequenceColumns()
+    consequences = ConsequenceColumns(options.mane)
     layouts = consequence_layouts(vcf) if options.record_consequences else {}
     n_variants = 0
     take_clamp_count()
@@ -392,6 +418,7 @@ def _ingest_locked(
     record_missing: bool = True,
     record_consequences: bool = True,
     recorded_path: str | None = None,
+    mane: frozenset[str] | None = None,
 ) -> str:
     """Real ingest body — already holds the per-ingest_id file lock."""
     vcf, classification, samples = _prepare_vcf(vcf_path)
@@ -425,6 +452,7 @@ def _ingest_locked(
                     keep_reference,
                     record_missing,
                     record_consequences,
+                    mane,
                 ),
                 staging_path,
                 started,

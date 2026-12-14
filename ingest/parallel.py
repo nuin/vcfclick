@@ -50,6 +50,7 @@ import tempfile
 import time
 import uuid
 from collections.abc import Sequence
+from contextlib import ExitStack
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -62,12 +63,13 @@ from ingest._arrow import (
     SAMPLES_ARROW_SCHEMA,
 )
 from ingest.consequence import consequence_layouts
+from ingest.csq_step import CsqInputs
 from ingest.parallel_split import DEFAULT_BUCKET_SIZE, plan_by_variant_count
 from ingest.parallel_worker import _worker, init_progress
 from ingest.progress import IngestProgress
 from ingest._rollback import handle_ingest_failure
 from ingest.routing import classify_header
-from ingest.vcf_load import BATCH_SIZE
+from ingest.vcf_load import BATCH_SIZE, prepare_source
 from ingest.vcf_rows import (
     combine_keep_reference,
     log_clamp_count,
@@ -118,9 +120,11 @@ def ingest_parallel(
     record_consequences: bool = True,
     keep_reference_samples: Sequence[str] | None = None,
     split_multiallelic: bool = False,
+    csq: CsqInputs | None = None,
 ) -> str:
     """Parallel ingest. `split_multiallelic` splits multi-allelic records
-    first (ingest.split_multiallelic) into a temporary indexed copy."""
+    first (ingest.split_multiallelic) into a temporary indexed copy; `csq`
+    then runs bcftools csq on it (ingest.csq_step)."""
     if ingest_id is None:
         ingest_id = str(uuid.uuid4())
     validate_ingest_id(ingest_id)
@@ -140,17 +144,13 @@ def ingest_parallel(
         record_missing=record_missing,
         record_consequences=record_consequences,
     )
-    with ingest_id_lock(ingest_id):
-        if split_multiallelic:
-            from ingest.split_multiallelic import split_source
-
-            with split_source(vcf_path, True, db_path() / "staging") as split_path:
-                return _ingest_parallel_locked(
-                    split_path,
-                    cohort,
-                    replace(options, recorded_path=vcf_path),
-                )
-        return _ingest_parallel_locked(vcf_path, cohort, options)
+    with ingest_id_lock(ingest_id), ExitStack() as stack:
+        source, mane = prepare_source(
+            stack, vcf_path, split_multiallelic, csq, indexed=True
+        )
+        if source != vcf_path:
+            options = replace(options, recorded_path=vcf_path, mane=mane)
+        return _ingest_parallel_locked(source, cohort, options)
 
 
 @dataclass(frozen=True)
@@ -165,6 +165,7 @@ class ParallelOptions:
     record_missing: bool = True
     record_consequences: bool = True
     recorded_path: str | None = None  # the ingestions.vcf_path, when not the input
+    mane: frozenset[str] | None = None  # MANE Select ids of the --csq-gff GFF3
 
 
 def _ingest_parallel_locked(
@@ -353,6 +354,7 @@ def _stage_regions(
             options.keep_reference,
             options.record_missing,
             options.record_consequences,
+            options.mane,
         )
         for r in regions
     ]
