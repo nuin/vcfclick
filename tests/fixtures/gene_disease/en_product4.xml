@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<JDBOR date="2026-06-23 07:57:18" version="test" copyright="synthetic test fixture">
+  <Availability>
+    <Licence>
+      <FullName lang="en">Creative Commons Attribution 4.0 International</FullName>
+      <ShortIdentifier>CC-BY-4.0</ShortIdentifier>
+      <LegalCode>https://creativecommons.org/licenses/by/4.0/legalcode</LegalCode>
+    </Licence>
+  </Availability>
+  <HPODisorderSetStatusList count="1">
+    <HPODisorderSetStatus id="1">
+      <Disorder id="1">
+        <OrphaCode>990001</OrphaCode>
+        <Name lang="en">Invented rare disease</Name>
+        <HPODisorderAssociationList count="3">
+          <HPODisorderAssociation id="1">
+            <HPO id="1"><HPOId>HP:0001250</HPOId><HPOTerm>Seizure</HPOTerm></HPO>
+            <HPOFrequency id="1"><Name lang="en">Frequent (79-30%)</Name></HPOFrequency>
+            <DiagnosticCriteria/>
+          </HPODisorderAssociation>
+          <HPODisorderAssociation id="2">
+            <HPO id="2"><HPOId>HP:0000252</HPOId><HPOTerm>Microcephaly</HPOTerm></HPO>
+            <HPOFrequency id="2"><Name lang="en">Occasional (29-5%)</Name></HPOFrequency>
+            <DiagnosticCriteria/>
+          </HPODisorderAssociation>
+          <HPODisorderAssociation id="3">
+            <HPO id="3"><HPOId>HP:0001249</HPOId><HPOTerm>Intellectual disability</HPOTerm></HPO>
+            <HPOFrequency id="3"><Name lang="en">Excluded (0%)</Name></HPOFrequency>
+            <DiagnosticCriteria/>
+          </HPODisorderAssociation>
+        </HPODisorderAssociationList>
+      </Disorder>
+      <Source>test</Source>
+    </HPODisorderSetStatus>
+  </HPODisorderSetStatusList>
+</JDBOR>

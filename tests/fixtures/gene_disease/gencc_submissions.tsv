@@ -1,0 +1,7 @@
+uuid	gene_curie	gene_symbol	disease_curie	disease_title	disease_original_curie	disease_original_title	classification_curie	classification_title	moi_curie	moi_title	submitter_curie	submitter_title	submitted_as_hgnc_id	submitted_as_hgnc_symbol	submitted_as_disease_id	submitted_as_disease_name	submitted_as_moi_id	submitted_as_moi_name	submitted_as_submitter_id	submitted_as_submitter_name	submitted_as_classification_id	submitted_as_classification_name	submitted_as_date	submitted_as_public_report_url	submitted_as_notes	submitted_as_pmids	submitted_as_assertion_criteria_url	submitted_as_submission_id	submitted_run_date
+GENCC_TEST_0	HGNC:900001	TESTG1	MONDO:9900001	invented syndrome one				Definitive	HP:0000006	Autosomal dominant		Example Lab													"line one
+line two"				2026-01-01
+GENCC_TEST_1	HGNC:900002	TESTG2	MONDO:9900002	invented syndrome two				Moderate	HP:0000007	Autosomal recessive		Example Lab																	2026-01-01
+GENCC_TEST_2	HGNC:900003	TESTG3	MONDO:9900003	invented x-linked disorder				Limited	HP:0001419	X-linked recessive		Other Lab																	2026-01-01
+GENCC_TEST_3	HGNC:900004	TESTG4	MONDO:9900004	invented rare disease				Supportive	HP:0000005	Unknown		Orphanet																	2026-01-01
+GENCC_TEST_4	HGNC:900005	TESTG5	MONDO:9900005	invented disputed disease				Disputed Evidence	HP:0001450	Y-linked inheritance		ClinGen																	2026-01-01

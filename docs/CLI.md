@@ -14,7 +14,7 @@ Which JSON outputs are stable for scripts, and the few Python functions usable a
 - **Family / trio analysis** — [`db ped`](#db-ped) · [`db families`](#db-families) · [`db trio`](#db-trio) · [`db segregate`](#db-segregate) · [`db qc`](#db-qc) · [`db relatedness`](#db-relatedness)
 - **Filter presets** — [`preset list`](#preset-list) · [`preset show`](#preset-show) · [`preset save`](#preset-save) · [`preset set` / `unset` / `edit` / `rename` / `rm`](#preset-set-unset-edit-rename-rm) · [`preset export` / `import`](#preset-export-import) · [`preset validate`](#preset-validate) · [`preset path`](#preset-path)
 - **Benchmarking** — [`benchmark`](#benchmark) · [`benchmark-cohort`](#benchmark-cohort)
-- **Annotations** — [`annotations load`](#annotations-load) · [`annotations load-clinvar`](#annotations-load-clinvar) · [`annotations load-transcripts`](#annotations-load-transcripts) · [`annotations load-gnomad`](#annotations-load-gnomad) · [`annotations load-hgnc`](#annotations-load-hgnc) · [`annotations load-hpo`](#annotations-load-hpo) · [`annotations load-hpo-ontology`](#annotations-load-hpo-ontology) · [`annotations hpo-genes`](#annotations-hpo-genes) · [`annotations sources`](#annotations-sources)
+- **Annotations** — [`annotations load`](#annotations-load) · [`annotations load-clinvar`](#annotations-load-clinvar) · [`annotations load-transcripts`](#annotations-load-transcripts) · [`annotations load-gnomad`](#annotations-load-gnomad) · [`annotations load-hgnc`](#annotations-load-hgnc) · [`annotations load-hpo`](#annotations-load-hpo) · [`annotations load-hpo-ontology`](#annotations-load-hpo-ontology) · [`annotations load-gene-disease`](#annotations-load-gene-disease) · [`annotations load-mondo-xref`](#annotations-load-mondo-xref) · [`annotations hpo-genes`](#annotations-hpo-genes) · [`annotations sources`](#annotations-sources)
 - **Export & sharing** — [`db export`](#db-export) · [`db dump`](#db-dump) · [`db ingest-parquet`](#db-ingest-parquet) · [`db push`](#db-push) · [`db pull`](#db-pull)
 - **Interactive UIs** — [`tui`](#tui) · [`web`](#web)
 
@@ -2480,6 +2480,113 @@ Options:
 
 </details>
 
+### annotations load-gene-disease
+
+Optional: gene-disease assertions (`gene_disease`) and disease phenotypes
+(`disease_terms`) from one source per run. A load replaces that source's rows
+only, so the four sources sit side by side, told apart by the `source` column.
+
+| `--source` | Files | Fills | Obtained |
+|---|---|---|---|
+| `hpoa` | `phenotype.hpoa` and `genes_to_disease.txt` from one HPO release | `disease_terms` (every aspect but I), `gene_disease` | `--file` twice; nothing is downloaded (HPO licence) |
+| `gencc` | GenCC submissions export (TSV) | `gene_disease`, one row per submission | downloaded, or `--file` |
+| `clingen` | ClinGen gene-disease validity CSV | `gene_disease`, one row per curation | downloaded, or `--file` |
+| `orphanet` | Orphadata Science `en_product6.xml` (genes), `en_product4.xml` (HPO frequencies) | `gene_disease`, `disease_terms` | downloaded, or `--file` once or twice (each file replaces its own table's rows) |
+
+`moi` is one of `AD`, `AR`, `XL`, `XLD`, `XLR`, `MT`, `SD`, `other` (Y-linked,
+digenic, polygenic, ...) and `unknown`; `moi_raw` keeps the source's words. For
+`hpoa` the modes come from the disease's inheritance (aspect I) rows, with
+qualifiers such as incomplete penetrance or sporadic left out and `XL` dropped
+next to `XLR` or `XLD`; a disease with two modes (AD and AR) gives one row per
+mode. Only OMIM diseases carry modes in `phenotype.hpoa`; its ORPHA rows are
+`unknown`, as are all Orphanet rows (product 6 has no mode). `validity` is a
+ClinGen class (`Definitive`, `Strong`, `Moderate`, `Limited`, `Disputed`,
+`Refuted`, `No Known Disease Relationship`) or GenCC's `Supportive`, which has
+no ClinGen counterpart; it is NULL for `hpoa` and `orphanet`. An Orphadata file
+whose embedded licence is not CC-BY-4.0 is refused, so an Orphadata Products
+file never loads.
+
+`--exclude-omim-derived` drops every row whose disease id is an `OMIM:` id: the
+OMIM-sourced rows of the HPO files, and with them every `hpoa` mode of
+inheritance. GenCC, ClinGen and Orphanet rows carry MONDO or ORPHA ids, so it
+drops none of theirs. The run prints the records read, each count dropped with
+its reason, and the rows stored. See [SOURCES.md](SOURCES.md#gene-disease-sources).
+
+```bash
+vcfclick annotations load-gene-disease --source hpoa \
+    --file phenotype.hpoa --file genes_to_disease.txt --exclude-omim-derived
+vcfclick annotations load-gene-disease --source gencc
+vcfclick annotations load-gene-disease --source clingen
+vcfclick annotations load-gene-disease --source orphanet
+```
+
+<details><summary>options</summary>
+
+```
+Usage: vcfclick annotations load-gene-disease [OPTIONS]
+
+  Load gene-disease assertions and disease phenotypes from one source.
+
+  Fills gene_disease (gene, disease id, mode of inheritance, validity) and,
+  for hpoa and orphanet, disease_terms (disease, HPO term, frequency, onset,
+  NOT). A load replaces the rows of its own source only. The mode of
+  inheritance is one of AD, AR, XL, XLD, XLR, MT, SD, other, unknown; validity
+  is a ClinGen class (or GenCC's Supportive). See docs/SOURCES.md for each
+  source's licence.
+
+Options:
+  --source [hpoa|gencc|clingen|orphanet]
+                                  hpoa: HPO phenotype.hpoa +
+                                  genes_to_disease.txt (--file, both); gencc:
+                                  GenCC submissions TSV; clingen: ClinGen
+                                  gene-validity CSV; orphanet: Orphadata
+                                  Science en_product6.xml (genes) and
+                                  en_product4.xml (HPO frequencies).
+                                  [required]
+  --file FILE                     A local copy of a source file; repeat for
+                                  hpoa and orphanet. Without it gencc, clingen
+                                  and orphanet are downloaded (CC0, CC0, CC BY
+                                  4.0); hpoa requires it (HPO licence).
+  --exclude-omim-derived          Drop every row whose disease id is an OMIM:
+                                  id (the OMIM-sourced rows of the HPO files).
+  --help                          Show this message and exit.
+```
+
+</details>
+
+### annotations load-mondo-xref
+
+Optional: the MONDO SSSOM mappings (`disease_xref`), one row per MONDO id,
+predicate (`skos:exactMatch`, `skos:broadMatch`) and other id (OMIM, ORPHA,
+DOID, UMLS, ...), with the mapping justification. The file's `Orphanet:` ids
+are stored as `ORPHA:`, as `phenotype.hpoa` and Orphadata spell them, so the
+table joins `gene_disease` and `disease_terms`. Downloads the current
+`mondo.sssom.tsv` (CC BY 4.0) unless `--file` is given; a load replaces the
+mappings.
+
+```bash
+vcfclick annotations load-mondo-xref
+```
+
+<details><summary>options</summary>
+
+```
+Usage: vcfclick annotations load-mondo-xref [OPTIONS]
+
+  Load the MONDO disease id mappings (SSSOM) into disease_xref.
+
+  One row per (MONDO id, predicate, other id): OMIM, ORPHA, DOID, UMLS and
+  more, with the mapping justification. Replaces any mappings loaded before.
+  MONDO is CC BY 4.0.
+
+Options:
+  --file FILE  Local mondo.sssom.tsv. Downloads the current MONDO release if
+               omitted.
+  --help       Show this message and exit.
+```
+
+</details>
+
 ### annotations hpo-genes
 
 Gene symbols annotated to HPO terms, one per line, ranked by phenotype score
@@ -2568,7 +2675,9 @@ Usage: vcfclick annotations sources [OPTIONS]
   Where each loaded annotation source came from, and its licence.
 
   One row per loader (clinvar, gnomad, gencode_genes, gencode_transcripts,
-  hgnc_aliases, hpo, hpo_ontology): release, SPDX licence, redistribution
+  hgnc_aliases, hpo, hpo_ontology) and per gene-disease file (hpoa,
+  hpo_genes_to_disease, gencc, clingen_validity, orphanet_genes,
+  orphanet_phenotypes, mondo_sssom): release, SPDX licence, redistribution
   (allowed | attribution | no), sha256 of the file loaded, load time (UTC) and
   the vcfclick version that loaded it. A source loaded before vcfclick
   recorded provenance has no row until it is loaded again. See

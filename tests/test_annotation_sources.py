@@ -82,7 +82,26 @@ def _load_all(tmp_path: Path) -> dict[str, Path]:
     hgnc_aliases.load(HGNC)
     hpo.load(HPO)
     hpo_ontology.load(OBO)
-    return {
+    files = {}
+    # gene-disease (M2a)
+    from annotations.loaders import gene_disease, mondo_xref
+
+    gd = FIXTURES / "gene_disease"
+    gene_disease.load("hpoa", [gd / "phenotype.hpoa", gd / "genes_to_disease.txt"])
+    gene_disease.load("gencc", [gd / "gencc_submissions.tsv"])
+    gene_disease.load("clingen", [gd / "clingen_gene_validity.csv"])
+    gene_disease.load("orphanet", [gd / "en_product6.xml", gd / "en_product4.xml"])
+    mondo_xref.load(gd / "mondo.sssom.tsv")
+    files |= {
+        "hpoa": gd / "phenotype.hpoa",
+        "hpo_genes_to_disease": gd / "genes_to_disease.txt",
+        "gencc": gd / "gencc_submissions.tsv",
+        "clingen_validity": gd / "clingen_gene_validity.csv",
+        "orphanet_genes": gd / "en_product6.xml",
+        "orphanet_phenotypes": gd / "en_product4.xml",
+        "mondo_sssom": gd / "mondo.sssom.tsv",
+    }
+    return files | {
         "gencode_genes": gff,
         "gencode_transcripts": gff,
         "clinvar": CLINVAR,
@@ -98,7 +117,7 @@ def test_every_loader_writes_its_row(tmp_path, isolated_annotation_db):
 
     files = _load_all(tmp_path)
     rows = _rows()
-    assert set(rows) == set(files) == set(LICENCES)  # 7 of 7
+    assert set(rows) == set(files) == set(LICENCES)
     for source, path in files.items():
         row = rows[source]
         assert row["file_sha256"] == _sha(path), source
@@ -332,18 +351,12 @@ def test_sources_text_and_json(tmp_path, isolated_annotation_db):
     assert text[0].split() == [
         "source", "release", "license", "redistribution", "loaded_at", "sha256",
     ]  # fmt: skip
-    assert [line.split()[0] for line in text[1:]] == [
-        "clinvar",
-        "gencode_genes",
-        "gencode_transcripts",
-        "gnomad",
-        "hgnc_aliases",
-        "hpo",
-        "hpo_ontology",
-    ]
+    from annotations.sources import LICENCES
+
+    assert [line.split()[0] for line in text[1:]] == sorted(LICENCES)
     doc = json.loads(_sources("--format", "json"))
     assert list(doc) == ["sources"]
-    assert len(doc["sources"]) == 7
+    assert len(doc["sources"]) == len(LICENCES)
     assert list(doc["sources"][0]) == [
         "source",
         "release",
