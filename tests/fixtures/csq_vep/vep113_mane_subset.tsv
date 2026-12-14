@@ -29,6 +29,7 @@ chr22	29490054	A	C	ENST00000310624.7	missense_variant	ENSP00000311997.6:p.Glu805
 chr22	30538829	T	C	ENST00000402034.7	missense_variant	ENSP00000385695.1:p.Gln43Arg	missense_variant	agree	agree
 chr22	30538900	G	A	ENST00000402034.7	splice_region_variant	ENSP00000385695.1:p.Phe19=	splice_region_variant	agree	agree
 chr22	31768804	C	T	ENST00000651528.2	splice_polypyrimidine_tract_variant			vep_only_term	no_vep_hgvsp
+chr22	32479203	G	A	ENST00000266087.12	missense_variant	ENSP00000266087.7:p.Met115Ile	missense_variant	agree	agree
 chr22	33626300	G	A	ENST00000397394.8	synonymous_variant	ENSP00000380549.2:p.Ala145=	synonymous_variant	agree	agree
 chr22	35383230	T	C	ENST00000216117.9	splice_donor_region_variant		splice_region_variant	splice_window	no_vep_hgvsp
 chr22	36191797	ACT	A	ENST00000683024.1	frameshift_variant	ENSP00000507418.1:p.Glu108ValfsTer21	frameshift_variant	agree	agree
