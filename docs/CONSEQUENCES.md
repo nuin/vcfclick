@@ -138,7 +138,8 @@ second time: the table would hold two sources per site, and the worst entry
 of a site would mix them. Ingest it without the flags to keep its
 annotation.
 
-The worst term on the MANE Select transcript of each site:
+The worst term on the MANE Select transcript of each site (one row per
+site and gene; two overlapping genes give two rows):
 
 ```sql
 SELECT chrom, pos, ref, alt, worst_consequence, gene_symbol, feature_id
@@ -146,20 +147,61 @@ FROM consequences
 WHERE source = 'BCSQ' AND canonical = 1
 ```
 
-`BCSQ` has no HGVS strings, so `hgvsc` and `hgvsp` stay NULL.
+bcftools writes a `splice_region` hit and the coding change of one
+transcript as two entries (`splice_region|G|T|..,synonymous|G|T|..`). They
+are stored as one row with both terms, as VEP writes them, so
+`worst_consequence` is `splice_region_variant` there. `BCSQ` has no HGVS
+strings, so `hgvsc` and `hgvsp` stay NULL; the protein change is the sixth
+field of the raw entry in `info_extra['BCSQ']` (`320W>320R`).
+
+### Agreement with VEP 113
 
 Measured on GIAB HG002 v4.2.1 chr22 (50,861 records after `bcftools norm
 -m -`), GENCODE v45 chr22 GFF3 and the UCSC hg38 chr22 FASTA, bcftools
-1.25: 423 MANE Select transcripts, 56,243 entries, 5.5 s wall time for the
-whole ingest with 4 workers. Against VEP 113 on the MANE Select transcript
-of 519 coding and splice sites, the worst term agrees on 476 (91.7%). The
-43 others are terms bcftools does not write:
+1.25: 423 MANE Select transcripts, 56,225 rows, about 6 s wall time for the
+whole ingest with 4 workers. The truth is VEP 113 (`--gff --fasta --hgvs
+--canonical`, same GFF3 and FASTA): 519 site and MANE Select transcript
+pairs where VEP gives a coding or splice term. Same result on chDB and
+DuckDB.
 
-| VEP 113 | bcftools csq | Sites |
+| Check | Agree | Rate |
 |---|---|---|
-| `splice_polypyrimidine_tract_variant` | no entry (intron) | 34 |
-| `splice_donor_region_variant` | `splice_region_variant` | 5 |
-| `splice_region_variant` on a synonymous change | `synonymous_variant` | 4 |
+| worst SO term | 480 / 519 | 92.5% |
+| protein change, BCSQ field spelled as HGVS | 441 / 447 | 98.7% |
+| protein change, stored `hgvsp` column | 0 / 447 | 0% (NULL for `BCSQ`) |
+
+Every truth pair found a row on the same transcript with `canonical = 1`,
+and no MANE Select row has a coding or splice term at a pair VEP does not
+list. The 39 term differences are rule differences between the tools:
+
+| VEP 113 | bcftools csq | Sites | Cause |
+|---|---|---|---|
+| `splice_polypyrimidine_tract_variant` | no row on the transcript | 34 | VEP-only term (intron positions -3 to -17). bcftools writes `intron` with an empty transcript field, so the row has no `feature_id` |
+| `splice_donor_region_variant` | `splice_region_variant` | 5 | VEP-only term for donor +3 to +6; bcftools calls the same window `splice_region` |
+
+The 6 protein differences are HGVS rules BCSQ cannot follow without the
+protein sequence: 4 in-frame deletions in repeats, which VEP shifts to the
+most 3' position (`p.Gln262del` against bcftools' `250QQ>250Q`), and 2
+in-frame insertions VEP writes as duplications (`p.Ala652_Lys657dup`).
+
+Spelling rules applied before comparing protein changes, and nothing
+else: VEP's protein id and `p.(...)` brackets are dropped and `%3D` decoded;
+the BCSQ field gets 3-letter codes, `*` as `Ter`, `125A` as `p.Ala125=`, a
+frameshift as the first changed residue with `fsTer` counted from it, and
+an in-frame indel as its trimmed `del` / `ins` / `delins`.
+
+Rerun with:
+
+```bash
+CSQ_VEP_TRUTH=vep_mane.tsv CSQ_VEP_VCF=HG002_chr22.norm.vcf.gz \
+CSQ_VEP_GFF=gencode.v45.chr22.gff3.gz CSQ_VEP_FASTA=chr22.fa.gz \
+CSQ_VEP_OUT=rows.tsv uv run python -m benchmark.csq_vep
+```
+
+The truth TSV has `chrom pos ref alt transcript_id worst_so_term hgvsp`.
+The command exits 1 below 98% term or 97% protein agreement
+(`CSQ_VEP_MIN_TERM`, `CSQ_VEP_MIN_HGVSP`). A 70-record subset (60 truth
+pairs covering every class above) runs in CI from `tests/fixtures/csq_vep`.
 
 ## What is stored
 
