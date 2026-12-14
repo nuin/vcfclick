@@ -191,6 +191,55 @@ CREATE TABLE IF NOT EXISTS annotation_sources (
     loader_version VARCHAR              -- vcfclick version that loaded it
 );
 
+-- Optional (`vcfclick annotations load-dosage`): the ClinGen dosage
+-- sensitivity gene list, one row per curated gene. Scores keep ClinGen's
+-- numbers: 0 no evidence, 1 little, 2 some, 3 sufficient evidence for dosage
+-- pathogenicity, 30 gene associated with an autosomal recessive phenotype,
+-- 40 dosage sensitivity unlikely. NULL: not yet evaluated, or a token outside
+-- that set (the file's token stays in *_score_text). docs/SOURCES.md.
+CREATE TABLE IF NOT EXISTS gene_dosage (
+    gene_symbol    VARCHAR NOT NULL,  -- as ClinGen spells it (HGNC symbol)
+    ncbi_gene_id   VARCHAR,           -- the file's `Gene ID` (NCBI Gene, not HGNC)
+    cytoband       VARCHAR,
+    chrom          VARCHAR,           -- GRCh38, 'chr22' style
+    start_pos      UINTEGER,          -- 1-based, inclusive
+    end_pos        UINTEGER,
+    hi_score       INTEGER,           -- haploinsufficiency: 0 1 2 3 30 40, NULL
+    hi_description VARCHAR,
+    hi_disease_id  VARCHAR,           -- MONDO id
+    hi_pmids       VARCHAR,           -- comma-joined PMIDs
+    ts_score       INTEGER,           -- triplosensitivity: 0 1 2 3 40, NULL
+    ts_description VARCHAR,
+    ts_disease_id  VARCHAR,
+    ts_pmids       VARCHAR,
+    last_evaluated VARCHAR,           -- YYYY-MM-DD
+    hi_score_text  VARCHAR,           -- the file's HI token, e.g. 'Not yet evaluated'
+    ts_score_text  VARCHAR
+);
+
+-- Optional (`vcfclick annotations load-constraint`): gnomAD gene constraint,
+-- one row per Ensembl gene from its MANE Select transcript, else its
+-- canonical transcript. A gene with no row was not assessed; that is not
+-- "unconstrained". docs/SOURCES.md.
+CREATE TABLE IF NOT EXISTS gene_constraint (
+    gene_id         VARCHAR NOT NULL, -- Ensembl gene id, unversioned
+    gene_symbol     VARCHAR,          -- NULL where the file says NA
+    transcript_id   VARCHAR NOT NULL, -- Ensembl transcript the metrics are for
+    mane_select     BOOLEAN NOT NULL, -- false: the canonical transcript was used
+    chrom           VARCHAR,
+    loeuf           DOUBLE,           -- lof.oe_ci.upper
+    lof_oe          DOUBLE,           -- lof.oe
+    lof_oe_ci_lower DOUBLE,           -- lof.oe_ci.lower
+    pli             DOUBLE,           -- lof.pLI
+    lof_obs         INTEGER,          -- lof.obs
+    lof_exp         DOUBLE,           -- lof.exp
+    mis_z           DOUBLE,           -- mis.z_score
+    mis_oe          DOUBLE,           -- mis.oe
+    syn_z           DOUBLE,           -- syn.z_score
+    loeuf_decile    INTEGER,          -- lof.oe_ci.upper_bin_decile
+    constraint_flags VARCHAR          -- the file's list, e.g. '["no_exp_lof"]'
+);
+
 -- A column added to an existing table above goes LAST in its CREATE TABLE:
 -- get_connection adds it to an older store with ALTER TABLE ADD COLUMN, which
 -- appends, and some loaders insert by position.
