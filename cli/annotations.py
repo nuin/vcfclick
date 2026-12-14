@@ -120,7 +120,11 @@ def annotations_load_gnomad(vcf: str, replace: bool, dataset: str | None) -> Non
     from annotations.loaders.gnomad import load
 
     n = load(Path(vcf), replace=replace, dataset=dataset)
-    click.echo(f"\nloaded   {n:,} gnomAD allele frequencies into the annotation store")
+    click.echo(
+        f"\nloaded   {n:,} gnomAD allele frequencies into the annotation store "
+        "(an allele whose stored row from the other dataset has the higher AF "
+        "keeps that row)"
+    )
 
 
 @annotations.command(name="load-coverage")

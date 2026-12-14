@@ -271,7 +271,8 @@ def load(vcf_path: Path, replace: bool = False, dataset: str | None = None) -> i
 
     `replace=True` clears the table first; the default appends, so several
     per-chromosome slices, and the exomes and the genomes, can be loaded
-    incrementally. Returns the number of rows parsed. Within one input file a
+    incrementally. Returns the number of rows written: the alleles parsed
+    less those whose stored row from the other dataset won. Within one input file a
     duplicate (chrom, pos, ref, alt) key keeps the first occurrence.
 
     `dataset` (exomes | genomes) defaults to what the file name says
@@ -353,4 +354,4 @@ def load(vcf_path: Path, replace: bool = False, dataset: str | None = None) -> i
             f"{n:,}",
             " or ".join(GROUP_MAX_KEYS),
         )
-    return n
+    return n - kept

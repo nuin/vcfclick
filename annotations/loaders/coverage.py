@@ -5,7 +5,8 @@ gnomAD publishes per-base depth summaries for each dataset, e.g.
     release/4.0/coverage/exomes/gnomad.exomes.v4.0.coverage.summary.tsv.bgz
     release/3.0.1/coverage/genomes/gnomad.genomes.r3.0.1.coverage.summary.tsv.bgz
 
-(the v4 genomes reuse the v3.0.1 genome coverage). One row per base:
+(the public bucket holds no v4.1 coverage and no v4 genome coverage, as
+listed on 2026-12-14). One row per base:
 `locus` (chr1:12345), `mean`, `median_approx`, `total_DP`, `over_1` ...
 `over_100` (share of samples above that depth). v2.1 files have `chrom` and
 `pos` columns and `median` instead.

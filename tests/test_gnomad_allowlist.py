@@ -239,7 +239,7 @@ def test_exomes_and_genomes_merge_by_max_af(tmp_path, isolated_annotation_db):
             ],
         )
     )
-    load(
+    written = load(
         _vcf(
             tmp_path / "gnomad.exomes.v4.1.sites.chr22.vcf",
             [
@@ -254,6 +254,7 @@ def test_exomes_and_genomes_merge_by_max_af(tmp_path, isolated_annotation_db):
             ],
         )
     )
+    assert written == 3  # 4 parsed, the genomes row of chr22:20 kept
     r10 = gnomad_af("chr22", 10, "A", "G")
     assert (r10.dataset, r10.ac, r10.an, r10.nhomalt, r10.filters) == (
         "exomes",

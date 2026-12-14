@@ -83,7 +83,10 @@ Columns read beyond significance, review status, id and condition:
   (`--summary`, in <https://ftp.ncbi.nlm.nih.gov/pub/clinvar/tab_delimited/>),
   the GRCh38 rows joined on `VariationID` (the VCF `ID`). The VCF carries
   neither, so both are NULL without `--summary`. A VariationID with several
-  GRCh38 rows takes the largest count and the latest date.
+  GRCh38 rows takes the largest count and the latest date. `load-clinvar
+  --summary` without `--vcf` downloads the current weekly VCF, which can be
+  newer than the summary file given; the load warns when fewer rows match
+  than were loaded.
 - `codon_key`: `<transcript_id>:<codon>` for an SNV inside the CDS of exactly
   one MANE Select transcript in the store (`annotations load-transcripts`
   before `load-clinvar`). The codon is counted from the CDS start in
@@ -140,14 +143,23 @@ reloading one dataset after the merge cannot bring back an allele's row from
 the other dataset that it now beats; reload both (`--replace`, then each
 dataset) to rebuild the merge exactly.
 
+Two consequences of choosing the row on `af`: `popmax` (what `db trio
+--gnomad-max-af` reads) is the winning row's `af_grpmax`, which can be lower
+than the other dataset's `af_grpmax`; and a row that fails a gnomAD filter
+(`AS_VQSR`, `AC0`) can beat a PASS row from the other dataset. `filters` says
+which happened.
+
 ### gnomAD coverage
 
-The coverage summaries are gnomAD primary data, under the same terms as the
-sites VCFs (CC0, attribution requested); the terms page names no exception
-for them, and the files carry no third-party scores. The bucket holds
+The licence is inferred: the coverage summaries are gnomAD primary data, so
+the terms page's CC0 clause for "the primary data from the gnomAD exomes and
+genomes" covers them. The page names no exception for them, the files carry
+no third-party scores, and the README in the coverage Hail table only names
+the Hail version. The bucket holds
 `release/4.0/coverage/exomes/gnomad.exomes.v4.0.coverage.summary.tsv.bgz`
 (4.1 GB) and `release/3.0.1/coverage/genomes/gnomad.genomes.r3.0.1.coverage.summary.tsv.bgz`
-(81 GB; the bucket has no v4 genome coverage file), neither with a tabix index, and v2.1
+(81 GB). On 2026-12-14 the bucket listed no `release/4.1/coverage/` and no
+`release/4.0/coverage/genomes/`. Neither file has a tabix index. v2.1
 files in a `chrom`/`pos`/`median` layout, which the loader also reads.
 
 `annotations load-coverage` stores fixed bins of `--bin-size` bases (100 by

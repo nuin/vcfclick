@@ -419,6 +419,14 @@ def load(
             f"{summary_stats['ids']:,}",
             f"{matched or 0:,}",
         )
+    if summary_stats is not None and (matched or 0) < n:
+        log.warning(
+            "[clinvar] %s of %s variants have no GRCh38 row in variant_summary "
+            "(n_submitters, last_evaluated NULL): is the summary from the same "
+            "week as the VCF?",
+            f"{n - (matched or 0):,}",
+            f"{n:,}",
+        )
     log.info("[clinvar] %s SNVs carry a MANE Select codon key", f"{keyed:,}")
 
     return n
