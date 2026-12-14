@@ -8,6 +8,16 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `annotations load-gene-disease --source hpoa|gencc|clingen|orphanet` fills
+  `gene_disease` (gene, disease id, mode of inheritance as AD, AR, XL, XLD,
+  XLR, MT, SD, other or unknown, ClinGen validity class, raw values) and
+  `disease_terms` (HPO term, frequency, onset, NOT) from HPO phenotype.hpoa
+  and genes_to_disease.txt (user files), GenCC and ClinGen validity (CC0,
+  downloaded) and Orphadata Science products 4 and 6 (CC BY 4.0,
+  downloaded; a file without the CC-BY-4.0 licence element is refused).
+  `--exclude-omim-derived` drops `OMIM:` disease rows. `annotations
+  load-mondo-xref` loads the MONDO SSSOM mappings into `disease_xref`. Each
+  file writes its own `annotation_sources` row. See `docs/SOURCES.md`.
 - `db ingest --csq-gff FILE --fasta FILE` runs `bcftools csq` on the input
   before parsing, so the `consequences` table fills from `BCSQ` for an
   unannotated VCF, on the serial and parallel loaders. A GENCODE GFF3 is

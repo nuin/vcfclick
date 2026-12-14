@@ -168,6 +168,92 @@ def annotations_load_hpo_ontology(file: str) -> None:
     )
 
 
+@annotations.command(name="load-gene-disease")
+@click.option(
+    "--source",
+    type=click.Choice(["hpoa", "gencc", "clingen", "orphanet"]),
+    required=True,
+    help="hpoa: HPO phenotype.hpoa + genes_to_disease.txt (--file, both); "
+    "gencc: GenCC submissions TSV; clingen: ClinGen gene-validity CSV; "
+    "orphanet: Orphadata Science en_product6.xml (genes) and "
+    "en_product4.xml (HPO frequencies).",
+)
+@click.option(
+    "--file",
+    "files",
+    multiple=True,
+    type=click.Path(exists=True, dir_okay=False),
+    help="A local copy of a source file; repeat for hpoa and orphanet. "
+    "Without it gencc, clingen and orphanet are downloaded (CC0, CC0, "
+    "CC BY 4.0); hpoa requires it (HPO licence).",
+)
+@click.option(
+    "--exclude-omim-derived",
+    is_flag=True,
+    help="Drop every row whose disease id is an OMIM: id (the OMIM-sourced "
+    "rows of the HPO files).",
+)
+def annotations_load_gene_disease(
+    source: str, files: tuple[str, ...], exclude_omim_derived: bool
+) -> None:
+    """Load gene-disease assertions and disease phenotypes from one source.
+
+    Fills gene_disease (gene, disease id, mode of inheritance, validity) and,
+    for hpoa and orphanet, disease_terms (disease, HPO term, frequency,
+    onset, NOT). A load replaces the rows of its own source only. The mode
+    of inheritance is one of AD, AR, XL, XLD, XLR, MT, SD, other, unknown;
+    validity is a ClinGen class (or GenCC's Supportive). See docs/SOURCES.md
+    for each source's licence.
+    """
+    from annotations.loaders.gene_disease import load
+
+    try:
+        out = load(source, [Path(f) for f in files], exclude_omim_derived)
+    except ValueError as e:
+        raise click.ClickException(str(e)) from None
+    releases = ", ".join(f"{k} {r}" for k, (_, r) in out.files.items())
+    read = sum(out.read.values())
+    click.echo(
+        f"\nread     {read:,} {source} records ({releases})"
+        f"\nloaded   {len(out.gene_disease):,} gene_disease rows, "
+        f"{len(out.disease_terms):,} disease_terms rows into the annotation store"
+    )
+    for reason, n in sorted(out.dropped.items()):
+        click.echo(f"dropped  {n:,} ({reason})")
+    for reason, n in sorted(out.extra.items()):
+        click.echo(f"added    {n:,} ({reason})")
+    if exclude_omim_derived and not any("OMIM" in r for r in out.dropped):
+        click.echo("dropped  0 (no OMIM disease ids)")
+    for (kind, fld, raw), n in sorted(out.unmapped.items()):
+        click.echo(
+            f"warning: {n:,} {kind} rows with {fld} {raw!r} outside the vocabulary"
+        )
+
+
+@annotations.command(name="load-mondo-xref")
+@click.option(
+    "--file",
+    "file",
+    type=click.Path(exists=True, dir_okay=False),
+    default=None,
+    help="Local mondo.sssom.tsv. Downloads the current MONDO release if omitted.",
+)
+def annotations_load_mondo_xref(file: str | None) -> None:
+    """Load the MONDO disease id mappings (SSSOM) into disease_xref.
+
+    One row per (MONDO id, predicate, other id): OMIM, ORPHA, DOID, UMLS and
+    more, with the mapping justification. Replaces any mappings loaded
+    before. MONDO is CC BY 4.0.
+    """
+    from annotations.loaders.mondo_xref import load
+
+    try:
+        n, release = load(Path(file) if file else None)
+    except ValueError as e:
+        raise click.ClickException(str(e)) from None
+    click.echo(f"\nloaded   {n:,} MONDO mappings ({release}) into the annotation store")
+
+
 def _hpo_terms(values: tuple[str, ...]) -> list[str]:
     """The terms typed: comma lists, repeated options and `@file` (one term per
     line, `#` starts a comment), in order, each once. Raises ClickException."""
@@ -338,7 +424,9 @@ def annotations_sources(fmt: str) -> None:
     """Where each loaded annotation source came from, and its licence.
 
     One row per loader (clinvar, gnomad, gencode_genes, gencode_transcripts,
-    hgnc_aliases, hpo, hpo_ontology): release, SPDX licence, redistribution
+    hgnc_aliases, hpo, hpo_ontology) and per gene-disease file (hpoa,
+    hpo_genes_to_disease, gencc, clingen_validity, orphanet_genes,
+    orphanet_phenotypes, mondo_sssom): release, SPDX licence, redistribution
     (allowed | attribution | no), sha256 of the file loaded, load time (UTC)
     and the vcfclick version that loaded it. A source loaded before vcfclick
     recorded provenance has no row until it is loaded again. See

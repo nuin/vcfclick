@@ -136,6 +136,49 @@ CREATE TABLE IF NOT EXISTS hpo_ontology_meta (
     loaded_on VARCHAR NOT NULL
 );
 
+-- Optional (`vcfclick annotations load-gene-disease --source ...`): gene-disease
+-- assertions from HPO genes_to_disease.txt, GenCC, ClinGen validity and
+-- Orphadata product 6. A load replaces the rows of its own source only.
+CREATE TABLE IF NOT EXISTS gene_disease (
+    gene_symbol  VARCHAR NOT NULL,   -- as the source spells it
+    disease_id   VARCHAR NOT NULL,   -- MONDO:, ORPHA:, OMIM: or DECIPHER: id
+    disease_name VARCHAR,
+    moi          VARCHAR NOT NULL,   -- AD AR XL XLD XLR MT SD other unknown
+    validity     VARCHAR,            -- a ClinGen class or Supportive, NULL when the source grades none
+    source       VARCHAR NOT NULL,   -- hpoa | gencc | clingen | orphanet
+    release      VARCHAR,
+    gene_id      VARCHAR,            -- HGNC: or NCBIGene: id
+    moi_raw      VARCHAR,            -- the source's own mode words or HPO ids
+    validity_raw VARCHAR,            -- the source's own class (Orphanet: assessment status)
+    submitter    VARCHAR,            -- GenCC submitter, ClinGen expert panel
+    relation     VARCHAR             -- HPO association_type, Orphanet association type
+);
+
+-- Optional (`load-gene-disease --source hpoa|orphanet`): disease phenotypes
+-- from phenotype.hpoa (every aspect but I) and Orphadata product 4.
+CREATE TABLE IF NOT EXISTS disease_terms (
+    disease_id    VARCHAR NOT NULL,
+    hpo_id        VARCHAR NOT NULL,
+    frequency     VARCHAR,           -- HP:004028x term, n/m or a percentage
+    onset         VARCHAR,           -- HPO onset term
+    qualifier_not BOOLEAN NOT NULL,  -- the disease is NOT annotated with the term
+    reference     VARCHAR,           -- PMID:, OMIM:, ORPHA: ... evidence
+    source        VARCHAR NOT NULL,  -- hpoa | orphanet
+    release       VARCHAR,
+    aspect        VARCHAR            -- HPO aspect: P C H M
+);
+
+-- Optional (`vcfclick annotations load-mondo-xref`): MONDO SSSOM mappings.
+CREATE TABLE IF NOT EXISTS disease_xref (
+    subject_id            VARCHAR NOT NULL,  -- MONDO:0000001
+    subject_label         VARCHAR,
+    predicate_id          VARCHAR NOT NULL,  -- skos:exactMatch, skos:broadMatch
+    object_id             VARCHAR NOT NULL,  -- OMIM:, ORPHA: (file's Orphanet:), DOID: ...
+    object_label          VARCHAR,
+    mapping_justification VARCHAR,           -- semapv:...
+    release               VARCHAR
+);
+
 -- One row per loader (annotations/sources.py): where its rows came from and
 -- under what licence. A reload replaces the source's row.
 CREATE TABLE IF NOT EXISTS annotation_sources (

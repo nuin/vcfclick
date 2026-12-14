@@ -1,0 +1,7 @@
+# curie_map:
+#   MONDO: http://purl.obolibrary.org/obo/MONDO_
+# license: https://w3id.org/sssom/license/unspecified
+subject_id	subject_label	predicate_id	object_id	object_label	mapping_justification
+MONDO:9900001	invented syndrome one	skos:exactMatch	OMIM:900001		semapv:UnspecifiedMatching
+MONDO:9900004	invented rare disease	skos:exactMatch	Orphanet:990001		semapv:UnspecifiedMatching
+MONDO:9900004	invented rare disease	skos:broadMatch	DOID:9999999	invented parent	semapv:ManualMappingCuration

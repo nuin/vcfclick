@@ -43,6 +43,14 @@ LICENCES: dict[str, SourceLicence] = {
     "hgnc_aliases": SourceLicence("CC0-1.0", "attribution"),
     "hpo": SourceLicence("LicenseRef-HPO-license", "no"),
     "hpo_ontology": SourceLicence("LicenseRef-HPO-license", "no"),
+    # gene-disease (annotations/loaders/gene_disease.py, mondo_xref.py)
+    "hpoa": SourceLicence("LicenseRef-HPO-license", "no"),
+    "hpo_genes_to_disease": SourceLicence("LicenseRef-HPO-license", "no"),
+    "gencc": SourceLicence("CC0-1.0", "attribution"),
+    "clingen_validity": SourceLicence("CC0-1.0", "attribution"),
+    "orphanet_genes": SourceLicence("CC-BY-4.0", "attribution"),
+    "orphanet_phenotypes": SourceLicence("CC-BY-4.0", "attribution"),
+    "mondo_sssom": SourceLicence("CC-BY-4.0", "attribution"),
 }
 
 COLUMNS = (

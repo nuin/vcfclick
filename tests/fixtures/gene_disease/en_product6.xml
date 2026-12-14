@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<JDBOR date="2026-06-23 07:57:31" version="test" copyright="synthetic test fixture">
+  <Availability>
+    <Licence>
+      <FullName lang="en">Creative Commons Attribution 4.0 International</FullName>
+      <ShortIdentifier>CC-BY-4.0</ShortIdentifier>
+      <LegalCode>https://creativecommons.org/licenses/by/4.0/legalcode</LegalCode>
+    </Licence>
+  </Availability>
+  <DisorderList count="1">
+    <Disorder id="1">
+      <OrphaCode>990001</OrphaCode>
+      <Name lang="en">Invented rare disease</Name>
+      <DisorderGeneAssociationList count="2">
+        <DisorderGeneAssociation>
+          <SourceOfValidation>1[PMID]</SourceOfValidation>
+          <Gene id="1">
+            <Name lang="en">test gene 4</Name>
+            <Symbol>TESTG4</Symbol>
+            <ExternalReferenceList count="1">
+              <ExternalReference id="1"><Source>HGNC</Source><Reference>900004</Reference></ExternalReference>
+            </ExternalReferenceList>
+          </Gene>
+          <DisorderGeneAssociationType id="1"><Name lang="en">Disease-causing germline mutation(s) in</Name></DisorderGeneAssociationType>
+          <DisorderGeneAssociationStatus id="1"><Name lang="en">Assessed</Name></DisorderGeneAssociationStatus>
+        </DisorderGeneAssociation>
+        <DisorderGeneAssociation>
+          <SourceOfValidation>2[PMID]</SourceOfValidation>
+          <Gene id="2">
+            <Name lang="en">test gene 6</Name>
+            <Symbol>TESTG6</Symbol>
+          </Gene>
+          <DisorderGeneAssociationType id="2"><Name lang="en">Candidate gene tested in</Name></DisorderGeneAssociationType>
+          <DisorderGeneAssociationStatus id="2"><Name lang="en">Not yet assessed</Name></DisorderGeneAssociationStatus>
+        </DisorderGeneAssociation>
+      </DisorderGeneAssociationList>
+    </Disorder>
+  </DisorderList>
+</JDBOR>
