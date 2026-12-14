@@ -1,0 +1,12 @@
+#ClinGen Gene Curation Results
+#14 Dec,2026
+#Genomic Locations are reported on GRCh38 (hg38): GCF_000001405.36
+#https://www.ncbi.nlm.nih.gov/projects/dbvar/clingen
+#to create link: https://www.ncbi.nlm.nih.gov/projects/dbvar/clingen/clingen_gene.cgi?sym=Gene Symbol
+#Gene Symbol	Gene ID	cytoBand	Genomic Location	Haploinsufficiency Score	Haploinsufficiency Description	Haploinsufficiency PMID1	Haploinsufficiency PMID2	Haploinsufficiency PMID3	Haploinsufficiency PMID4	Haploinsufficiency PMID5	Haploinsufficiency PMID6	Triplosensitivity Score	Triplosensitivity Description	Triplosensitivity PMID1	Triplosensitivity PMID2	Triplosensitivity PMID3	Triplosensitivity PMID4	Triplosensitivity PMID5	Triplosensitivity PMID6	Date Last Evaluated	Haploinsufficiency Disease ID	Triplosensitivity Disease ID
+GENEA	900001	2q24.3	chr2:1000-5000	3	Sufficient evidence for dosage pathogenicity	11111111	22222222					0	No evidence available							2020-01-02	MONDO:0000001	
+GENEB	900002	7q31.2	chr7:2000-9000	30	Gene associated with autosomal recessive phenotype							Not yet evaluated	Not yet evaluated							2016-08-22	MONDO:0000002	
+GENEC	900003	1p36.33	chr1:100-900	40	Dosage sensitivity unlikely							40	Dosage sensitivity unlikely							2019-05-05		
+GENED	900004	5q13.2	chr5:3000-4000	Not yet evaluated	Not yet evaluated	33333333						Not yet evaluated	Not yet evaluated							2026-10-13		
+GENEE	900005	5q14.2	chr5:5000-6000	1	Little evidence for dosage pathogenicity							-1								2026-09-08		
+GENEX	900006	Xq22.2	chrX:7000-8000	0	No evidence available							3	Sufficient evidence for dosage pathogenicity	44444444						2021-04-12		MONDO:0000006

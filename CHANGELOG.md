@@ -14,7 +14,9 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   capped at 500) spiked by mode of inheritance into rotated 1000 Genomes
   exome backgrounds, as a trio and as a singleton. It reports top-1/5/10 by
   mode, method and MOI, and the cases whose background protein-altering rare
-  count falls outside 100..500. `pool`, `exome-bed`, `cases` and
+  count falls outside 100..500. Background INFO/AF is the highest 1000
+  Genomes superpopulation AF (`--af-source popmax`, like a gnomAD grpmax
+  gate). `pool`, `exome-bed`, `cases` and
   `background-csq` prepare the inputs; `scripts/fetch_1kgp_exome_background.sh`
   fetches the background; an Exomiser jar can be ranked on the same trios. A
   50-case chr22 smoke set runs on both backends against a golden file. See
@@ -29,6 +31,20 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   `--exclude-omim-derived` drops `OMIM:` disease rows. `annotations
   load-mondo-xref` loads the MONDO SSSOM mappings into `disease_xref`. Each
   file writes its own `annotation_sources` row. See `docs/SOURCES.md`.
+- `annotations load-dosage [--file PATH]` loads the ClinGen dosage
+  sensitivity gene list into `gene_dosage` (HI and TS scores as ClinGen
+  numbers them, 30 and 40 included; disease ids, PMIDs). ClinGen data are
+  CC0, so the GRCh38 list is downloaded when `--file` is omitted.
+  `annotations load-constraint --file PATH` loads gnomAD gene constraint
+  (LOEUF, pLI, missense Z) into `gene_constraint`, one row per Ensembl gene
+  from its MANE Select transcript, else its canonical one; v4.1 and v4.1.2
+  files both load. Nothing is fetched for constraint: the gnomAD terms name
+  no licence for derived data. Both write an `annotation_sources` row. See
+  `docs/SOURCES.md`.
+- Annotation downloads check certificates against certifi's bundle when it
+  is installed (`SSL_CERT_FILE` / `SSL_CERT_DIR` still win), so a Python
+  whose OpenSSL bundle lacks GlobalSign Root R46 can reach the ClinGen FTP
+  site.
 - `db ingest --csq-gff FILE --fasta FILE` runs `bcftools csq` on the input
   before parsing, so the `consequences` table fills from `BCSQ` for an
   unannotated VCF, on the serial and parallel loaders. A GENCODE GFF3 is

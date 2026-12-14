@@ -325,10 +325,19 @@ capped at 500. `tests/test_benchmark_rank.py` pins the split of five genes.
   (`20220422_3202_phased_SNV_INDEL_SV`), streamed for the pool over the
   exome regions by `scripts/fetch_1kgp_exome_background.sh`, split to
   biallelic records, consequences added once by `benchmark-rank
-  background-csq`. Nothing of it is committed.
+  background-csq`. Nothing of it is committed. The file used for the
+  numbers below has 840,597 records; it was joined from whole-chromosome
+  fetches cut short and resumed in parts (the script's part mode), so a
+  clean fetch should give the same count.
 - The panel has GT only. GQ, DP and allele-balance gates cannot bind, and
-  the `db trio` effective-gate report says so for every trio. The INFO/AF
-  gate binds on the panel's 3,202-sample frequency.
+  the `db trio` effective-gate report says so for every trio.
+- INFO/AF: each background record carries its highest superpopulation
+  frequency (AF_AFR, AF_AMR, AF_EAS, AF_EUR, AF_SAS of the panel), the
+  counterpart of a gnomAD grpmax gate (`--af-source popmax`, the default).
+  With the 3,202-sample AF (`--af-source all`) a variant at 3% in AFR is
+  about 0.9% overall and passes the 1% gate: on 9 check cases the median
+  rare protein-altering count was 968 against 397 (an AFR trio had 1,503
+  against 673).
 
 Each case takes a window of the pool rotated by a hash of its id: a father,
 a mother and at least 20 other samples. The proband is synthetic. At each
@@ -347,7 +356,8 @@ The causal variants are spiked by MOI:
 | XLR | hemizygous | ref | het |
 | XLD | het | ref | ref (de novo) |
 
-`run` puts 25 cases in one batch database: the 60 pool samples as the
+`run` puts `--batch-size` cases (default 25; the dev run used 50) in one
+batch database: the 60 pool samples as the
 cohort plus a copy of each case's father, mother and proband. Background
 records with INFO/AF above 0.05 are left out of the batch file
 (`--background-max-af`): the preset's ceiling is 0.01, so no model could
@@ -360,9 +370,10 @@ gnomAD v4.1 genomes contain the HGDP and 1000 Genomes samples, so a
 gate. The plan was to subtract the HGDP+1KG subset counts. The v4.1 sites
 VCF has none: the genomes chr22 header (288 lines) has 0 fields matching
 `hgdp`, `tgp` or `1kg`, and the only subset it names is `non_ukb` (exomes
-too). Nothing is subtracted. In this benchmark the gnomAD gate is unbound
-(no gnomAD store is loaded), and rarity is INFO/AF of the 3,202-sample
-panel, which includes the pool.
+too; checked with `bcftools view -h` on the v4.1 genomes and exomes
+chr22 sites files, 0 matching header lines in each). Nothing is subtracted. In this benchmark the gnomAD gate is unbound (no
+gnomAD store is loaded), and rarity is the panel's superpopulation maximum
+INFO/AF, computed over all 3,202 samples, the pool included.
 
 Every case is also gated on its background: the proband's calls that pass
 the INFO/AF ceiling and have a HIGH or MODERATE consequence, the spiked
@@ -414,13 +425,18 @@ The full sets are meant for the Mac Studio, queued so they do not hold an
 interactive session:
 
 ```bash
+D=/Users/nuin/Projects/tertiary-plan/data/m4   # absolute: the job runs in its own worktree
 agent-job --queue ~/Projects/vcfclick "Run the rank benchmark held-out split: uv sync --extra benchmark; \
-  uv run vcfclick benchmark-rank run --cases DATA/cases.jsonl --pool DATA/bg/pool.tsv \
-  --background DATA/bg/background.csq.vcf.gz --gff DATA/ref/gencode.v45.annotation.gff3.gz \
-  --hpo-genes DATA/hpo/phenotype_to_genes.txt --hp-obo DATA/hpo/hp.obo \
-  --hgnc DATA/hgnc/hgnc_complete_set.txt --split held_out -o DATA/heldout; \
-  then report DATA/heldout/summary.json. Do not commit anything." 20
+  uv run vcfclick benchmark-rank run --cases $D/cases.jsonl --pool $D/bg/pool.tsv \
+  --background $D/bg/background.csq.vcf.gz --gff $D/ref/gencode.v45.annotation.gff3.gz \
+  --hpo-genes $D/hpo/phenotype_to_genes.txt --hp-obo $D/hpo/hp.obo \
+  --hgnc $D/hgnc/hgnc_complete_set.txt --split held_out --batch-size 50 -o $D/heldout; \
+  then report $D/heldout/summary.json. Do not commit anything." 20
 ```
+
+Before this branch is merged, prefix the command with
+`AGENT_JOB_BASE=origin/feat/benchmark-rank` so the job's worktree has the
+harness. The data must be on the Mac Studio at the same path.
 
 Run the same with `--split train` (no `--limit`) for the whole dev split.
 
@@ -445,4 +461,55 @@ synthetic. Its numbers test the harness, not the ranker.
 
 ### Dev-split baseline
 
-RESULTS_PENDING
+700 train cases (259 genes; the first 700 in frozen hash order), chDB,
+`--batch-size 50 --minutes 55`, 14 batches, median 239 s per batch,
+55 minutes in all, on a shared machine:
+
+```bash
+vcfclick benchmark-rank run --cases cases.jsonl --pool bg/pool.tsv \
+  --background bg/background.csq.vcf.gz --gff ref/gencode.v45.annotation.gff3.gz \
+  --hpo-genes hpo/phenotype_to_genes.txt --hp-obo hpo/hp.obo \
+  --hgnc hgnc/hgnc_complete_set.txt --split train --batch-size 50 --minutes 55 -o dev
+```
+
+Top-k, pessimistic rank, causal gene among all candidate genes:
+
+| Mode | Method | MOI | n | top-1 | top-5 | top-10 | median genes |
+|------|--------|-----|---|-------|-------|--------|--------------|
+| trio | ic | all | 700 | 550 (78.6%) | 630 (90.0%) | 655 (93.6%) | 814.5 |
+| trio | ic | AD | 371 | 265 (71.4%) | 324 (87.3%) | 342 (92.2%) | 813 |
+| trio | ic | AR | 296 | 260 (87.8%) | 277 (93.6%) | 284 (95.9%) | 817 |
+| trio | ic | XLR | 33 | 25 (75.8%) | 29 (87.9%) | 29 (87.9%) | 792 |
+| trio | resnik | all | 700 | 547 (78.1%) | 631 (90.1%) | 652 (93.1%) | 814.5 |
+| singleton | ic | all | 700 | 550 (78.6%) | 630 (90.0%) | 655 (93.6%) | 822.5 |
+| singleton | resnik | all | 700 | 547 (78.1%) | 631 (90.1%) | 652 (93.1%) | 822.5 |
+
+Singleton and trio rank the same in every MOI cell. XLD has no case in
+the first 700 (3 in the whole train split). No case was missed: every
+spiked variant was a candidate in both modes.
+
+What the numbers mean:
+
+- **Trio barely narrows the list** (814.5 against 822.5 genes). The
+  union over models is ranked, and `dominant` supplies nearly all of it:
+  a check batch of 9 trios had 559 to 1,438 dominant rows each against
+  0 to 73 for the other models. `dominant` keeps a proband het carried by
+  exactly one parent and does not read whether that parent is affected,
+  so with two unaffected parents a trio removes little. Ranking only the
+  MOI-matching model is left open.
+- **Phenotype circularity inflates top-1.** 569 of 700 causal genes
+  (81.3%) score 1.0, the maximum. HPO gene annotations are likely built
+  in part from the same case reports, so the phenotype score has seen
+  the answer. On the 131 cases scoring below 1.0, top-1 is 74 (56.5%)
+  and top-10 109 (83.2%). A leave-publication-out score is the fix and is
+  not in this change.
+- **Background gate**: 595 of 700 (85.0%) inside 100..500 rare
+  protein-altering calls (HIGH or MODERATE on any transcript, INFO/AF at
+  most 1%); median 374, range 239..736, none below 100. All 105 outside
+  cases are above 500 and every one has an AFR parent: AFR/AFR 40 of 40
+  outside, AFR/SAS 39 of 58, AFR/AMR 26 of 75; no case without an AFR
+  parent is outside. The two parents are drawn independently from the
+  rotated pool, so they can come from different superpopulations.
+- INFO/AF gate: applied in all 700 trios. Gates GQ, DP and AD are unbound
+  (GT-only background). `xlinked` was reported blocked in 22 trios whose
+  proband has unknown sex (12 AD, 10 AR cases; it ran in every XLR case).

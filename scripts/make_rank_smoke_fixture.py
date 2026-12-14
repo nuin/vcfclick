@@ -9,7 +9,7 @@ derived from Phenopacket Store (BSD-3-Clause) and GENCODE only. No HPO
 release file and no 1000 Genomes data goes in (docs/SOURCES.md):
 
 - cases_chr22.jsonl: 50 cases whose causal variants are all on chr22, in
-  frozen hash order.
+  frozen hash order, the disease id blanked (often an OMIM id; unused).
 - phenotype_to_genes.txt: for each chr22 gene with Phenopacket Store
   cases, the HPO terms observed in those cases, the 50 smoke cases left
   out (disease_id `PPS:<gene>`); 150 other protein-coding chr22 genes a
@@ -29,6 +29,7 @@ import gzip
 import hashlib
 import json
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -67,7 +68,8 @@ def main(argv: list[str]) -> int:
     smoke_ids = {c.case_id for c in smoke}
     with open(outdir / "cases_chr22.jsonl", "w", encoding="utf-8") as fh:
         for c in sorted(smoke, key=lambda c: c.case_id):
-            fh.write(c.to_json() + "\n")
+            # the disease id is often OMIM; the run does not read it
+            fh.write(replace(c, disease="").to_json() + "\n")
 
     chr22_genes = {c.gene for c in chr22}
     labels: dict[str, str] = {}

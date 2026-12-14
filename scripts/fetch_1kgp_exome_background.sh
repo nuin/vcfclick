@@ -18,10 +18,12 @@
 # OUTDIR/raw_<chrom>_p<k>.vcf.gz (retried 4 times; a part with a .done marker
 # is skipped on a rerun), then the parts are joined in order, cut to
 # EXACT_BED, split to biallelic records and written to
-# OUTDIR/background.vcf.gz. chr22 alone took 11 minutes in one job; the
-# 60-sample pool over 23 chromosomes took about 2 hours on a shared link.
+# OUTDIR/background.vcf.gz. chr22 alone took 11 minutes in one job. For the
+# 60-sample pool, whole chromosomes in 8 jobs ran 20 minutes and finished
+# none; 4 parts per chromosome in 16 to 24 jobs then finished the rest in
+# about 37 minutes, 840,597 records after the cut.
 # INFO/AF stays the 3,202-sample frequency (bcftools updates only AC and AN
-# on a subset). The phased panel has no FORMAT/GQ, DP or AD, so the quality
+# on a subset); `benchmark-rank run` writes the superpopulation maximum. The phased panel has no FORMAT/GQ, DP or AD, so the quality
 # gates of a preset cannot bind on this background; the run reports that.
 set -euo pipefail
 
