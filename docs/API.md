@@ -86,7 +86,6 @@ parameters change, so a change shows up in the CHANGELOG.
 | `annotations.gene_at(chrom, pos)` | list of `GeneRange` |
 | `annotations.clinvar_lookup(chrom, pos, ref, alt)` | `ClinVarRecord` or `None` |
 | `annotations.gnomad_af(chrom, pos, ref, alt)` | `GnomadAF` or `None` |
-| `annotations.db.coverage_at(chrom, pos)` | list of `CoverageBin`, one per dataset loaded |
 
 Build the database with the CLI, then read it from Python. This runs as
 written from a checkout of the repository:
