@@ -37,7 +37,12 @@ from benchmark.rank.cases import (
 )
 from benchmark.rank.exome import merge
 from benchmark.rank.exomiser import ExomiserRunner, parse_gene_tsv, rank_of
-from benchmark.rank.spike import BatchCase, spiked_genotypes, write_batch
+from benchmark.rank.spike import (
+    BatchCase,
+    spiked_genotypes,
+    write_batch,
+    write_ped,
+)
 
 from tests.conftest import bgzip_vcf, run_cli
 
@@ -313,10 +318,6 @@ def test_write_batch_child_spikes_and_af_filter(tmp_path):
             row(100, 0.001, "1|1", "0|0"),  # child must be het
             row(150, 0.002, "0|1", "0|0", alt="G"),  # not the spiked allele (ref C)
             row(200, 0.2, "1|1", "1|1"),  # common: skipped
-            ["chrX", "3000000", ".", "A", "C", ".", "PASS", "AF=0.001", "GT"]
-            + ["0"] * f_i
-            + ["1"]
-            + ["0|0"] * (23 - f_i),
         ],
         samples,
     )
@@ -329,10 +330,49 @@ def test_write_batch_child_spikes_and_af_filter(tmp_path):
     spiked = by_pos[("chr1", 150, "G")]
     assert spiked[7] == "."  # a spiked record carries no INFO/AF
     assert [spiked[col[s]] for s in ("c1_P", "c1_F", "c1_M")] == ["0/1", "0/0", "0/0"]
-    # a son's non-PAR X comes from his mother, written haploid
-    x = by_pos[("chrX", 3000000, "C")]
-    assert x[col["c1_P"]] in ("0", "1") and x[col["c1_F"]] == "1"
     assert stats.spiked_new == 1
+
+
+def _x_trio(tmp_path, sex):
+    """The proband's GT at two non-PAR chrX sites (father ALT and mother
+    hom-ref at 3,000,000; father ref and mother hom-ALT at 3,000,100) and
+    the proband's PED sex."""
+    bc = _bc("AD", [Variant("chr1", 150, "A", "G", "heterozygous")], sex=sex)
+    samples = [f"S{i}" for i in range(24)]
+    f_i, m_i = samples.index(bc.bg.father), samples.index(bc.bg.mother)
+
+    def xrow(pos, f_gt, m_gt):
+        gts = ["0" if i % 2 else "0|0" for i in range(24)]
+        gts[f_i], gts[m_i] = f_gt, m_gt
+        return ["chrX", str(pos), ".", "A", "C", ".", "PASS", "AF=0.001", "GT", *gts]
+
+    rows = [xrow(3_000_000, "1", "0|0"), xrow(3_000_100, "0", "1|1")]
+    bg = _bg_vcf(tmp_path, rows, samples)
+    write_batch(bg, samples, [bc], tmp_path / "batch.vcf", max_af=0.05)
+    header, recs = _records(tmp_path / "batch.vcf")
+    p = header.index("c1_P")
+    write_ped(samples, [bc], tmp_path / "batch.ped")
+    ped = [ln.split("\t") for ln in (tmp_path / "batch.ped").read_text().splitlines()]
+    sex_of = {r[1]: r[4] for r in ped}
+    return {int(r[1]): r[p] for r in recs if r[0] == "chrX"}, sex_of["c1_P"]
+
+
+def test_write_batch_son_takes_mothers_x(tmp_path):
+    # a son's non-PAR X comes from his mother only, written haploid
+    assert _x_trio(tmp_path, "male") == ({3_000_000: "0", 3_000_100: "1"}, "1")
+
+
+def test_write_batch_daughter_takes_both_x(tmp_path):
+    expect = ({3_000_000: "0/1", 3_000_100: "0/1"}, "2")
+    assert _x_trio(tmp_path, "female") == expect
+
+
+def test_write_batch_unknown_sex_is_diploid_on_x(tmp_path):
+    # PED sex 0: the proband is not written haploid as a son
+    gts, ped_sex = _x_trio(tmp_path, "unknown")
+    assert ped_sex == "0"
+    assert all("/" in gt for gt in gts.values())
+    assert gts[3_000_100] == "0/1"
 
 
 # ---- ranking --------------------------------------------------------------
