@@ -498,7 +498,10 @@ def gene_at(chrom: str, pos: int) -> list[dict]:
 
 @mcp.tool()
 def clinvar_lookup(chrom: str, pos: int, ref: str, alt: str) -> dict | None:
-    """ClinVar significance + review status for a specific allele."""
+    """ClinVar significance, review status and stars (0-4), conflict flag,
+    molecular consequence, submitter count and last-evaluated date (null
+    unless loaded with variant_summary.txt), and the MANE Select codon key
+    (`<transcript>:<codon>`, SNVs only) for a specific allele."""
     r = _clinvar_lookup(chrom, pos, ref, alt)
     if r is None:
         return None
@@ -511,15 +514,25 @@ def clinvar_lookup(chrom: str, pos: int, ref: str, alt: str) -> dict | None:
         "review_status": r.review_status,
         "clinvar_id": r.clinvar_id,
         "condition": r.condition,
+        "stars": r.stars,
+        "conflict": r.conflict,
+        "mc": r.mc,
+        "n_submitters": r.n_submitters,
+        "last_evaluated": None
+        if r.last_evaluated is None
+        else r.last_evaluated.isoformat(),
+        "codon_key": r.codon_key,
     }
 
 
 @mcp.tool()
 def gnomad_lookup(chrom: str, pos: int, ref: str, alt: str) -> dict | None:
     """gnomAD allele frequency for a specific allele. `popmax` is the
-    rarity-relevant value (highest genetic-ancestry-group AF). None means
-    the allele is absent from the loaded gnomAD slice — treat as rare, not
-    AF 0."""
+    rarity-relevant value (highest genetic-ancestry-group AF). ac, an,
+    nhomalt, faf95_grpmax (group-max filtering AF) and filters come from the
+    dataset (exomes or genomes) whose AF is higher; null in a store loaded
+    before they existed. None means the allele is absent from the loaded
+    gnomAD slice — treat as rare, not AF 0."""
     r = _gnomad_af(chrom, pos, ref, alt)
     if r is None:
         return None
@@ -531,6 +544,12 @@ def gnomad_lookup(chrom: str, pos: int, ref: str, alt: str) -> dict | None:
         "af": r.af,
         "af_grpmax": r.af_grpmax,
         "popmax": r.popmax,
+        "ac": r.ac,
+        "an": r.an,
+        "nhomalt": r.nhomalt,
+        "faf95_grpmax": r.faf95_grpmax,
+        "filters": r.filters,
+        "dataset": r.dataset,
     }
 
 

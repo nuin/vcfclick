@@ -54,6 +54,8 @@ LICENCES: dict[str, SourceLicence] = {
     "clingen_dosage": SourceLicence("CC0-1.0", "attribution"),
     # CC0 covers gnomAD's primary data only; constraint is derived data
     "gnomad_constraint": SourceLicence("LicenseRef-gnomAD-terms", "attribution"),
+    # gnomAD coverage summary: primary data under the gnomAD CC0 terms
+    "gnomad_coverage": SourceLicence("CC0-1.0", "attribution"),
 }
 
 COLUMNS = (

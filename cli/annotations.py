@@ -51,7 +51,16 @@ def annotations_load(gff: str | None, keep_existing: bool) -> None:
     is_flag=True,
     help="Don't truncate clinvar_variants before loading (default: replace).",
 )
-def annotations_load_clinvar(vcf: str | None, keep_existing: bool) -> None:
+@click.option(
+    "--summary",
+    type=click.Path(exists=True, dir_okay=False),
+    default=None,
+    help="ClinVar variant_summary.txt(.gz) from the NCBI tab_delimited "
+    "directory: fills n_submitters and last_evaluated, which the VCF lacks.",
+)
+def annotations_load_clinvar(
+    vcf: str | None, keep_existing: bool, summary: str | None
+) -> None:
     """Populate the ClinVar significance table from the NCBI ClinVar VCF.
 
     Required for the MCP server's `clinvar_lookup` tool to return real
@@ -59,10 +68,22 @@ def annotations_load_clinvar(vcf: str | None, keep_existing: bool) -> None:
     (or before any clinically-adjacent demo) to stay current. Bare
     numeric contigs are normalised to `chr`-prefixed during load so
     lookups against sample data (which uses chr-style) compose.
+
+    Each row also gets review stars (from CLNREVSTAT), a conflict flag, the
+    molecular consequence (INFO/MC) and, for an SNV in a MANE Select CDS
+    after `annotations load-transcripts`, a codon key. `--summary` adds the
+    submitter count and last-evaluated date. See docs/SOURCES.md.
     """
     from annotations.loaders.clinvar import load
 
-    n = load(Path(vcf) if vcf else None, replace=not keep_existing)
+    try:
+        n = load(
+            Path(vcf) if vcf else None,
+            replace=not keep_existing,
+            summary_path=Path(summary) if summary else None,
+        )
+    except ValueError as e:
+        raise click.ClickException(str(e)) from None
     click.echo(f"\nloaded   {n:,} ClinVar variants into the annotation store")
 
 
@@ -74,7 +95,14 @@ def annotations_load_clinvar(vcf: str | None, keep_existing: bool) -> None:
     help="Truncate gnomad_af before loading (default: append, so several "
     "per-chromosome slices can be loaded incrementally).",
 )
-def annotations_load_gnomad(vcf: str, replace: bool) -> None:
+@click.option(
+    "--dataset",
+    type=click.Choice(["exomes", "genomes"]),
+    default=None,
+    help="Which gnomAD dataset the VCF is (default: read from the file name, "
+    "gnomad.exomes... or gnomad.genomes...).",
+)
+def annotations_load_gnomad(vcf: str, replace: bool, dataset: str | None) -> None:
     """Load gnomAD allele frequencies from a gnomAD sites VCF.
 
     gnomAD is too large to bundle, so pass a VCF you supply — a region
@@ -82,11 +110,69 @@ def annotations_load_gnomad(vcf: str, replace: bool) -> None:
     can be pulled with tabix-over-HTTPS from the public gnomAD bucket; see
     docs/MCP.md. Powers the `gnomad_lookup` MCP tool and the
     `db trio --gnomad-max-af` rarity filter.
+
+    Stores AF, the group-max AF, AC, AN, nhomalt, the group-max filtering
+    AF (v4 fafmax_faf95_max) and FILTER, read through an allowlist of INFO
+    keys; SpliceAI, CADD, REVEL and Pangolin scores are never read.
+    Multi-allelic records are split. Load the exomes and the genomes one
+    after the other: an allele in both keeps the row with the higher AF.
     """
     from annotations.loaders.gnomad import load
 
-    n = load(Path(vcf), replace=replace)
-    click.echo(f"\nloaded   {n:,} gnomAD allele frequencies into the annotation store")
+    n = load(Path(vcf), replace=replace, dataset=dataset)
+    click.echo(
+        f"\nloaded   {n:,} gnomAD allele frequencies into the annotation store "
+        "(an allele whose stored row from the other dataset has the higher AF "
+        "keeps that row)"
+    )
+
+
+@annotations.command(name="load-coverage")
+@click.option(
+    "--file",
+    "file",
+    type=click.Path(exists=True, dir_okay=False),
+    required=True,
+    help="A gnomAD coverage summary TSV (.tsv or .tsv.bgz), e.g. "
+    "gnomad.exomes.v4.0.coverage.summary.tsv.bgz.",
+)
+@click.option(
+    "--dataset",
+    type=click.Choice(["exomes", "genomes"]),
+    default=None,
+    help="Which dataset the file covers (default: read from the file name).",
+)
+@click.option(
+    "--bin-size",
+    type=click.IntRange(min=1, max=1_000_000),
+    default=100,
+    show_default=True,
+    help="Bases per stored bin.",
+)
+@click.option(
+    "--replace",
+    is_flag=True,
+    help="Clear the dataset's stored bins first (default: append, replacing "
+    "bins with the same start).",
+)
+def annotations_load_coverage(
+    file: str, dataset: str | None, bin_size: int, replace: bool
+) -> None:
+    """Load site coverage from a gnomAD coverage summary into fixed bins.
+
+    Each bin of --bin-size bases keeps the lowest per-base median depth
+    (median_depth), the mean of the per-base means, the lowest share of
+    samples over 20x, and how many bases the file lists in it. The minimum
+    makes "median depth at least 20" hold only when every listed base in
+    the bin reaches it. Nothing is downloaded; see docs/SOURCES.md.
+    """
+    from annotations.loaders.coverage import load
+
+    try:
+        n = load(Path(file), dataset=dataset, bin_size=bin_size, replace=replace)
+    except ValueError as e:
+        raise click.ClickException(str(e)) from None
+    click.echo(f"\nloaded   {n:,} coverage bins into the annotation store")
 
 
 @annotations.command(name="load-hgnc")
@@ -488,12 +574,13 @@ def annotations_sources(fmt: str) -> None:
     """Where each loaded annotation source came from, and its licence.
 
     One row per loader (clinvar, gnomad, gencode_genes, gencode_transcripts,
-    hgnc_aliases, hpo, hpo_ontology, clingen_dosage, gnomad_constraint) and per
-    gene-disease file (hpoa, hpo_genes_to_disease, gencc, clingen_validity,
-    orphanet_genes, orphanet_phenotypes, mondo_sssom): release, SPDX licence,
-    redistribution (allowed | attribution | no), sha256 of the file loaded,
-    load time (UTC) and the vcfclick version that loaded it. A source loaded
-    before vcfclick recorded provenance has no row until it is loaded again.
+    hgnc_aliases, hpo, hpo_ontology, clingen_dosage, gnomad_constraint,
+    gnomad_coverage) and per gene-disease file (hpoa, hpo_genes_to_disease,
+    gencc, clingen_validity, orphanet_genes, orphanet_phenotypes, mondo_sssom):
+    release, SPDX licence, redistribution (allowed | attribution | no), sha256
+    of the file loaded, load time (UTC) and the vcfclick version that loaded
+    it. A source loaded before vcfclick recorded provenance has no row until it
+    is loaded again.
     See docs/SOURCES.md.
     """
     from annotations.db import AnnotationStoreUnavailable, read_connection

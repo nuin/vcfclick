@@ -294,7 +294,10 @@ def _seed_gnomad(n_sites: int) -> int:
         for i in range(0, n_sites, 2)
     ]
     conn = get_connection()
-    conn.executemany("INSERT INTO gnomad_af VALUES (?, ?, ?, ?, ?, ?)", rows)
+    conn.executemany(
+        "INSERT INTO gnomad_af (chrom, pos, ref, alt, af, af_grpmax) VALUES (?, ?, ?, ?, ?, ?)",
+        rows,
+    )
     conn.close()
     return len(rows)
 

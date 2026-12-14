@@ -437,7 +437,9 @@ def test_stratify_writes_annotation_csvs(tmp_path, monkeypatch):
         "CREATE TABLE gnomad_af (chrom VARCHAR, pos UINTEGER, ref VARCHAR, "
         "alt VARCHAR, af DOUBLE, af_grpmax DOUBLE)"
     )
-    con.execute("INSERT INTO gnomad_af VALUES ('chr1',2,'A','G',0.0001,0.0002)")
+    con.execute(
+        "INSERT INTO gnomad_af (chrom, pos, ref, alt, af, af_grpmax) VALUES ('chr1',2,'A','G',0.0001,0.0002)"
+    )
     con.close()
     monkeypatch.setenv("VCFCLICK_ANNOTATIONS_DB", str(annp))
 

@@ -365,7 +365,10 @@ def test_gnomad_filter_is_the_per_row_rule(tmp_path, monkeypatch):
     from annotations.db import get_connection
 
     conn = get_connection()
-    conn.executemany("INSERT INTO gnomad_af VALUES (?, ?, ?, ?, ?, ?)", rows_in_store)
+    conn.executemany(
+        "INSERT INTO gnomad_af (chrom, pos, ref, alt, af, af_grpmax) VALUES (?, ?, ?, ?, ?, ?)",
+        rows_in_store,
+    )
     conn.close()
 
     candidates = [

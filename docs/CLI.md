@@ -14,7 +14,7 @@ Which JSON outputs are stable for scripts, and the few Python functions usable a
 - **Family / trio analysis** — [`db ped`](#db-ped) · [`db families`](#db-families) · [`db trio`](#db-trio) · [`db segregate`](#db-segregate) · [`db qc`](#db-qc) · [`db relatedness`](#db-relatedness)
 - **Filter presets** — [`preset list`](#preset-list) · [`preset show`](#preset-show) · [`preset save`](#preset-save) · [`preset set` / `unset` / `edit` / `rename` / `rm`](#preset-set-unset-edit-rename-rm) · [`preset export` / `import`](#preset-export-import) · [`preset validate`](#preset-validate) · [`preset path`](#preset-path)
 - **Benchmarking** — [`benchmark`](#benchmark) · [`benchmark-cohort`](#benchmark-cohort) · [`benchmark-rank`](#benchmark-rank)
-- **Annotations** — [`annotations load`](#annotations-load) · [`annotations load-clinvar`](#annotations-load-clinvar) · [`annotations load-transcripts`](#annotations-load-transcripts) · [`annotations load-gnomad`](#annotations-load-gnomad) · [`annotations load-hgnc`](#annotations-load-hgnc) · [`annotations load-hpo`](#annotations-load-hpo) · [`annotations load-hpo-ontology`](#annotations-load-hpo-ontology) · [`annotations load-gene-disease`](#annotations-load-gene-disease) · [`annotations load-mondo-xref`](#annotations-load-mondo-xref) · [`annotations load-dosage`](#annotations-load-dosage) · [`annotations load-constraint`](#annotations-load-constraint) · [`annotations hpo-genes`](#annotations-hpo-genes) · [`annotations sources`](#annotations-sources)
+- **Annotations** — [`annotations load`](#annotations-load) · [`annotations load-clinvar`](#annotations-load-clinvar) · [`annotations load-transcripts`](#annotations-load-transcripts) · [`annotations load-gnomad`](#annotations-load-gnomad) · [`annotations load-coverage`](#annotations-load-coverage) · [`annotations load-hgnc`](#annotations-load-hgnc) · [`annotations load-hpo`](#annotations-load-hpo) · [`annotations load-hpo-ontology`](#annotations-load-hpo-ontology) · [`annotations load-gene-disease`](#annotations-load-gene-disease) · [`annotations load-mondo-xref`](#annotations-load-mondo-xref) · [`annotations load-dosage`](#annotations-load-dosage) · [`annotations load-constraint`](#annotations-load-constraint) · [`annotations hpo-genes`](#annotations-hpo-genes) · [`annotations sources`](#annotations-sources)
 - **Export & sharing** — [`db export`](#db-export) · [`db dump`](#db-dump) · [`db ingest-parquet`](#db-ingest-parquet) · [`db push`](#db-push) · [`db pull`](#db-pull)
 - **Interactive UIs** — [`tui`](#tui) · [`web`](#web)
 
@@ -2512,7 +2512,11 @@ Options:
 
 ### annotations load-clinvar
 
-Populate the ClinVar significance table.
+Populate the ClinVar significance table. Each allele also gets review stars,
+a conflict flag, the molecular consequence and, for an SNV inside a MANE
+Select CDS, a codon key; `--summary variant_summary.txt.gz` adds the
+submitter count and last-evaluated date. See
+[SOURCES.md](SOURCES.md#clinvar).
 
 ```bash
 vcfclick annotations load-clinvar
@@ -2531,11 +2535,19 @@ Usage: vcfclick annotations load-clinvar [OPTIONS]
   normalised to `chr`-prefixed during load so lookups against sample data
   (which uses chr-style) compose.
 
+  Each row also gets review stars (from CLNREVSTAT), a conflict flag, the
+  molecular consequence (INFO/MC) and, for an SNV in a MANE Select CDS after
+  `annotations load-transcripts`, a codon key. `--summary` adds the submitter
+  count and last-evaluated date. See docs/SOURCES.md.
+
 Options:
   --vcf FILE       Local ClinVar VCF (.vcf.gz). Downloads the current NCBI
                    weekly release if omitted.
   --keep-existing  Don't truncate clinvar_variants before loading (default:
                    replace).
+  --summary FILE   ClinVar variant_summary.txt(.gz) from the NCBI
+                   tab_delimited directory: fills n_submitters and
+                   last_evaluated, which the VCF lacks.
   --help           Show this message and exit.
 ```
 
@@ -2552,7 +2564,9 @@ vcfclick annotations load-transcripts
 
 ### annotations load-gnomad
 
-Load gnomAD allele frequencies from a sites VCF.
+Load gnomAD allele frequencies and counts from a sites VCF, exomes or
+genomes. Only allowlisted INFO keys are read; an allele in both datasets
+keeps the row with the higher AF. See [SOURCES.md](SOURCES.md#gnomad).
 
 ```bash
 vcfclick annotations load-gnomad gnomad.vcf.gz
@@ -2571,10 +2585,59 @@ Usage: vcfclick annotations load-gnomad [OPTIONS] VCF
   the `gnomad_lookup` MCP tool and the `db trio --gnomad-max-af` rarity
   filter.
 
+  Stores AF, the group-max AF, AC, AN, nhomalt, the group-max filtering AF (v4
+  fafmax_faf95_max) and FILTER, read through an allowlist of INFO keys;
+  SpliceAI, CADD, REVEL and Pangolin scores are never read. Multi-allelic
+  records are split. Load the exomes and the genomes one after the other: an
+  allele in both keeps the row with the higher AF.
+
 Options:
-  --replace  Truncate gnomad_af before loading (default: append, so several
-             per-chromosome slices can be loaded incrementally).
-  --help     Show this message and exit.
+  --replace                   Truncate gnomad_af before loading (default:
+                              append, so several per-chromosome slices can be
+                              loaded incrementally).
+  --dataset [exomes|genomes]  Which gnomAD dataset the VCF is (default: read
+                              from the file name, gnomad.exomes... or
+                              gnomad.genomes...).
+  --help                      Show this message and exit.
+```
+
+</details>
+
+### annotations load-coverage
+
+Load a gnomAD coverage summary TSV into `gnomad_coverage`, in fixed bins
+(100 bases by default). `median_depth` is the lowest per-base median in the
+bin. See [SOURCES.md](SOURCES.md#gnomad-coverage).
+
+```bash
+vcfclick annotations load-coverage --file gnomad.exomes.v4.0.coverage.summary.tsv.bgz
+```
+
+<details><summary>options</summary>
+
+```
+Usage: vcfclick annotations load-coverage [OPTIONS]
+
+  Load site coverage from a gnomAD coverage summary into fixed bins.
+
+  Each bin of --bin-size bases keeps the lowest per-base median depth
+  (median_depth), the mean of the per-base means, the lowest share of samples
+  over 20x, and how many bases the file lists in it. The minimum makes "median
+  depth at least 20" hold only when every listed base in the bin reaches it.
+  Nothing is downloaded; see docs/SOURCES.md.
+
+Options:
+  --file FILE                 A gnomAD coverage summary TSV (.tsv or
+                              .tsv.bgz), e.g.
+                              gnomad.exomes.v4.0.coverage.summary.tsv.bgz.
+                              [required]
+  --dataset [exomes|genomes]  Which dataset the file covers (default: read
+                              from the file name).
+  --bin-size INTEGER RANGE    Bases per stored bin.  [default: 100;
+                              1<=x<=1000000]
+  --replace                   Clear the dataset's stored bins first (default:
+                              append, replacing bins with the same start).
+  --help                      Show this message and exit.
 ```
 
 </details>
@@ -2938,13 +3001,13 @@ Usage: vcfclick annotations sources [OPTIONS]
   Where each loaded annotation source came from, and its licence.
 
   One row per loader (clinvar, gnomad, gencode_genes, gencode_transcripts,
-  hgnc_aliases, hpo, hpo_ontology, clingen_dosage, gnomad_constraint) and per
-  gene-disease file (hpoa, hpo_genes_to_disease, gencc, clingen_validity,
-  orphanet_genes, orphanet_phenotypes, mondo_sssom): release, SPDX licence,
-  redistribution (allowed | attribution | no), sha256 of the file loaded, load
-  time (UTC) and the vcfclick version that loaded it. A source loaded before
-  vcfclick recorded provenance has no row until it is loaded again. See
-  docs/SOURCES.md.
+  hgnc_aliases, hpo, hpo_ontology, clingen_dosage, gnomad_constraint,
+  gnomad_coverage) and per gene-disease file (hpoa, hpo_genes_to_disease,
+  gencc, clingen_validity, orphanet_genes, orphanet_phenotypes, mondo_sssom):
+  release, SPDX licence, redistribution (allowed | attribution | no), sha256
+  of the file loaded, load time (UTC) and the vcfclick version that loaded it.
+  A source loaded before vcfclick recorded provenance has no row until it is
+  loaded again. See docs/SOURCES.md.
 
 Options:
   --format [text|json]  text: one line per source; json: {"sources": [...]}
