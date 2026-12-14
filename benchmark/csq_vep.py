@@ -28,7 +28,9 @@ Environment:
   VCFCLICK_BIN    the vcfclick entry point (default: vcfclick on PATH)
 
 Exit status 1 when the term agreement is below CSQ_VEP_MIN_TERM (default
-98) or the protein agreement below CSQ_VEP_MIN_HGVSP (default 97).
+98) or the protein agreement below CSQ_VEP_MIN_HGVSP (default 97). The
+term agreement counts only rows whose VEP term bcftools csq can write
+(VEP_ONLY_TERMS are left out and listed by term in `vep_only_terms`).
 
 Usage:
     CSQ_VEP_TRUTH=truth.tsv CSQ_VEP_VCF=x.vcf.gz CSQ_VEP_GFF=g.gff3.gz \\
@@ -261,6 +263,24 @@ CODING_OR_SPLICE = frozenset(
 )
 
 
+# VEP terms bcftools csq has no name for. Its term list (`csq_strings`
+# in bcftools csq.c, 1.25; mapped to SO in ingest.consequence_terms
+# .BCSQ_TERMS) has intron, splice_acceptor, splice_donor, splice_region,
+# stop_lost, stop_gained, start_lost, stop_retained, missense, synonymous,
+# frameshift, inframe_insertion, inframe_deletion, inframe_altering,
+# start_retained, 5_prime_utr, 3_prime_utr, non_coding, coding_sequence,
+# feature_elongation. A truth row with one of these terms can never agree,
+# so it is left out of the term agreement and counted apart.
+VEP_ONLY_TERMS = frozenset(
+    {
+        "splice_polypyrimidine_tract_variant",
+        "splice_donor_region_variant",
+        "splice_donor_5th_base_variant",
+        "incomplete_terminal_codon_variant",
+    }
+)
+
+
 def extra_rows(truth: list[dict], rows: list[dict]) -> list[tuple]:
     """MANE Select rows with a coding or splice term at a site and
     transcript the truth does not list (vcfclick calls, VEP does not)."""
@@ -279,19 +299,26 @@ def extra_rows(truth: list[dict], rows: list[dict]) -> list[tuple]:
 
 def summary(results: list[dict], extra: list[tuple] = ()) -> dict:
     n = len(results)
-    term_ok = sum(r["term_agree"] for r in results)
+    shared = [r for r in results if r["vep_term"] not in VEP_ONLY_TERMS]
+    term_ok = sum(r["term_agree"] for r in shared)
     with_p = [r for r in results if r["hgvsp_agree"] is not None]
     p_ok = sum(r["hgvsp_agree"] for r in with_p)
     classes = Counter(
         f"{r['vep_term']} -> {r['vcfclick_term'] or '(no entry)'}"
-        for r in results
+        for r in shared
         if not r["term_agree"]
+    )
+    vep_only = Counter(
+        r["vep_term"] for r in results if r["vep_term"] in VEP_ONLY_TERMS
     )
     p_classes = Counter(r["vep_term"] for r in with_p if not r["hgvsp_agree"])
     return {
         "n_compared": n,
+        "n_shared_term": len(shared),
         "term_agree": term_ok,
-        "term_pct": round(100 * term_ok / n, 2) if n else 0.0,
+        "term_pct": round(100 * term_ok / len(shared), 2) if shared else 0.0,
+        "n_vep_only_term": n - len(shared),
+        "vep_only_terms": dict(vep_only.most_common()),
         "n_hgvsp": len(with_p),
         "hgvsp_agree": p_ok,
         "hgvsp_pct": round(100 * p_ok / len(with_p), 2) if with_p else 0.0,

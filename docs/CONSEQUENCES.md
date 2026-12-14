@@ -106,24 +106,30 @@ The step:
 2. Collects the transcripts tagged `MANE_Select`. A `BCSQ` row on one of
    them gets `canonical = 1`, a row on another transcript `0`. A GFF3 with
    no MANE tag leaves `canonical` NULL.
-3. Compares the first contig name of the VCF, GFF3 and FASTA. When they
-   differ in a `chr` prefix (`22` against `chr22`) it passes
-   `--unify-chr-names` to bcftools; the stored contig stays the VCF's.
-4. Runs `bcftools csq --local-csq -s - --allow mig`: each record on its
-   own, samples ignored, so GT is unchanged and no FORMAT field is added.
-   Records on a contig the GFF3 lacks (`chrM`, alt, decoy) are ingested
-   without an entry, and bcftools' `not present` warning is logged. A
-   bcftools build without `--allow` runs without it.
-5. Checks the output. Contigs with records that the GFF3 lacks are named
-   in one warning (`[csq] 1 of 2 VCF contigs (1 records) are not in the
-   GFF3 and get no consequences: chrX`). When no VCF contig is in the
-   GFF3, or no record got a BCSQ entry, the ingest stops.
+3. Lists the VCF contigs that hold records (from the index, or one pass
+   over an unindexed file). When the GFF3 and the VCF differ in a `chr`
+   prefix (`22` against `chr22`), the GFF3 copy takes the VCF's names.
+   When no VCF contig is in the GFF3, the ingest stops here, before
+   bcftools runs.
+4. Gives each VCF contig the GFF3 lacks (`chrM`, alt, decoy) a one-base
+   `region` line in the GFF3 copy, and names them in one warning (`[csq]
+   1 of 2 VCF contigs (1 records) are not in the GFF3 and get no
+   consequences: chrX`). bcftools then passes their records through
+   without an entry. This works on bcftools 1.19, 1.22 and 1.25;
+   `--allow mig`, which does the same, is missing from 1.22 (Ubuntu
+   26.04's package).
+5. Runs `bcftools csq --local-csq -s -`: each record on its own, samples
+   ignored, so GT and record order are unchanged and no FORMAT field is
+   added. When the FASTA differs from the VCF in a `chr` prefix it passes
+   `--unify-chr-names` (bcftools 1.19 unifies by default and gets no
+   flag); the stored contig stays the VCF's.
+6. Checks the output. When no record got a BCSQ entry, the ingest stops.
 
 The ingest log shows the step:
 
 ```
 [csq] GFF3: 1 contigs, 3 lines given biotype=/Name=, 1 MANE Select transcripts
-[csq] bcftools csq --local-csq -s - -f ref.fa -g .../genes.gff3 -Oz -o .../csq.vcf.gz --allow mig in.vcf.gz
+[csq] bcftools csq --local-csq -s - -f ref.fa -g .../genes.gff3 -Oz -o .../csq.vcf.gz in.vcf.gz
 [csq] bcftools index -t .../csq.vcf.gz
 ```
 
@@ -172,13 +178,20 @@ DuckDB.
 
 | Check | Agree | Rate |
 |---|---|---|
-| worst SO term | 480 / 519 | 92.5% |
+| worst SO term, VEP term that bcftools csq also defines | 480 / 480 | 100% |
 | protein change, BCSQ field spelled as HGVS | 441 / 447 | 98.7% |
 | protein change, stored `hgvsp` column | 0 / 447 | 0% (NULL for `BCSQ`) |
 
 Every truth pair found a row on the same transcript with `canonical = 1`,
 and no MANE Select row has a coding or splice term at a pair VEP does not
-list. The 39 term differences are rule differences between the tools:
+list.
+
+The term agreement leaves out the 39 pairs whose VEP term bcftools csq
+has no name for (`VEP_ONLY_TERMS` in `benchmark/csq_vep.py`:
+`splice_polypyrimidine_tract_variant`, `splice_donor_region_variant`,
+`splice_donor_5th_base_variant`, `incomplete_terminal_codon_variant`;
+bcftools' term list is `csq_strings` in its `csq.c`). They are reported
+by term in `vep_only_terms`. Counted with them, 480 / 519 agree (92.5%).
 
 | VEP 113 | bcftools csq | Sites | Cause |
 |---|---|---|---|
@@ -205,9 +218,10 @@ CSQ_VEP_OUT=rows.tsv uv run python -m benchmark.csq_vep
 ```
 
 The truth TSV has `chrom pos ref alt transcript_id worst_so_term hgvsp`.
-The command exits 1 below 98% term or 97% protein agreement
-(`CSQ_VEP_MIN_TERM`, `CSQ_VEP_MIN_HGVSP`). A 70-record subset (61 truth
-pairs covering every class above) runs in CI from `tests/fixtures/csq_vep`.
+The command exits 1 below 98% term agreement on the shared-term pairs
+or 97% protein agreement (`CSQ_VEP_MIN_TERM`, `CSQ_VEP_MIN_HGVSP`). A
+70-record subset (61 truth pairs covering every class above, 11 of them
+VEP-only terms) runs in CI from `tests/fixtures/csq_vep`.
 
 ## What is stored
 
