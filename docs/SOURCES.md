@@ -173,6 +173,20 @@ pass `--file`.
 - Terms: <https://www.clinicalgenome.org/docs/terms-of-use/>
 - Download: <https://search.clinicalgenome.org/kb/gene-validity/download>
 
+### ClinGen Evidence Repository (benchmark only)
+
+`benchmark-acmg truth` reads a user-fetched ERepo export; nothing is loaded
+into the annotation store and no `annotation_sources` row is written. The
+same ClinGen terms cover it: CC0 1.0, with attribution and the access date
+requested (checked at clinicalgenome.org/about/terms-of-use on 2026-12-14).
+`truth.json` records `license_spdx` `CC0-1.0`, the attribution line
+"Clinical Genome Resource (www.clinicalgenome.org)", the file's sha256 and
+the `--accessed` date. The committed test fixture
+(`tests/fixtures/acmg`) is synthetic and holds no ERepo row.
+
+- Terms: <https://clinicalgenome.org/about/terms-of-use/>
+- Download: <https://erepo.clinicalgenome.org/evrepo/api/classifications/all?format=tabbed>
+
 ### Orphadata Science
 
 The Orphanet scientific knowledge files page: "All files are available under

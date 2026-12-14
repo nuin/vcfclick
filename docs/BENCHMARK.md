@@ -30,6 +30,7 @@ benchmark many callers at once, and track metrics across pipeline versions.
 - [MCP: ask an LLM about the errors](#mcp-ask-an-llm-about-the-errors)
 - [Comparing to hap.py](#comparing-to-happy)
 - [Troubleshooting](#troubleshooting)
+- [ACMG criteria (`benchmark-acmg`)](#acmg-criteria-benchmark-acmg)
 
 ## Install
 
@@ -262,3 +263,124 @@ residual are in [Validation](VALIDATION.md).
   or isn't reachable; see [MCP and annotations](MCP.md).
 - **Precision looks implausibly high without `--regions`** — without a confident
   BED there is no UNK bucket; supply one.
+
+## ACMG criteria (`benchmark-acmg`)
+
+`vcfclick benchmark-acmg` measures an ACMG criteria classifier against
+public expert curations before any rule or weight is tuned. It scores 11
+locally computable criteria (BA1, BS1, PM2, PVS1, PP3, BP4, BP7, PM4, BP3,
+PM5, PS1) against the met / not-met codes of the ClinGen Evidence Repository
+(ERepo), and the five-tier classification against ERepo and ClinVar 3- and
+4-star records. PP5, BP6 and any ClinVar-match evidence are off: a
+prediction of PP5 or BP6 is ignored and counted, and the classifier input
+carries no ClinVar significance. Research preview: no output is clinical.
+
+### Inputs
+
+| Input | Licence | How to get it |
+|---|---|---|
+| ERepo export | CC0 1.0 (ClinGen terms of use; ClinGen asks for attribution and the access date) | `curl -o erepo.tsv 'https://erepo.clinicalgenome.org/evrepo/api/classifications/all?format=tabbed'` |
+| ClinVar GRCh38 VCF | NCBI public domain | `annotations load-clinvar` downloads it, or <https://ftp.ncbi.nlm.nih.gov/pub/clinvar/vcf_GRCh38/clinvar.vcf.gz> |
+| GRCh38 FASTA (bgzipped, `.fai` and `.gzi`) | open | GENCODE `GRCh38.primary_assembly.genome.fa.gz`, recompressed with `bgzip` and indexed with `samtools faidx` |
+| GENCODE GFF3 | open | the file `annotations load` downloads (`gencode.v45.annotation.gff3.gz`) |
+
+### Truth set
+
+```bash
+vcfclick benchmark-acmg truth --erepo erepo.tsv --clinvar clinvar.vcf.gz \
+    --fasta GRCh38.fa.gz --accessed 2026-12-14 -o truth/
+```
+
+- One truth record per ERepo curation (`Uuid`); a variant curated for two
+  diseases is two records on one VCF row. Retracted rows are dropped.
+- Coordinates come from the ClinVar VCF row whose ID is the ERepo
+  `ClinVar Variation Id`. A row ClinVar lacks falls back to its
+  `NC_...:g.<pos><ref>><alt>` GRCh38 expression (SNVs only).
+- ClinVar records reviewed by an expert panel (3 stars) or a practice
+  guideline (4 stars) whose VariationID no ERepo row names are
+  classification-only records. Compound significances
+  (`Pathogenic/Likely_pathogenic`) are dropped and counted.
+- ClinVar contig names are mapped to the FASTA's (`1` to `chr1`, `MT` to
+  `chrM`). `bcftools norm -m - -c x` left-aligns every variant and drops a
+  variant whose REF disagrees with the FASTA.
+- Codes are split on the first `_`: `PM2_Supporting` is `PM2`, strength
+  `Supporting`. Scoring uses the base code. A code in both lists is met.
+- Split: 30% dev, 70% held-out, by gene. A gene is `dev` when the first 8
+  hex digits of sha256(upper-case symbol), as an integer, are below
+  0.30 * 2^32. The rule, `split.tsv` and the input sha256s are stored in
+  `truth.json`; `truth_version` is a hash of them, so a new ERepo export is
+  a new version.
+- Curation date strata: ERepo `Approval Date` before or on/after
+  2023-11-01 (the gnomAD v4 release); ClinVar records are `unknown`.
+
+Output: `truth.json` (manifest, counts, per-split summary, records),
+`truth.vcf.gz` (+ `.tbi`, one sample `TRUTH`, 0/1) and `split.tsv`.
+
+### Running a classifier
+
+```bash
+vcfclick benchmark-acmg run --truth truth/ --classifier all-vus --split dev \
+    --csq-gff gencode.v45.annotation.gff3.gz --fasta GRCh38.fa.gz -o out/
+```
+
+With `--csq-gff` and `--fasta` the truth VCF is ingested once per truth
+version into the database `acmg-<truth_version>` (or `--db`) through the
+consequence step (`db ingest --csq-gff --fasta`, see
+[CONSEQUENCES.md](CONSEQUENCES.md)), so a classifier can read the
+`consequences` table. `report.json` records how many variants got a BCSQ
+entry.
+
+A classifier is one of:
+
+- a built-in: `echo-erepo` (copies the ERepo codes; reads the truth file,
+  so it only checks the harness) or `all-vus` (every record VUS, no
+  criteria);
+- `--classifier module:function`, a Python callable taking a
+  `benchmark.acmg_classifiers.ClassifierInput` and returning a predictions
+  document;
+- `--classifier-cmd 'tool {records} {vcf} {db} {out}'`, any command that
+  writes the predictions document to `{out}`.
+
+`{records}` is a JSON list of `record_id`, `variant` (`chrom:pos:ref:alt`,
+normalised), `gene`, `disease`, `mondo`, `moi` and `source`. The
+predictions document:
+
+```json
+{"schema": "vcfclick.acmg-predictions/1", "classifier": "name",
+ "predictions": [{"record_id": "...", "classification": "VUS",
+                  "criteria": {"PM2": "met", "BA1": "not_met", "PVS1": "not_evaluable"}}]}
+```
+
+`benchmark-acmg score --predictions p.json` scores a file made elsewhere.
+
+### Reading the report
+
+Per criterion, only records where ERepo lists the code count. `not_met`,
+`not_evaluable` and no entry are negative calls: TP is truth met and
+predicted met, FP truth not met and predicted met, FN truth met and not
+predicted met. Precision and recall are `null` when their denominator is 0.
+`criteria_by_date` repeats the table per curation stratum.
+`criteria_disagreements` sorts each ERepo record with a scored code into
+`agree`, `frequency` (every disagreeing code is BA1, BS1 or PM2),
+`non_frequency` or `mixed`, per stratum. `classification` gives agreement,
+the truth class shares and a confusion table for all records, ERepo and
+ClinVar. The `echo-erepo` stub scores 1.00 on every criterion; `all-vus`
+agreement equals the truth set's VUS share.
+
+### Family criteria
+
+PS2, PM6, PM3, PP1 and BS4 need a family, which ERepo rows do not carry.
+
+```bash
+vcfclick benchmark-acmg families -o fam/          # 50 met + 50 not met per criterion
+vcfclick benchmark-acmg score-families --families fam/ --predictions fp.json
+```
+
+Each family is a bgzipped, indexed VCF (GT:AD:DP:GQ) and a PED file;
+`families.json` holds the expected state, scenario and parentage. Negatives
+are near misses: an inherited variant or non-paternity for PS2, a parent
+no-call for PM6, in cis or a benign partner for PM3, one meiosis or an
+affected non-carrier for PP1, full cosegregation or an unaffected carrier
+for BS4. Background sites (200, or 5 where parentage is meant to stay
+unconfirmed) follow Mendelian inheritance. The seed is fixed (20261214).
+No classifier for these criteria exists yet; `score-families` is the hook.
