@@ -15,14 +15,16 @@ def _ann(path):
         "CREATE TABLE gnomad_af (chrom VARCHAR, pos UINTEGER, ref VARCHAR, "
         "alt VARCHAR, af DOUBLE, af_grpmax DOUBLE)"
     )
-    con.execute("INSERT INTO gnomad_af VALUES ('chr1',200,'C','T',0.20,0.25)")
+    con.execute(
+        "INSERT INTO gnomad_af (chrom, pos, ref, alt, af, af_grpmax) VALUES ('chr1',200,'C','T',0.20,0.25)"
+    )
     con.execute(
         "CREATE TABLE clinvar_variants (chrom VARCHAR, pos UINTEGER, ref VARCHAR, "
         "alt VARCHAR, clin_sig VARCHAR, review_status VARCHAR, clinvar_id VARCHAR, "
         "condition VARCHAR)"
     )
     con.execute(
-        "INSERT INTO clinvar_variants VALUES "
+        "INSERT INTO clinvar_variants (chrom, pos, ref, alt, clin_sig, review_status, clinvar_id, condition) VALUES "
         "('chr1',200,'C','T','Pathogenic','','VCV9','cond')"
     )
     con.execute(

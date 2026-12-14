@@ -23,7 +23,7 @@ def _ann_store(path):
         "alt VARCHAR, af DOUBLE, af_grpmax DOUBLE)"
     )
     con.execute(
-        "INSERT INTO gnomad_af VALUES "
+        "INSERT INTO gnomad_af (chrom, pos, ref, alt, af, af_grpmax) VALUES "
         "('chr1',100,'A','G',0.0001,0.0002),"  # rare
         "('chr1',200,'C','T',0.20,0.25)"  # common
     )
@@ -33,7 +33,7 @@ def _ann_store(path):
         "condition VARCHAR)"
     )
     con.execute(
-        "INSERT INTO clinvar_variants VALUES "
+        "INSERT INTO clinvar_variants (chrom, pos, ref, alt, clin_sig, review_status, clinvar_id, condition) VALUES "
         "('chr1',100,'A','G','Pathogenic','','VCV1','x')"
     )
     con.execute(

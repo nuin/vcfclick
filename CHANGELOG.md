@@ -55,8 +55,26 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   bcftools builds without `--allow mig` (1.22), and are named in one
   warning. A GFF3 whose seqids differ from the VCF's in a `chr` prefix is
   renamed to the VCF's style.
+- `gnomad_af` gains `ac`, `an`, `nhomalt`, `faf95_grpmax` (v4
+  `fafmax_faf95_max`), `filters` and `dataset`, read through an explicit
+  INFO allowlist; SpliceAI, CADD, REVEL, Pangolin and phyloP INFO fields are
+  never read. Multi-allelic records are split (they were skipped). Exomes
+  and genomes load into one table: an allele in both keeps the whole row of
+  the dataset with the higher AF. `annotations load-gnomad --dataset`.
+- `annotations load-coverage --file` loads a gnomAD coverage summary into
+  `gnomad_coverage`, in 100-base bins (`--bin-size`) holding the lowest
+  per-base median depth; `annotations.db.coverage_at` reads it.
+- `clinvar_variants` gains `stars` (from `CLNREVSTAT`), `conflict`, `mc`,
+  `n_submitters`, `last_evaluated` and a MANE Select `codon_key` for SNVs.
+  `annotations load-clinvar --summary variant_summary.txt.gz` fills the
+  submitter count and date. The MCP `clinvar_lookup` and `gnomad_lookup`
+  tools return the new fields. Columns are NULL in an older store until the
+  source is loaded again. See `docs/SOURCES.md`.
 
 ### Fixed
+
+- `annotations load-clinvar --keep-existing` skips alleles already stored
+  instead of failing on the primary key.
 
 - `BCSQ` entries on the same transcript are stored as one row. bcftools
   csq writes a `splice_region` hit and the coding change of a transcript

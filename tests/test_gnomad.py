@@ -58,7 +58,10 @@ def _seed_gnomad(rows):
     from annotations.db import get_connection
 
     conn = get_connection()
-    conn.executemany("INSERT INTO gnomad_af VALUES (?, ?, ?, ?, ?, ?)", rows)
+    conn.executemany(
+        "INSERT INTO gnomad_af (chrom, pos, ref, alt, af, af_grpmax) VALUES (?, ?, ?, ?, ?, ?)",
+        rows,
+    )
     conn.close()
 
 

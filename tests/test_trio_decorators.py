@@ -185,9 +185,11 @@ def test_decorate_rows_batches_the_annotation_lookups(
     conn.execute(
         "INSERT INTO refseq_genes VALUES ('GA', 'chr1', 50, 500, '+', 'id', 'x')"
     )
-    conn.execute("INSERT INTO gnomad_af VALUES ('chr1', 100, 'A', 'G', 0.2, 0.3)")
     conn.execute(
-        "INSERT INTO clinvar_variants VALUES "
+        "INSERT INTO gnomad_af (chrom, pos, ref, alt, af, af_grpmax) VALUES ('chr1', 100, 'A', 'G', 0.2, 0.3)"
+    )
+    conn.execute(
+        "INSERT INTO clinvar_variants (chrom, pos, ref, alt, clin_sig, review_status, clinvar_id, condition) VALUES "
         "('chr1', 100, 'A', 'G', 'Pathogenic', 'x', 'VCV1', 'c')"
     )
     conn.close()
