@@ -1,0 +1,2427 @@
+format-version: 1.2
+data-version: pps-flat/0.1.27
+
+[Term]
+id: HP:0000118
+name: Phenotypic abnormality
+
+[Term]
+id: HP:0000023
+name: Inguinal hernia
+is_a: HP:0000118
+
+[Term]
+id: HP:0000028
+name: Cryptorchidism
+is_a: HP:0000118
+
+[Term]
+id: HP:0000054
+name: Micropenis
+is_a: HP:0000118
+
+[Term]
+id: HP:0000072
+name: Hydroureter
+is_a: HP:0000118
+
+[Term]
+id: HP:0000076
+name: Vesicoureteral reflux
+is_a: HP:0000118
+
+[Term]
+id: HP:0000085
+name: Horseshoe kidney
+is_a: HP:0000118
+
+[Term]
+id: HP:0000126
+name: Hydronephrosis
+is_a: HP:0000118
+
+[Term]
+id: HP:0000154
+name: Wide mouth
+is_a: HP:0000118
+
+[Term]
+id: HP:0000158
+name: Macroglossia
+is_a: HP:0000118
+
+[Term]
+id: HP:0000160
+name: Narrow mouth
+is_a: HP:0000118
+
+[Term]
+id: HP:0000175
+name: Cleft palate
+is_a: HP:0000118
+
+[Term]
+id: HP:0000179
+name: Thick lower lip vermilion
+is_a: HP:0000118
+
+[Term]
+id: HP:0000193
+name: Bifid uvula
+is_a: HP:0000118
+
+[Term]
+id: HP:0000215
+name: Thick upper lip vermilion
+is_a: HP:0000118
+
+[Term]
+id: HP:0000218
+name: High palate
+is_a: HP:0000118
+
+[Term]
+id: HP:0000219
+name: Thin upper lip vermilion
+is_a: HP:0000118
+
+[Term]
+id: HP:0000220
+name: Velopharyngeal insufficiency
+is_a: HP:0000118
+
+[Term]
+id: HP:0000232
+name: Everted lower lip vermilion
+is_a: HP:0000118
+
+[Term]
+id: HP:0000238
+name: Hydrocephalus
+is_a: HP:0000118
+
+[Term]
+id: HP:0000248
+name: Brachycephaly
+is_a: HP:0000118
+
+[Term]
+id: HP:0000252
+name: Microcephaly
+is_a: HP:0000118
+
+[Term]
+id: HP:0000256
+name: Macrocephaly
+is_a: HP:0000118
+
+[Term]
+id: HP:0000260
+name: Wide anterior fontanel
+is_a: HP:0000118
+
+[Term]
+id: HP:0000268
+name: Dolichocephaly
+is_a: HP:0000118
+
+[Term]
+id: HP:0000276
+name: Long face
+is_a: HP:0000118
+
+[Term]
+id: HP:0000278
+name: Retrognathia
+is_a: HP:0000118
+
+[Term]
+id: HP:0000280
+name: Coarse facial features
+is_a: HP:0000118
+
+[Term]
+id: HP:0000283
+name: Broad face
+is_a: HP:0000118
+
+[Term]
+id: HP:0000286
+name: Epicanthus
+is_a: HP:0000118
+
+[Term]
+id: HP:0000289
+name: Broad philtrum
+is_a: HP:0000118
+
+[Term]
+id: HP:0000293
+name: Full cheeks
+is_a: HP:0000118
+
+[Term]
+id: HP:0000294
+name: Low anterior hairline
+is_a: HP:0000118
+
+[Term]
+id: HP:0000307
+name: Pointed chin
+is_a: HP:0000118
+
+[Term]
+id: HP:0000308
+name: Microretrognathia
+is_a: HP:0000118
+
+[Term]
+id: HP:0000311
+name: Round face
+is_a: HP:0000118
+
+[Term]
+id: HP:0000316
+name: Hypertelorism
+is_a: HP:0000118
+
+[Term]
+id: HP:0000322
+name: Short philtrum
+is_a: HP:0000118
+
+[Term]
+id: HP:0000325
+name: Triangular face
+is_a: HP:0000118
+
+[Term]
+id: HP:0000327
+name: Hypoplasia of the maxilla
+is_a: HP:0000118
+
+[Term]
+id: HP:0000337
+name: Broad forehead
+is_a: HP:0000118
+
+[Term]
+id: HP:0000338
+name: Hypomimic face
+is_a: HP:0000118
+
+[Term]
+id: HP:0000341
+name: Narrow forehead
+is_a: HP:0000118
+
+[Term]
+id: HP:0000343
+name: Long philtrum
+is_a: HP:0000118
+
+[Term]
+id: HP:0000347
+name: Micrognathia
+is_a: HP:0000118
+
+[Term]
+id: HP:0000348
+name: High forehead
+is_a: HP:0000118
+
+[Term]
+id: HP:0000350
+name: Small forehead
+is_a: HP:0000118
+
+[Term]
+id: HP:0000358
+name: Posteriorly rotated ears
+is_a: HP:0000118
+
+[Term]
+id: HP:0000365
+name: Hearing impairment
+is_a: HP:0000118
+
+[Term]
+id: HP:0000369
+name: Low-set ears
+is_a: HP:0000118
+
+[Term]
+id: HP:0000396
+name: Overfolded helix
+is_a: HP:0000118
+
+[Term]
+id: HP:0000400
+name: Macrotia
+is_a: HP:0000118
+
+[Term]
+id: HP:0000407
+name: Sensorineural hearing impairment
+is_a: HP:0000118
+
+[Term]
+id: HP:0000414
+name: Bulbous nose
+is_a: HP:0000118
+
+[Term]
+id: HP:0000431
+name: Wide nasal bridge
+is_a: HP:0000118
+
+[Term]
+id: HP:0000444
+name: Convex nasal ridge
+is_a: HP:0000118
+
+[Term]
+id: HP:0000445
+name: Wide nose
+is_a: HP:0000118
+
+[Term]
+id: HP:0000446
+name: Narrow nasal bridge
+is_a: HP:0000118
+
+[Term]
+id: HP:0000448
+name: Prominent nose
+is_a: HP:0000118
+
+[Term]
+id: HP:0000460
+name: Narrow nose
+is_a: HP:0000118
+
+[Term]
+id: HP:0000463
+name: Anteverted nares
+is_a: HP:0000118
+
+[Term]
+id: HP:0000465
+name: Webbed neck
+is_a: HP:0000118
+
+[Term]
+id: HP:0000470
+name: Short neck
+is_a: HP:0000118
+
+[Term]
+id: HP:0000476
+name: Cystic hygroma
+is_a: HP:0000118
+
+[Term]
+id: HP:0000483
+name: Astigmatism
+is_a: HP:0000118
+
+[Term]
+id: HP:0000486
+name: Strabismus
+is_a: HP:0000118
+
+[Term]
+id: HP:0000490
+name: Deeply set eye
+is_a: HP:0000118
+
+[Term]
+id: HP:0000494
+name: Downslanted palpebral fissures
+is_a: HP:0000118
+
+[Term]
+id: HP:0000505
+name: Visual impairment
+is_a: HP:0000118
+
+[Term]
+id: HP:0000506
+name: Telecanthus
+is_a: HP:0000118
+
+[Term]
+id: HP:0000508
+name: Ptosis
+is_a: HP:0000118
+
+[Term]
+id: HP:0000518
+name: Cataract
+is_a: HP:0000118
+
+[Term]
+id: HP:0000527
+name: Long eyelashes
+is_a: HP:0000118
+
+[Term]
+id: HP:0000540
+name: Hypermetropia
+is_a: HP:0000118
+
+[Term]
+id: HP:0000545
+name: Myopia
+is_a: HP:0000118
+
+[Term]
+id: HP:0000568
+name: Microphthalmia
+is_a: HP:0000118
+
+[Term]
+id: HP:0000574
+name: Thick eyebrow
+is_a: HP:0000118
+
+[Term]
+id: HP:0000581
+name: Blepharophimosis
+is_a: HP:0000118
+
+[Term]
+id: HP:0000582
+name: Upslanted palpebral fissure
+is_a: HP:0000118
+
+[Term]
+id: HP:0000601
+name: Hypotelorism
+is_a: HP:0000118
+
+[Term]
+id: HP:0000609
+name: Optic nerve hypoplasia
+is_a: HP:0000118
+
+[Term]
+id: HP:0000621
+name: Entropion
+is_a: HP:0000118
+
+[Term]
+id: HP:0000623
+name: Supranuclear ophthalmoplegia
+is_a: HP:0000118
+
+[Term]
+id: HP:0000629
+name: Periorbital fullness
+is_a: HP:0000118
+
+[Term]
+id: HP:0000635
+name: Blue irides
+is_a: HP:0000118
+
+[Term]
+id: HP:0000637
+name: Long palpebral fissure
+is_a: HP:0000118
+
+[Term]
+id: HP:0000639
+name: Nystagmus
+is_a: HP:0000118
+
+[Term]
+id: HP:0000646
+name: Amblyopia
+is_a: HP:0000118
+
+[Term]
+id: HP:0000648
+name: Optic atrophy
+is_a: HP:0000118
+
+[Term]
+id: HP:0000653
+name: Sparse eyelashes
+is_a: HP:0000118
+
+[Term]
+id: HP:0000664
+name: Synophrys
+is_a: HP:0000118
+
+[Term]
+id: HP:0000666
+name: Horizontal nystagmus
+is_a: HP:0000118
+
+[Term]
+id: HP:0000678
+name: Dental crowding
+is_a: HP:0000118
+
+[Term]
+id: HP:0000687
+name: Widely spaced teeth
+is_a: HP:0000118
+
+[Term]
+id: HP:0000689
+name: Dental malocclusion
+is_a: HP:0000118
+
+[Term]
+id: HP:0000718
+name: Aggressive behavior
+is_a: HP:0000118
+
+[Term]
+id: HP:0000729
+name: Autistic behavior
+is_a: HP:0000118
+
+[Term]
+id: HP:0000737
+name: Irritability
+is_a: HP:0000118
+
+[Term]
+id: HP:0000739
+name: Anxiety
+is_a: HP:0000118
+
+[Term]
+id: HP:0000741
+name: Apathy
+is_a: HP:0000118
+
+[Term]
+id: HP:0000744
+name: Low frustration tolerance
+is_a: HP:0000118
+
+[Term]
+id: HP:0000750
+name: Delayed speech and language development
+is_a: HP:0000118
+
+[Term]
+id: HP:0000752
+name: Hyperactivity
+is_a: HP:0000118
+
+[Term]
+id: HP:0000767
+name: Pectus excavatum
+is_a: HP:0000118
+
+[Term]
+id: HP:0000768
+name: Pectus carinatum
+is_a: HP:0000118
+
+[Term]
+id: HP:0000773
+name: Short ribs
+is_a: HP:0000118
+
+[Term]
+id: HP:0000776
+name: Congenital diaphragmatic hernia
+is_a: HP:0000118
+
+[Term]
+id: HP:0000787
+name: Nephrolithiasis
+is_a: HP:0000118
+
+[Term]
+id: HP:0000821
+name: Hypothyroidism
+is_a: HP:0000118
+
+[Term]
+id: HP:0000822
+name: Hypertension
+is_a: HP:0000118
+
+[Term]
+id: HP:0000826
+name: Precocious puberty
+is_a: HP:0000118
+
+[Term]
+id: HP:0000829
+name: Hypoparathyroidism
+is_a: HP:0000118
+
+[Term]
+id: HP:0000882
+name: Hypoplastic scapulae
+is_a: HP:0000118
+
+[Term]
+id: HP:0000894
+name: Short clavicles
+is_a: HP:0000118
+
+[Term]
+id: HP:0000895
+name: Lateral clavicle hook
+is_a: HP:0000118
+
+[Term]
+id: HP:0000952
+name: Jaundice
+is_a: HP:0000118
+
+[Term]
+id: HP:0000953
+name: Hyperpigmentation of the skin
+is_a: HP:0000118
+
+[Term]
+id: HP:0000954
+name: Single transverse palmar crease
+is_a: HP:0000118
+
+[Term]
+id: HP:0000957
+name: Cafe-au-lait spot
+is_a: HP:0000118
+
+[Term]
+id: HP:0000958
+name: Dry skin
+is_a: HP:0000118
+
+[Term]
+id: HP:0000960
+name: Sacral dimple
+is_a: HP:0000118
+
+[Term]
+id: HP:0000962
+name: Hyperkeratosis
+is_a: HP:0000118
+
+[Term]
+id: HP:0000964
+name: Eczematoid dermatitis
+is_a: HP:0000118
+
+[Term]
+id: HP:0000973
+name: Cutis laxa
+is_a: HP:0000118
+
+[Term]
+id: HP:0000974
+name: Hyperextensible skin
+is_a: HP:0000118
+
+[Term]
+id: HP:0000982
+name: Palmoplantar keratoderma
+is_a: HP:0000118
+
+[Term]
+id: HP:0000995
+name: Melanocytic nevus
+is_a: HP:0000118
+
+[Term]
+id: HP:0000998
+name: Hypertrichosis
+is_a: HP:0000118
+
+[Term]
+id: HP:0001007
+name: Hirsutism
+is_a: HP:0000118
+
+[Term]
+id: HP:0001015
+name: Prominent superficial veins
+is_a: HP:0000118
+
+[Term]
+id: HP:0001034
+name: Hypermelanotic macule
+is_a: HP:0000118
+
+[Term]
+id: HP:0001098
+name: Abnormal fundus morphology
+is_a: HP:0000118
+
+[Term]
+id: HP:0001133
+name: Constriction of peripheral visual field
+is_a: HP:0000118
+
+[Term]
+id: HP:0001134
+name: Anterior polar cataract
+is_a: HP:0000118
+
+[Term]
+id: HP:0001159
+name: Syndactyly
+is_a: HP:0000118
+
+[Term]
+id: HP:0001182
+name: Tapered finger
+is_a: HP:0000118
+
+[Term]
+id: HP:0001212
+name: Prominent fingertip pads
+is_a: HP:0000118
+
+[Term]
+id: HP:0001249
+name: Intellectual disability
+is_a: HP:0000118
+
+[Term]
+id: HP:0001250
+name: Seizure
+is_a: HP:0000118
+
+[Term]
+id: HP:0001251
+name: Ataxia
+is_a: HP:0000118
+
+[Term]
+id: HP:0001252
+name: Hypotonia
+is_a: HP:0000118
+
+[Term]
+id: HP:0001256
+name: Intellectual disability, mild
+is_a: HP:0000118
+
+[Term]
+id: HP:0001257
+name: Spasticity
+is_a: HP:0000118
+
+[Term]
+id: HP:0001259
+name: Coma
+is_a: HP:0000118
+
+[Term]
+id: HP:0001260
+name: Dysarthria
+is_a: HP:0000118
+
+[Term]
+id: HP:0001263
+name: Global developmental delay
+is_a: HP:0000118
+
+[Term]
+id: HP:0001264
+name: Spastic diplegia
+is_a: HP:0000118
+
+[Term]
+id: HP:0001265
+name: Hyporeflexia
+is_a: HP:0000118
+
+[Term]
+id: HP:0001270
+name: Motor delay
+is_a: HP:0000118
+
+[Term]
+id: HP:0001272
+name: Cerebellar atrophy
+is_a: HP:0000118
+
+[Term]
+id: HP:0001273
+name: Abnormal corpus callosum morphology
+is_a: HP:0000118
+
+[Term]
+id: HP:0001276
+name: Hypertonia
+is_a: HP:0000118
+
+[Term]
+id: HP:0001284
+name: Areflexia
+is_a: HP:0000118
+
+[Term]
+id: HP:0001298
+name: Encephalopathy
+is_a: HP:0000118
+
+[Term]
+id: HP:0001300
+name: Parkinsonism
+is_a: HP:0000118
+
+[Term]
+id: HP:0001305
+name: Dandy-Walker malformation
+is_a: HP:0000118
+
+[Term]
+id: HP:0001310
+name: Dysmetria
+is_a: HP:0000118
+
+[Term]
+id: HP:0001319
+name: Neonatal hypotonia
+is_a: HP:0000118
+
+[Term]
+id: HP:0001324
+name: Muscle weakness
+is_a: HP:0000118
+
+[Term]
+id: HP:0001336
+name: Myoclonus
+is_a: HP:0000118
+
+[Term]
+id: HP:0001337
+name: Tremor
+is_a: HP:0000118
+
+[Term]
+id: HP:0001344
+name: Absent speech
+is_a: HP:0000118
+
+[Term]
+id: HP:0001347
+name: Hyperreflexia
+is_a: HP:0000118
+
+[Term]
+id: HP:0001348
+name: Brisk reflexes
+is_a: HP:0000118
+
+[Term]
+id: HP:0001357
+name: Plagiocephaly
+is_a: HP:0000118
+
+[Term]
+id: HP:0001377
+name: Limited elbow extension
+is_a: HP:0000118
+
+[Term]
+id: HP:0001382
+name: Joint hypermobility
+is_a: HP:0000118
+
+[Term]
+id: HP:0001385
+name: Hip dysplasia
+is_a: HP:0000118
+
+[Term]
+id: HP:0001397
+name: Hepatic steatosis
+is_a: HP:0000118
+
+[Term]
+id: HP:0001508
+name: Failure to thrive
+is_a: HP:0000118
+
+[Term]
+id: HP:0001511
+name: Intrauterine growth retardation
+is_a: HP:0000118
+
+[Term]
+id: HP:0001518
+name: Small for gestational age
+is_a: HP:0000118
+
+[Term]
+id: HP:0001519
+name: Disproportionate tall stature
+is_a: HP:0000118
+
+[Term]
+id: HP:0001537
+name: Umbilical hernia
+is_a: HP:0000118
+
+[Term]
+id: HP:0001561
+name: Polyhydramnios
+is_a: HP:0000118
+
+[Term]
+id: HP:0001562
+name: Oligohydramnios
+is_a: HP:0000118
+
+[Term]
+id: HP:0001572
+name: Macrodontia
+is_a: HP:0000118
+
+[Term]
+id: HP:0001601
+name: Laryngomalacia
+is_a: HP:0000118
+
+[Term]
+id: HP:0001605
+name: Vocal cord paralysis
+is_a: HP:0000118
+
+[Term]
+id: HP:0001626
+name: Abnormality of the cardiovascular system
+is_a: HP:0000118
+
+[Term]
+id: HP:0001629
+name: Ventricular septal defect
+is_a: HP:0000118
+
+[Term]
+id: HP:0001631
+name: Atrial septal defect
+is_a: HP:0000118
+
+[Term]
+id: HP:0001634
+name: Mitral valve prolapse
+is_a: HP:0000118
+
+[Term]
+id: HP:0001635
+name: Congestive heart failure
+is_a: HP:0000118
+
+[Term]
+id: HP:0001636
+name: Tetralogy of Fallot
+is_a: HP:0000118
+
+[Term]
+id: HP:0001639
+name: Hypertrophic cardiomyopathy
+is_a: HP:0000118
+
+[Term]
+id: HP:0001640
+name: Cardiomegaly
+is_a: HP:0000118
+
+[Term]
+id: HP:0001642
+name: Pulmonic stenosis
+is_a: HP:0000118
+
+[Term]
+id: HP:0001643
+name: Patent ductus arteriosus
+is_a: HP:0000118
+
+[Term]
+id: HP:0001647
+name: Bicuspid aortic valve
+is_a: HP:0000118
+
+[Term]
+id: HP:0001651
+name: Dextrocardia
+is_a: HP:0000118
+
+[Term]
+id: HP:0001653
+name: Mitral regurgitation
+is_a: HP:0000118
+
+[Term]
+id: HP:0001655
+name: Patent foramen ovale
+is_a: HP:0000118
+
+[Term]
+id: HP:0001657
+name: Prolonged QT interval
+is_a: HP:0000118
+
+[Term]
+id: HP:0001662
+name: Bradycardia
+is_a: HP:0000118
+
+[Term]
+id: HP:0001664
+name: Torsade de pointes
+is_a: HP:0000118
+
+[Term]
+id: HP:0001667
+name: Right ventricular hypertrophy
+is_a: HP:0000118
+
+[Term]
+id: HP:0001698
+name: Pericardial effusion
+is_a: HP:0000118
+
+[Term]
+id: HP:0001712
+name: Left ventricular hypertrophy
+is_a: HP:0000118
+
+[Term]
+id: HP:0001761
+name: Pes cavus
+is_a: HP:0000118
+
+[Term]
+id: HP:0001762
+name: Talipes equinovarus
+is_a: HP:0000118
+
+[Term]
+id: HP:0001763
+name: Pes planus
+is_a: HP:0000118
+
+[Term]
+id: HP:0001790
+name: Nonimmune hydrops fetalis
+is_a: HP:0000118
+
+[Term]
+id: HP:0001822
+name: Hallux valgus
+is_a: HP:0000118
+
+[Term]
+id: HP:0001845
+name: Overlapping toe
+is_a: HP:0000118
+
+[Term]
+id: HP:0001847
+name: Long hallux
+is_a: HP:0000118
+
+[Term]
+id: HP:0001852
+name: Sandal gap
+is_a: HP:0000118
+
+[Term]
+id: HP:0001857
+name: Short distal phalanx of toe
+is_a: HP:0000118
+
+[Term]
+id: HP:0001873
+name: Thrombocytopenia
+is_a: HP:0000118
+
+[Term]
+id: HP:0001875
+name: Decreased total neutrophil count
+is_a: HP:0000118
+
+[Term]
+id: HP:0001890
+name: Autoimmune hemolytic anemia
+is_a: HP:0000118
+
+[Term]
+id: HP:0001909
+name: Leukemia
+is_a: HP:0000118
+
+[Term]
+id: HP:0001942
+name: Metabolic acidosis
+is_a: HP:0000118
+
+[Term]
+id: HP:0001943
+name: Hypoglycemia
+is_a: HP:0000118
+
+[Term]
+id: HP:0001954
+name: Recurrent fever
+is_a: HP:0000118
+
+[Term]
+id: HP:0001987
+name: Hyperammonemia
+is_a: HP:0000118
+
+[Term]
+id: HP:0001999
+name: Abnormal facial shape
+is_a: HP:0000118
+
+[Term]
+id: HP:0002007
+name: Frontal bossing
+is_a: HP:0000118
+
+[Term]
+id: HP:0002014
+name: Diarrhea
+is_a: HP:0000118
+
+[Term]
+id: HP:0002015
+name: Dysphagia
+is_a: HP:0000118
+
+[Term]
+id: HP:0002019
+name: Constipation
+is_a: HP:0000118
+
+[Term]
+id: HP:0002020
+name: Gastroesophageal reflux
+is_a: HP:0000118
+
+[Term]
+id: HP:0002021
+name: Pyloric stenosis
+is_a: HP:0000118
+
+[Term]
+id: HP:0002027
+name: Abdominal pain
+is_a: HP:0000118
+
+[Term]
+id: HP:0002033
+name: Poor suck
+is_a: HP:0000118
+
+[Term]
+id: HP:0002036
+name: Hiatus hernia
+is_a: HP:0000118
+
+[Term]
+id: HP:0002047
+name: Malignant hyperthermia
+is_a: HP:0000118
+
+[Term]
+id: HP:0002058
+name: Myopathic facies
+is_a: HP:0000118
+
+[Term]
+id: HP:0002059
+name: Cerebral atrophy
+is_a: HP:0000118
+
+[Term]
+id: HP:0002061
+name: Lower limb spasticity
+is_a: HP:0000118
+
+[Term]
+id: HP:0002063
+name: Rigidity
+is_a: HP:0000118
+
+[Term]
+id: HP:0002066
+name: Gait ataxia
+is_a: HP:0000118
+
+[Term]
+id: HP:0002067
+name: Bradykinesia
+is_a: HP:0000118
+
+[Term]
+id: HP:0002069
+name: Bilateral tonic-clonic seizure
+is_a: HP:0000118
+
+[Term]
+id: HP:0002079
+name: Hypoplasia of the corpus callosum
+is_a: HP:0000118
+
+[Term]
+id: HP:0002094
+name: Dyspnea
+is_a: HP:0000118
+
+[Term]
+id: HP:0002098
+name: Respiratory distress
+is_a: HP:0000118
+
+[Term]
+id: HP:0002099
+name: Asthma
+is_a: HP:0000118
+
+[Term]
+id: HP:0002108
+name: Spontaneous pneumothorax
+is_a: HP:0000118
+
+[Term]
+id: HP:0002119
+name: Ventriculomegaly
+is_a: HP:0000118
+
+[Term]
+id: HP:0002120
+name: Cerebral cortical atrophy
+is_a: HP:0000118
+
+[Term]
+id: HP:0002126
+name: Polymicrogyria
+is_a: HP:0000118
+
+[Term]
+id: HP:0002133
+name: Status epilepticus
+is_a: HP:0000118
+
+[Term]
+id: HP:0002136
+name: Broad-based gait
+is_a: HP:0000118
+
+[Term]
+id: HP:0002140
+name: Ischemic stroke
+is_a: HP:0000118
+
+[Term]
+id: HP:0002141
+name: Gait imbalance
+is_a: HP:0000118
+
+[Term]
+id: HP:0002151
+name: Increased circulating lactate concentration
+is_a: HP:0000118
+
+[Term]
+id: HP:0002162
+name: Low posterior hairline
+is_a: HP:0000118
+
+[Term]
+id: HP:0002169
+name: Clonus
+is_a: HP:0000118
+
+[Term]
+id: HP:0002172
+name: Postural instability
+is_a: HP:0000118
+
+[Term]
+id: HP:0002188
+name: Delayed CNS myelination
+is_a: HP:0000118
+
+[Term]
+id: HP:0002194
+name: Delayed gross motor development
+is_a: HP:0000118
+
+[Term]
+id: HP:0002205
+name: Recurrent respiratory infections
+is_a: HP:0000118
+
+[Term]
+id: HP:0002209
+name: Sparse scalp hair
+is_a: HP:0000118
+
+[Term]
+id: HP:0002212
+name: Curly hair
+is_a: HP:0000118
+
+[Term]
+id: HP:0002230
+name: Generalized hirsutism
+is_a: HP:0000118
+
+[Term]
+id: HP:0002240
+name: Hepatomegaly
+is_a: HP:0000118
+
+[Term]
+id: HP:0002273
+name: Tetraparesis
+is_a: HP:0000118
+
+[Term]
+id: HP:0002299
+name: Brittle hair
+is_a: HP:0000118
+
+[Term]
+id: HP:0002301
+name: Hemiplegia
+is_a: HP:0000118
+
+[Term]
+id: HP:0002307
+name: Drooling
+is_a: HP:0000118
+
+[Term]
+id: HP:0002315
+name: Headache
+is_a: HP:0000118
+
+[Term]
+id: HP:0002321
+name: Vertigo
+is_a: HP:0000118
+
+[Term]
+id: HP:0002322
+name: Resting tremor
+is_a: HP:0000118
+
+[Term]
+id: HP:0002329
+name: Drowsiness
+is_a: HP:0000118
+
+[Term]
+id: HP:0002342
+name: Intellectual disability, moderate
+is_a: HP:0000118
+
+[Term]
+id: HP:0002354
+name: Memory impairment
+is_a: HP:0000118
+
+[Term]
+id: HP:0002359
+name: Frequent falls
+is_a: HP:0000118
+
+[Term]
+id: HP:0002360
+name: Sleep abnormality
+is_a: HP:0000118
+
+[Term]
+id: HP:0002363
+name: Abnormal brainstem morphology
+is_a: HP:0000118
+
+[Term]
+id: HP:0002376
+name: Developmental regression
+is_a: HP:0000118
+
+[Term]
+id: HP:0002378
+name: Hand tremor
+is_a: HP:0000118
+
+[Term]
+id: HP:0002403
+name: Positive Romberg sign
+is_a: HP:0000118
+
+[Term]
+id: HP:0002451
+name: Limb dystonia
+is_a: HP:0000118
+
+[Term]
+id: HP:0002465
+name: Poor speech
+is_a: HP:0000118
+
+[Term]
+id: HP:0002475
+name: Myelomeningocele
+is_a: HP:0000118
+
+[Term]
+id: HP:0002490
+name: Increased CSF lactate
+is_a: HP:0000118
+
+[Term]
+id: HP:0002495
+name: Impaired vibratory sensation
+is_a: HP:0000118
+
+[Term]
+id: HP:0002500
+name: Abnormal cerebral white matter morphology
+is_a: HP:0000118
+
+[Term]
+id: HP:0002505
+name: Loss of ambulation
+is_a: HP:0000118
+
+[Term]
+id: HP:0002509
+name: Limb hypertonia
+is_a: HP:0000118
+
+[Term]
+id: HP:0002518
+name: Abnormal periventricular white matter morphology
+is_a: HP:0000118
+
+[Term]
+id: HP:0002548
+name: Parkinsonism with favorable response to dopaminergic medication
+is_a: HP:0000118
+
+[Term]
+id: HP:0002553
+name: Highly arched eyebrow
+is_a: HP:0000118
+
+[Term]
+id: HP:0002579
+name: Gastrointestinal dysmotility
+is_a: HP:0000118
+
+[Term]
+id: HP:0002608
+name: Celiac disease
+is_a: HP:0000118
+
+[Term]
+id: HP:0002650
+name: Scoliosis
+is_a: HP:0000118
+
+[Term]
+id: HP:0002673
+name: Coxa valga
+is_a: HP:0000118
+
+[Term]
+id: HP:0002683
+name: Abnormal calvaria morphology
+is_a: HP:0000118
+
+[Term]
+id: HP:0002719
+name: Recurrent infections
+is_a: HP:0000118
+
+[Term]
+id: HP:0002747
+name: Respiratory insufficiency due to muscle weakness
+is_a: HP:0000118
+
+[Term]
+id: HP:0002750
+name: Delayed skeletal maturation
+is_a: HP:0000118
+
+[Term]
+id: HP:0002751
+name: Kyphoscoliosis
+is_a: HP:0000118
+
+[Term]
+id: HP:0002789
+name: Tachypnea
+is_a: HP:0000118
+
+[Term]
+id: HP:0002829
+name: Arthralgia
+is_a: HP:0000118
+
+[Term]
+id: HP:0002835
+name: Aspiration
+is_a: HP:0000118
+
+[Term]
+id: HP:0002837
+name: Recurrent bronchitis
+is_a: HP:0000118
+
+[Term]
+id: HP:0002857
+name: Genu valgum
+is_a: HP:0000118
+
+[Term]
+id: HP:0002870
+name: Obstructive sleep apnea
+is_a: HP:0000118
+
+[Term]
+id: HP:0002878
+name: Respiratory failure
+is_a: HP:0000118
+
+[Term]
+id: HP:0002888
+name: Ependymoma
+is_a: HP:0000118
+
+[Term]
+id: HP:0002913
+name: Myoglobinuria
+is_a: HP:0000118
+
+[Term]
+id: HP:0002938
+name: Lumbar hyperlordosis
+is_a: HP:0000118
+
+[Term]
+id: HP:0002967
+name: Cubitus valgus
+is_a: HP:0000118
+
+[Term]
+id: HP:0003066
+name: Limited knee extension
+is_a: HP:0000118
+
+[Term]
+id: HP:0003128
+name: Lactic acidosis
+is_a: HP:0000118
+
+[Term]
+id: HP:0003201
+name: Rhabdomyolysis
+is_a: HP:0000118
+
+[Term]
+id: HP:0003236
+name: Elevated circulating creatine kinase concentration
+is_a: HP:0000118
+
+[Term]
+id: HP:0003376
+name: Steppage gait
+is_a: HP:0000118
+
+[Term]
+id: HP:0003391
+name: Gowers sign
+is_a: HP:0000118
+
+[Term]
+id: HP:0003429
+name: CNS hypomyelination
+is_a: HP:0000118
+
+[Term]
+id: HP:0003438
+name: Absent Achilles reflex
+is_a: HP:0000118
+
+[Term]
+id: HP:0003458
+name: EMG: myopathic abnormalities
+is_a: HP:0000118
+
+[Term]
+id: HP:0003477
+name: Peripheral axonal neuropathy
+is_a: HP:0000118
+
+[Term]
+id: HP:0003487
+name: Babinski sign
+is_a: HP:0000118
+
+[Term]
+id: HP:0003493
+name: Antinuclear antibody positivity
+is_a: HP:0000118
+
+[Term]
+id: HP:0003508
+name: Proportionate short stature
+is_a: HP:0000118
+
+[Term]
+id: HP:0003648
+name: Lacticaciduria
+is_a: HP:0000118
+
+[Term]
+id: HP:0003688
+name: Cytochrome C oxidase-negative muscle fibers
+is_a: HP:0000118
+
+[Term]
+id: HP:0003693
+name: Distal amyotrophy
+is_a: HP:0000118
+
+[Term]
+id: HP:0004227
+name: Short distal phalanx of the 5th finger
+is_a: HP:0000118
+
+[Term]
+id: HP:0004322
+name: Short stature
+is_a: HP:0000118
+
+[Term]
+id: HP:0004325
+name: Decreased body weight
+is_a: HP:0000118
+
+[Term]
+id: HP:0004383
+name: Hypoplastic left ventricle
+is_a: HP:0000118
+
+[Term]
+id: HP:0004406
+name: Spontaneous, recurrent epistaxis
+is_a: HP:0000118
+
+[Term]
+id: HP:0004415
+name: Pulmonary artery stenosis
+is_a: HP:0000118
+
+[Term]
+id: HP:0004482
+name: Relative macrocephaly
+is_a: HP:0000118
+
+[Term]
+id: HP:0004691
+name: 2-3 toe syndactyly
+is_a: HP:0000118
+
+[Term]
+id: HP:0004756
+name: Ventricular tachycardia
+is_a: HP:0000118
+
+[Term]
+id: HP:0004887
+name: Respiratory failure requiring assisted ventilation
+is_a: HP:0000118
+
+[Term]
+id: HP:0004942
+name: Aortic aneurysm
+is_a: HP:0000118
+
+[Term]
+id: HP:0004976
+name: Knee dislocation
+is_a: HP:0000118
+
+[Term]
+id: HP:0005001
+name: Recurrent patellar dislocation
+is_a: HP:0000118
+
+[Term]
+id: HP:0005033
+name: Distal ulnar hypoplasia
+is_a: HP:0000118
+
+[Term]
+id: HP:0005180
+name: Tricuspid regurgitation
+is_a: HP:0000118
+
+[Term]
+id: HP:0005184
+name: Prolonged QTc interval
+is_a: HP:0000118
+
+[Term]
+id: HP:0005197
+name: Generalized morning stiffness
+is_a: HP:0000118
+
+[Term]
+id: HP:0005272
+name: Prominent nasolabial fold
+is_a: HP:0000118
+
+[Term]
+id: HP:0005280
+name: Depressed nasal bridge
+is_a: HP:0000118
+
+[Term]
+id: HP:0005348
+name: Inspiratory stridor
+is_a: HP:0000118
+
+[Term]
+id: HP:0005403
+name: Decreased total T cell count
+is_a: HP:0000118
+
+[Term]
+id: HP:0005487
+name: Prominent metopic ridge
+is_a: HP:0000118
+
+[Term]
+id: HP:0005684
+name: Distal arthrogryposis
+is_a: HP:0000118
+
+[Term]
+id: HP:0005949
+name: Apneic episodes in infancy
+is_a: HP:0000118
+
+[Term]
+id: HP:0005989
+name: Redundant neck skin
+is_a: HP:0000118
+
+[Term]
+id: HP:0006237
+name: Prominent interphalangeal joints
+is_a: HP:0000118
+
+[Term]
+id: HP:0006532
+name: Recurrent pneumonia
+is_a: HP:0000118
+
+[Term]
+id: HP:0006543
+name: Cardiorespiratory arrest
+is_a: HP:0000118
+
+[Term]
+id: HP:0006610
+name: Wide intermamillary distance
+is_a: HP:0000118
+
+[Term]
+id: HP:0006682
+name: Premature ventricular contraction
+is_a: HP:0000118
+
+[Term]
+id: HP:0006695
+name: Atrioventricular canal defect
+is_a: HP:0000118
+
+[Term]
+id: HP:0006721
+name: Acute lymphoblastic leukemia
+is_a: HP:0000118
+
+[Term]
+id: HP:0006855
+name: Cerebellar vermis atrophy
+is_a: HP:0000118
+
+[Term]
+id: HP:0006895
+name: Lower limb hypertonia
+is_a: HP:0000118
+
+[Term]
+id: HP:0006989
+name: Dysplastic corpus callosum
+is_a: HP:0000118
+
+[Term]
+id: HP:0007002
+name: Motor axonal neuropathy
+is_a: HP:0000118
+
+[Term]
+id: HP:0007018
+name: Attention deficit hyperactivity disorder
+is_a: HP:0000118
+
+[Term]
+id: HP:0007089
+name: Facial-lingual fasciculations
+is_a: HP:0000118
+
+[Term]
+id: HP:0007183
+name: Focal T2 hyperintense basal ganglia lesion
+is_a: HP:0000118
+
+[Term]
+id: HP:0007204
+name: Diffuse white matter abnormalities
+is_a: HP:0000118
+
+[Term]
+id: HP:0007327
+name: Mixed demyelinating and axonal polyneuropathy
+is_a: HP:0000118
+
+[Term]
+id: HP:0007340
+name: Lower limb muscle weakness
+is_a: HP:0000118
+
+[Term]
+id: HP:0007359
+name: Focal-onset seizure
+is_a: HP:0000118
+
+[Term]
+id: HP:0007503
+name: Generalized ichthyosis
+is_a: HP:0000118
+
+[Term]
+id: HP:0007517
+name: Palmoplantar cutis laxa
+is_a: HP:0000118
+
+[Term]
+id: HP:0007663
+name: Reduced visual acuity
+is_a: HP:0000118
+
+[Term]
+id: HP:0007750
+name: Hypoplasia of the fovea
+is_a: HP:0000118
+
+[Term]
+id: HP:0007800
+name: Increased axial length of the globe
+is_a: HP:0000118
+
+[Term]
+id: HP:0008064
+name: Ichthyosis
+is_a: HP:0000118
+
+[Term]
+id: HP:0008070
+name: Sparse hair
+is_a: HP:0000118
+
+[Term]
+id: HP:0008722
+name: Urethral diverticulum
+is_a: HP:0000118
+
+[Term]
+id: HP:0008770
+name: Obsessive-compulsive trait
+is_a: HP:0000118
+
+[Term]
+id: HP:0008936
+name: Axial hypotonia
+is_a: HP:0000118
+
+[Term]
+id: HP:0008944
+name: Distal lower limb amyotrophy
+is_a: HP:0000118
+
+[Term]
+id: HP:0009099
+name: Median cleft palate
+is_a: HP:0000118
+
+[Term]
+id: HP:0009130
+name: Hand muscle atrophy
+is_a: HP:0000118
+
+[Term]
+id: HP:0009237
+name: Short 5th finger
+is_a: HP:0000118
+
+[Term]
+id: HP:0009593
+name: Peripheral schwannoma
+is_a: HP:0000118
+
+[Term]
+id: HP:0009732
+name: Plexiform neurofibroma
+is_a: HP:0000118
+
+[Term]
+id: HP:0009765
+name: Low hanging columella
+is_a: HP:0000118
+
+[Term]
+id: HP:0009830
+name: Peripheral neuropathy
+is_a: HP:0000118
+
+[Term]
+id: HP:0009879
+name: Simplified gyral pattern
+is_a: HP:0000118
+
+[Term]
+id: HP:0009882
+name: Short distal phalanx of finger
+is_a: HP:0000118
+
+[Term]
+id: HP:0009890
+name: High anterior hairline
+is_a: HP:0000118
+
+[Term]
+id: HP:0009891
+name: Underdeveloped supraorbital ridges
+is_a: HP:0000118
+
+[Term]
+id: HP:0010055
+name: Broad hallux
+is_a: HP:0000118
+
+[Term]
+id: HP:0010307
+name: Stridor
+is_a: HP:0000118
+
+[Term]
+id: HP:0010314
+name: Premature thelarche
+is_a: HP:0000118
+
+[Term]
+id: HP:0010442
+name: Polydactyly
+is_a: HP:0000118
+
+[Term]
+id: HP:0010515
+name: Aplasia/Hypoplasia of the thymus
+is_a: HP:0000118
+
+[Term]
+id: HP:0010702
+name: Increased circulating immunoglobulin concentration
+is_a: HP:0000118
+
+[Term]
+id: HP:0010764
+name: Short eyelashes
+is_a: HP:0000118
+
+[Term]
+id: HP:0010808
+name: Protruding tongue
+is_a: HP:0000118
+
+[Term]
+id: HP:0010841
+name: Multifocal epileptiform discharges
+is_a: HP:0000118
+
+[Term]
+id: HP:0010864
+name: Intellectual disability, severe
+is_a: HP:0000118
+
+[Term]
+id: HP:0010880
+name: Increased nuchal translucency
+is_a: HP:0000118
+
+[Term]
+id: HP:0010882
+name: Pulmonary valve atresia
+is_a: HP:0000118
+
+[Term]
+id: HP:0011003
+name: High myopia
+is_a: HP:0000118
+
+[Term]
+id: HP:0011087
+name: Talon cusp
+is_a: HP:0000118
+
+[Term]
+id: HP:0011107
+name: Recurrent aphthous stomatitis
+is_a: HP:0000118
+
+[Term]
+id: HP:0011220
+name: Prominent forehead
+is_a: HP:0000118
+
+[Term]
+id: HP:0011227
+name: Elevated circulating C-reactive protein concentration
+is_a: HP:0000118
+
+[Term]
+id: HP:0011304
+name: Broad thumb
+is_a: HP:0000118
+
+[Term]
+id: HP:0011342
+name: Mild global developmental delay
+is_a: HP:0000118
+
+[Term]
+id: HP:0011344
+name: Severe global developmental delay
+is_a: HP:0000118
+
+[Term]
+id: HP:0011451
+name: Primary microcephaly
+is_a: HP:0000118
+
+[Term]
+id: HP:0011613
+name: Interrupted aortic arch type B
+is_a: HP:0000118
+
+[Term]
+id: HP:0011636
+name: Abnormal coronary artery origin
+is_a: HP:0000118
+
+[Term]
+id: HP:0011641
+name: Coronary artery fistula
+is_a: HP:0000118
+
+[Term]
+id: HP:0011648
+name: Patent ductus arteriosus after birth at term
+is_a: HP:0000118
+
+[Term]
+id: HP:0011703
+name: Sinus tachycardia
+is_a: HP:0000118
+
+[Term]
+id: HP:0011800
+name: Midface retrusion
+is_a: HP:0000118
+
+[Term]
+id: HP:0011917
+name: Short 5th toe
+is_a: HP:0000118
+
+[Term]
+id: HP:0011937
+name: Hypoplastic fifth toenail
+is_a: HP:0000118
+
+[Term]
+id: HP:0011950
+name: Bronchiolitis
+is_a: HP:0000118
+
+[Term]
+id: HP:0011968
+name: Feeding difficulties
+is_a: HP:0000118
+
+[Term]
+id: HP:0012020
+name: Right aortic arch
+is_a: HP:0000118
+
+[Term]
+id: HP:0012047
+name: Hemeralopia
+is_a: HP:0000118
+
+[Term]
+id: HP:0012110
+name: Hypoplasia of the pons
+is_a: HP:0000118
+
+[Term]
+id: HP:0012246
+name: Oculomotor nerve palsy
+is_a: HP:0000118
+
+[Term]
+id: HP:0012301
+name: Type II transferrin isoform profile
+is_a: HP:0000118
+
+[Term]
+id: HP:0012385
+name: Camptodactyly
+is_a: HP:0000118
+
+[Term]
+id: HP:0012407
+name: Scissor gait
+is_a: HP:0000118
+
+[Term]
+id: HP:0012422
+name: Villous hypertrophy of choroid plexus
+is_a: HP:0000118
+
+[Term]
+id: HP:0012444
+name: Brain atrophy
+is_a: HP:0000118
+
+[Term]
+id: HP:0012450
+name: Chronic constipation
+is_a: HP:0000118
+
+[Term]
+id: HP:0012469
+name: Infantile spasms
+is_a: HP:0000118
+
+[Term]
+id: HP:0012471
+name: Thick vermilion border
+is_a: HP:0000118
+
+[Term]
+id: HP:0012514
+name: Lower limb pain
+is_a: HP:0000118
+
+[Term]
+id: HP:0012544
+name: Elevated circulating aldolase concentration
+is_a: HP:0000118
+
+[Term]
+id: HP:0012727
+name: Thoracic aortic aneurysm
+is_a: HP:0000118
+
+[Term]
+id: HP:0012736
+name: Profound global developmental delay
+is_a: HP:0000118
+
+[Term]
+id: HP:0012745
+name: Short palpebral fissure
+is_a: HP:0000118
+
+[Term]
+id: HP:0012747
+name: Abnormal brainstem MRI signal intensity
+is_a: HP:0000118
+
+[Term]
+id: HP:0012758
+name: Neurodevelopmental delay
+is_a: HP:0000118
+
+[Term]
+id: HP:0012810
+name: Wide nasal base
+is_a: HP:0000118
+
+[Term]
+id: HP:0025161
+name: Frequent temper tantrums
+is_a: HP:0000118
+
+[Term]
+id: HP:0025336
+name: Delayed ability to sit
+is_a: HP:0000118
+
+[Term]
+id: HP:0025343
+name: Lupus anticoagulant
+is_a: HP:0000118
+
+[Term]
+id: HP:0025528
+name: Annular cutaneous lesion
+is_a: HP:0000118
+
+[Term]
+id: HP:0025676
+name: Fetal pleural effusion
+is_a: HP:0000118
+
+[Term]
+id: HP:0030063
+name: Neuroepithelial neoplasm
+is_a: HP:0000118
+
+[Term]
+id: HP:0030084
+name: Clinodactyly
+is_a: HP:0000118
+
+[Term]
+id: HP:0030148
+name: Heart murmur
+is_a: HP:0000118
+
+[Term]
+id: HP:0030319
+name: Weakness of facial musculature
+is_a: HP:0000118
+
+[Term]
+id: HP:0030783
+name: Increased circulating interleukin 6 concentration
+is_a: HP:0000118
+
+[Term]
+id: HP:0030799
+name: Scaphocephaly
+is_a: HP:0000118
+
+[Term]
+id: HP:0030880
+name: Raynaud phenomenon
+is_a: HP:0000118
+
+[Term]
+id: HP:0031165
+name: Multifocal seizures
+is_a: HP:0000118
+
+[Term]
+id: HP:0031435
+name: Monotonic speech
+is_a: HP:0000118
+
+[Term]
+id: HP:0031473
+name: Anger
+is_a: HP:0000118
+
+[Term]
+id: HP:0031834
+name: Aortopulmonary collateral arteries
+is_a: HP:0000118
+
+[Term]
+id: HP:0031936
+name: Delayed ability to walk
+is_a: HP:0000118
+
+[Term]
+id: HP:0031956
+name: Elevated circulating aspartate aminotransferase concentration
+is_a: HP:0000118
+
+[Term]
+id: HP:0031964
+name: Elevated circulating alanine aminotransferase concentration
+is_a: HP:0000118
+
+[Term]
+id: HP:0032660
+name: Convulsive status epilepticus
+is_a: HP:0000118
+
+[Term]
+id: HP:0033260
+name: Livedo racemosa
+is_a: HP:0000118
+
+[Term]
+id: HP:0033399
+name: Persistent fever
+is_a: HP:0000118
+
+[Term]
+id: HP:0033505
+name: Livedo reticularis
+is_a: HP:0000118
+
+[Term]
+id: HP:0033526
+name: Limited ankle dorsiflexion
+is_a: HP:0000118
+
+[Term]
+id: HP:0033725
+name: Thin corpus callosum
+is_a: HP:0000118
+
+[Term]
+id: HP:0033833
+name: Elevated circulating soluble CD25 concentration
+is_a: HP:0000118
+
+[Term]
+id: HP:0034056
+name: Increased fecal calprotectin level
+is_a: HP:0000118
+
+[Term]
+id: HP:0034273
+name: Premature sagging cheeks
+is_a: HP:0000118
+
+[Term]
+id: HP:0034375
+name: Spherophakia
+is_a: HP:0000118
+
+[Term]
+id: HP:0034391
+name: Elbow contracture
+is_a: HP:0000118
+
+[Term]
+id: HP:0034392
+name: Joint contracture
+is_a: HP:0000118
+
+[Term]
+id: HP:0034401
+name: Atypical teratoid/rhabdoid tumor
+is_a: HP:0000118
+
+[Term]
+id: HP:0034402
+name: Rhabdoid tumor of the kidney
+is_a: HP:0000118
+
+[Term]
+id: HP:0034557
+name: Rhabdoid tumor
+is_a: HP:0000118
+
+[Term]
+id: HP:0040081
+name: Abnormal circulating creatine kinase concentration
+is_a: HP:0000118
+
+[Term]
+id: HP:0040196
+name: Mild microcephaly
+is_a: HP:0000118
+
+[Term]
+id: HP:0045075
+name: Sparse eyebrow
+is_a: HP:0000118
+
+[Term]
+id: HP:0100008
+name: Schwannoma
+is_a: HP:0000118
+
+[Term]
+id: HP:0100021
+name: Cerebral palsy
+is_a: HP:0000118
+
+[Term]
+id: HP:0100647
+name: Graves disease
+is_a: HP:0000118
+
+[Term]
+id: HP:0100704
+name: Cerebral visual impairment
+is_a: HP:0000118
+
+[Term]
+id: HP:0100710
+name: Impulsivity
+is_a: HP:0000118
+
+[Term]
+id: HP:0100716
+name: Self-injurious behavior
+is_a: HP:0000118
+
+[Term]
+id: HP:0100806
+name: Sepsis
+is_a: HP:0000118
+
+[Term]
+id: HP:0200049
+name: Upper limb hypertonia
+is_a: HP:0000118
+
+[Term]
+id: HP:0200128
+name: Biventricular hypertrophy
+is_a: HP:0000118
+
+[Term]
+id: HP:0410170
+name: Hippocampal atrophy
+is_a: HP:0000118
+
+[Term]
+id: HP:6000476
+name: Elevated circulating tetradecenoylcarnitine concentration
+is_a: HP:0000118
+
+[Term]
+id: HP:6000506
+name: Radioulnar subluxation
+is_a: HP:0000118
+
