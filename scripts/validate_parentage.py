@@ -7,20 +7,30 @@ section 4; `sparse`: the default ingest) the script ingests the slice, then
 checks
 
 1. every true edge: each child against its declared father and mother
-   (2 x trios edges, all must be ok);
+   (2 x trios edges); each must meet the parent rule (`parent_rule`),
+   except the edges named with --allow-true-miss CHILD:PARENT;
 2. every swapped edge: each child against the father and the mother of every
-   other trio (trios x (trios - 1) swapped trios, twice as many edges, none
-   may be ok);
-3. the wall time of each check (`cli.parentage.check_parentage` with no
-   cache, one query for both parents of a trio), and of one
-   `db trio --parentage check` CLI run against the same run without it.
+   other trio (trios x (trios - 1) swapped trios, twice as many edges); none
+   may meet the parent rule;
+3. every edge's kinship, IBS0 and site count against `db relatedness --all`
+   on the same database (kinship and IBS0 within 1e-4, sites equal);
+4. the wall time of each check (`cli.parentage.check_parentage` with no
+   cache, one query for both parents of a trio), and of
+   `db trio --parentage check` against the same run without it: one
+   untimed warm-up run, then 3 rounds in alternating order, medians.
+
+Across the configurations, every edge's kinship, IBS0 and site count must
+be identical. The rule verdict is judged, not the status: on a slice of
+fewer than 10 autosomes an edge that meets the rule is `not_evaluable`.
 
     uv run python scripts/validate_parentage.py \\
         --vcf slice.norm.vcf.gz --ped trios.ped --work /scratch/parentage \\
-        --backends chdb,duckdb --modes keep,sparse --out parentage.json
+        --backends chdb,duckdb --modes keep,sparse --out parentage.json \\
+        --allow-true-miss HG00420:HG00418
 
 Each (backend, mode) runs in its own subprocess, so no process opens two
-chDB stores. Exit status 1 if a true edge is not ok or a swapped edge is ok.
+chDB stores. Exit status 1 if any check above fails; the problems are
+printed.
 """
 
 from __future__ import annotations
@@ -34,6 +44,8 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+
+TOL = 1e-4
 
 
 def read_trios(ped: Path) -> list[dict]:
@@ -59,14 +71,22 @@ def swaps(trios: list[dict]) -> list[tuple[str, str, str]]:
 
 
 def _brief(e: dict) -> list:
-    return [e["child"], e["parent"], e["status"], e["kinship"], e["ibs0"], e["n_sites"]]
+    return [
+        e["child"],
+        e["parent"],
+        e["status"],
+        e["parent_rule"],
+        e["kinship"],
+        e["ibs0"],
+        e["n_sites"],
+    ]
 
 
 def worker(name: str, ped: Path) -> dict:
     """Inside the subprocess: every true and swapped trio, timed, no cache."""
-    from cli.parentage import OK, check_parentage
+    from cli.parentage import check_parentage
     from cli.trio_analysis import _sole_ingest_id
-    from storage import get_session
+    from storage import get_session, query_rows
 
     sess = get_session(name)
     ingest = _sole_ingest_id(name)
@@ -88,29 +108,25 @@ def worker(name: str, ped: Path) -> dict:
         seconds.append(s)
         for e in block["edges"]:
             swapped_edges.append({"child": child, **e})
-    markers = block["markers"]
     kin = [e["kinship"] for e in true_edges if e["kinship"] is not None]
     ibs = [e["ibs0"] for e in true_edges if e["ibs0"] is not None]
     skin = [e["kinship"] for e in swapped_edges if e["kinship"] is not None]
-    from storage import query_rows
-
+    sibs = [e["ibs0"] for e in swapped_edges if e["ibs0"] is not None]
     return {
         "variants": int(query_rows(sess, "SELECT count(*) FROM variants")[0][0]),
-        "markers": markers,
+        "markers": block["markers"],
+        "warning": block["warning"],
         "true_edges": len(true_edges),
-        "true_ok": sum(e["status"] == OK for e in true_edges),
-        "true_not_ok": [e for e in true_edges if e["status"] != OK],
+        "true_rule": sum(e["parent_rule"] is True for e in true_edges),
+        "true_status": _statuses(true_edges),
         "true_kinship_range": [min(kin), max(kin)] if kin else None,
         "true_ibs0_range": [min(ibs), max(ibs)] if ibs else None,
         "swapped_trios": len(swaps(trios)),
         "swapped_edges": len(swapped_edges),
-        "swapped_ok": sum(e["status"] == OK for e in swapped_edges),
-        "swapped_ok_edges": [e for e in swapped_edges if e["status"] == OK],
-        "swapped_status": {
-            s: sum(e["status"] == s for e in swapped_edges)
-            for s in ("ok", "fail", "not_evaluable")
-        },
+        "swapped_rule": sum(e["parent_rule"] is True for e in swapped_edges),
+        "swapped_status": _statuses(swapped_edges),
         "swapped_kinship_max": max(skin) if skin else None,
+        "swapped_ibs0_min": min(sibs) if sibs else None,
         "edges": {
             "true": [_brief(e) for e in true_edges],
             "swapped": [_brief(e) for e in swapped_edges],
@@ -121,6 +137,88 @@ def worker(name: str, ped: Path) -> dict:
             "max": round(max(seconds), 3),
         },
     }
+
+
+def _statuses(edges: list[dict]) -> dict[str, int]:
+    return {
+        s: sum(e["status"] == s for e in edges) for s in ("ok", "fail", "not_evaluable")
+    }
+
+
+def problems(result: dict, allowed: set[tuple[str, str]]) -> list[str]:
+    """What fails in one configuration: a true edge off the rule (unless
+    allowed), an allowed miss that meets the rule after all, a swapped edge
+    on it, and an edge whose numbers differ from `db relatedness`."""
+    where = f"{result.get('backend')} {result.get('mode')}"
+    out = []
+    true = result["edges"]["true"]
+    for child, parent, status, rule, *_ in true:
+        if rule is not True and (child, parent) not in allowed:
+            out.append(f"{where}: true edge {child}-{parent} {status}, rule {rule}")
+    for child, parent in sorted(allowed):
+        if any(e[0] == child and e[1] == parent and e[3] is True for e in true):
+            out.append(f"{where}: allowed miss {child}-{parent} meets the rule")
+    for child, parent, status, rule, *_ in result["edges"]["swapped"]:
+        if rule is True:
+            out.append(f"{where}: swapped edge {child}-{parent} meets the rule")
+    out += [f"{where}: {m}" for m in result.get("relatedness_mismatches", [])]
+    return out
+
+
+def config_diffs(results: list[dict]) -> list[str]:
+    """Edges whose kinship, IBS0 or site count differ between configurations
+    (the first one is the reference)."""
+    if len(results) < 2:
+        return []
+
+    def numbers(r: dict) -> dict:
+        return {
+            (kind, e[0], e[1]): tuple(e[4:7])
+            for kind in ("true", "swapped")
+            for e in r["edges"][kind]
+        }
+
+    ref = results[0]
+    want = numbers(ref)
+    out = []
+    for r in results[1:]:
+        got = numbers(r)
+        for key in sorted(want.keys() | got.keys()):
+            if want.get(key) != got.get(key):
+                out.append(
+                    f"{r['backend']} {r['mode']} vs {ref['backend']} {ref['mode']}: "
+                    f"{key[0]} edge {key[1]}-{key[2]} {got.get(key)} != {want.get(key)}"
+                )
+    return out
+
+
+def relatedness_mismatches(result: dict, pairs: list[dict]) -> list[str]:
+    """Each edge of `result` against the `db relatedness` pair."""
+    by_pair = {frozenset((p["sample_a"], p["sample_b"])): p for p in pairs}
+    out = []
+    for kind in ("true", "swapped"):
+        for child, parent, _, _, kinship, ibs0, n_sites in result["edges"][kind]:
+            p = by_pair.get(frozenset((child, parent)))
+            if p is None:
+                out.append(f"{kind} edge {child}-{parent}: not in db relatedness")
+                continue
+
+            def off(a, b):
+                return (a is None) != (b is None) or (
+                    a is not None and abs(a - b) > TOL
+                )
+
+            if (
+                off(kinship, p["kinship"])
+                or off(ibs0, p["ibs0"])
+                or n_sites != p["n_sites"]
+            ):
+                out.append(
+                    f"{kind} edge {child}-{parent}: parentage "
+                    f"{kinship}/{ibs0}/{n_sites}, db relatedness "
+                    f"{p['kinship']}/{p['ibs0']}/{p['n_sites']}"
+                )
+    return out
 
 
 def _vc(exe: str, home: Path, backend: str, *args: str) -> tuple[float, str]:
@@ -165,24 +263,48 @@ def run_one(args, backend: str, mode: str) -> dict:
     if r.returncode != 0:
         raise SystemExit(f"worker failed:\n{r.stderr}")
     out = json.loads(r.stdout)
+    _, rel = _vc(
+        exe, home, backend, "db", "relatedness", "fam", "--all",
+        "--max-sites", "16000000", "--format", "json",
+    )  # fmt: skip
+    out["relatedness_mismatches"] = relatedness_mismatches(
+        out, json.loads(rel)[0]["pairs"]
+    )
     child = trios[0]["child"]
     base = ["db", "trio", "fam", "--proband", child, "--format", "json"]
-    # a cold check: the cache file is removed before the timed run
+    with_flag = [*base, "--parentage", "check"]
     cache = home / "dbs" / "fam" / "cache" / "parentage.json"
-    cache.unlink(missing_ok=True)
-    with_s, _ = _vc(exe, home, backend, *base, "--parentage", "check")
-    without_s, _ = _vc(exe, home, backend, *base)
-    warm_s, _ = _vc(exe, home, backend, *base, "--parentage", "check")
+    _vc(exe, home, backend, *base)  # warm-up, untimed
+    times: dict[str, list[float]] = {"without": [], "cold": [], "cached": []}
+    for i in range(3):
+        cache.unlink(missing_ok=True)
+        order = ("without", "cold") if i % 2 == 0 else ("cold", "without")
+        for name in order:
+            times[name].append(
+                _vc(exe, home, backend, *(base if name == "without" else with_flag))[0]
+            )
+        times["cached"].append(_vc(exe, home, backend, *with_flag)[0])
     out.update(
         backend=backend,
         mode=mode,
         ingest_seconds=round(ingest_s, 1),
         cli_seconds={
-            "db_trio": round(without_s, 2),
-            "db_trio_parentage_cold": round(with_s, 2),
-            "db_trio_parentage_cached": round(warm_s, 2),
+            "db_trio": round(statistics.median(times["without"]), 2),
+            "db_trio_parentage_cold": round(statistics.median(times["cold"]), 2),
+            "db_trio_parentage_cached": round(statistics.median(times["cached"]), 2),
+            "runs": 3,
         },
     )
+    return out
+
+
+def _allowed(values: list[str]) -> set[tuple[str, str]]:
+    out = set()
+    for v in values:
+        child, sep, parent = v.partition(":")
+        if not sep or not child or not parent:
+            raise SystemExit(f"--allow-true-miss wants CHILD:PARENT, got {v!r}")
+        out.add((child, parent))
     return out
 
 
@@ -195,26 +317,46 @@ def main() -> int:
     ap.add_argument("--modes", default="keep,sparse")
     ap.add_argument("--out")
     ap.add_argument("--vcfclick", default=shutil.which("vcfclick") or "vcfclick")
+    ap.add_argument(
+        "--allow-true-miss",
+        action="append",
+        default=[],
+        metavar="CHILD:PARENT",
+        help="a true edge expected to miss the rule (repeatable)",
+    )
     ap.add_argument("--worker", help=argparse.SUPPRESS)
     args = ap.parse_args()
     if args.worker:
         print(json.dumps(worker(args.worker, Path(args.ped))))
         return 0
+    allowed = _allowed(args.allow_true_miss)
     results = []
     for backend in args.backends.split(","):
         for mode in args.modes.split(","):
             r = run_one(args, backend, mode)
             results.append(r)
             print(
-                f"{backend} {mode}: true {r['true_ok']}/{r['true_edges']} ok; "
-                f"swapped {r['swapped_ok']}/{r['swapped_edges']} ok "
-                f"({r['swapped_trios']} trios); check median "
-                f"{r['check_seconds']['median']} s, max {r['check_seconds']['max']} s",
+                f"{backend} {mode}: true {r['true_rule']}/{r['true_edges']} meet "
+                f"the rule {r['true_status']}; swapped {r['swapped_rule']}/"
+                f"{r['swapped_edges']} ({r['swapped_trios']} trios) "
+                f"{r['swapped_status']}; swapped IBS0 min "
+                f"{r['swapped_ibs0_min']}, kinship max {r['swapped_kinship_max']}; "
+                f"db relatedness mismatches {len(r['relatedness_mismatches'])}; "
+                f"check median {r['check_seconds']['median']} s, max "
+                f"{r['check_seconds']['max']} s; db trio {r['cli_seconds']}",
                 flush=True,
             )
+    bad = [m for r in results for m in problems(r, allowed)]
+    bad += config_diffs(results)
+    print(
+        f"{len(results)} configurations, edges identical across them: "
+        f"{not config_diffs(results)}",
+        flush=True,
+    )
     if args.out:
         Path(args.out).write_text(json.dumps(results, indent=2))
-    bad = any(r["true_ok"] != r["true_edges"] or r["swapped_ok"] for r in results)
+    for m in bad:
+        print(f"FAIL {m}", file=sys.stderr)
     return 1 if bad else 0
 
 
