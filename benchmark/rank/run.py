@@ -18,7 +18,9 @@ Per batch:
    left out.
 6. For each `--hpo-method`, the case's observed HPO terms score every gene
    with `cli.trio_phenotype.load_phenotype`, the scorer behind `db trio
-   --hpo`, and `score.rank_case` ranks the causal gene.
+   --hpo`, and `score.rank_case` ranks the case's gene. The record names
+   the `db trio` models that list every causal variant
+   (`trio_causal_models`).
 
 Each case's record is appended to `results.jsonl` as its batch finishes; a
 rerun skips the cases already there.
@@ -213,6 +215,7 @@ def run_batch(
     t_ingest = time.monotonic() - t0
 
     trio_cands: dict[str, set] = {}
+    trio_models: dict[str, dict[str, set]] = {}
     blocked: dict[str, list[str]] = {}
     af_gate: dict[str, str | None] = {}
     if "trio" in modes:
@@ -233,7 +236,8 @@ def run_batch(
         )
         for t in doc.get("trios", []):
             proband = t["trio"]["proband"]
-            trio_cands[proband] = rank_score.trio_candidates(t)
+            trio_models[proband] = rank_score.trio_candidates_by_model(t)
+            trio_cands[proband] = set().union(*trio_models[proband].values())
             af_gate[proband] = (t.get("gates") or {}).get("af_gate")
             blocked[proband] = sorted(
                 m for m, v in (t.get("models") or {}).items() if v.get("blocked")
@@ -284,15 +288,16 @@ def run_batch(
                 if phen is not None:
                     unknown = list(phen.unknown)
                 res = rank_score.rank_case(
-                    cands, causal, scorer.genes_at, _gene_score(phen)
+                    cands, causal, scorer.genes_at, _gene_score(phen), case.gene
                 )
                 d = res.as_dict()
                 d["no_known_terms"] = phen is None
                 ranks.setdefault(mode, {})[method] = d
         if exomiser is not None:
-            causal_genes = sorted(
-                {g for v in causal for g in scorer.genes_at(v[0], v[1])}
-            )
+            site_genes = {g for v in causal for g in scorer.genes_at(v[0], v[1])}
+            causal_genes = [
+                g for g in site_genes if g.upper() == case.gene.upper()
+            ] or sorted(site_genes)
             ranks.setdefault("trio", {})["exomiser"] = exomiser.rank(
                 case,
                 gz,
@@ -317,6 +322,12 @@ def run_batch(
                 "background_protein_altering": bg_count,
                 "background_rare_calls": len(rare[bc.proband] - spiked),
                 "trio_blocked_models": blocked.get(bc.proband),
+                # the `db trio` models that list every causal variant
+                "trio_causal_models": (
+                    rank_score.causal_models(trio_models[bc.proband], causal)
+                    if bc.proband in trio_models
+                    else None
+                ),
                 "trio_af_gate": af_gate.get(bc.proband),
                 "ranks": ranks,
             }

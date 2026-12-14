@@ -391,6 +391,27 @@ def test_rank_pessimistic_and_optimistic():
     assert not missed.found and missed.rank is None
 
 
+def test_rank_uses_the_case_gene_at_a_shared_site():
+    """At a site of two genes the case's gene is ranked, and the other gene
+    competes with it; an unknown case symbol falls back to the site."""
+    scores = {"C": 0.1, "D": 0.9, "A": 0.5}
+    cands = [("chr1", 400, "A", "G"), ("chr1", 200, "A", "G")]
+    causal = [cands[0]]
+    res = score.rank_case(cands, causal, _genes_at, scores.get, "c")
+    assert (res.ranked_gene, res.causal_gene_source) == ("C", "case")
+    assert (res.causal_score, res.rank, res.candidate_genes) == (0.1, 3, 3)
+    site = score.rank_case(cands, causal, _genes_at, scores.get, "NOPE")
+    assert (site.ranked_gene, site.causal_gene_source) == (None, "site")
+    assert (site.causal_score, site.rank) == (0.9, 1)
+
+
+def test_causal_models_lists_models_with_every_causal_variant():
+    v1, v2 = ("chr1", 1, "A", "G"), ("chr1", 2, "A", "C")
+    by_model = {"dominant": {v1, v2}, "comphet": {v1, v2}, "denovo": {v1}}
+    assert score.causal_models(by_model, [v1, v2]) == ["comphet", "dominant"]
+    assert score.causal_models(by_model, [v1]) == ["comphet", "denovo", "dominant"]
+
+
 def test_summary_and_gate():
     results = [
         {"case_id": "a", "moi": "AD", "background_protein_altering": 120,
@@ -502,9 +523,10 @@ def _smoke_view(results: list[dict]) -> dict:
             "background_protein_altering": r["background_protein_altering"],
             "background_rare_calls": r["background_rare_calls"],
             "trio_af_gate": r["trio_af_gate"],
+            "trio_causal_models": r["trio_causal_models"],
             "ranks": {
                 mode: {
-                    m: {k: v[k] for k in ("found", "rank", "rank_optimistic", "candidate_genes", "causal_score")}
+                    m: {k: v[k] for k in ("found", "rank", "rank_optimistic", "candidate_genes", "causal_score", "causal_gene_source")}
                     for m, v in by.items()
                 }
                 for mode, by in r["ranks"].items()
@@ -550,10 +572,21 @@ def test_smoke_chr22_golden(tmp_path, backend, monkeypatch):
     if os.environ.get("VCFCLICK_UPDATE_GOLDEN") == "1":
         GOLDEN.write_text(json.dumps(view, indent=1, sort_keys=True) + "\n")
     assert view == json.loads(GOLDEN.read_text())
+    # trio and singleton rank alike here, so pin which model lists the
+    # causal variants: AR hom only `recessive`, AR compound het `comphet`
+    models = {r["case_id"]: r["trio_causal_models"] for r in results}
+    assert any(m == ["recessive"] for m in models.values())
+    assert any("comphet" in m and "denovo" not in m for m in models.values())
+    assert all(m for m in models.values())
 
-    # the in-process score is the one `db trio --hpo` prints for the spiked row
+    # the in-process score is the one `db trio --hpo` prints for the spiked
+    # row (a site of one gene: `db trio` scores a site by its best gene)
     first = next(
-        r for r in results if r["moi"] == "AD" and r["ranks"]["trio"]["ic"]["found"]
+        r
+        for r in results
+        if r["moi"] == "AD"
+        and r["ranks"]["trio"]["ic"]["found"]
+        and len(r["ranks"]["trio"]["ic"]["causal_genes"]) == 1
     )
     case = next(
         json.loads(x)
