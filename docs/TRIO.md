@@ -764,8 +764,18 @@ IBS0 and site count equal `db relatedness`'s numbers for the pair.
 
 | Status | Rule |
 |---|---|
-| `ok` | KING reads parent-child: kinship above 0.177 and at most 0.354, IBS0 fraction below 0.005 |
+| `ok` | IBS0 fraction below 0.005, kinship above 0.0884 and at most 0.354 |
 | `fail` | anything else: unrelated, second or third degree, full siblings (IBS0 too high), a duplicate sample (kinship above 0.354) |
+
+IBS0 decides: a parent shares an allele with the child at every site, so
+only genotype errors and deletions give it opposite homozygotes. A full
+sibling has about a quarter of an unrelated pair's IBS0, a second-degree
+relative about half. The kinship floor is the second-degree cut (0.0884),
+not the first-degree cut of `db relatedness` (0.177): over one 16 Mb region
+of chr22 a true parent's KING-robust kinship ranged from 0.14 to 0.31 on
+the 1000 Genomes trios (a run of homozygosity in one of the pair lowers it),
+so `relationship`, KING's reading of the same numbers, can say
+`second-degree` on an `ok` edge.
 | `not_evaluable` | the proband or parent has no genotypes, fewer than 1,000 marker SNVs or a span under 10 Mb, or fewer than 20 heterozygous sites for the pair |
 
 A duo has one edge. With markers from fewer than 10 autosomes the run adds a

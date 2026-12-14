@@ -58,6 +58,10 @@ def swaps(trios: list[dict]) -> list[tuple[str, str, str]]:
     return out
 
 
+def _brief(e: dict) -> list:
+    return [e["child"], e["parent"], e["status"], e["kinship"], e["ibs0"], e["n_sites"]]
+
+
 def worker(name: str, ped: Path) -> dict:
     """Inside the subprocess: every true and swapped trio, timed, no cache."""
     from cli.parentage import OK, check_parentage
@@ -107,6 +111,10 @@ def worker(name: str, ped: Path) -> dict:
             for s in ("ok", "fail", "not_evaluable")
         },
         "swapped_kinship_max": max(skin) if skin else None,
+        "edges": {
+            "true": [_brief(e) for e in true_edges],
+            "swapped": [_brief(e) for e in swapped_edges],
+        },
         "check_seconds": {
             "n": len(seconds),
             "median": round(statistics.median(seconds), 3),
