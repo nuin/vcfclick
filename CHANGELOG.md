@@ -8,6 +8,19 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `vcfclick benchmark-rank` measures how high `db trio` broad-first-pass,
+  ordered by the `--hpo` gene score (ic and resnik), ranks the causal gene of
+  Phenopacket Store cases (GRCh38 SNV/indel, split 70/30 by gene, held-out
+  capped at 500) spiked by mode of inheritance into rotated 1000 Genomes
+  exome backgrounds, as a trio and as a singleton. It reports top-1/5/10 by
+  mode, method and MOI, and the cases whose background protein-altering rare
+  count falls outside 100..500. Background INFO/AF is the highest 1000
+  Genomes superpopulation AF (`--af-source popmax`, like a gnomAD grpmax
+  gate). `pool`, `exome-bed`, `cases` and
+  `background-csq` prepare the inputs; `scripts/fetch_1kgp_exome_background.sh`
+  fetches the background; an Exomiser jar can be ranked on the same trios. A
+  50-case chr22 smoke set runs on both backends against a golden file. See
+  `docs/BENCHMARK.md#rank-benchmark`.
 - `annotations load-gene-disease --source hpoa|gencc|clingen|orphanet` fills
   `gene_disease` (gene, disease id, mode of inheritance as AD, AR, XL, XLD,
   XLR, MT, SD, other or unknown, ClinGen validity class, raw values) and
@@ -76,6 +89,9 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 - `annotations load-clinvar --keep-existing` skips alleles already stored
   instead of failing on the primary key.
 
+- `annotations load-hpo-ontology` reads `is_a` lines with trailing OBO
+  qualifiers (`is_a: HP:0030991 {xref="PMID:3972225"} ! ...`); hp.obo
+  v2026-06-06 has 46 of them and was refused.
 - `BCSQ` entries on the same transcript are stored as one row. bcftools
   csq writes a `splice_region` hit and the coding change of a transcript
   as two entries, so a MANE Select query returned two rows for the site and
