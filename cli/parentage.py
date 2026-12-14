@@ -8,8 +8,8 @@ default: autosomal A/C/G/T SNVs, FILTER PASS or unset, cohort MAF >= 0.01.
 On the same sites the numbers equal that command's for the pair.
 
 An edge is
-  ok             KING reads parent-child: kinship in (0.177, 0.354] and an
-                 IBS0 fraction below 0.005;
+  ok             an IBS0 fraction below 0.005 and a kinship above 0.0884
+                 (second degree) and at most 0.354 (`is_parent`);
   fail           anything else (unrelated, second degree, full siblings, a
                  duplicate sample);
   not_evaluable  the parent has no genotypes in the ingestion, the markers
@@ -32,12 +32,12 @@ from pathlib import Path
 
 from cli.relatedness_analysis import (
     _DUPLICATE,
-    _FIRST,
     _MIN_AUTOSOMES_FOR_PO_SPLIT,
     _MIN_PAIR_HETS,
     _MIN_SITES,
     _MIN_SPAN_BP,
     _PO_MAX_IBS0,
+    _SECOND,
     DEFAULT_MIN_MAF,
     _site_where,
     classify,
@@ -264,17 +264,31 @@ def _edge(parent: str, role: str, counts: PairCounts | None, reason: str | None)
     edge["kinship"] = round(k, 4)
     if reason is not None:
         return edge
-    relationship = classify(k, frac if frac is not None else float("nan"))
-    edge["relationship"] = relationship
-    if relationship == "parent-child":
+    edge["relationship"] = classify(k, frac if frac is not None else float("nan"))
+    if is_parent(k, frac):
         edge["status"] = OK
     else:
         edge["status"] = FAIL
         edge["reason"] = (
-            f"reads {relationship} (kinship {k:.3f}, IBS0 {frac:.4f}); a parent "
-            f"has kinship {_FIRST}-{_DUPLICATE} and IBS0 below {_PO_MAX_IBS0}"
+            f"kinship {k:.3f}, IBS0 {frac:.4f}; a parent has kinship above "
+            f"{_SECOND} and at most {_DUPLICATE}, and IBS0 below {_PO_MAX_IBS0}"
         )
     return edge
+
+
+def is_parent(kinship: float, ibs0_frac: float | None) -> bool:
+    """A parent shares an allele with the child at every site, so its IBS0
+    fraction is near 0 (genotype errors only); that is the test. Kinship
+    only has to exclude a duplicate sample (above 0.354) and show some
+    relatedness (above the second-degree cut, 0.0884). The first-degree cut
+    of `db relatedness` (0.177) is not used: over one short region a
+    parent's KING-robust kinship ranged 0.14 to 0.31 on 1000 Genomes trios
+    (a run of homozygosity in one of the two moves it), while IBS0 stayed
+    below 0.0065. Full siblings (IBS0 about a quarter of an unrelated
+    pair's) and second-degree relatives (about half) fail on IBS0."""
+    if ibs0_frac is None:
+        return False
+    return _SECOND < kinship <= _DUPLICATE and ibs0_frac < _PO_MAX_IBS0
 
 
 def overall(edges: list[dict]) -> str:

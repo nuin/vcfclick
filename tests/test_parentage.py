@@ -82,7 +82,7 @@ def test_a_wrong_parent_fails(store):
     for e in _edges(doc).values():
         assert e["status"] == "fail"
         assert e["relationship"] == "unrelated"
-        assert "unrelated" in e["reason"]
+        assert "IBS0" in e["reason"]
 
 
 def test_the_document_is_unchanged_without_the_flag(store):
@@ -241,3 +241,21 @@ def test_counts_are_cached_per_ingestion(tmp_path, backend):
         == "ok"
     )
     assert json.loads(cache.read_text())["version"] == 1
+
+
+@pytest.mark.parametrize(
+    "kinship, ibs0, ok",
+    [
+        (0.25, 0.0, True),
+        (0.14, 0.0005, True),  # a parent's kinship read low over one region
+        (0.25, 0.0064, False),  # IBS0 at a full sibling's or above
+        (0.25, 0.005, False),
+        (0.08, 0.0, False),  # below the second-degree cut
+        (0.40, 0.0, False),  # a duplicate sample
+        (0.25, None, False),
+    ],
+)
+def test_the_parent_rule(kinship, ibs0, ok):
+    from cli.parentage import is_parent
+
+    assert is_parent(kinship, ibs0) is ok
