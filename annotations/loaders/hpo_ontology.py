@@ -73,7 +73,8 @@ def parse(path: Path) -> tuple[dict[str, str], list[tuple[str, str]], str | None
             elif key == "is_obsolete":
                 current["obsolete"] = value == "true"
             elif key == "is_a":
-                parent = value.split("!", 1)[0].strip()
+                # OBO 1.4 allows trailing qualifiers: `is_a: HP:1 {xref="..."} ! name`
+                parent = value.split("!", 1)[0].split("{", 1)[0].strip()
                 if not HPO_ID.fullmatch(parent):
                     raise ValueError(f"{path.name} line {n}: bad is_a {parent!r}")
                 current["is_a"].append(parent)

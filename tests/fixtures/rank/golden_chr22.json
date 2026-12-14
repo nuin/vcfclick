@@ -1,0 +1,2367 @@
+{
+ "cases": {
+  "PMID_11748311_p13": {
+   "background_protein_altering": 37,
+   "background_rare_calls": 47,
+   "moi": "AD",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 51,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 51,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 49,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 49,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_14585638_F2": {
+   "background_protein_altering": 22,
+   "background_rare_calls": 29,
+   "moi": "AD",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 33,
+      "causal_score": 0.917234,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 33,
+      "causal_score": 0.917234,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 33,
+      "causal_score": 0.917234,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 33,
+      "causal_score": 0.917234,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_15499950_Patient_2": {
+   "background_protein_altering": 26,
+   "background_rare_calls": 34,
+   "moi": "AR",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 41,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 41,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 41,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 41,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_15499950_Patient_3": {
+   "background_protein_altering": 23,
+   "background_rare_calls": 32,
+   "moi": "AR",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 36,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 36,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 35,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 35,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_15499950_Patient_4": {
+   "background_protein_altering": 24,
+   "background_rare_calls": 29,
+   "moi": "AR",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 32,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 32,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 31,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 31,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_16684884_V39_02": {
+   "background_protein_altering": 23,
+   "background_rare_calls": 30,
+   "moi": "AD",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 37,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 37,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 35,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 35,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_16684884_V39_03": {
+   "background_protein_altering": 30,
+   "background_rare_calls": 39,
+   "moi": "AD",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 44,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 44,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 42,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 42,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_16684884_V39_04": {
+   "background_protein_altering": 31,
+   "background_rare_calls": 38,
+   "moi": "AD",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 45,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 45,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 42,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 42,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_16765077_Patient": {
+   "background_protein_altering": 31,
+   "background_rare_calls": 38,
+   "moi": "AR",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 46,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 46,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 45,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 45,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_17187620_child": {
+   "background_protein_altering": 30,
+   "background_rare_calls": 36,
+   "moi": "AR",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 40,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 40,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 40,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 40,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_17273972_H194Q_Father": {
+   "background_protein_altering": 27,
+   "background_rare_calls": 39,
+   "moi": "AD",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 49,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 49,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 48,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 48,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_18513678_individual_5030": {
+   "background_protein_altering": 39,
+   "background_rare_calls": 44,
+   "moi": "AR",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 48,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 48,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 46,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 46,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_18513678_individual_5050": {
+   "background_protein_altering": 36,
+   "background_rare_calls": 44,
+   "moi": "AR",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 47,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 47,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 47,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 47,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_20887961_Patient_4": {
+   "background_protein_altering": 28,
+   "background_rare_calls": 40,
+   "moi": "AR",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 52,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 52,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 49,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 49,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_23364397_Patient_1": {
+   "background_protein_altering": 27,
+   "background_rare_calls": 34,
+   "moi": "AR",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 40,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 40,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 39,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 39,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_23364397_Patient_2": {
+   "background_protein_altering": 30,
+   "background_rare_calls": 35,
+   "moi": "AR",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 40,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 40,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 38,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 38,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_24637876_III_1": {
+   "background_protein_altering": 31,
+   "background_rare_calls": 34,
+   "moi": "AD",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 41,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 41,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 39,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 39,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_24637876_III_6": {
+   "background_protein_altering": 30,
+   "background_rare_calls": 39,
+   "moi": "AD",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 48,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 48,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 47,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 47,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_25085748_ANK_06": {
+   "background_protein_altering": 35,
+   "background_rare_calls": 42,
+   "moi": "AR",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 50,
+      "causal_score": 0.502357,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 50,
+      "causal_score": 0.502357,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 48,
+      "causal_score": 0.502357,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 48,
+      "causal_score": 0.502357,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_25085748_ANK_07": {
+   "background_protein_altering": 27,
+   "background_rare_calls": 35,
+   "moi": "AR",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 44,
+      "causal_score": 0.502357,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 44,
+      "causal_score": 0.502357,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 42,
+      "causal_score": 0.502357,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 42,
+      "causal_score": 0.502357,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_25168959_Patient_L37": {
+   "background_protein_altering": 29,
+   "background_rare_calls": 40,
+   "moi": "AD",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 44,
+      "causal_score": 0.963693,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 44,
+      "causal_score": 0.963693,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 44,
+      "causal_score": 0.963693,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 44,
+      "causal_score": 0.963693,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_25168959_Patient_Y21": {
+   "background_protein_altering": 31,
+   "background_rare_calls": 42,
+   "moi": "AD",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 47,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 47,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 43,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 43,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_26364901_33_year_old_man": {
+   "background_protein_altering": 30,
+   "background_rare_calls": 41,
+   "moi": "AD",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 48,
+      "causal_score": 0.872575,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 48,
+      "causal_score": 0.872575,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 47,
+      "causal_score": 0.872575,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 47,
+      "causal_score": 0.872575,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_26805781_Family_1_Subject_1_II_1": {
+   "background_protein_altering": 32,
+   "background_rare_calls": 37,
+   "moi": "AR",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 42,
+      "causal_score": 0.886463,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 42,
+      "causal_score": 0.886463,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 42,
+      "causal_score": 0.886463,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 42,
+      "causal_score": 0.886463,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_28065471_PII_1": {
+   "background_protein_altering": 30,
+   "background_rare_calls": 38,
+   "moi": "AR",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 41,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 41,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 41,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 41,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_28830446_Patient_2": {
+   "background_protein_altering": 30,
+   "background_rare_calls": 41,
+   "moi": "AR",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 48,
+      "causal_score": 0.903653,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 48,
+      "causal_score": 0.903653,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 47,
+      "causal_score": 0.903653,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 47,
+      "causal_score": 0.903653,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_29469822_Family_11_II_6": {
+   "background_protein_altering": 26,
+   "background_rare_calls": 35,
+   "moi": "AR",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 41,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 41,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 38,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 38,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_29469822_Family_12_V_4": {
+   "background_protein_altering": 32,
+   "background_rare_calls": 40,
+   "moi": "AR",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 46,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 46,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 45,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 45,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_29469822_Family_1_II_1": {
+   "background_protein_altering": 33,
+   "background_rare_calls": 44,
+   "moi": "AR",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 49,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 49,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 48,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 48,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_29469822_Family_1_II_2": {
+   "background_protein_altering": 34,
+   "background_rare_calls": 45,
+   "moi": "AR",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 54,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 54,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 53,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 53,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_29469822_Family_5_II_1_2": {
+   "background_protein_altering": 30,
+   "background_rare_calls": 35,
+   "moi": "AR",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 41,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 41,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 38,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 38,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_29506490_Patient_42": {
+   "background_protein_altering": 25,
+   "background_rare_calls": 36,
+   "moi": "AD",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 40,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 40,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 37,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 37,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_29506490_Patient_67": {
+   "background_protein_altering": 28,
+   "background_rare_calls": 37,
+   "moi": "AD",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 43,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 43,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 41,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 41,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_29907796_Patient_3": {
+   "background_protein_altering": 41,
+   "background_rare_calls": 46,
+   "moi": "AD",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 55,
+      "causal_score": 0.859236,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 55,
+      "causal_score": 0.859236,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 55,
+      "causal_score": 0.859236,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 55,
+      "causal_score": 0.859236,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_29907796_Patient_4": {
+   "background_protein_altering": 35,
+   "background_rare_calls": 42,
+   "moi": "AD",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 49,
+      "causal_score": 0.889476,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 49,
+      "causal_score": 0.889476,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 49,
+      "causal_score": 0.889476,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 49,
+      "causal_score": 0.889476,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_30083032_individual": {
+   "background_protein_altering": 33,
+   "background_rare_calls": 40,
+   "moi": "AD",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 45,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 45,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 44,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 44,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_30137364_A_II_4": {
+   "background_protein_altering": 34,
+   "background_rare_calls": 44,
+   "moi": "AD",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 51,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 51,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 50,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 50,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_30137364_B_II_2": {
+   "background_protein_altering": 28,
+   "background_rare_calls": 36,
+   "moi": "AD",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 42,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 2,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 42,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 2,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 40,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 2,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 40,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 2,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_30368668_Individual_NS562": {
+   "background_protein_altering": 35,
+   "background_rare_calls": 44,
+   "moi": "AD",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 52,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 52,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 51,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 51,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_33977139_Patient_1": {
+   "background_protein_altering": 22,
+   "background_rare_calls": 28,
+   "moi": "AR",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 32,
+      "causal_score": 0.708257,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 32,
+      "causal_score": 0.708257,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 31,
+      "causal_score": 0.708257,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 31,
+      "causal_score": 0.708257,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_33977139_Patient_2": {
+   "background_protein_altering": 29,
+   "background_rare_calls": 32,
+   "moi": "AR",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 38,
+      "causal_score": 0.773187,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 38,
+      "causal_score": 0.773187,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 36,
+      "causal_score": 0.773187,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 36,
+      "causal_score": 0.773187,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_33977139_Patient_3": {
+   "background_protein_altering": 36,
+   "background_rare_calls": 43,
+   "moi": "AR",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 49,
+      "causal_score": 0.940819,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 49,
+      "causal_score": 0.940819,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 48,
+      "causal_score": 0.940819,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 48,
+      "causal_score": 0.940819,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_35112411_Patient_5_Index_II_1": {
+   "background_protein_altering": 24,
+   "background_rare_calls": 31,
+   "moi": "AR",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 36,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 36,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 34,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 34,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_36067010_Family_1_Patient_1": {
+   "background_protein_altering": 36,
+   "background_rare_calls": 42,
+   "moi": "AR",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 47,
+      "causal_score": 0.706245,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 47,
+      "causal_score": 0.706245,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 47,
+      "causal_score": 0.706245,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 47,
+      "causal_score": 0.706245,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_36067010_Family_1_Patient_2": {
+   "background_protein_altering": 27,
+   "background_rare_calls": 33,
+   "moi": "AR",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 38,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 2,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 38,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 2,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 34,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 2,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 34,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 2,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_36067010_Family_5_Patient_8": {
+   "background_protein_altering": 34,
+   "background_rare_calls": 40,
+   "moi": "AR",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 50,
+      "causal_score": 0.854659,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 50,
+      "causal_score": 0.854659,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 48,
+      "causal_score": 0.854659,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 48,
+      "causal_score": 0.854659,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_37179472_Family_1_II_2": {
+   "background_protein_altering": 27,
+   "background_rare_calls": 35,
+   "moi": "AR",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 40,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 40,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 39,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 39,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_37833060_Family_B_II_1": {
+   "background_protein_altering": 41,
+   "background_rare_calls": 50,
+   "moi": "AR",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 64,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 64,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 63,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 63,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_39170644_Case_presentation": {
+   "background_protein_altering": 35,
+   "background_rare_calls": 44,
+   "moi": "AD",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 45,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 45,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 45,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 45,
+      "causal_score": 1.0,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  },
+  "PMID_39563460_Patient_II_2": {
+   "background_protein_altering": 20,
+   "background_rare_calls": 26,
+   "moi": "AD",
+   "ranks": {
+    "singleton": {
+     "ic": {
+      "candidate_genes": 30,
+      "causal_score": 0.914136,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 30,
+      "causal_score": 0.914136,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    },
+    "trio": {
+     "ic": {
+      "candidate_genes": 30,
+      "causal_score": 0.914136,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     },
+     "resnik": {
+      "candidate_genes": 30,
+      "causal_score": 0.914136,
+      "found": true,
+      "rank": 1,
+      "rank_optimistic": 1
+     }
+    }
+   },
+   "trio_af_gate": "applied"
+  }
+ },
+ "summary": {
+  "background_gate": {
+   "cases": 50,
+   "inside": 0,
+   "inside_share": 0.0,
+   "outside": [
+    {
+     "case_id": "PMID_29469822_Family_1_II_1",
+     "count": 33
+    },
+    {
+     "case_id": "PMID_29907796_Patient_3",
+     "count": 41
+    },
+    {
+     "case_id": "PMID_20887961_Patient_4",
+     "count": 28
+    },
+    {
+     "case_id": "PMID_36067010_Family_5_Patient_8",
+     "count": 34
+    },
+    {
+     "case_id": "PMID_37833060_Family_B_II_1",
+     "count": 41
+    },
+    {
+     "case_id": "PMID_25168959_Patient_L37",
+     "count": 29
+    },
+    {
+     "case_id": "PMID_26805781_Family_1_Subject_1_II_1",
+     "count": 32
+    },
+    {
+     "case_id": "PMID_33977139_Patient_3",
+     "count": 36
+    },
+    {
+     "case_id": "PMID_29469822_Family_11_II_6",
+     "count": 26
+    },
+    {
+     "case_id": "PMID_17273972_H194Q_Father",
+     "count": 27
+    },
+    {
+     "case_id": "PMID_35112411_Patient_5_Index_II_1",
+     "count": 24
+    },
+    {
+     "case_id": "PMID_16684884_V39_04",
+     "count": 31
+    },
+    {
+     "case_id": "PMID_17187620_child",
+     "count": 30
+    },
+    {
+     "case_id": "PMID_23364397_Patient_2",
+     "count": 30
+    },
+    {
+     "case_id": "PMID_30083032_individual",
+     "count": 33
+    },
+    {
+     "case_id": "PMID_29469822_Family_5_II_1_2",
+     "count": 30
+    },
+    {
+     "case_id": "PMID_15499950_Patient_3",
+     "count": 23
+    },
+    {
+     "case_id": "PMID_29469822_Family_1_II_2",
+     "count": 34
+    },
+    {
+     "case_id": "PMID_11748311_p13",
+     "count": 37
+    },
+    {
+     "case_id": "PMID_16684884_V39_02",
+     "count": 23
+    },
+    {
+     "case_id": "PMID_39170644_Case_presentation",
+     "count": 35
+    },
+    {
+     "case_id": "PMID_24637876_III_1",
+     "count": 31
+    },
+    {
+     "case_id": "PMID_36067010_Family_1_Patient_2",
+     "count": 27
+    },
+    {
+     "case_id": "PMID_14585638_F2",
+     "count": 22
+    },
+    {
+     "case_id": "PMID_24637876_III_6",
+     "count": 30
+    },
+    {
+     "case_id": "PMID_30137364_B_II_2",
+     "count": 28
+    },
+    {
+     "case_id": "PMID_33977139_Patient_2",
+     "count": 29
+    },
+    {
+     "case_id": "PMID_30137364_A_II_4",
+     "count": 34
+    },
+    {
+     "case_id": "PMID_28830446_Patient_2",
+     "count": 30
+    },
+    {
+     "case_id": "PMID_33977139_Patient_1",
+     "count": 22
+    },
+    {
+     "case_id": "PMID_16765077_Patient",
+     "count": 31
+    },
+    {
+     "case_id": "PMID_26364901_33_year_old_man",
+     "count": 30
+    },
+    {
+     "case_id": "PMID_36067010_Family_1_Patient_1",
+     "count": 36
+    },
+    {
+     "case_id": "PMID_15499950_Patient_2",
+     "count": 26
+    },
+    {
+     "case_id": "PMID_29907796_Patient_4",
+     "count": 35
+    },
+    {
+     "case_id": "PMID_39563460_Patient_II_2",
+     "count": 20
+    },
+    {
+     "case_id": "PMID_15499950_Patient_4",
+     "count": 24
+    },
+    {
+     "case_id": "PMID_16684884_V39_03",
+     "count": 30
+    },
+    {
+     "case_id": "PMID_30368668_Individual_NS562",
+     "count": 35
+    },
+    {
+     "case_id": "PMID_29469822_Family_12_V_4",
+     "count": 32
+    },
+    {
+     "case_id": "PMID_23364397_Patient_1",
+     "count": 27
+    },
+    {
+     "case_id": "PMID_25168959_Patient_Y21",
+     "count": 31
+    },
+    {
+     "case_id": "PMID_29506490_Patient_42",
+     "count": 25
+    },
+    {
+     "case_id": "PMID_25085748_ANK_07",
+     "count": 27
+    },
+    {
+     "case_id": "PMID_29506490_Patient_67",
+     "count": 28
+    },
+    {
+     "case_id": "PMID_25085748_ANK_06",
+     "count": 35
+    },
+    {
+     "case_id": "PMID_18513678_individual_5030",
+     "count": 39
+    },
+    {
+     "case_id": "PMID_37179472_Family_1_II_2",
+     "count": 27
+    },
+    {
+     "case_id": "PMID_28065471_PII_1",
+     "count": 30
+    },
+    {
+     "case_id": "PMID_18513678_individual_5050",
+     "count": 36
+    }
+   ],
+   "range": [
+    100,
+    500
+   ]
+  },
+  "cases": 50,
+  "top_k": {
+   "singleton": {
+    "ic": {
+     "AD": {
+      "cases": 21,
+      "median_candidate_genes": 45.0,
+      "missed": 0,
+      "top1": 20,
+      "top10": 21,
+      "top10_share": 1.0,
+      "top1_share": 0.9524,
+      "top5": 21,
+      "top5_share": 1.0
+     },
+     "AR": {
+      "cases": 29,
+      "median_candidate_genes": 42.0,
+      "missed": 0,
+      "top1": 28,
+      "top10": 29,
+      "top10_share": 1.0,
+      "top1_share": 0.9655,
+      "top5": 29,
+      "top5_share": 1.0
+     },
+     "all": {
+      "cases": 50,
+      "median_candidate_genes": 44.5,
+      "missed": 0,
+      "top1": 48,
+      "top10": 50,
+      "top10_share": 1.0,
+      "top1_share": 0.96,
+      "top5": 50,
+      "top5_share": 1.0
+     }
+    },
+    "resnik": {
+     "AD": {
+      "cases": 21,
+      "median_candidate_genes": 45.0,
+      "missed": 0,
+      "top1": 20,
+      "top10": 21,
+      "top10_share": 1.0,
+      "top1_share": 0.9524,
+      "top5": 21,
+      "top5_share": 1.0
+     },
+     "AR": {
+      "cases": 29,
+      "median_candidate_genes": 42.0,
+      "missed": 0,
+      "top1": 28,
+      "top10": 29,
+      "top10_share": 1.0,
+      "top1_share": 0.9655,
+      "top5": 29,
+      "top5_share": 1.0
+     },
+     "all": {
+      "cases": 50,
+      "median_candidate_genes": 44.5,
+      "missed": 0,
+      "top1": 48,
+      "top10": 50,
+      "top10_share": 1.0,
+      "top1_share": 0.96,
+      "top5": 50,
+      "top5_share": 1.0
+     }
+    }
+   },
+   "trio": {
+    "ic": {
+     "AD": {
+      "cases": 21,
+      "median_candidate_genes": 44.0,
+      "missed": 0,
+      "top1": 20,
+      "top10": 21,
+      "top10_share": 1.0,
+      "top1_share": 0.9524,
+      "top5": 21,
+      "top5_share": 1.0
+     },
+     "AR": {
+      "cases": 29,
+      "median_candidate_genes": 42.0,
+      "missed": 0,
+      "top1": 28,
+      "top10": 29,
+      "top10_share": 1.0,
+      "top1_share": 0.9655,
+      "top5": 29,
+      "top5_share": 1.0
+     },
+     "all": {
+      "cases": 50,
+      "median_candidate_genes": 42.5,
+      "missed": 0,
+      "top1": 48,
+      "top10": 50,
+      "top10_share": 1.0,
+      "top1_share": 0.96,
+      "top5": 50,
+      "top5_share": 1.0
+     }
+    },
+    "resnik": {
+     "AD": {
+      "cases": 21,
+      "median_candidate_genes": 44.0,
+      "missed": 0,
+      "top1": 20,
+      "top10": 21,
+      "top10_share": 1.0,
+      "top1_share": 0.9524,
+      "top5": 21,
+      "top5_share": 1.0
+     },
+     "AR": {
+      "cases": 29,
+      "median_candidate_genes": 42.0,
+      "missed": 0,
+      "top1": 28,
+      "top10": 29,
+      "top10_share": 1.0,
+      "top1_share": 0.9655,
+      "top5": 29,
+      "top5_share": 1.0
+     },
+     "all": {
+      "cases": 50,
+      "median_candidate_genes": 42.5,
+      "missed": 0,
+      "top1": 48,
+      "top10": 50,
+      "top10_share": 1.0,
+      "top1_share": 0.96,
+      "top5": 50,
+      "top5_share": 1.0
+     }
+    }
+   }
+  },
+  "trio_af_gate": {
+   "applied": 50
+  }
+ }
+}

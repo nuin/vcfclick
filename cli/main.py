@@ -101,6 +101,7 @@ for _module in (
     "cli.tui",
     "cli.benchmark",
     "cli.benchmark_acmg",
+    "cli.benchmark_rank",
     "cli.preset_cmds",
 ):
     importlib.import_module(_module)

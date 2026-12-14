@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 import os
 import shutil
+import ssl
 import time
 import urllib.request
 from pathlib import Path
@@ -30,6 +31,21 @@ def is_fresh(path: Path, max_age_days: float | None) -> bool:
     return time.time() - path.stat().st_mtime < max_age_days * 86400
 
 
+def tls_context() -> ssl.SSLContext:
+    """Certificate checks against certifi's Mozilla bundle when it is
+    installed. Some Python builds read an OpenSSL bundle that lacks newer
+    roots (GlobalSign Root R46, which ClinGen's certificate chains to). An
+    `SSL_CERT_FILE` or `SSL_CERT_DIR` in the environment wins."""
+    if not (os.environ.get("SSL_CERT_FILE") or os.environ.get("SSL_CERT_DIR")):
+        try:
+            import certifi
+        except ImportError:
+            pass
+        else:
+            return ssl.create_default_context(cafile=certifi.where())
+    return ssl.create_default_context()
+
+
 def fetch(url: str, dest: Path, *, max_age_days: float | None, tag: str) -> Path:
     """`dest`, downloaded from `url` unless a fresh copy is cached."""
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -40,7 +56,9 @@ def fetch(url: str, dest: Path, *, max_age_days: float | None, tag: str) -> Path
     log.info("[%s] downloading %s → %s", tag, url, dest)
     started = time.time()
     try:
-        with urllib.request.urlopen(url, timeout=TIMEOUT_S) as resp:
+        with urllib.request.urlopen(
+            url, timeout=TIMEOUT_S, context=tls_context()
+        ) as resp:
             expected = resp.headers.get("Content-Length")
             with open(part, "wb") as fh:
                 shutil.copyfileobj(resp, fh, _CHUNK)
