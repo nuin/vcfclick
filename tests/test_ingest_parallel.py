@@ -309,7 +309,7 @@ def test_worker_keeps_only_records_whose_pos_is_in_region(tmp_path):
         out = tmp_path / region.replace(":", "_")
         out.mkdir()
         _, n, *_ = _worker(
-            (region, str(vcf), "t1", str(out), [], 1000, False, True, True)
+            (region, str(vcf), "t1", str(out), [], 1000, False, True, True, None)
         )
         positions = []
         for p in sorted(out.glob("variants_*.parquet")):

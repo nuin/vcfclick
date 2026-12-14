@@ -17,6 +17,8 @@ The step:
      lookup; the output keeps the VCF's own names.
   4. Runs `bcftools csq --local-csq -s -`: one record at a time, samples
      ignored, so the output keeps GT as it was and gains no FORMAT field.
+     `--allow mig` (where the build has it) lets records on a contig the
+     GFF3 lacks pass through without BCSQ; bcftools' warning is logged.
      The output is bgzipped and tabix-indexed (the parallel loader reads
      regions) under the database's staging directory, removed on exit.
 """
@@ -228,12 +230,44 @@ def check_inputs(vcf_path: str, inputs: CsqInputs) -> None:
         )
 
 
-def _run_bcftools(cmd: list[str]) -> None:
+def _run_bcftools(cmd: list[str], what: str = "bcftools csq") -> str:
+    """Run `cmd`; its stderr, or CsqError with the last lines of it."""
     log.info("[csq] %s", " ".join(cmd))
     r = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
     if r.returncode != 0:
         tail = "\n".join(r.stderr.strip().splitlines()[-_STDERR_TAIL:])
-        raise CsqError(f"bcftools csq failed (exit {r.returncode}):\n{tail}")
+        raise CsqError(f"{what} failed (exit {r.returncode}):\n{tail}")
+    return r.stderr
+
+
+def _csq_help() -> str:
+    """`bcftools csq` usage text, to see which options this build has."""
+    r = subprocess.run(
+        ["bcftools", "csq", "-h"], capture_output=True, text=True, errors="replace"
+    )
+    return r.stdout + r.stderr
+
+
+def _csq_command(
+    vcf_path: str, inputs: CsqInputs, gff: Path, out: Path, unify: str | None
+) -> list[str]:
+    usage = _csq_help()
+    cmd = ["bcftools", "csq", "--local-csq", "-s", "-", "-f", inputs.fasta]
+    cmd += ["-g", str(gff), "-Oz", "-o", str(out)]
+    if "--allow" in usage:
+        # bcftools 1.2x stops at a VCF contig the GFF3 lacks (chrM, alt,
+        # decoy); its records then pass through without BCSQ.
+        cmd += ["--allow", "mig"]
+    if unify:
+        if "--unify-chr-names" not in usage:
+            raise CsqError(
+                "the VCF, GFF3 and FASTA differ in the chr prefix and this "
+                "bcftools has no --unify-chr-names (bcftools 1.16 or later "
+                "has it); rename the contigs of one of them"
+            )
+        cmd += ["--unify-chr-names", unify]
+    cmd.append(vcf_path)
+    return cmd
 
 
 @dataclass(frozen=True)
@@ -260,7 +294,6 @@ def csq_source(vcf_path: str, inputs: CsqInputs, tmp_root: Path) -> Iterator[Csq
         unify = unify_chr_names(
             vcf_first, summary.first_seqid, fasta_first_name(inputs.fasta)
         )
-        _warn_unannotated_contig(vcf_first, summary.seqids)
         log.info(
             "[csq] GFF3: %d contigs, %d lines given biotype=/Name=, "
             "%d MANE Select transcripts",
@@ -269,38 +302,9 @@ def csq_source(vcf_path: str, inputs: CsqInputs, tmp_root: Path) -> Iterator[Csq
             len(summary.mane_select),
         )
         out = Path(tmp) / "csq.vcf.gz"
-        cmd = [
-            "bcftools",
-            "csq",
-            "--local-csq",
-            "-s",
-            "-",
-            "-f",
-            inputs.fasta,
-            "-g",
-            str(gff),
-            "-Oz",
-            "-o",
-            str(out),
-            "--write-index=tbi",
-        ]
-        if unify:
-            cmd += ["--unify-chr-names", unify]
-        cmd.append(vcf_path)
-        _run_bcftools(cmd)
+        stderr = _run_bcftools(_csq_command(vcf_path, inputs, gff, out, unify))
+        for line in stderr.splitlines():
+            if "is not present in" in line:
+                log.warning("[csq] %s", line.strip())
+        _run_bcftools(["bcftools", "index", "-t", str(out)], "bcftools index")
         yield CsqResult(str(out), summary.mane_select or None)
-
-
-def _warn_unannotated_contig(vcf_first: str | None, seqids: frozenset[str]) -> None:
-    """Warn when the VCF's first contig has no GFF3 feature under any of
-    its aliases: bcftools then annotates none of its records."""
-    if vcf_first is None:
-        return
-    from storage.contigs import canonical_chrom
-
-    if canonical_chrom(vcf_first) not in {canonical_chrom(s) for s in seqids}:
-        log.warning(
-            "[csq] warning: contig %s has no feature in the GFF3; its records "
-            "get no consequence",
-            vcf_first,
-        )

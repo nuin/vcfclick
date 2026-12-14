@@ -109,15 +109,18 @@ The step:
 3. Compares the first contig name of the VCF, GFF3 and FASTA. When they
    differ in a `chr` prefix (`22` against `chr22`) it passes
    `--unify-chr-names` to bcftools; the stored contig stays the VCF's.
-   A VCF contig with no GFF3 feature under any alias logs a warning.
-4. Runs `bcftools csq --local-csq -s -`: each record on its own, samples
-   ignored, so GT is unchanged and no FORMAT field is added.
+4. Runs `bcftools csq --local-csq -s - --allow mig`: each record on its
+   own, samples ignored, so GT is unchanged and no FORMAT field is added.
+   Records on a contig the GFF3 lacks (`chrM`, alt, decoy) are ingested
+   without an entry, and bcftools' `not present` warning is logged. A
+   bcftools build without `--allow` runs without it.
 
 The ingest log shows the step:
 
 ```
 [csq] GFF3: 1 contigs, 3 lines given biotype=/Name=, 1 MANE Select transcripts
-[csq] bcftools csq --local-csq -s - -f ref.fa -g .../genes.gff3 -Oz -o .../csq.vcf.gz --write-index=tbi in.vcf.gz
+[csq] bcftools csq --local-csq -s - -f ref.fa -g .../genes.gff3 -Oz -o .../csq.vcf.gz --allow mig in.vcf.gz
+[csq] bcftools index -t .../csq.vcf.gz
 ```
 
 Errors:

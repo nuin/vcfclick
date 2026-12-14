@@ -329,3 +329,53 @@ def test_check_inputs_missing_file(inputs):
             str(inputs["vcf"]),
             CsqInputs(str(inputs["tmp"] / "nope.gff3"), str(inputs["fasta"])),
         )
+
+
+@pytest.mark.parametrize("serial", [True, False], ids=["serial", "parallel"])
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_csq_step_after_split_and_contig_without_genes(
+    vcfclick_home, inputs, backend, serial
+):
+    """`--split-multiallelic --csq-gff`: each split row is annotated for
+    its own ALT. A contig the GFF3 lacks (chrX, in the FASTA) passes
+    through without an entry and logs bcftools' warning."""
+    tmp = inputs["tmp"]
+    fasta = tmp / "ref_x.fa"
+    fasta.write_text(inputs["fasta"].read_text() + ">chrX\n" + "ACGT" * 30 + "\n")
+    text = _vcf("chr22").replace(
+        "##contig=<ID=chr22,length=1000>",
+        "##contig=<ID=chr22,length=1000>\n##contig=<ID=chrX,length=120>",
+    )
+    text = text.replace("chr22\t160\t.\tC\tT\t", "chr22\t160\t.\tC\tT,G\t")
+    text += "chrX\t10\t.\tC\tG\t50\tPASS\t.\tGT\t0/1\t0/0\n"
+    plain = tmp / "multi.vcf"
+    plain.write_text(text)
+    vcf = bgzip_vcf(plain, tmp / "multi.vcf.gz")
+    r = _ingest(
+        vcfclick_home,
+        backend,
+        vcf,
+        "--split-multiallelic",
+        "--csq-gff",
+        str(inputs["gff"]),
+        "--fasta",
+        str(fasta),
+        serial=serial,
+    )
+    assert 'chromosome "chrX" is not present' in r.stderr
+    rows = _rows(
+        vcfclick_home,
+        backend,
+        "SELECT chrom, pos, alt, worst_consequence FROM "
+        f"{_table(backend)} WHERE canonical = 1 ORDER BY chrom, pos, alt",
+    )
+    assert rows == [
+        ["chr22", 159, "C", "synonymous_variant"],
+        ["chr22", 160, "G", "missense_variant"],  # CAT>GAT, His>Asp
+        ["chr22", 160, "T", "missense_variant"],  # CAT>TAT, His>Tyr
+        ["chr22", 179, "A", "stop_gained"],
+        ["chr22", 301, "A", "splice_donor_variant"],
+        ["chr22", 521, SEQ[520] + "C", "frameshift_variant"],
+    ]
+    n = _rows(vcfclick_home, backend, "SELECT count() FROM variants")
+    assert int(n[0][0]) == 8  # 6 chr22 rows (160 split in two), 900, chrX
