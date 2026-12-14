@@ -343,8 +343,9 @@ Each case takes a window of the pool rotated by a hash of its id: a father,
 a mother and at least 20 other samples. The proband is synthetic. At each
 background site it inherits one allele from the father and one from the
 mother, chosen by a per-case hash; a son's non-PAR chrX comes from the
-mother and is written haploid. A trio therefore has no background de novo
-call.
+mother and is written haploid. A proband of unknown sex (PED sex 0; 691 of
+the 9,601 cases, all AD or AR) is written diploid on chrX, like a
+daughter. A trio therefore has no background de novo call.
 
 The causal variants are spiked by MOI:
 
@@ -356,12 +357,22 @@ The causal variants are spiked by MOI:
 | XLR | hemizygous | ref | het |
 | XLD | het | ref | ref (de novo) |
 
+Inherited dominant disease (a het parent, affected) is not simulated: every
+AD row below is de novo AD, which the `denovo` model lists, and says nothing
+about a dominant variant carried by a parent.
+
 `run` puts `--batch-size` cases (default 25; the dev run used 50) in one
 batch database: the 60 pool samples as the
 cohort plus a copy of each case's father, mother and proband. Background
 records with INFO/AF above 0.05 are left out of the batch file
 (`--background-max-af`): the preset's ceiling is 0.01, so no model could
-keep them.
+keep them. The batch databases therefore have no common variants, and any
+statistic computed from the cohort's genotypes is invalid on them:
+`variants.ac_called` / `an_called`, relatedness and kinship, and a cohort
+AF. Rarity in the benchmark is the INFO/AF gate, which the summary reports
+as `trio_af_gate` (`applied` in every trio of the dev run and of the
+smoke set); a run where the cohort-AF probe switched it off would read
+the truncated cohort.
 
 ### Background frequency bias
 
@@ -393,9 +404,15 @@ variants left out. The summary lists the cases outside 100..500.
   ic and resnik. The smoke test checks that the in-process score equals
   `phenotype_score` from `db trio --hpo` for a spiked row.
 - Rank: 1 + the number of other candidate genes that score at least as high
-  as the causal gene (ties count against the case). The causal genes are
-  the genes at the spiked variants; a case whose spiked variants are not
-  all candidates is `missed`.
+  as the causal gene (ties count against the case). The causal gene is the
+  case's gene, its phenopacket symbol matched case-insensitively to a
+  gene-table symbol at the spiked variants; other genes at those positions
+  compete with it. A symbol the gene table spells differently falls back
+  to the best gene at the site (`causal_gene_source: site`). A case whose
+  spiked variants are not all candidates is `missed`.
+- `trio_causal_models` names the `db trio` models that list every causal
+  variant. On the smoke set: AD `denovo` only, AR homozygous `recessive`
+  only, AR compound het `comphet` and `dominant`.
 
 ### Running it
 
@@ -459,6 +476,15 @@ synthetic. Its numbers test the harness, not the ranker.
 
 ### Dev-split baseline
 
+These numbers come from commit 7597e0d, before the case-gene ranking and
+the unknown-sex change above; they were not rerun. At 7597e0d the causal
+score was the best gene at the site: 82 of the 700 cases have more than one
+gene there (each case's own gene is among them), and their ranks can move.
+48 of the 700 probands have unknown sex and were written haploid on chrX.
+The summary of the run is committed as
+[`benchmark-rank-dev-7597e0d.json`](benchmark-rank-dev-7597e0d.json), with
+the code commit and data releases.
+
 700 train cases (259 genes; the first 700 in frozen hash order), chDB,
 `--batch-size 50 --minutes 55`, 14 batches, median 239 s per batch,
 55 minutes in all, on a shared machine:
@@ -475,11 +501,11 @@ Top-k, pessimistic rank, causal gene among all candidate genes:
 | Mode | Method | MOI | n | top-1 | top-5 | top-10 | median genes |
 |------|--------|-----|---|-------|-------|--------|--------------|
 | trio | ic | all | 700 | 550 (78.6%) | 630 (90.0%) | 655 (93.6%) | 814.5 |
-| trio | ic | AD | 371 | 265 (71.4%) | 324 (87.3%) | 342 (92.2%) | 813 |
+| trio | ic | AD (de novo) | 371 | 265 (71.4%) | 324 (87.3%) | 342 (92.2%) | 813 |
 | trio | ic | AR | 296 | 260 (87.8%) | 277 (93.6%) | 284 (95.9%) | 817 |
 | trio | ic | XLR | 33 | 25 (75.8%) | 29 (87.9%) | 29 (87.9%) | 792 |
 | trio | resnik | all | 700 | 547 (78.1%) | 631 (90.1%) | 652 (93.1%) | 814.5 |
-| trio | resnik | AD | 371 | 264 (71.2%) | 325 (87.6%) | 340 (91.6%) | 813 |
+| trio | resnik | AD (de novo) | 371 | 264 (71.2%) | 325 (87.6%) | 340 (91.6%) | 813 |
 | trio | resnik | AR | 296 | 259 (87.5%) | 277 (93.6%) | 283 (95.6%) | 817 |
 | trio | resnik | XLR | 33 | 24 (72.7%) | 29 (87.9%) | 29 (87.9%) | 792 |
 | singleton | ic | all | 700 | 550 (78.6%) | 630 (90.0%) | 655 (93.6%) | 822.5 |

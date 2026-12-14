@@ -1,0 +1,641 @@
+{
+ "about": "vcfclick benchmark-rank dev-split baseline (docs/BENCHMARK.md)",
+ "backend": "chdb",
+ "code_commit": "7597e0d",
+ "command": "benchmark-rank run --split train --batch-size 50 --minutes 55",
+ "data": {
+  "af_source": "popmax",
+  "background": "1000 Genomes 20220422_3202_phased_SNV_INDEL_SV, 60-sample pool, GENCODE v45 CDS +20 bp, 840,597 records",
+  "gencode": "v45",
+  "hgnc": "hgnc_complete_set.txt",
+  "hpo": "v2026-06-06 (phenotype_to_genes.txt, hp.obo)",
+  "phenopacket_store": "0.1.27 (all_phenopackets.zip sha256 d0c70005bb09b87035087516252b6b539fbc0415be7c664b73c9cde7eedf205a)"
+ },
+ "summary": {
+  "background_gate": {
+   "cases": 700,
+   "inside": 595,
+   "inside_share": 0.85,
+   "outside": [
+    {
+     "case_id": "PMID_41533792_Family_5_subject_2",
+     "count": 606
+    },
+    {
+     "case_id": "PMID_37951597_Family_16_Subject_1",
+     "count": 505
+    },
+    {
+     "case_id": "PMID_37761890_42",
+     "count": 736
+    },
+    {
+     "case_id": "PMID_26911354_Family_2_Patient_3",
+     "count": 505
+    },
+    {
+     "case_id": "PMID_29707406_C_II_4",
+     "count": 535
+    },
+    {
+     "case_id": "PMID_27062503_P4",
+     "count": 529
+    },
+    {
+     "case_id": "PMID_39013458_individual_KS110070",
+     "count": 531
+    },
+    {
+     "case_id": "PMID_39970126_FAMILY_1_individual_F1P7_pedigree_III11",
+     "count": 567
+    },
+    {
+     "case_id": "PMID_37075751_Individual_4",
+     "count": 528
+    },
+    {
+     "case_id": "PMID_37761890_58",
+     "count": 515
+    },
+    {
+     "case_id": "PMID_16103912_child",
+     "count": 517
+    },
+    {
+     "case_id": "PMID_33674768_Patient_39_This_study",
+     "count": 519
+    },
+    {
+     "case_id": "PMID_39013458_individual_VUSM110024",
+     "count": 606
+    },
+    {
+     "case_id": "PMID_39177731_Case_1_Patient_6",
+     "count": 602
+    },
+    {
+     "case_id": "PMID_16855267_Patient2",
+     "count": 514
+    },
+    {
+     "case_id": "PMID_39106866_Individual_7",
+     "count": 521
+    },
+    {
+     "case_id": "PMID_37913506_II_6",
+     "count": 566
+    },
+    {
+     "case_id": "PMID_39471804_Family_1_Turkish_BAB11420",
+     "count": 565
+    },
+    {
+     "case_id": "PMID_18264100_Family_4_patient_II1",
+     "count": 652
+    },
+    {
+     "case_id": "PMID_33258289_Case_1",
+     "count": 548
+    },
+    {
+     "case_id": "PMID_20887961_Patient_4",
+     "count": 501
+    },
+    {
+     "case_id": "PMID_25876182_Patient_VI_6",
+     "count": 535
+    },
+    {
+     "case_id": "PMID_29290338_Family_UAB_R8135_individual_RS",
+     "count": 674
+    },
+    {
+     "case_id": "PMID_22219643_II_12",
+     "count": 545
+    },
+    {
+     "case_id": "PMID_33578420_1_year_old_female",
+     "count": 511
+    },
+    {
+     "case_id": "PMID_37584719_Patient_P11",
+     "count": 583
+    },
+    {
+     "case_id": "PMID_33674768_Patient_75_This_study",
+     "count": 544
+    },
+    {
+     "case_id": "PMID_38884572_Family_11_Patient_12",
+     "count": 529
+    },
+    {
+     "case_id": "PMID_31337854_Patient_39",
+     "count": 515
+    },
+    {
+     "case_id": "PMID_29707406_A_II_3",
+     "count": 521
+    },
+    {
+     "case_id": "PMID_38626355_OP_398_II1",
+     "count": 572
+    },
+    {
+     "case_id": "PMID_40965981_Individual_18",
+     "count": 623
+    },
+    {
+     "case_id": "PMID_39369315_Participant_3",
+     "count": 573
+    },
+    {
+     "case_id": "PMID_17160901_family_C_individual_8",
+     "count": 519
+    },
+    {
+     "case_id": "PMID_26942287_FR4",
+     "count": 615
+    },
+    {
+     "case_id": "PMID_22024611_Case_4",
+     "count": 571
+    },
+    {
+     "case_id": "PMID_38579670_Individual_4",
+     "count": 521
+    },
+    {
+     "case_id": "PMID_29050398_P4",
+     "count": 637
+    },
+    {
+     "case_id": "PMID_40931063_Patient_3",
+     "count": 525
+    },
+    {
+     "case_id": "PMID_40215970_F4_II_2",
+     "count": 627
+    },
+    {
+     "case_id": "PMID_29186133_daughter_III_1",
+     "count": 545
+    },
+    {
+     "case_id": "PMID_38508705_Case_7",
+     "count": 569
+    },
+    {
+     "case_id": "PMID_21487076_Patient_II_4",
+     "count": 563
+    },
+    {
+     "case_id": "PMID_31337854_Patient_38",
+     "count": 536
+    },
+    {
+     "case_id": "PMID_40166812_F6_II_1",
+     "count": 510
+    },
+    {
+     "case_id": "PMID_23222957_Family_5_5_2",
+     "count": 626
+    },
+    {
+     "case_id": "PMID_36189931_8",
+     "count": 685
+    },
+    {
+     "case_id": "PMID_34038384_Family_C_III_1",
+     "count": 529
+    },
+    {
+     "case_id": "PMID_29186133_proband_II_3",
+     "count": 689
+    },
+    {
+     "case_id": "PMID_26178382_UAB_R0584",
+     "count": 547
+    },
+    {
+     "case_id": "PMID_39306721_Family_1_Individual_1",
+     "count": 558
+    },
+    {
+     "case_id": "PMID_37703920_Family_3_Patient_5",
+     "count": 608
+    },
+    {
+     "case_id": "PMID_21683322_GD_Family_13",
+     "count": 562
+    },
+    {
+     "case_id": "PMID_41492970_Individual_T_I_2",
+     "count": 610
+    },
+    {
+     "case_id": "PMID_28069640_Patient_Y_M_VI4",
+     "count": 559
+    },
+    {
+     "case_id": "PMID_30044643_Case_3",
+     "count": 521
+    },
+    {
+     "case_id": "PMID_32376980_Patient_45",
+     "count": 577
+    },
+    {
+     "case_id": "PMID_41492970_Individual_T_II_2",
+     "count": 709
+    },
+    {
+     "case_id": "PMID_39013458_individual_KS110104",
+     "count": 702
+    },
+    {
+     "case_id": "PMID_25851998_Sibling_1",
+     "count": 525
+    },
+    {
+     "case_id": "PMID_28480548_girl",
+     "count": 608
+    },
+    {
+     "case_id": "PMID_32083401_Patient_1",
+     "count": 526
+    },
+    {
+     "case_id": "PMID_29469822_Family_5_II_1_2",
+     "count": 506
+    },
+    {
+     "case_id": "PMID_28686853_Individual_10",
+     "count": 571
+    },
+    {
+     "case_id": "PMID_41570816_Family_3_patient_P3B",
+     "count": 558
+    },
+    {
+     "case_id": "PMID_21683322_GD_Family_5",
+     "count": 715
+    },
+    {
+     "case_id": "PMID_27861123_Patient_1",
+     "count": 560
+    },
+    {
+     "case_id": "PMID_19807739_Patient_1",
+     "count": 701
+    },
+    {
+     "case_id": "PMID_30681580_proband",
+     "count": 511
+    },
+    {
+     "case_id": "PMID_26667307_III_4",
+     "count": 519
+    },
+    {
+     "case_id": "PMID_33674768_Patient_17_This_study",
+     "count": 501
+    },
+    {
+     "case_id": "PMID_15499950_Patient_3",
+     "count": 578
+    },
+    {
+     "case_id": "PMID_27460976_proband",
+     "count": 520
+    },
+    {
+     "case_id": "PMID_30152016_Case_4",
+     "count": 516
+    },
+    {
+     "case_id": "PMID_39069253_individual_35_Zhao_et_al",
+     "count": 501
+    },
+    {
+     "case_id": "PMID_38884572_Family_3_Patient_3",
+     "count": 596
+    },
+    {
+     "case_id": "PMID_37598857_Family_7_individual_III_4",
+     "count": 513
+    },
+    {
+     "case_id": "PMID_40081376_Individual_2",
+     "count": 567
+    },
+    {
+     "case_id": "PMID_16596670_Patient_4",
+     "count": 636
+    },
+    {
+     "case_id": "PMID_28742248_Patient_2",
+     "count": 541
+    },
+    {
+     "case_id": "PMID_27536553_Patient_1",
+     "count": 611
+    },
+    {
+     "case_id": "PMID_28940506_Family_2_Individual_3",
+     "count": 555
+    },
+    {
+     "case_id": "PMID_16965330_patient_2",
+     "count": 598
+    },
+    {
+     "case_id": "PMID_28069640_Patient_A_J_VII1",
+     "count": 506
+    },
+    {
+     "case_id": "PMID_39978342_P37",
+     "count": 561
+    },
+    {
+     "case_id": "PMID_26675814_DS_100_4",
+     "count": 518
+    },
+    {
+     "case_id": "PMID_11748311_p13",
+     "count": 599
+    },
+    {
+     "case_id": "PMID_32274456_Family_FGIT_individual_22",
+     "count": 530
+    },
+    {
+     "case_id": "PMID_40420380_Participant_6",
+     "count": 538
+    },
+    {
+     "case_id": "PMID_28851325_Case_1",
+     "count": 695
+    },
+    {
+     "case_id": "PMID_24769157_II_3",
+     "count": 600
+    },
+    {
+     "case_id": "PMID_25817016_Individual_BAB4073",
+     "count": 577
+    },
+    {
+     "case_id": "PMID_35308163_Patient_10",
+     "count": 516
+    },
+    {
+     "case_id": "PMID_19864672_Patient_1M",
+     "count": 581
+    },
+    {
+     "case_id": "PMID_29330883_Subject_8",
+     "count": 524
+    },
+    {
+     "case_id": "PMID_39306721_Family_17_Individual_23",
+     "count": 509
+    },
+    {
+     "case_id": "PMID_38991538_Individual_13_RDN0276",
+     "count": 574
+    },
+    {
+     "case_id": "PMID_28482824_proband",
+     "count": 543
+    },
+    {
+     "case_id": "PMID_37580330_P2_II_1",
+     "count": 684
+    },
+    {
+     "case_id": "PMID_35618278_XII_1",
+     "count": 709
+    },
+    {
+     "case_id": "PMID_35924320_proband",
+     "count": 612
+    },
+    {
+     "case_id": "PMID_40215970_F14_II_1",
+     "count": 585
+    },
+    {
+     "case_id": "PMID_38422122_Patient_6_Kindred_D",
+     "count": 550
+    },
+    {
+     "case_id": "PMID_39088281_I_1",
+     "count": 512
+    },
+    {
+     "case_id": "PMID_36751037_Family_J_Patient_14",
+     "count": 713
+    }
+   ],
+   "range": [
+    100,
+    500
+   ]
+  },
+  "cases": 700,
+  "top_k": {
+   "singleton": {
+    "ic": {
+     "AD": {
+      "cases": 371,
+      "median_candidate_genes": 823.0,
+      "missed": 0,
+      "top1": 265,
+      "top10": 342,
+      "top10_share": 0.9218,
+      "top1_share": 0.7143,
+      "top5": 324,
+      "top5_share": 0.8733
+     },
+     "AR": {
+      "cases": 296,
+      "median_candidate_genes": 823.0,
+      "missed": 0,
+      "top1": 260,
+      "top10": 284,
+      "top10_share": 0.9595,
+      "top1_share": 0.8784,
+      "top5": 277,
+      "top5_share": 0.9358
+     },
+     "XLR": {
+      "cases": 33,
+      "median_candidate_genes": 799.0,
+      "missed": 0,
+      "top1": 25,
+      "top10": 29,
+      "top10_share": 0.8788,
+      "top1_share": 0.7576,
+      "top5": 29,
+      "top5_share": 0.8788
+     },
+     "all": {
+      "cases": 700,
+      "median_candidate_genes": 822.5,
+      "missed": 0,
+      "top1": 550,
+      "top10": 655,
+      "top10_share": 0.9357,
+      "top1_share": 0.7857,
+      "top5": 630,
+      "top5_share": 0.9
+     }
+    },
+    "resnik": {
+     "AD": {
+      "cases": 371,
+      "median_candidate_genes": 823.0,
+      "missed": 0,
+      "top1": 264,
+      "top10": 340,
+      "top10_share": 0.9164,
+      "top1_share": 0.7116,
+      "top5": 325,
+      "top5_share": 0.876
+     },
+     "AR": {
+      "cases": 296,
+      "median_candidate_genes": 823.0,
+      "missed": 0,
+      "top1": 259,
+      "top10": 283,
+      "top10_share": 0.9561,
+      "top1_share": 0.875,
+      "top5": 277,
+      "top5_share": 0.9358
+     },
+     "XLR": {
+      "cases": 33,
+      "median_candidate_genes": 799.0,
+      "missed": 0,
+      "top1": 24,
+      "top10": 29,
+      "top10_share": 0.8788,
+      "top1_share": 0.7273,
+      "top5": 29,
+      "top5_share": 0.8788
+     },
+     "all": {
+      "cases": 700,
+      "median_candidate_genes": 822.5,
+      "missed": 0,
+      "top1": 547,
+      "top10": 652,
+      "top10_share": 0.9314,
+      "top1_share": 0.7814,
+      "top5": 631,
+      "top5_share": 0.9014
+     }
+    }
+   },
+   "trio": {
+    "ic": {
+     "AD": {
+      "cases": 371,
+      "median_candidate_genes": 813.0,
+      "missed": 0,
+      "top1": 265,
+      "top10": 342,
+      "top10_share": 0.9218,
+      "top1_share": 0.7143,
+      "top5": 324,
+      "top5_share": 0.8733
+     },
+     "AR": {
+      "cases": 296,
+      "median_candidate_genes": 817.0,
+      "missed": 0,
+      "top1": 260,
+      "top10": 284,
+      "top10_share": 0.9595,
+      "top1_share": 0.8784,
+      "top5": 277,
+      "top5_share": 0.9358
+     },
+     "XLR": {
+      "cases": 33,
+      "median_candidate_genes": 792.0,
+      "missed": 0,
+      "top1": 25,
+      "top10": 29,
+      "top10_share": 0.8788,
+      "top1_share": 0.7576,
+      "top5": 29,
+      "top5_share": 0.8788
+     },
+     "all": {
+      "cases": 700,
+      "median_candidate_genes": 814.5,
+      "missed": 0,
+      "top1": 550,
+      "top10": 655,
+      "top10_share": 0.9357,
+      "top1_share": 0.7857,
+      "top5": 630,
+      "top5_share": 0.9
+     }
+    },
+    "resnik": {
+     "AD": {
+      "cases": 371,
+      "median_candidate_genes": 813.0,
+      "missed": 0,
+      "top1": 264,
+      "top10": 340,
+      "top10_share": 0.9164,
+      "top1_share": 0.7116,
+      "top5": 325,
+      "top5_share": 0.876
+     },
+     "AR": {
+      "cases": 296,
+      "median_candidate_genes": 817.0,
+      "missed": 0,
+      "top1": 259,
+      "top10": 283,
+      "top10_share": 0.9561,
+      "top1_share": 0.875,
+      "top5": 277,
+      "top5_share": 0.9358
+     },
+     "XLR": {
+      "cases": 33,
+      "median_candidate_genes": 792.0,
+      "missed": 0,
+      "top1": 24,
+      "top10": 29,
+      "top10_share": 0.8788,
+      "top1_share": 0.7273,
+      "top5": 29,
+      "top5_share": 0.8788
+     },
+     "all": {
+      "cases": 700,
+      "median_candidate_genes": 814.5,
+      "missed": 0,
+      "top1": 547,
+      "top10": 652,
+      "top10_share": 0.9314,
+      "top1_share": 0.7814,
+      "top5": 631,
+      "top5_share": 0.9014
+     }
+    }
+   }
+  },
+  "trio_af_gate": {
+   "applied": 700
+  }
+ }
+}
