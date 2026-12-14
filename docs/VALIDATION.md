@@ -208,6 +208,44 @@ about 3.6 minutes on chDB and 2.2 minutes on DuckDB. That is an extrapolation.
 the 1000 Genomes pedigree has 2 families with two children, and this slice has
 none.
 
+### Parentage
+
+`db trio --parentage` was checked on the same 20 trios and slice
+(`scripts/validate_parentage.py`), on chDB and DuckDB, with every sample's
+0/0 rows stored (as above) and with a default sparse ingest. The marker set
+is 83,831 SNVs over 16,299,655 bp of chr22. Each check ran without the
+cache. The slice is one autosome, so `db trio` reports an edge that meets
+the parent rule as `not_evaluable` (a full sibling could read as a parent
+there); the table counts the rule's verdict (`parent_rule`).
+
+| | result |
+|---|---|
+| true parent edges (20 x 2) | 39 of 40 meet the rule (39 `not_evaluable`, 1 `fail`) |
+| swapped edges: each child with the father and mother of the 19 other trios (380 trios, 760 edges) | 0 meet the rule, 760 `fail`, 0 `not_evaluable` |
+| true edges: kinship / IBS0 | 0.142-0.304 / 0.0004-0.0053 |
+| swapped edges: lowest IBS0 / highest kinship | 0.0174 / 0.0945 |
+| one check (both parents), max of 400 | 0.16 s chDB, 0.27 s DuckDB (keep); 0.08 s, 0.09 s (sparse) |
+| `db trio --proband`, JSON, all models: without / with `--parentage check`, median of 3 alternating runs after a warm-up | chDB 1.18 / 1.27 s, DuckDB 0.73 / 0.92 s (keep); chDB 0.65 / 0.74 s, DuckDB 0.26 / 0.32 s (sparse) |
+
+The script checks, and the run passed: kinship, IBS0 and site count of all
+800 edges are identical across the two backends and the two storage modes,
+and equal `db relatedness --all` on the same database for every edge
+(within 1e-4). It exits 1 on a true edge off the rule that is not named
+with `--allow-true-miss`, on a swapped edge on the rule, or on a mismatch.
+
+The one miss is HG00420 against its father HG00418: IBS0 0.0053 (439 of
+83,285 sites). By a manual look at those sites (not in the script), 232
+lie in chr22:23,900,000-24,100,000 and 183
+in chr22:22,400,000-22,900,000 (the immunoglobulin lambda locus, which V(D)J
+recombination rearranges in the cell lines these genomes were sequenced
+from); the other 24 give 0.0003, inside the other edges' range. The rule of
+`db relatedness` (kinship above 0.177) would also fail HG00639's mother
+HG00638 (kinship 0.142): 38 of 40. HG02492 against HG00640, a swapped pair, has
+kinship 0.0945, above the 0.0884 floor, and fails on IBS0 (0.0203) alone.
+The kinship floor was set on these trios; no full siblings are in the set,
+so the 0.005 IBS0 cut, which separates parents from full siblings, was not
+moved.
+
 Reproduce:
 
 ```bash
@@ -215,6 +253,9 @@ python3 scripts/select_1kgp_trios.py 20130606_g1k_3202_samples_ped_population.tx
 scripts/fetch_1kgp_trio_slice.sh samples.txt 20000000 36300000 slice 8
 uv run python scripts/validate_real_families.py --vcf slice/slice.norm.vcf.gz \
     --ped trios.ped --work work --backends chdb,duckdb --out results.json
+uv run python scripts/validate_parentage.py --vcf slice/slice.norm.vcf.gz \
+    --ped trios.ped --work work --backends chdb,duckdb --modes keep,sparse \
+    --out parentage.json --allow-true-miss HG00420:HG00418
 ```
 
 The pedigree file is at

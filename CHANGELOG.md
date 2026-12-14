@@ -31,6 +31,21 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   `--exclude-omim-derived` drops `OMIM:` disease rows. `annotations
   load-mondo-xref` loads the MONDO SSSOM mappings into `disease_xref`. Each
   file writes its own `annotation_sources` row. See `docs/SOURCES.md`.
+- `db trio --parentage check|require` tests each declared parent against
+  the proband with KING-robust kinship and IBS0 over the `db relatedness`
+  markers (autosomal SNVs, PASS, cohort MAF >= 0.01), counted in one SQL
+  query per trio. Each edge is `ok`, `fail` or `not_evaluable`, in a new
+  top-level `parentage` object of the JSON (absent without the flag) and a
+  `parentage:` text line; `require` exits with an error unless every edge
+  is `ok`. Counts are cached per ingestion in `<db>/cache/parentage.json`.
+  An edge is `ok` for IBS0 below 0.005 and kinship in (0.0884, 0.354]
+  over markers from 10 or more autosomes; over fewer it is
+  `not_evaluable`, and `parent_rule` keeps the rule's verdict.
+  `scripts/validate_parentage.py` checks true and swapped parents on the
+  20 1000 Genomes trios of `docs/VALIDATION.md` section 4 (chr22): 39 of
+  40 true parents meet the rule, 0 of 760 swapped parents do, the numbers
+  agree across backends, storage modes and `db relatedness`, at most
+  0.27 s per check.
 - `annotations load-dosage [--file PATH]` loads the ClinGen dosage
   sensitivity gene list into `gene_dosage` (HI and TS scores as ClinGen
   numbers them, 30 and 40 included; disease ids, PMIDs). ClinGen data are
