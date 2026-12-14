@@ -8,6 +8,30 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `db ingest --csq-gff FILE --fasta FILE` runs `bcftools csq` on the input
+  before parsing, so the `consequences` table fills from `BCSQ` for an
+  unannotated VCF, on the serial and parallel loaders. A GENCODE GFF3 is
+  given the `biotype=` and gene `Name=` bcftools needs; a `chr` prefix that
+  differs between VCF, GFF3 and FASTA is reconciled; MANE Select
+  transcripts get `canonical = 1`. A VCF that already carries CSQ, ANN or
+  BCSQ is refused. See `docs/CONSEQUENCES.md`.
+- `python -m benchmark.csq_vep` compares the `--csq-gff` consequences with
+  a VEP truth TSV on the MANE Select transcript (worst SO term and protein
+  change, paths from `CSQ_VEP_*` environment variables). A 70-record HG002
+  chr22 subset with VEP 113 truth is committed in `tests/fixtures/csq_vep`.
+- `db ingest --csq-gff` stops with an error when no VCF contig is in the
+  GFF3 or no record gets a `BCSQ` entry (other build, renamed contigs);
+  bcftools exits 0 there under `--allow mig`. Contigs the GFF3 lacks are
+  named in one warning.
+
+### Fixed
+
+- `BCSQ` entries on the same transcript are stored as one row. bcftools
+  csq writes a `splice_region` hit and the coding change of a transcript
+  as two entries, so a MANE Select query returned two rows for the site and
+  `worst_consequence` of one of them was `synonymous_variant` where VEP
+  gives `splice_region_variant`. A `BCSQ` entry with no transcript
+  (bcftools' intron and non-coding entries) now has `canonical` NULL, not 0.
 - `annotation_sources` table in the annotation store: each of the 7
   loaders records its source's release, SPDX licence, redistribution flag
   (`allowed`, `attribution`, `no`), the sha256 of the file loaded, the load

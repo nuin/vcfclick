@@ -79,6 +79,7 @@ def test_worker_reports_each_flushed_batch(tmp_path, tiny_vcf):
                 False,
                 True,
                 True,
+                None,
             )
         )
     finally:

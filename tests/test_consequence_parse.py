@@ -302,6 +302,30 @@ def test_bcsq_back_reference_skipped_and_star_stripped():
     assert rows[0][11] is None and rows[0][12] is None  # no HGVS
 
 
+def test_bcsq_entries_on_one_transcript_merge_into_one_row():
+    # bcftools csq writes a splice_region hit and the coding change of the
+    # same transcript as two entries; VEP writes one entry with both terms.
+    lay = layout("BCSQ", ("Consequence", "gene", "transcript", "biotype"))
+    raw = (
+        "splice_region|GENEA|ENST1|protein_coding,"
+        "synonymous|GENEA|ENST1|protein_coding,"
+        "missense|GENEA|ENST2|protein_coding"
+    )
+    rows, _ = parse_entries("BCSQ", raw, lay, "A", "G", frozenset({"ENST1"}))
+    assert [(r[1], r[9]) for r in rows] == [(0, "ENST1"), (2, "ENST2")]
+    assert rows[0][3] == ["splice_region_variant", "synonymous_variant"]
+    assert rows[0][4] == "splice_region_variant" and rows[0][5] == "LOW"
+    assert [r[13] for r in rows] == [1, 0]
+
+
+def test_bcsq_entry_without_transcript_has_null_canonical():
+    lay = layout("BCSQ", ("Consequence", "gene", "transcript", "biotype"))
+    raw = "intron|GENEA||protein_coding,intron|GENEA||protein_coding"
+    rows, _ = parse_entries("BCSQ", raw, lay, "A", "G", frozenset({"ENST1"}))
+    assert len(rows) == 2  # no transcript: nothing to merge on
+    assert [r[13] for r in rows] == [None, None]
+
+
 @pytest.mark.parametrize(
     "short,term",
     [

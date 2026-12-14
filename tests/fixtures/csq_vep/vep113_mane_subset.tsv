@@ -1,0 +1,62 @@
+chrom	pos	ref	alt	transcript_id	worst_so_term	hgvsp	bcftools_term	term_cause	hgvsp_cause
+chr22	16966101	C	T	ENST00000400588.5	splice_region_variant	ENSP00000383431.1:p.Lys429=	splice_region_variant	agree	agree
+chr22	16988159	C	A	ENST00000400588.5	stop_gained	ENSP00000383431.1:p.Gly163Ter	stop_gained	agree	agree
+chr22	17109379	C	T	ENST00000319363.11	synonymous_variant	ENSP00000320936.6:p.Pro720=	synonymous_variant	agree	agree
+chr22	17739497	A	G	ENST00000622694.5	splice_polypyrimidine_tract_variant			vep_only_term	no_vep_hgvsp
+chr22	17817474	T	C	ENST00000441493.7	synonymous_variant	ENSP00000416015.2:p.Leu1729=	synonymous_variant	agree	agree
+chr22	19137352	C	T	ENST00000252137.11	missense_variant	ENSP00000252137.6:p.Val336Met	missense_variant	agree	agree
+chr22	19435727	G	A	ENST00000333130.4	missense_variant	ENSP00000333401.3:p.Arg129His	missense_variant	agree	agree
+chr22	20114567	T	C	ENST00000252136.12	splice_region_variant		splice_region_variant	agree	no_vep_hgvsp
+chr22	20115666	T	C	ENST00000252136.12	splice_donor_region_variant		splice_region_variant	splice_window	no_vep_hgvsp
+chr22	20406773	G	A	ENST00000400451.7	synonymous_variant	ENSP00000383301.2:p.Glu580=	synonymous_variant	agree	agree
+chr22	20566526	ACAG	A	ENST00000263205.11	inframe_deletion	ENSP00000263205.7:p.Gln262del	inframe_deletion	agree	hgvs_3prime_shift
+chr22	21634235	C	T	ENST00000292779.4	missense_variant	ENSP00000292779.3:p.Arg96Cys	missense_variant	agree	agree
+chr22	21933592	T	C	ENST00000263212.10	splice_polypyrimidine_tract_variant			vep_only_term	no_vep_hgvsp
+chr22	23289626	G	GC	ENST00000305877.13	splice_donor_region_variant		splice_region_variant	splice_window	no_vep_hgvsp
+chr22	23622095	GCAT	G	ENST00000317749.9	inframe_deletion	ENSP00000316137.5:p.Asp126del	inframe_deletion	agree	agree
+chr22	23882472	C	A	ENST00000316185.9	synonymous_variant	ENSP00000326748.8:p.Leu236=	synonymous_variant	agree	agree
+chr22	24548085	C	T	ENST00000435822.6	splice_polypyrimidine_tract_variant			vep_only_term	no_vep_hgvsp
+chr22	24568160	T	C	ENST00000215829.8	synonymous_variant	ENSP00000215829.3:p.Ala101=	synonymous_variant	agree	agree
+chr22	24623188	T	C	ENST00000400382.6	missense_variant	ENSP00000383232.1:p.Val272Ala	missense_variant	agree	agree
+chr22	24774323	T	C	ENST00000616349.5	splice_region_variant		splice_region_variant	agree	no_vep_hgvsp
+chr22	25190695	G	A	ENST00000358431.8	splice_region_variant		splice_region_variant	agree	no_vep_hgvsp
+chr22	25761101	C	G	ENST00000335473.12	missense_variant	ENSP00000334563.8:p.Ile3Met	missense_variant	agree	agree
+chr22	26483980	GGAGGCGGCGCCCCGGGGGAGA	G	ENST00000215917.11	inframe_deletion	ENSP00000215917.6:p.Arg44_Gly50del	inframe_deletion	agree	hgvs_3prime_shift
+chr22	26499371	G	A	ENST00000407690.6	synonymous_variant	ENSP00000384421.1:p.His354=	synonymous_variant	agree	agree
+chr22	29331877	C	T	ENST00000357586.7	synonymous_variant	ENSP00000350199.2:p.Ala783=	synonymous_variant	agree	agree
+chr22	29489578	A	AAAGTCCCCTGAGAAGGCC	ENST00000310624.7	inframe_insertion	ENSP00000311997.6:p.Ala652_Lys657dup	inframe_insertion	agree	ins_vs_dup
+chr22	29490054	A	C	ENST00000310624.7	missense_variant	ENSP00000311997.6:p.Glu805Ala	missense_variant	agree	agree
+chr22	30538829	T	C	ENST00000402034.7	missense_variant	ENSP00000385695.1:p.Gln43Arg	missense_variant	agree	agree
+chr22	30538900	G	A	ENST00000402034.7	splice_region_variant	ENSP00000385695.1:p.Phe19=	splice_region_variant	agree	agree
+chr22	31768804	C	T	ENST00000651528.2	splice_polypyrimidine_tract_variant			vep_only_term	no_vep_hgvsp
+chr22	32479203	G	A	ENST00000266087.12	missense_variant	ENSP00000266087.7:p.Met115Ile	missense_variant	agree	agree
+chr22	33626300	G	A	ENST00000397394.8	synonymous_variant	ENSP00000380549.2:p.Ala145=	synonymous_variant	agree	agree
+chr22	35383230	T	C	ENST00000216117.9	splice_donor_region_variant		splice_region_variant	splice_window	no_vep_hgvsp
+chr22	36191797	ACT	A	ENST00000683024.1	frameshift_variant	ENSP00000507418.1:p.Glu108ValfsTer21	frameshift_variant	agree	agree
+chr22	36504759	A	G	ENST00000397224.9	missense_variant	ENSP00000380401.4:p.Phe179Leu	missense_variant	agree	agree
+chr22	37137746	C	G	ENST00000216223.10	splice_polypyrimidine_tract_variant			vep_only_term	no_vep_hgvsp
+chr22	37568401	CCAGCGCCTGCTGCAAACCCCT	C	ENST00000249014.5	inframe_deletion	ENSP00000249014.4:p.Asn258_Ala264del	inframe_deletion	agree	hgvs_3prime_shift
+chr22	37647437	C	A	ENST00000649765.2	splice_region_variant		splice_region_variant	agree	no_vep_hgvsp
+chr22	38086345	GTGCGGGAGCGGGACTGGCCATCCCAGTACTCCGAGGGTGCTA	G	ENST00000381669.8	inframe_deletion	ENSP00000371085.3:p.Ile441_Arg454del	inframe_deletion	agree	agree
+chr22	38087148	T	TTCATGGGTG	ENST00000381669.8	inframe_insertion	ENSP00000371085.3:p.Thr409_Met411dup	inframe_insertion	agree	ins_vs_dup
+chr22	39100317	TAAC	T	ENST00000442487.8	inframe_deletion	ENSP00000411754.3:p.Asn15del	inframe_deletion	agree	hgvs_3prime_shift
+chr22	39647807	A	G	ENST00000402142.4	splice_polypyrimidine_tract_variant			vep_only_term	no_vep_hgvsp
+chr22	41141230	G	T	ENST00000263253.9	splice_region_variant		splice_region_variant	agree	no_vep_hgvsp
+chr22	41515521	C	T	ENST00000216254.9	synonymous_variant	ENSP00000216254.4:p.Leu224=	synonymous_variant	agree	agree
+chr22	41743074	A	G	ENST00000401548.8	splice_region_variant		splice_region_variant	agree	no_vep_hgvsp
+chr22	42127941	G	A	ENST00000645361.2	missense_variant	ENSP00000496150.1:p.Arg296Cys	missense_variant	agree	agree
+chr22	42128945	C	T	ENST00000645361.2	splice_acceptor_variant		splice_acceptor_variant	agree	no_vep_hgvsp
+chr22	42129130	C	G	ENST00000645361.2	synonymous_variant	ENSP00000496150.1:p.Val136=	synonymous_variant	agree	agree
+chr22	42810944	A	C	ENST00000263245.10	missense_variant	ENSP00000263245.5:p.Ser355Arg	missense_variant	agree	agree
+chr22	43554973	T	G	ENST00000262726.12	missense_variant	ENSP00000262726.7:p.Thr1182Pro	missense_variant	agree	agree
+chr22	43976189	G	A	ENST00000350028.5	splice_donor_region_variant		splice_region_variant	splice_window	no_vep_hgvsp
+chr22	43976752	C	T	ENST00000350028.5	splice_region_variant	ENSP00000345445.4:p.His260=	splice_region_variant	agree	agree
+chr22	45164303	A	G	ENST00000347635.9	splice_region_variant		splice_region_variant	agree	no_vep_hgvsp
+chr22	46326503	T	C	ENST00000454366.2	missense_variant	ENSP00000415430.1:p.Trp525Arg	missense_variant	agree	agree
+chr22	46533795	A	G	ENST00000674500.2	missense_variant	ENSP00000501367.2:p.Cys1126Arg	missense_variant	agree	agree
+chr22	48707848	T	C	ENST00000402357.6	splice_donor_region_variant		splice_region_variant	splice_window	no_vep_hgvsp
+chr22	50032087	C	T	ENST00000433387.2	missense_variant	ENSP00000392252.2:p.Ala452Thr	missense_variant	agree	agree
+chr22	50277738	G	A	ENST00000359337.9	splice_region_variant	ENSP00000352288.4:p.Ser1683=	splice_region_variant	agree	agree
+chr22	50447346	A	G	ENST00000380817.8	synonymous_variant	ENSP00000370196.2:p.Thr1853=	synonymous_variant	agree	agree
+chr22	50504803	G	A	ENST00000474879.7	missense_variant	ENSP00000424381.1:p.Thr479Met	missense_variant	agree	agree
+chr22	50606762	C	T	ENST00000329492.6	synonymous_variant	ENSP00000330572.4:p.Pro743=	synonymous_variant	agree	agree

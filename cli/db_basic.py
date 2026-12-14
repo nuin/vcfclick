@@ -27,6 +27,8 @@ class IngestOptions:
     record_missing: bool
     record_consequences: bool
     split_multiallelic: bool
+    csq_gff: str | None
+    fasta: str | None
 
 
 @db.command(name="create")
@@ -192,20 +194,70 @@ def db_info(name: str) -> None:
     "the VCF under the database directory; the parallel loader also needs "
     "bgzip and tabix on PATH.",
 )
+@click.option(
+    "--csq-gff",
+    "csq_gff",
+    type=click.Path(exists=True, dir_okay=False),
+    default=None,
+    help="Run `bcftools csq` with this GFF3 (Ensembl or GENCODE, plain or "
+    "gzipped) and --fasta before parsing, so the consequences table fills "
+    "from its BCSQ field; MANE Select transcripts get canonical = 1. Needs "
+    "bcftools on PATH. A VCF that already carries CSQ, ANN or BCSQ is "
+    "refused. See docs/CONSEQUENCES.md.",
+)
+@click.option(
+    "--fasta",
+    "fasta",
+    type=click.Path(exists=True, dir_okay=False),
+    default=None,
+    help="Reference FASTA for --csq-gff (indexed, or indexable by bcftools). "
+    "A `chr` prefix that differs between the VCF, GFF3 and FASTA is "
+    "reconciled.",
+)
 @command_options(IngestOptions)
 def db_ingest(options: IngestOptions) -> None:
     """Ingest a (normalised) VCF into a named database."""
+    from ingest.csq_step import CsqError, check_inputs
     from storage import db_path
 
+    csq = _csq_inputs(options)
     if not db_path(options.name).exists():
         raise click.ClickException(
             f"db {options.name!r} does not exist. Run `vcfclick db create {options.name}` first."
         )
 
     keep_samples = _keep_reference_samples(options)
+    try:
+        if csq is not None:
+            check_inputs(options.vcf_path, csq)  # before anything is staged
+        _set_db(options.name)
+        _run_ingest(options, keep_samples, csq)
+    except CsqError as err:
+        raise click.ClickException(str(err)) from None
 
-    _set_db(options.name)
 
+def _csq_inputs(options: IngestOptions):
+    """The `--csq-gff` / `--fasta` pair, None when neither is given."""
+    if options.csq_gff is None and options.fasta is None:
+        return None
+    if options.csq_gff is None or options.fasta is None:
+        given, missing = (
+            ("--csq-gff", "--fasta")
+            if options.fasta is None
+            else ("--fasta", "--csq-gff")
+        )
+        raise click.UsageError(f"{given} needs {missing}")
+    if not options.record_consequences:
+        raise click.UsageError(
+            "--csq-gff and --no-record-consequences are exclusive: the step "
+            "only fills the consequences table"
+        )
+    from ingest.csq_step import CsqInputs
+
+    return CsqInputs(options.csq_gff, options.fasta)
+
+
+def _run_ingest(options: IngestOptions, keep_samples, csq) -> None:
     if options.serial:
         from ingest.vcf_load import ingest as ingest_serial
 
@@ -218,6 +270,7 @@ def db_ingest(options: IngestOptions) -> None:
             record_missing=options.record_missing,
             record_consequences=options.record_consequences,
             split_multiallelic=options.split_multiallelic,
+            csq=csq,
         )
     else:
         from ingest.parallel import ingest_parallel
@@ -232,6 +285,7 @@ def db_ingest(options: IngestOptions) -> None:
             record_missing=options.record_missing,
             record_consequences=options.record_consequences,
             split_multiallelic=options.split_multiallelic,
+            csq=csq,
         )
 
 
