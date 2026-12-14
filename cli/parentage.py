@@ -282,9 +282,8 @@ def is_parent(kinship: float, ibs0_frac: float | None) -> bool:
     only has to exclude a duplicate sample (above 0.354) and show some
     relatedness (above the second-degree cut, 0.0884). The first-degree cut
     of `db relatedness` (0.177) is not used: over one short region a
-    parent's KING-robust kinship ranged 0.14 to 0.31 on 1000 Genomes trios
-    (a run of homozygosity in one of the two moves it), while IBS0 stayed
-    below 0.0065. Full siblings (IBS0 about a quarter of an unrelated
+    parent's KING-robust kinship ranged 0.142 to 0.304 on 20 1000 Genomes
+    trios (chr22, 16.3 Mb), while IBS0 stayed at or below 0.0053. Full siblings (IBS0 about a quarter of an unrelated
     pair's) and second-degree relatives (about half) fail on IBS0."""
     if ibs0_frac is None:
         return False
