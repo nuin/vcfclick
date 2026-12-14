@@ -3,8 +3,13 @@
 Unit of ranking: the gene. A candidate variant's genes are those of the
 annotation store's gene table at its position (the table `db trio` reads).
 Each candidate gene scores `Phenotype.gene(symbol)`, the score `db trio
---hpo` gives it. The causal genes are the genes at the spiked variant(s);
-their score is the best of them, as `db trio --hpo` scores a site.
+--hpo` gives it. The causal gene is the case's gene (its phenopacket
+symbol, matched case-insensitively to a gene-table symbol at the spiked
+variants), and the other genes at those positions compete with it like
+any candidate gene. When the case's symbol is not among them (a symbol the
+gene table spells differently), the causal score falls back to the best of
+the genes at the spiked variants, as `db trio --hpo` scores a site, and
+`causal_gene_source` is `site`.
 
     rank = 1 + number of other candidate genes scoring at least as high
 
@@ -34,13 +39,26 @@ def _walk(obj) -> Iterator[dict]:
             yield from _walk(v)
 
 
+def trio_candidates_by_model(trio_doc: dict) -> dict[str, set[VariantKey]]:
+    """{model: the variants it lists} for one `db trio` trio document."""
+    out: dict[str, set[VariantKey]] = {}
+    for name, model in (trio_doc.get("models") or {}).items():
+        keys = out.setdefault(name, set())
+        for v in _walk(model):
+            keys.add((str(v["chrom"]), int(v["pos"]), str(v["ref"]), str(v["alt"])))
+    return out
+
+
 def trio_candidates(trio_doc: dict) -> set[VariantKey]:
     """Every variant any model of one `db trio` trio document lists."""
-    out: set[VariantKey] = set()
-    for model in (trio_doc.get("models") or {}).values():
-        for v in _walk(model):
-            out.add((str(v["chrom"]), int(v["pos"]), str(v["ref"]), str(v["alt"])))
-    return out
+    return set().union(*trio_candidates_by_model(trio_doc).values())
+
+
+def causal_models(
+    by_model: dict[str, set[VariantKey]], causal: list[VariantKey]
+) -> list[str]:
+    """The models that list every causal variant of a case."""
+    return sorted(m for m, keys in by_model.items() if all(v in keys for v in causal))
 
 
 @dataclass
@@ -51,6 +69,8 @@ class RankResult:
     candidate_genes: int
     causal_genes: list[str]
     causal_score: float | None
+    ranked_gene: str | None = None
+    causal_gene_source: str = "site"
 
     def as_dict(self) -> dict:
         return {
@@ -60,6 +80,8 @@ class RankResult:
             "candidate_genes": self.candidate_genes,
             "causal_genes": self.causal_genes,
             "causal_score": self.causal_score,
+            "ranked_gene": self.ranked_gene,
+            "causal_gene_source": self.causal_gene_source,
         }
 
 
@@ -68,20 +90,36 @@ def rank_case(
     causal: list[VariantKey],
     genes_at: Callable[[str, int], list[str]],
     gene_score: Callable[[str], float],
+    case_gene: str | None = None,
 ) -> RankResult:
     cands = set(candidates)
     causal_genes = sorted({g for v in causal for g in genes_at(v[0], v[1])})
+    match = [g for g in causal_genes if case_gene and g.upper() == case_gene.upper()]
+    ranked = match[:1] or causal_genes
+    source = "case" if match else "site"
     found = all(v in cands for v in causal)
     genes: set[str] = set()
     for chrom, pos, _ref, _alt in cands:
         genes.update(genes_at(chrom, pos))
+    ranked_gene = ranked[0] if match else None
     if not found:
-        return RankResult(False, None, None, len(genes), causal_genes, None)
-    score = max((gene_score(g) for g in causal_genes), default=0.0)
-    others = [gene_score(g) for g in genes - set(causal_genes)]
+        return RankResult(
+            False, None, None, len(genes), causal_genes, None, ranked_gene, source
+        )
+    score = max((gene_score(g) for g in ranked), default=0.0)
+    others = [gene_score(g) for g in genes - set(ranked)]
     rank = 1 + sum(1 for s in others if s >= score)
     rank_opt = 1 + sum(1 for s in others if s > score)
-    return RankResult(True, rank, rank_opt, len(genes), causal_genes, round(score, 6))
+    return RankResult(
+        True,
+        rank,
+        rank_opt,
+        len(genes),
+        causal_genes,
+        round(score, 6),
+        ranked_gene,
+        source,
+    )
 
 
 def summarise(results: Iterable[dict]) -> dict:

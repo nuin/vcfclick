@@ -35,8 +35,13 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   gate). `pool`, `exome-bed`, `cases` and
   `background-csq` prepare the inputs; `scripts/fetch_1kgp_exome_background.sh`
   fetches the background; an Exomiser jar can be ranked on the same trios. A
-  50-case chr22 smoke set runs on both backends against a golden file. See
-  `docs/BENCHMARK.md#rank-benchmark`.
+  50-case chr22 smoke set runs on both backends against a golden file. The
+  case's own gene is ranked, with the other genes at the causal site as
+  competitors (`causal_gene_source` says when a symbol not in the gene
+  table fell back to the site); each result names the `db trio` models that
+  list every causal variant (`trio_causal_models`); a proband of unknown
+  sex is written diploid on chrX, matching its PED sex 0. AD is spiked de
+  novo only. See `docs/BENCHMARK.md#rank-benchmark`.
 - `annotations load-gene-disease --source hpoa|gencc|clingen|orphanet` fills
   `gene_disease` (gene, disease id, mode of inheritance as AD, AR, XL, XLD,
   XLR, MT, SD, other or unknown, ClinGen validity class, raw values) and

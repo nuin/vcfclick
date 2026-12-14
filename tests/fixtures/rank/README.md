@@ -9,7 +9,9 @@ Used by `tests/test_benchmark_rank.py::test_smoke_chr22_golden`. Built by
   `LICENSE-phenopacket-store.txt` and applies to `cases_chr22.jsonl`,
   `phenotype_to_genes.txt` and `hp_flat.obo`, which are derived from it.
 - GENCODE v45 chr22 gene lines (`genes_chr22.gff3`), attributes cut to ID,
-  gene_id, gene_type and gene_name.
+  gene_id, gene_type and gene_name. GENCODE release 45, Frankish et al.,
+  Nucleic Acids Research 2023, https://www.gencodegenes.org; open access
+  under the EMBL-EBI terms of use (https://www.ebi.ac.uk/about/terms-of-use).
 
 Files:
 

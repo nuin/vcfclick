@@ -382,6 +382,24 @@ v4.1.2), and a few symbols (MATR3, TBCE, ...) name two Ensembl genes. `loeuf`
 is `lof.oe_ci.upper`, `pli` is `lof.pLI` (high-confidence pLoF), `mis_z` is
 `mis.z_score`; `NA` values are NULL.
 
+## Rank benchmark inputs
+
+`vcfclick benchmark-rank` ([BENCHMARK.md](BENCHMARK.md#rank-benchmark))
+reads these files. None is loaded through an `annotation_sources` loader
+except the HPO and HGNC files above. Only the chr22 smoke fixture
+(`tests/fixtures/rank/`) is committed.
+
+| Input | Licence | Redistribution | Release | Committed | How to obtain |
+|---|---|---|---|---|---|
+| Phenopacket Store | `BSD-3-Clause` (Copyright (c) 2022, Monarch Initiative) | `attribution` | 0.1.27 (`all_phenopackets.zip`, sha256 `d0c70005…edf205a`) | `cases_chr22.jsonl`, `phenotype_to_genes.txt`, `hp_flat.obo` (derived; licence in `LICENSE-phenopacket-store.txt`) | https://github.com/monarch-initiative/phenopacket-store/releases |
+| 1000 Genomes high-coverage phased panel and pedigree | `LicenseRef-IGSR-terms` (IGSR data reuse statement; EMBL-EBI terms of use) | `no` (each user fetches it) | `20220422_3202_phased_SNV_INDEL_SV`; `20130606_g1k_3202_samples_ped_population.txt` | nothing; the smoke background is synthetic | `scripts/fetch_1kgp_exome_background.sh` from https://ftp.1000genomes.ebi.ac.uk/vol1/ftp/data_collections/1000G_2504_high_coverage/ |
+| GENCODE gene lines | `LicenseRef-EMBL-EBI-terms-of-use` | `attribution` | v45 | `genes_chr22.gff3` (chr22 gene lines, four attributes; attribution in the fixture README) | https://www.gencodegenes.org |
+| Exomiser (optional) | `AGPL-3.0` (its data carry CADD and REVEL terms) | `no` | 14 | nothing | the user installs it and passes `--exomiser-jar` |
+
+IGSR states no single licence: rights vary by data subset, and use should
+cite the 1000 Genomes Project and the IGSR paper (Nucleic Acids Research
+48, D941). The flag is `no` because vcfclick never copies the panel.
+
 ## Older stores
 
 A store made before `annotation_sources` existed has no rows until a source is
