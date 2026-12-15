@@ -103,8 +103,8 @@ total is in `inputs.svi_points` and maps to a strength: 0.5 Supporting,
 | PS2 | `db trio` lists it de novo (`INH_DENOVO`), both parents unaffected (PED 1), parentage `ok` (M3, `PARENTAGE`), and the SVI points reach 0.5 | ClinGen SVI Recommendation for de novo Criteria (PS2 & PM6) v1.1 (2018-03-18, updated 2021-05-05), Tables 1-2 |
 | PM6 | as PS2 with parentage `not_evaluable` (assumed relationships) | as PS2 |
 | PM3 | affected proband (PED 2), the variant meets PM2, and the SVI points reach 0.5 | ClinGen SVI Recommendation for in trans Criterion (PM3) v1.0 (2019-05-02), Tables 1-2 |
-| PP1 | cosegregation N reaches a Jarvik cut-off and no affected blood relative is a non-carrier | Jarvik and Browning 2016 Am J Hum Genet 98:1077, Table 1 |
-| BS4 | an affected blood relative has a stored hom-ref call at a variant the proband carries, or the segregation file counts an affected non-carrier | as PP1 |
+| PP1 | cosegregation N reaches a Jarvik cut-off and no affected blood relative with a carrier parent is a non-carrier | Jarvik and Browning 2016 Am J Hum Genet 98:1077, Table 1 |
+| BS4 | an affected blood relative with a carrier parent has a stored hom-ref call at a variant the proband carries, or the segregation file counts an affected non-carrier | as PP1 |
 
 PS2 and PM6, points per proband (SVI de novo v1.1 Table 1):
 
@@ -139,7 +139,8 @@ PM3, points per proband (SVI PM3 v1.0 Table 1):
   confirmed.
 - The partner must meet PM2 too. Its class comes from ClinVar in the
   store, else the cohort VCF's `INFO/CLNSIG`; a conflict reads as VUS and
-  `Pathogenic/Likely_pathogenic` as LP.
+  `Pathogenic/Likely_pathogenic` as LP. No star filter applies (PP5 needs
+  2 stars); a multi-valued `CLNSIG` reads its first value.
 - A proband scores its best observation. A VUS partner alone (0.25) stays
   below 0.5, so it is `not_met`.
 - `db evidence` needs a trio or a duo, so the phase-unknown column has no
@@ -160,10 +161,19 @@ genotyped blood relative:
   external families: 1/4, 1/8, 1/16 (Jarvik 2016 Table 1).
 - The model with the smaller N is reported (`inputs.model`); `--acmg`
   without a mode of inheritance tries both.
-- BS4 needs a stored hom-ref call (GQ and DP at the trio gates) for the
-  affected relative. Ingest with `--keep-reference` to store 0/0; an absent
-  row or a no-call makes BS4 `not_evaluable`. A phenocopy can mimic BS4 in
-  a common or heterogeneous disease (Jarvik 2016).
+- Unaffected non-carriers count as informative meioses, as `db segregate`
+  counts them. That assumes full penetrance; under reduced penetrance PP1
+  overstates.
+- The SEGREGATION item keeps one best hit of the proband's sibship, so the
+  rule calls `db segregate` again for every sibship.
+- X-linked segregation is not read: only the dominant and recessive models.
+- BS4 counts an affected blood relative only when a genotyped parent of
+  theirs carries the variant: an affected aunt on the other side of the
+  family says nothing about it.
+- BS4 needs a stored hom-ref call (GQ and DP at the trio gates) for that
+  relative. Ingest with `--keep-reference` to store 0/0; an absent row or a
+  no-call makes BS4 `not_evaluable`. A phenocopy can mimic BS4 in a common
+  or heterogeneous disease (Jarvik 2016).
 
 `--acmg-segregation-file` adds counts from families outside the cohort:
 
