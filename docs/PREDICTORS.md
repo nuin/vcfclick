@@ -62,13 +62,24 @@ vcfclick annotations load-predictor --source spliceai --file spliceai.snv.vcf.gz
   meant for region loads: a whole-genome load stages every row before it
   writes, which needs disk for all of them.
 - Chromosome names are stored `chr`-prefixed (`1`, `chr1` and `MT`, `chrM`
-  are the same contig), whichever spelling the file uses.
+  are the same contig), whichever spelling the file uses. A tabix region
+  asks for the name the index lists (`tabix -l`): `chrM` reads `M`, `MT` or
+  `chrM`, whichever the file has.
+- The store is GRCh38. A file that names GRCh37 is refused: `hg19`,
+  `GRCh37`, `b37` or `hs37d5` in its file name, a `##reference` line naming
+  them, CADD's `## CADD GRCh37-v1.7` line, or a VCF `##contig` line giving
+  chr1 the GRCh37 length (249,250,621). A REVEL file with no `grch38_pos`
+  column (REVEL 1.0 has hg19 positions only) is refused too.
+  `--assume-grch38` loads such a file and takes its positions as GRCh38.
+  A BayesDel extract whose `pos` column holds hg19 positions has no marker
+  to check; take dbNSFP's `pos(1-based)` (GRCh38), not `hg19_pos(1-based)`.
 - A file that scores an allele twice keeps the highest score. AlphaMissense
   lists 603,296 alleles more than once (663,287 extra rows), 69,049 of them
   with different scores; REVEL lists one row per transcript (4,101,696
   extra rows). The load reports how many rows were collapsed.
 - dbNSFP-style cells holding one value per transcript (`0.31;.;0.12`) keep
-  the highest number.
+  the highest number. `NaN` and infinite values are skipped, in the loader
+  and in the reader of cohort INFO / CSQ fields.
 - SpliceAI: `spliceai_max` is the highest of DS_AG, DS_AL, DS_DG and DS_DL
   over the row's genes; `spliceai_detail` keeps the INFO value.
 - `--release` records a release when the file name and header name none
@@ -112,7 +123,11 @@ take 0.4 to 0.6 s.
 No typed column is added at ingest. A score read from the cohort carries
 the source table `variants.info_extra`, the release `ingest <id> (<date>)
 (<key or field>)`, and the predictor's licence (dbNSFP-derived values keep
-their component's terms).
+their component's terms). An AlphaMissense score read from the cohort is
+licensed `LicenseRef-cohort-annotation`: the annotator's AlphaMissense file
+and its hash are unknown, so the CC BY 4.0 release is not assumed, and the
+attribution says the licence is that of the cohort's annotation source, not
+verified.
 
 ## Calibrated bands
 
@@ -122,9 +137,12 @@ primary predictor (AlphaMissense by default). Its score's band decides
 for a `BP4_*` band. Both items carry the band and every score found. The
 bands apply to missense variants only: a variant whose consequence entries
 hold no missense entry gets no band. CADD scores every SNV, so a CADD score
-gets a band only when a consequence entry says missense; AlphaMissense,
-REVEL and BayesDel score missense alleles only, and an allele with no
-consequence entry still gets their band. `strength` and `points` stay null; a
+gets a band only when a consequence entry says missense; with no consequence
+entry for the allele both items are `not_evaluable`, `missing_input`
+`consequence (missense status)`, and the score stays in `value`.
+AlphaMissense, REVEL and BayesDel score missense alleles only: an allele
+with no consequence entry still gets their band, and the reason says its
+missense status is unknown. `strength` and `points` stay null; a
 later classifier decides them, and how many predictors it may count.
 
 | Predictor | BP4 Very Strong | BP4 Strong | BP4 Moderate | BP4 Supporting | PP3 Supporting | PP3 Moderate | PP3 Strong |
@@ -142,8 +160,12 @@ developer's 0.564 threshold is not a calibrated band.
 ## Validation
 
 `python -m benchmark.predictor_calibration calibrate` rebuilds the check
-below; `spot-check` compares 100 random rows of a source file with the
-store.
+below; `spot-check` compares 100 random lines of a source file with the
+store. It reads the file with its own parser (fixed column names, its own
+chromosome and number parsing), sharing no code with the loader, and draws
+the lines before any filter: a line with no position or score is drawn too,
+and its allele must then be absent from the store. `--regions BED` limits
+the draw to the regions a store was loaded with.
 
 Truth set: ClinVar 2026-12-08, SNVs with a missense molecular consequence,
 2 stars or more, P/LP against B/LB, whose Variation ID the 2020-12-19
@@ -188,8 +210,7 @@ The remaining gap from Pejaver's sets: they removed the tools' training
 variants, and ClinVar submitters may have used these predictors when
 classifying, which inflates LR+ on ClinVar.
 
-Spot check, 100 random rows per source (seed 20261214): AlphaMissense 100
-of 100 and REVEL 100 of 100 stored values equal the highest value the file
-gives their allele. Parsed in Python from the sampled row alone, 100 and 95
-match; the other 5 REVEL alleles have a second transcript row scoring
-higher.
+Spot check, 100 random lines per source (seed 20261214), read with the
+independent parser: AlphaMissense 100 of 100 (71,697,556 lines) and REVEL
+100 of 100 (82,100,677 lines) match the store, each against the highest
+value the file gives the allele.
