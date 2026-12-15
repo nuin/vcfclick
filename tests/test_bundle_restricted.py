@@ -162,6 +162,7 @@ def test_info_key_family_by_name(key, family):
         ("PolyPhen", "undeclared"),
         ("Consequence", None),
         ("gnomADe_NFE_AF", None),
+        ("FREQS", None),
         ("am_pathogenicity", None),
         ("HGVS.c", None),
     ],
@@ -285,6 +286,21 @@ def test_push_layouts_per_ingest(vcfclick_home, tmp_path, backend):
         _blanked(row["CSQ"], src["CSQ"], {11})
         assert row["CSQ"].split("|")[12] == am
         assert row["gnomad_AF"] == src["gnomad_AF"]
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+@pytest.mark.parametrize("fixture", ["csq_vep.vcf", "csq_snpeff.vcf", "csq_bcsq.vcf"])
+def test_push_keeps_plain_annotator_output(vcfclick_home, tmp_path, backend, fixture):
+    """VEP core, SnpEff and bcftools csq layouts are all open: unchanged."""
+    home = vcfclick_home
+    vcf = bgzip_vcf(FIXTURES / fixture, tmp_path / f"{fixture}.gz")
+    _ingest(home, backend, vcf)
+    before = _dump_info(home, backend, "p", tmp_path, "before")
+    assert any(before)
+    bundle = tmp_path / "p.tar.gz"
+    out = run_cli(home, backend, "db", "push", "p", str(bundle)).stdout
+    assert "restricted annotations: none found (0 keys stripped)" in out
+    assert _bundle_info(bundle, tmp_path) == before
 
 
 @pytest.mark.parametrize("backend", BACKENDS)

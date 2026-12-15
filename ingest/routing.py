@@ -350,6 +350,7 @@ OPEN_SUBFIELDS: frozenset[str] = frozenset(
         "SAS_AF",
         "MAX_AF",
         "MAX_AF_POPS",
+        "FREQS",
         "am_class",
         "am_pathogenicity",
     }  # fmt: skip
