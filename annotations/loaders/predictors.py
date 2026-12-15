@@ -35,6 +35,11 @@ regions are read; otherwise the whole file is scanned and filtered.
 
 Chromosome names are stored `chr`-prefixed (storage.contigs.canonical_chrom),
 whichever spelling the file uses.
+
+The store is GRCh38. A file that names GRCh37 / hg19 (its name, a `##reference`
+line, CADD's `## CADD GRCh37-v...` line, a GRCh37 chr1 length in a VCF
+`##contig` line) or a REVEL file with no `grch38_pos` column is refused unless
+the caller passes `assume_grch38` (`--assume-grch38`).
 """
 
 from __future__ import annotations
@@ -252,6 +257,34 @@ def read_shape(path: Path, source: str) -> FileShape:
     return FileShape(delim, skip, ncols, cols, header, bare, "\n".join(pre))
 
 
+# ───────────────────────────── genome build ─────────────────────────────
+
+_GRCH37 = re.compile(r"(?<![a-z0-9])(grch37|hg19|b37|hs37d5)(?![0-9])", re.IGNORECASE)
+_HG19_CHR1_LENGTH = 249250621  # GRCh38 chr1 is 248956422
+
+
+def grch37_reason(source: str, path: Path, shape: FileShape) -> str | None:
+    """Why `path` looks like a GRCh37 file, or None."""
+    m = _GRCH37.search(path.name)
+    if m:
+        return f"the file name says {m.group(1)}"
+    for line in shape.preamble.splitlines():
+        low = line.lower()
+        if low.startswith(("##reference", "##assembly")) and _GRCH37.search(line):
+            return f"the header says {line.strip()}"
+        if source == "cadd" and re.search(r"CADD\s+GRCh37", line):
+            return f"the header says {line.strip()}"
+        if low.startswith("##contig=") and re.search(
+            rf"ID=(chr)?1,.*length={_HG19_CHR1_LENGTH}\b", line
+        ):
+            return f"chr1 has the GRCh37 length ({line.strip()})"
+    if source == "revel":
+        names = [_norm(h) for h in shape.header]
+        if "grch38_pos" not in names:
+            return "it has no grch38_pos column (REVEL's other positions are hg19)"
+    return None
+
+
 # ───────────────────────────── releases ─────────────────────────────
 
 
@@ -351,12 +384,32 @@ def _merge(regions: Sequence[Region]) -> list[Region]:
     return [tuple(r) for r in out]
 
 
-def _file_chrom(chrom: str, bare: bool) -> str:
+def _file_chrom(chrom: str, bare: bool, contigs: frozenset[str] = frozenset()) -> str:
+    """The file's name for canonical `chrom`: the first spelling its tabix
+    index lists (`contigs`), else the first data line's style."""
+    from storage.contigs import MITO_NAMES
+
+    bare_name = chrom[3:] if chrom.startswith("chr") else chrom
+    if chrom == "chrM":
+        spellings = MITO_NAMES
+    else:
+        spellings = (chrom, bare_name)
+    for name in spellings:
+        if name in contigs:
+            return name
     if not bare:
         return chrom
-    if chrom == "chrM":
-        return "MT"
-    return chrom[3:] if chrom.startswith("chr") else chrom
+    return "MT" if chrom == "chrM" else bare_name
+
+
+def _tabix_contigs(path: Path) -> frozenset[str]:
+    """The sequence names of `path`'s tabix index (`tabix -l`); empty on error."""
+    proc = subprocess.run(
+        ["tabix", "-l", str(path)], capture_output=True, text=True, check=False
+    )
+    if proc.returncode != 0:
+        return frozenset()
+    return frozenset(line.strip() for line in proc.stdout.splitlines() if line.strip())
 
 
 def _index_of(path: Path) -> Path | None:
@@ -386,12 +439,19 @@ def _chrom_sql(expr: str) -> str:
     )
 
 
+def _finite_sql(expr: str) -> str:
+    """`expr` cast to DOUBLE; NULL when it is no number, NaN or infinite
+    (annotations.predictors.max_number skips those too)."""
+    cast = f"TRY_CAST({expr} AS DOUBLE)"
+    return f"CASE WHEN isfinite({cast}) THEN {cast} END"
+
+
 def _score_sql(expr: str) -> str:
     """The highest number in a cell: dbNSFP joins one value per transcript
     with ';' and writes '.' for none."""
     return (
         f"list_max(list_transform(string_split_regex({expr}, '[;,&|]'), "
-        "v -> TRY_CAST(trim(v) AS DOUBLE)))"
+        f"v -> {_finite_sql('trim(v)')}))"
     )
 
 
@@ -402,7 +462,7 @@ def _spliceai_sql(info: str) -> tuple[str, str]:
     score = (
         f"list_max(flatten(list_transform(string_split({value}, ','), "
         "e -> list_transform(string_split(e, '|')[3:6], "
-        "x -> TRY_CAST(x AS DOUBLE)))))"
+        f"x -> {_finite_sql('x')}))))"
     )
     return score, f"NULLIF({value}, '')"
 
@@ -488,7 +548,8 @@ def _zip_writer(path: Path):
 
 def _tabix_writer(path: Path, regions: Sequence[Region], bare: bool):
     def write(out):
-        specs = [f"{_file_chrom(c, bare)}:{s}-{e}" for c, s, e in regions]
+        contigs = _tabix_contigs(path)
+        specs = [f"{_file_chrom(c, bare, contigs)}:{s}-{e}" for c, s, e in regions]
         for i in range(0, len(specs), _TABIX_CHUNK):
             proc = subprocess.run(
                 ["tabix", str(path), *specs[i : i + _TABIX_CHUNK]],
@@ -537,10 +598,12 @@ def load(
     regions: Sequence[Region] | None = None,
     append: bool = False,
     release: str | None = None,
+    assume_grch38: bool = False,
 ) -> dict:
     """Load `source`'s scores into predictor_scores. Returns stats: rows read,
     alleles stored, duplicates collapsed, seconds, release, sha256, the
-    store's size before and after."""
+    store's size before and after. Raises ValueError for a file that looks
+    like GRCh37 (grch37_reason) unless `assume_grch38`."""
     from annotations.db import _store_path
     from annotations.sources import file_sha256, record_source
 
@@ -555,6 +618,12 @@ def load(
     path = Path(path)
     started = time.time()
     shape = read_shape(path, source)
+    why = None if assume_grch38 else grch37_reason(source, path, shape)
+    if why:
+        raise ValueError(
+            f"{path.name} looks like a GRCh37 file: {why}. The annotation store "
+            "is GRCh38; pass --assume-grch38 if its positions are GRCh38."
+        )
     sha256 = file_sha256(path)
     rel = release or detect_release(source, path, shape, sha256)
     merged = _merge(regions) if regions else None

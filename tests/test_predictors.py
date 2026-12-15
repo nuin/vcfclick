@@ -335,16 +335,22 @@ def test_second_source_keeps_the_first_and_genes_limit_the_rows(
     assert rows[("chr2", 500, "G", "A")][0] == 0.1234
 
 
-@pytest.mark.skipif(not shutil.which("tabix"), reason="needs htslib tabix")
-def test_tabix_regions_cadd_spliceai_and_bayesdel(tmp_path, isolated_annotation_db):
+CADD_HEAD = "#Chrom\tPos\tRef\tAlt\tRawScore\tPHRED\n"
+
+
+@pytest.mark.skipif(
+    not (shutil.which("tabix") and shutil.which("bgzip")), reason="needs htslib"
+)
+def test_cadd_tabix_regions_and_the_files_mito_name(tmp_path, isolated_annotation_db):
     cadd = tmp_path / "whole_genome_SNVs.tsv"
     cadd.write_text(
         "## CADD GRCh38-v1.7 (c) University of Washington\n"
-        "#Chrom\tPos\tRef\tAlt\tRawScore\tPHRED\n"
-        "1\t100\tA\tG\t3.1\t29.5\n"
+        + CADD_HEAD
+        + "1\t100\tA\tG\t3.1\t29.5\n"
         "1\t100\tA\tT\t0.1\t5.25\n"
         "1\t5000\tG\tC\t1.0\t12.0\n"
         "2\t500\tG\tA\t2.0\t24.0\n"
+        "M\t150\tT\tC\t2.0\t21.0\n"  # the file calls the mitochondrion 'M'
     )
     subprocess.run(["bgzip", "-f", str(cadd)], check=True)
     gz = cadd.with_suffix(".tsv.gz")
@@ -352,7 +358,7 @@ def test_tabix_regions_cadd_spliceai_and_bayesdel(tmp_path, isolated_annotation_
         ["tabix", "-s", "1", "-b", "2", "-e", "2", "-c", "#", str(gz)], check=True
     )
     bed = tmp_path / "t.bed"
-    bed.write_text("chr1\t50\t200\nchr2\t0\t1000\n")
+    bed.write_text("chr1\t50\t200\nchr2\t0\t1000\nchrM\t100\t200\n")
     r = _invoke("--source", "cadd", "--file", str(gz), "--regions", str(bed))
     assert r.exit_code == 0, r.output
     assert "via tabix" in r.output and "release v1.7 GRCh38" in r.output
@@ -361,8 +367,11 @@ def test_tabix_regions_cadd_spliceai_and_bayesdel(tmp_path, isolated_annotation_
         ("chr1", 100, "A", "G"): 29.5,
         ("chr1", 100, "A", "T"): 5.25,
         ("chr2", 500, "G", "A"): 24.0,
+        ("chrM", 150, "T", "C"): 21.0,  # tabix asked for 'M', the index's name
     }
 
+
+def test_spliceai_and_bayesdel_load(tmp_path, isolated_annotation_db):
     vcf = tmp_path / "spliceai_scores.raw.snv.hg38.vcf"
     vcf.write_text(
         "##fileformat=VCFv4.2\n"
@@ -373,31 +382,85 @@ def test_tabix_regions_cadd_spliceai_and_bayesdel(tmp_path, isolated_annotation_
         "1\t100\t.\tA\tG\t.\t.\tSpliceAI=G|GENEA|0.01|0.62|0.00|0.10|-3|2|1|4,"
         "G|GENEZ|0.70|0.00|0.00|0.00|5|1|1|1\n"
         "1\t300\t.\tC\tT\t.\t.\tSpliceAI=T|GENEA|0.00|0.00|0.00|0.00|1|1|1|1\n"
+        "1\t400\t.\tC\tT\t.\t.\tSpliceAI=T|GENEA|nan|0.20|inf|0.00|1|1|1|1\n"
     )
     r = _invoke("--source", "spliceai", "--file", str(vcf))
     assert r.exit_code == 0, r.output
     assert "release v1.3" in r.output
     rows = _rows(isolated_annotation_db)
-    assert rows[("chr1", 100, "A", "G")][3:6] == (
-        29.5,
+    assert rows[("chr1", 100, "A", "G")][4:6] == (
         0.7,
         "G|GENEA|0.01|0.62|0.00|0.10|-3|2|1|4,G|GENEZ|0.70|0.00|0.00|0.00|5|1|1|1",
     )
     assert rows[("chr1", 300, "C", "T")][4] == 0.0
+    assert rows[("chr1", 400, "C", "T")][4] == 0.2  # nan and inf skipped
+    assert _source(isolated_annotation_db, "spliceai")["redist"] == "no"
 
     bd = tmp_path / "dbNSFP4.4a_variant.chr1.extract.tsv"
     bd.write_text(
         "#chr\tpos(1-based)\tref\talt\tBayesDel_noAF_score\n"
         "1\t100\tA\tG\t0.31;.;0.12\n"
         "1\t101\tC\tA\t.\n"
+        "1\t102\tG\tT\tNaN;-0.2\n"  # NaN sorts above every number in DuckDB
+        "1\t103\tT\tA\tinf\n"
     )
     r = _invoke("--source", "bayesdel", "--file", str(bd))
     assert r.exit_code == 0, r.output
     assert "release dbNSFP 4.4a" in r.output
     rows = _rows(isolated_annotation_db)
     assert rows[("chr1", 100, "A", "G")][2] == 0.31
+    assert rows[("chr1", 102, "G", "T")][2] == -0.2
     assert ("chr1", 101, "C", "A") not in rows  # no score: nothing stored
-    assert _source(isolated_annotation_db, "spliceai")["redist"] == "no"
+    assert ("chr1", 103, "T", "A") not in rows
+    assert _source(isolated_annotation_db, "bayesdel")["redist"] == "no"
+
+
+def test_grch37_files_are_refused_unless_assumed_grch38(
+    tmp_path, isolated_annotation_db
+):
+    from annotations.predictors import max_number, spliceai_info
+
+    assert max_number("nan;0.2") == 0.2 and max_number("inf") is None
+    assert max_number(float("nan")) is None
+    assert spliceai_info("G|A|nan|0.1|inf|0|1|1|1|1", "G") == 0.1
+
+    cadd = tmp_path / "whole_genome_SNVs.tsv"
+    cadd.write_text(
+        "## CADD GRCh37-v1.7 (c) University of Washington\n"
+        + CADD_HEAD
+        + "1\t100\tA\tG\t3.1\t29.5\n"
+    )
+    r = _invoke("--source", "cadd", "--file", str(cadd))
+    assert r.exit_code != 0
+    assert "looks like a GRCh37 file" in r.output and "CADD GRCh37-v1.7" in r.output
+    assert "--assume-grch38" in r.output
+    assert _rows(isolated_annotation_db) == {}
+    r = _invoke("--source", "cadd", "--file", str(cadd), "--release", "v1.7")
+    assert r.exit_code != 0  # a release given by hand does not skip the check
+    r = _invoke("--source", "cadd", "--file", str(cadd), "--assume-grch38")
+    assert r.exit_code == 0, r.output
+    assert "release v1.7 GRCh37" in r.output
+    assert _rows(isolated_annotation_db)[("chr1", 100, "A", "G")][3] == 29.5
+
+    splice = (
+        "##fileformat=VCFv4.2\n{extra}"
+        "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n"
+        "1\t100\t.\tA\tG\t.\t.\tSpliceAI=G|GENEA|0.01|0.62|0.00|0.10|-3|2|1|4\n"
+    )
+    for name, extra, said in [
+        ("spliceai_scores.raw.snv.hg19.vcf", "", "file name says hg19"),
+        ("s.vcf", "##reference=GRCh37/hg19\n", "##reference=GRCh37/hg19"),
+        ("s2.vcf", "##contig=<ID=1,length=249250621>\n", "GRCh37 length"),
+    ]:
+        f = tmp_path / name
+        f.write_text(splice.format(extra=extra))
+        r = _invoke("--source", "spliceai", "--file", str(f))
+        assert r.exit_code != 0 and said in r.output, (name, r.output)
+
+    revel = tmp_path / "revel_v1.0.csv"  # REVEL 1.0: hg19 positions only
+    revel.write_text("chr,pos,ref,alt,aaref,aaalt,REVEL\n1,90,A,G,K,E,0.811\n")
+    r = _invoke("--source", "revel", "--file", str(revel))
+    assert r.exit_code != 0 and "no grch38_pos column" in r.output
 
 
 def test_a_load_with_no_rows_keeps_what_was_loaded(tmp_path, isolated_annotation_db):
@@ -431,7 +494,8 @@ def test_refusals(tmp_path, isolated_annotation_db):
 
 
 def _cohort_vcf(tmp: Path) -> Path:
-    """evidence_trio.vcf with a dbNSFP-annotated CSQ and an INFO REVEL key."""
+    """evidence_trio.vcf with a dbNSFP-annotated CSQ and an INFO REVEL key on
+    chr1:1000 (0.5, under the store's 0.95) and chr1:6000 (0.7, no CSQ)."""
     text = (FIXTURES / "evidence_trio.vcf").read_text()
     text = text.replace(
         "BIOTYPE|HGVSc|HGVSp|CANONICAL",
@@ -439,12 +503,15 @@ def _cohort_vcf(tmp: Path) -> Path:
     )
     text = text.replace(
         "\n##INFO=<ID=CSQ",
-        '\n##INFO=<ID=dbNSFP_REVEL_score,Number=.,Type=String,Description="REVEL">'
+        '\n##INFO=<ID=dbNSFP_REVEL_score,Number=1,Type=String,Description="REVEL">'
         "\n##INFO=<ID=CSQ",
     )
     text = text.replace(
-        "ENSP1:p.Lys4Glu|YES", "ENSP1:p.Lys4Glu|YES|0.95;dbNSFP_REVEL_score=.;0.7"
+        "ENSP1:p.Lys4Glu|YES", "ENSP1:p.Lys4Glu|YES|0.95;dbNSFP_REVEL_score=0.5"
     )
+    old = "chr1\t6000\t.\tG\tC\t50\tPASS\tAF=0.001\t"
+    assert old in text
+    text = text.replace(old, old[:-1] + ";dbNSFP_REVEL_score=0.7\t")
     plain = tmp / "pred_trio.vcf"
     plain.write_text(text)
     return bgzip_vcf(plain, tmp / "pred_trio.vcf.gz")
@@ -456,8 +523,9 @@ def test_evidence_reads_store_then_cohort(
 ):
     from annotations.loaders.predictors import load
 
-    # store: REVEL for the missense at 1000 (beats the INFO value), and
-    # AlphaMissense for the stop at 2000 (not missense: no band)
+    # store: REVEL for the missense at 1000 (beats the INFO value 0.5),
+    # AlphaMissense for the stop at 2000 (not missense: no band), CADD for
+    # 6000 (no consequence entry: missense status unknown)
     rv = tmp_path / "revel-v1.3.csv"
     rv.write_text(
         "chr,hg19_pos,grch38_pos,ref,alt,aaref,aaalt,REVEL,Ensembl_transcriptid\n"
@@ -470,6 +538,9 @@ def test_evidence_reads_store_then_cohort(
     am.write_text(AM_HEAD + "chr1\t2000\tC\tT\thg38\tP\tE\tQ7*\t0.05\tx\n")
     monkeypatch.setattr(lp, "PINNED_SHA256", _sha(am))  # stands in for the release
     load("alphamissense", am)
+    cadd = tmp_path / "cadd.tsv"
+    cadd.write_text(CADD_HEAD + "1\t6000\tG\tC\t4.0\t35.0\n")
+    load("cadd", cadd, release="v1.7")
 
     vcf = _cohort_vcf(tmp_path)
     run_cli(vcfclick_home, backend, "db", "create", "t")
@@ -503,7 +574,8 @@ def test_evidence_reads_store_then_cohort(
     assert p["value"]["missense"] is True
     assert p["source_table"] == "variants.info_extra"
     assert p["source_release"].endswith("(CSQ:AlphaMissense_score)")
-    assert p["license"] == "CC-BY-4.0"
+    # read from the cohort's CSQ: no hash checked, CC BY 4.0 not assumed
+    assert p["license"] == "LicenseRef-cohort-annotation"
     assert p["strength"] is None and p["points"] is None
     revel = p["value"]["scores"]["revel"]
     assert revel == {
@@ -518,8 +590,15 @@ def test_evidence_reads_store_then_cohort(
     assert none["met"] == "not_evaluable"
     assert none["missing_input"] == "AlphaMissense score"
     text = "\n".join(d["attribution"])
-    assert "AlphaMissense predictions" in text and "CC BY 4.0" in text
-    assert "REVEL scores (predictor_scores) are for non-commercial use only" in text
+    assert "AlphaMissense predictions" in text and "CC BY 4.0, Zenodo" in text
+    assert (
+        "read from the cohort's annotation (CSQ:AlphaMissense_score): the licence "
+        "is that of the cohort's annotation source, not verified" in text
+    )
+    assert (
+        "REVEL scores (info_extra:dbNSFP_REVEL_score, predictor_scores) are for "
+        "non-commercial use only" in text
+    )
     assert {"alphamissense", "revel"} <= {s["source"] for s in d["sources"]}
 
     d = doc("--predictor", "revel", "--variant", "chr1:1000:A:G")
@@ -528,9 +607,25 @@ def test_evidence_reads_store_then_cohort(
     assert p["source_table"] == "predictor_scores"
     assert p["license"] == "LicenseRef-REVEL-non-commercial"
 
+    # CADD with no consequence entry: the bands may not apply, not evaluable
+    d = doc("--predictor", "cadd", "--variant", "chr1:6000:G:C")
+    for code in ("INSILICO_PATHOGENIC", "INSILICO_BENIGN"):
+        i = items(d, "chr1:6000:G:C")[code]
+        assert i["met"] == "not_evaluable", i
+        assert i["missing_input"] == "consequence (missense status)"
+        assert i["value"]["score"] == 35.0 and i["value"]["missense"] is None
+        assert "missense status is unknown" in i["reason"]
+
     # the ingested VCF moved: CSQ fields cannot be read, INFO keys still are
     vcf.rename(vcf.with_name("moved.vcf.gz"))
     d = doc("--variant", "chr1:1000:A:G")
     p = items(d, "chr1:1000:A:G")["INSILICO_PATHOGENIC"]
     assert p["met"] == "not_evaluable"
     assert any("CSQ predictor fields not read" in n for n in d["notes"])
+    d = doc("--predictor", "revel", "--variant", "chr1:6000:G:C")
+    p = items(d, "chr1:6000:G:C")["INSILICO_PATHOGENIC"]
+    assert p["value"]["score"] == 0.7 and p["value"]["band"] == "PP3_Supporting"
+    assert p["value"]["scores"]["revel"]["origin"] == "info_extra:dbNSFP_REVEL_score"
+    assert p["source_table"] == "variants.info_extra" and p["met"] == "met"
+    assert "missense status unknown" in p["reason"]
+    assert p["license"] == "LicenseRef-REVEL-non-commercial"

@@ -3119,7 +3119,8 @@ source. AlphaMissense (CC BY 4.0) is downloaded from Zenodo when `--file` is
 omitted and refused unless its sha256 is the pinned one. REVEL, BayesDel,
 CADD and SpliceAI are non-commercial: pass your own file; a notice prints at
 load. `--genes` / `--regions` load target genes only (tabix regions when the
-file is indexed). See [PREDICTORS.md](PREDICTORS.md).
+file is indexed). A file that names GRCh37 / hg19 is refused unless
+`--assume-grch38`. See [PREDICTORS.md](PREDICTORS.md).
 
 ```bash
 vcfclick annotations load-predictor --source alphamissense
@@ -3142,7 +3143,10 @@ Usage: vcfclick annotations load-predictor [OPTIONS]
   downloaded and refused unless its sha256 is the pinned Zenodo release; a
   --file with another hash loads and the hash is recorded. REVEL, BayesDel,
   CADD and SpliceAI are free for non-commercial use only: they are read from
-  your own copy and recorded with redistribution 'no'. See docs/PREDICTORS.md.
+  your own copy and recorded with redistribution 'no'. The store is GRCh38: a
+  file whose name or header names GRCh37 / hg19, or a REVEL file with no
+  grch38_pos column, is refused unless --assume-grch38 is given. See
+  docs/PREDICTORS.md.
 
 Options:
   --source [alphamissense|revel|bayesdel|cadd|spliceai]
@@ -3162,6 +3166,10 @@ Options:
                                   columns are never touched.
   --release TEXT                  The release to record when the file name and
                                   header name none.
+  --assume-grch38                 Load a file whose name or header names
+                                  GRCh37 / hg19 (or a REVEL file with no
+                                  grch38_pos column), which is refused by
+                                  default: its positions are taken as GRCh38.
   --help                          Show this message and exit.
 ```
 

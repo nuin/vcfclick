@@ -601,6 +601,13 @@ def annotations_load_constraint(path: str) -> None:
     default=None,
     help="The release to record when the file name and header name none.",
 )
+@click.option(
+    "--assume-grch38",
+    is_flag=True,
+    help="Load a file whose name or header names GRCh37 / hg19 (or a REVEL "
+    "file with no grch38_pos column), which is refused by default: its "
+    "positions are taken as GRCh38.",
+)
 def annotations_load_predictor(
     source: str,
     path: str | None,
@@ -608,6 +615,7 @@ def annotations_load_predictor(
     genes: tuple[str, ...],
     append: bool,
     release: str | None,
+    assume_grch38: bool,
 ) -> None:
     """Load in silico predictor scores into predictor_scores.
 
@@ -620,8 +628,10 @@ def annotations_load_predictor(
     downloaded and refused unless its sha256 is the pinned Zenodo release;
     a --file with another hash loads and the hash is recorded. REVEL,
     BayesDel, CADD and SpliceAI are free for non-commercial use only: they
-    are read from your own copy and recorded with redistribution 'no'. See
-    docs/PREDICTORS.md.
+    are read from your own copy and recorded with redistribution 'no'. The
+    store is GRCh38: a file whose name or header names GRCh37 / hg19, or a
+    REVEL file with no grch38_pos column, is refused unless --assume-grch38
+    is given. See docs/PREDICTORS.md.
     """
     from annotations.loaders.predictors import (
         NONCOMMERCIAL,
@@ -651,6 +661,7 @@ def annotations_load_predictor(
             regions=wanted,
             append=append,
             release=release,
+            assume_grch38=assume_grch38,
         )
     except ValueError as e:
         raise click.ClickException(str(e)) from None

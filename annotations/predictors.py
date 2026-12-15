@@ -27,6 +27,7 @@ SNV, gets a band only when the caller knows the variant is missense.
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -137,18 +138,19 @@ def _lookup_names(source: str) -> set[str]:
 
 def max_number(text) -> float | None:
     """The highest number in a field: dbNSFP joins one value per transcript
-    with ';' (VEP with '&') and writes '.' for none."""
+    with ';' (VEP with '&') and writes '.' for none. NaN and infinities are
+    skipped, as the loader's SQL skips them."""
     if text is None:
         return None
     if isinstance(text, (int, float)):
-        return float(text)
+        return float(text) if math.isfinite(text) else None
     best = None
     for part in _NUMBER.split(str(text)):
         try:
             v = float(part.strip())
         except ValueError:
             continue
-        if v != v:  # NaN
+        if not math.isfinite(v):
             continue
         best = v if best is None else max(best, v)
     return best
@@ -166,6 +168,8 @@ def spliceai_info(text: str, alt: str | None = None) -> float | None:
             try:
                 x = float(v)
             except ValueError:
+                continue
+            if not math.isfinite(x):
                 continue
             best = x if best is None else max(best, x)
     return best
