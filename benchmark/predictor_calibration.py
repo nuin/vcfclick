@@ -69,26 +69,63 @@ def _info(key: str) -> str:
     return f"regexp_extract(c7, '(?:^|;){key}=([^;]*)', 1)"
 
 
-def truth_set(conn, clinvar: Path, before: Path) -> None:
-    """Temp table `truth(chrom, pos, ref, alt, pathogenic)`."""
+def truth_set(
+    conn, clinvar: Path, before: Path, *, rare: bool = False
+) -> dict[str, int]:
+    """Temp table `truth(chrom, pos, ref, alt, pathogenic)`, and counts of
+    each filter step. `rare` adds the two Pejaver 2022 filters the ClinVar
+    VCF can apply: every population AF it carries (AF_EXAC, AF_ESP,
+    AF_TGP) below 0.01, and a gene (GENEINFO) with at least one P/LP
+    variant of any type."""
     from annotations.loaders.predictors import _chrom_sql
 
     stars = ", ".join(f"'{s}'" for s in STAR2)
     p = ", ".join(f"'{s}'" for s in PATHOGENIC)
     b = ", ".join(f"'{s}'" for s in BENIGN)
+    conn.execute("DROP TABLE IF EXISTS before_ids")
+    conn.execute("DROP TABLE IF EXISTS truth")
     conn.execute(
         f"CREATE TEMP TABLE before_ids AS SELECT DISTINCT c2 AS id FROM {_vcf_sql(before)}"
     )
+    af = " AND ".join(
+        f"coalesce(TRY_CAST({_info(k)} AS DOUBLE), 0) < 0.01"
+        for k in ("AF_EXAC", "AF_ESP", "AF_TGP")
+    )
+    gene = f"split_part({_info('GENEINFO')}, ':', 1)"
     conn.execute(
-        "CREATE TEMP TABLE truth AS SELECT "
+        "CREATE TEMP TABLE all_truth AS SELECT "
         f"{_chrom_sql('c0')} AS chrom, CAST(c1 AS UINTEGER) AS pos, c3 AS ref, "
-        f"c4 AS alt, {_info('CLNSIG')} IN ({p}) AS pathogenic "
+        f"c4 AS alt, {_info('CLNSIG')} IN ({p}) AS pathogenic, c2 AS id, "
+        f"{af} AS rare, {gene} AS gene "
         f"FROM {_vcf_sql(clinvar)} WHERE length(c3) = 1 AND length(c4) = 1 "
         f"AND {_info('MC')} LIKE '%missense_variant%' "
         f"AND {_info('CLNREVSTAT')} IN ({stars}) "
-        f"AND {_info('CLNSIG')} IN ({p}, {b}) "
-        "AND c2 NOT IN (SELECT id FROM before_ids)"
+        f"AND {_info('CLNSIG')} IN ({p}, {b})"
     )
+    conn.execute(
+        f"CREATE TEMP TABLE p_genes AS SELECT DISTINCT {gene} AS gene "
+        f"FROM {_vcf_sql(clinvar)} WHERE {_info('CLNSIG')} IN ({p})"
+    )
+    extra = " AND rare AND gene IN (SELECT gene FROM p_genes)" if rare else ""
+    conn.execute(
+        "CREATE TEMP TABLE truth AS SELECT chrom, pos, ref, alt, pathogenic "
+        "FROM all_truth WHERE id NOT IN (SELECT id FROM before_ids)" + extra
+    )
+    counts = {
+        "before_release_ids": conn.execute(
+            "SELECT count(*) FROM before_ids"
+        ).fetchone()[0],
+        "two_star_missense_p_b": conn.execute(
+            "SELECT count(*) FROM all_truth"
+        ).fetchone()[0],
+        "after_2020": conn.execute(
+            "SELECT count(*) FROM all_truth WHERE id NOT IN (SELECT id FROM before_ids)"
+        ).fetchone()[0],
+        "truth": conn.execute("SELECT count(*) FROM truth").fetchone()[0],
+    }
+    conn.execute("DROP TABLE all_truth")
+    conn.execute("DROP TABLE p_genes")
+    return counts
 
 
 def _lr(cp, cb, n_p, n_b):
@@ -190,7 +227,7 @@ def spot_check(source: str, file: Path, store: Path, n: int, seed: int) -> dict:
             pipe = lp._Pipe(tmp, lp._zip_writer(file))
             raw = lp._read_csv_sql(str(pipe.path), shape, shape.skip, "none")
         else:
-            raw = lp._read_csv_sql(str(file), shape, shape.skip, "auto")
+            raw = lp._read_csv_sql(str(file), shape, shape.skip, lp.compression(file))
         try:
             return conn.execute(select.format(raw=raw)).fetchall()
         finally:
@@ -274,6 +311,12 @@ def main(argv: list[str] | None = None) -> int:
     cal.add_argument("--bootstrap", type=int, default=2000)
     cal.add_argument("--seed", type=int, default=20261214)
     cal.add_argument("--json", type=Path, default=None)
+    cal.add_argument(
+        "--rare",
+        action="store_true",
+        help="also require population AF < 0.01 and a gene with a P/LP variant "
+        "(the Pejaver 2022 filters the ClinVar VCF can apply)",
+    )
     spot = sub.add_parser("spot-check")
     spot.add_argument("--source", required=True)
     spot.add_argument("--file", type=Path, required=True)
@@ -292,8 +335,10 @@ def main(argv: list[str] | None = None) -> int:
     conn.execute(f"ATTACH '{args.store}' AS s (READ_ONLY)")
     conn.execute("USE s")
     conn.execute("SET temp_directory = ''")
-    truth_set(conn, args.clinvar, args.clinvar_before)
+    steps = truth_set(conn, args.clinvar, args.clinvar_before, rare=args.rare)
     res = calibrate(conn, args.bootstrap, args.seed)
+    res["filters"] = {"rare": args.rare, **steps}
+    print(json.dumps(res["filters"]))
     if args.json:
         args.json.write_text(json.dumps(res, indent=2))
     t = res["truth"]

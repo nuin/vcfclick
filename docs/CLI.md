@@ -1765,8 +1765,8 @@ Options:
   --predictor [alphamissense|revel|bayesdel|cadd]
                                   The primary in silico predictor of the
                                   INSILICO items. Its score comes from
-                                  `annotations load-predictor`, else from
-                                  the cohort's INFO or CSQ / ANN fields
+                                  `annotations load-predictor`, else from the
+                                  cohort's INFO or CSQ / ANN fields
                                   (docs/PREDICTORS.md).  [default:
                                   alphamissense]
   --format [json|table]           [default: table]

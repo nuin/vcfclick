@@ -21,7 +21,8 @@ many predictors it may count, is decided later (M9):
 Bergquist Table 1 also gives a 3-point interval between Moderate and Strong;
 here it is part of Moderate, as in the 2015 strength levels. The bands are
 calibrated on missense variants only: a caller passes `missense=False` for a
-variant it knows is not missense and gets no band.
+variant it knows is not missense and gets no band. CADD, which scores every
+SNV, gets a band only when the caller knows the variant is missense.
 """
 
 from __future__ import annotations
@@ -92,6 +93,10 @@ def band(source: str, score: float | None, missense: bool | None = None) -> str 
     predictor's score; None with no score, for SpliceAI, or when the variant
     is known not to be missense."""
     if score is None or source not in PP3 or missense is False:
+        return None
+    if source == "cadd" and missense is not True:
+        # CADD scores every SNV: an allele with no consequence entry may be
+        # intronic. The other three score missense alleles only.
         return None
     for cut, strength in PP3[source]:
         if score >= cut:

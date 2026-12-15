@@ -1412,7 +1412,7 @@ def evidence_document(
     prov = Provenance(store.sources, cohort_release(sess, ingest_id))
     from cli.predictor_values import predictor_values
 
-    predicted = predictor_values(sess, ingest_id, keys)
+    predicted = predictor_values(sess, ingest_id, keys, notes=notes)
     b = Builder(prov)
     members = [s for s in (ctx.proband, ctx.father, ctx.mother) if s]
     calls, nocalls = member_calls(sess, ingest_id, members, keys)
@@ -1578,14 +1578,22 @@ def predictor_attribution(prov: Provenance, records: list[dict]) -> list[str]:
                 shown.setdefault(source, set()).add(sc["origin"])
     lines = []
     if "alphamissense" in shown:
+        row = prov.rows.get("alphamissense")
         release = (
             prov.release("alphamissense")
-            if "alphamissense" in prov.rows
+            if row is not None
             else "read from the cohort's annotation"
         )
+        if row is not None and row.get("license_spdx") != "CC-BY-4.0":
+            terms = (
+                "licence not verified (the file is not the pinned CC BY 4.0 "
+                "release); do not redistribute"
+            )
+        else:
+            terms = "CC BY 4.0"
         lines.append(
             "AlphaMissense predictions (Cheng et al. 2023, Science "
-            f"381:eadg7492), CC BY 4.0, {release}."
+            f"381:eadg7492), {terms}, {release}."
         )
     for source in sorted(shown):
         if source in NONCOMMERCIAL:

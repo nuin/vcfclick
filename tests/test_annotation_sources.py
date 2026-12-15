@@ -127,7 +127,9 @@ def _load_all(tmp_path: Path) -> dict[str, Path]:
     for source, (name, body) in pred.items():
         path = tmp_path / name
         path.write_text(body)
-        predictors.load(source, path, append=True)
+        # the AlphaMissense stand-in plays the pinned CC BY 4.0 release
+        with mock.patch.object(predictors, "PINNED_SHA256", _sha(path)):
+            predictors.load(source, path, append=True)
         files[source] = path
     return files | {
         "gnomad_coverage": cov,

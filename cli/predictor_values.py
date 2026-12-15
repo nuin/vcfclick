@@ -52,8 +52,11 @@ def _vcf_path(sess, ingest_id: str) -> str | None:
     return rows[0][0] if rows else None
 
 
-def cohort_scores(sess, ingest_id: str, keys: Sequence[Key]) -> dict[Key, dict]:
-    """{key: {source: Found}} from the cohort's INFO keys and CSQ / ANN."""
+def cohort_scores(
+    sess, ingest_id: str, keys: Sequence[Key], notes: list[str] | None = None
+) -> dict[Key, dict]:
+    """{key: {source: Found}} from the cohort's INFO keys and CSQ / ANN. A
+    CSQ / ANN string whose layout cannot be read adds a line to `notes`."""
     from storage import query_rows, sql_quote_str
 
     if not keys:
@@ -86,7 +89,15 @@ def cohort_scores(sess, ingest_id: str, keys: Sequence[Key]) -> dict[Key, dict]:
                         continue
                     if layouts is None:
                         layouts = csq_layouts(_vcf_path(sess, ingest_id) or "")
-                    if tag in layouts:
+                    if tag not in layouts:
+                        line = (
+                            f"{tag} predictor fields not read: the ingested VCF "
+                            "(ingestions.vcf_path) is gone or declares no "
+                            f"{tag} Format"
+                        )
+                        if notes is not None and line not in notes:
+                            notes.append(line)
+                    else:
                         for src, f in from_consequence(
                             raw, layouts[tag], tag, r, a
                         ).items():
@@ -97,12 +108,12 @@ def cohort_scores(sess, ingest_id: str, keys: Sequence[Key]) -> dict[Key, dict]:
 
 
 def predictor_values(
-    sess, ingest_id: str, keys: Sequence[Key], conn=None
+    sess, ingest_id: str, keys: Sequence[Key], conn=None, notes=None
 ) -> dict[Key, dict[str, Found]]:
     """{key: {source: Found}} for every key with at least one score."""
     store = store_scores(keys, conn)
     gaps = [k for k in keys if set(SOURCES) - set(store.get(k, {}))]
-    cohort = cohort_scores(sess, ingest_id, gaps)
+    cohort = cohort_scores(sess, ingest_id, gaps, notes)
     out: dict[Key, dict[str, Found]] = {}
     for k in keys:
         merged = dict(cohort.get(k, {}))

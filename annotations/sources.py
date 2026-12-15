@@ -66,6 +66,10 @@ LICENCES: dict[str, SourceLicence] = {
     "spliceai": SourceLicence("LicenseRef-SpliceAI-academic-non-commercial", "no"),
 }
 
+# An AlphaMissense file whose sha256 is not the pinned CC BY 4.0 release: an
+# older CC BY-NC-SA 4.0 file still circulates, so it is not copied.
+ALPHAMISSENSE_UNVERIFIED = SourceLicence("LicenseRef-AlphaMissense-unverified", "no")
+
 COLUMNS = (
     "source",
     "release",
@@ -170,10 +174,17 @@ def clingen_release(header_lines: list[str]) -> str | None:
 
 
 def record_source(
-    conn, source: str, path: Path, release: str | None, sha256: str
+    conn,
+    source: str,
+    path: Path,
+    release: str | None,
+    sha256: str,
+    licence: SourceLicence | None = None,
 ) -> None:
-    """Replace `source`'s row. Call inside the loader's store_transaction."""
-    lic = LICENCES[source]
+    """Replace `source`'s row. Call inside the loader's store_transaction.
+    `licence` overrides LICENCES[source] for this file (an AlphaMissense file
+    whose hash is not the pinned CC BY 4.0 release)."""
+    lic = licence or LICENCES[source]
     conn.execute("DELETE FROM annotation_sources WHERE source = ?", [source])
     conn.execute(
         f"INSERT INTO annotation_sources ({', '.join(COLUMNS)}) "

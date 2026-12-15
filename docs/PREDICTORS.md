@@ -22,9 +22,13 @@ bytes are the ones the CC BY 4.0 record lists (md5
 `9fd167735f16a1b87da6eb3e4c25fcb5`, sha256
 `0516cfd71c0767ac8f9c469252d429000e94e02c008b6e3a46d4b4646fcd3475`). A
 download with another hash is deleted and refused. A `--file` with another
-hash loads; its hash is recorded and a notice says the licence is not
-verified. Reports that show an AlphaMissense score print "AlphaMissense
-predictions (Cheng et al. 2023, Science 381:eadg7492), CC BY 4.0".
+hash loads: a notice says the licence is not verified, and its
+`annotation_sources` row records the hash, the licence
+`LicenseRef-AlphaMissense-unverified` and redistribution `no` (an older
+CC BY-NC-SA 4.0 file still circulates). Reports that show a pinned
+AlphaMissense score print "AlphaMissense predictions (Cheng et al. 2023,
+Science 381:eadg7492), CC BY 4.0"; an unverified one says the licence is
+not verified. The pin fixes the bytes, not the licence text inside them.
 
 REVEL, BayesDel, CADD and SpliceAI are free for non-commercial use only.
 vcfclick never downloads them. A load prints a notice, the
@@ -50,13 +54,19 @@ vcfclick annotations load-predictor --source spliceai --file spliceai.snv.vcf.gz
   intervals. Gene coordinates come from `refseq_genes` (`annotations load`).
   With a tabix index next to the file (`.tbi` or `.csi`) and `tabix` on
   PATH, only those regions are read. Otherwise the file is scanned once and
-  filtered.
+  filtered. AlphaMissense ships without an index; `tabix -s 1 -b 2 -e 2
+  AlphaMissense_hg38.tsv.gz` makes one in 10 s. With it, `--genes BRCA1,TP53`
+  loads 15,032 alleles in 0.8 s, the same rows a full load holds for the
+  two genes.
+- CADD (87 GB, about 9 billion rows) and SpliceAI precomputed files are
+  meant for region loads: a whole-genome load stages every row before it
+  writes, which needs disk for all of them.
 - Chromosome names are stored `chr`-prefixed (`1`, `chr1` and `MT`, `chrM`
   are the same contig), whichever spelling the file uses.
-- A file that scores an allele twice keeps the highest score (AlphaMissense
-  scores 663,287 alleles twice, where canonical transcripts of two genes
-  overlap; REVEL lists one row per transcript). The load reports how many
-  rows were collapsed.
+- A file that scores an allele twice keeps the highest score. AlphaMissense
+  lists 603,296 alleles more than once (663,287 extra rows), 69,049 of them
+  with different scores; REVEL lists one row per transcript (4,101,696
+  extra rows). The load reports how many rows were collapsed.
 - dbNSFP-style cells holding one value per transcript (`0.31;.;0.12`) keep
   the highest number.
 - SpliceAI: `spliceai_max` is the highest of DS_AG, DS_AL, DS_DG and DS_DL
@@ -73,7 +83,7 @@ temporary spill directory (`VCFCLICK_PREDICTOR_MEMORY` changes the limit). A
 load that touches more than 2 million rows rewrites the table sorted by
 position; smaller loads update it in place.
 
-Measured on an M-series Mac (macOS, 10 cores), each into an empty store:
+Measured on an Apple M3 Max (16 cores), starting from an empty store:
 
 | Load | Rows read | Alleles stored | Wall time | Peak RSS | Store size |
 |---|---|---|---|---|---|
@@ -92,7 +102,12 @@ Measured on an M-series Mac (macOS, 10 cores), each into an empty store:
 3. else the same field names inside the raw CSQ or ANN string, over the
    entries for the row's ALT. The field order comes from the `Format:` of
    the ingested VCF's header, read from the path the ingestion recorded;
-   when that file has moved, only INFO keys are read.
+   when that file has moved, only INFO keys are read and the document's
+   `notes` says so. BCSQ (bcftools csq) carries no predictor fields.
+
+Reading the store: one join of the document's variants against
+`predictor_scores`. On the 79.5M-row store above, 1, 100 or 1,000 variants
+take 0.4 to 0.6 s.
 
 No typed column is added at ingest. A score read from the cohort carries
 the source table `variants.info_extra`, the release `ingest <id> (<date>)
@@ -106,7 +121,10 @@ primary predictor (AlphaMissense by default). Its score's band decides
 `met`: `INSILICO_PATHOGENIC` is met for a `PP3_*` band, `INSILICO_BENIGN`
 for a `BP4_*` band. Both items carry the band and every score found. The
 bands apply to missense variants only: a variant whose consequence entries
-hold no missense entry gets no band. `strength` and `points` stay null; a
+hold no missense entry gets no band. CADD scores every SNV, so a CADD score
+gets a band only when a consequence entry says missense; AlphaMissense,
+REVEL and BayesDel score missense alleles only, and an allele with no
+consequence entry still gets their band. `strength` and `points` stay null; a
 later classifier decides them, and how many predictors it may count.
 
 | Predictor | BP4 Very Strong | BP4 Strong | BP4 Moderate | BP4 Supporting | PP3 Supporting | PP3 Moderate | PP3 Strong |
@@ -135,7 +153,9 @@ strength at prior 0.0441 (Pejaver 2022 Table 1: Supporting 2.406, Moderate
 5.790, Strong 33.53, Very Strong 1,124; the benign bounds are their
 reciprocals).
 
-Truth set: 7,664 P/LP and 12,748 B/LB variants. P / B: variants in the band.
+Of 69,477 2-star missense P/LP and B/LB SNVs, 20,412 are absent from the
+2020-12-19 release (782,867 Variation IDs): 7,664 P/LP and 12,748 B/LB. P / B:
+variants in the band.
 
 | Band | AlphaMissense P / B | LR+ (95% CI) | REVEL P / B | LR+ (95% CI) | LR+ bounds |
 |---|---|---|---|---|---|
@@ -148,14 +168,25 @@ Truth set: 7,664 P/LP and 12,748 B/LB variants. P / B: variants in the band.
 | BP4_Strong | | | 0 / 532 | 0.002 (0.001, 0.002), Haldane | (0.0009, 0.0298] |
 | BP4_Very Strong | | | 0 / 31 | 0.026 (0.019, 0.040), Haldane | <= 0.0009 |
 
-Every band reaches its strength (LR+ at or past the bound), except REVEL
-BP4 Very Strong: 31 benign variants and no pathogenic one are too few to
-show an LR below 0.0009. Inside the published interval: AlphaMissense
-PP3_Strong and PP3_Moderate, REVEL PP3_Strong and BP4_Strong. The other
-bands fall outside on the stronger side: on variants first classified after
-2020, each band separates P from B better than its strength requires.
-Submitters may have used these predictors when classifying, which inflates
-LR+ on ClinVar (Pejaver 2022 discusses this circularity).
+Inside the published interval, Supporting and Moderate bands: 1 of 8
+(AlphaMissense PP3_Moderate). Strong: AlphaMissense PP3_Strong, REVEL
+PP3_Strong and BP4_Strong. Every other band falls outside on the stronger
+side. Every band reaches its strength (LR+ at or above the PP3 bound, at or
+below the BP4 bound), the check Pejaver 2022 and Bergquist 2025 apply to
+their ClinVar 2020 sets ("met or exceeded"), except REVEL BP4 Very Strong:
+31 benign variants and no pathogenic one cannot show an LR below 0.0009.
+
+`--rare` adds the two Pejaver filters the ClinVar VCF can apply: every
+population AF it carries (AF_EXAC, AF_ESP, AF_TGP) below 0.01, and a gene
+with at least one P/LP variant. It removes 3,551 benign variants (16,861
+left). Inside the interval then: 3 of 8 Supporting and Moderate bands
+(AlphaMissense PP3_Moderate 22.89; REVEL PP3_Moderate 29.11, PP3_Supporting
+5.674). AlphaMissense PP3_Supporting stays above its range (8.538, CI 7.063
+to 10.37), and all four benign Supporting and Moderate bands stay below
+theirs (LR+ 0.015 to 0.093). The same bands reach their strength as above.
+The remaining gap from Pejaver's sets: they removed the tools' training
+variants, and ClinVar submitters may have used these predictors when
+classifying, which inflates LR+ on ClinVar.
 
 Spot check, 100 random rows per source (seed 20261214): AlphaMissense 100
 of 100 and REVEL 100 of 100 stored values equal the highest value the file

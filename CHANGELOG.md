@@ -13,7 +13,9 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   [--append]` loads predictor scores into the annotation store table
   `predictor_scores`, one column per source; a load leaves the other
   sources' columns alone. AlphaMissense (CC BY 4.0) downloads from Zenodo
-  10813168 with a pinned sha256; REVEL, BayesDel, CADD and SpliceAI are
+  10813168 with a pinned sha256 (a `--file` with another hash records
+  licence `LicenseRef-AlphaMissense-unverified`, redistribution `no`);
+  REVEL, BayesDel, CADD and SpliceAI are
   read from your own file, print a non-commercial notice and record
   redistribution `no`. Indexed files read only the requested regions
   through tabix. The 71M AlphaMissense rows load in about 60 s in bounded

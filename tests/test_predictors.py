@@ -157,7 +157,7 @@ def _invoke(*args):
 def test_band_boundaries(source, score, expected):
     from annotations.predictors import band
 
-    assert band(source, score) == expected
+    assert band(source, score, missense=True) == expected
 
 
 def test_band_is_missense_only_and_none_without_a_score():
@@ -165,6 +165,8 @@ def test_band_is_missense_only_and_none_without_a_score():
 
     assert band("revel", 0.95, missense=False) is None
     assert band("revel", 0.95, missense=None) == "PP3_Strong"
+    # CADD scores every SNV: no band unless the variant is known missense
+    assert band("cadd", 30.0, missense=None) is None
     assert band("revel", None) is None
     assert band("spliceai", 0.9) is None
 
@@ -236,11 +238,12 @@ def test_alphamissense_file_loads_with_its_hash_recorded(
     assert rows[("chr1", 150, "C", "T")][0] == 0.7  # the highest of two
     assert rows[("chr1", 100, "A", "G")][0] == 0.9912
     assert rows[("chr1", 100, "A", "G")][-1] == {"alphamissense": None}
+    # not the pinned CC BY 4.0 file: its licence is not taken on trust
     src = _source(isolated_annotation_db, "alphamissense")
     assert src == {
         "release": None,
-        "license": "CC-BY-4.0",
-        "redist": "attribution",
+        "license": "LicenseRef-AlphaMissense-unverified",
+        "redist": "no",
         "sha": _sha(am),
     }
 
@@ -270,9 +273,9 @@ def test_alphamissense_download_is_refused_unless_pinned(
     r = _invoke("--source", "alphamissense")
     assert r.exit_code == 0, r.output
     assert "release Zenodo 10813168" in r.output
-    assert _source(isolated_annotation_db, "alphamissense")["release"] == (
-        "Zenodo 10813168"
-    )
+    src = _source(isolated_annotation_db, "alphamissense")
+    assert src["release"] == "Zenodo 10813168"
+    assert (src["license"], src["redist"]) == ("CC-BY-4.0", "attribution")
 
 
 @pytest.mark.parametrize("rebuild", [False, True], ids=["update", "rebuild"])
@@ -397,6 +400,18 @@ def test_tabix_regions_cadd_spliceai_and_bayesdel(tmp_path, isolated_annotation_
     assert _source(isolated_annotation_db, "spliceai")["redist"] == "no"
 
 
+def test_a_load_with_no_rows_keeps_what_was_loaded(tmp_path, isolated_annotation_db):
+    am = write_am(tmp_path / "am.tsv.gz")
+    assert _invoke("--source", "alphamissense", "--file", str(am)).exit_code == 0
+    sha = _source(isolated_annotation_db, "alphamissense")["sha"]
+    bed = tmp_path / "none.bed"
+    bed.write_text("chr9\t1\t100\n")
+    r = _invoke("--source", "alphamissense", "--file", str(am), "--regions", str(bed))
+    assert r.exit_code != 0 and "no row with a score inside the regions" in r.output
+    assert len(_rows(isolated_annotation_db)) == 5
+    assert _source(isolated_annotation_db, "alphamissense")["sha"] == sha
+
+
 def test_refusals(tmp_path, isolated_annotation_db):
     r = _invoke("--source", "revel")
     assert r.exit_code != 0 and "pass --file" in r.output
@@ -449,8 +464,11 @@ def test_evidence_reads_store_then_cohort(
         "1,1000,1000,A,G,K,E,0.95,ENST1\n"
     )
     load("revel", rv)
+    import annotations.loaders.predictors as lp
+
     am = tmp_path / "am.tsv"
     am.write_text(AM_HEAD + "chr1\t2000\tC\tT\thg38\tP\tE\tQ7*\t0.05\tx\n")
+    monkeypatch.setattr(lp, "PINNED_SHA256", _sha(am))  # stands in for the release
     load("alphamissense", am)
 
     vcf = _cohort_vcf(tmp_path)
@@ -509,3 +527,10 @@ def test_evidence_reads_store_then_cohort(
     assert p["value"]["band"] == "PP3_Strong"
     assert p["source_table"] == "predictor_scores"
     assert p["license"] == "LicenseRef-REVEL-non-commercial"
+
+    # the ingested VCF moved: CSQ fields cannot be read, INFO keys still are
+    vcf.rename(vcf.with_name("moved.vcf.gz"))
+    d = doc("--variant", "chr1:1000:A:G")
+    p = items(d, "chr1:1000:A:G")["INSILICO_PATHOGENIC"]
+    assert p["met"] == "not_evaluable"
+    assert any("CSQ predictor fields not read" in n for n in d["notes"])

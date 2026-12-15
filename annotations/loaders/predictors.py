@@ -179,6 +179,12 @@ def _open_text(path: Path):
     return open(path, encoding="utf-8")
 
 
+def compression(path: Path) -> str:
+    """'gzip' for a gzip or bgzip file whatever its name, else 'none'."""
+    with open(path, "rb") as fh:
+        return "gzip" if fh.read(2) == b"\x1f\x8b" else "none"
+
+
 def _norm(name: str) -> str:
     return name.strip().lstrip("#").strip().lower()
 
@@ -572,7 +578,7 @@ def load(
             pipe = _Pipe(tmp, _zip_writer(path))
             raw = _read_csv_sql(str(pipe.path), shape, shape.skip, "none")
         else:
-            raw = _read_csv_sql(str(path), shape, shape.skip, "auto")
+            raw = _read_csv_sql(str(path), shape, shape.skip, compression(path))
         select = _select_sql(source, shape, raw)
         with store_transaction() as conn:
             conn.execute(f"SET memory_limit = '{MEMORY_LIMIT}'")
@@ -616,11 +622,18 @@ def load(
             )
             conn.execute("DROP TABLE _predictor_raw")
             stored = conn.execute("SELECT count(*) FROM _predictor_new").fetchone()[0]
-            if rows_read and not stored:
-                raise ValueError(f"{path.name}: no row with a score")
+            if not stored:
+                # nothing to load: the source's values loaded before stay
+                where = " inside the regions" if merged is not None else ""
+                raise ValueError(f"{path.name}: no row with a score{where}")
             _upsert(conn, source, col, rel, append)
             conn.execute("DROP TABLE _predictor_new")
-            record_source(conn, source, path, rel, sha256)
+            licence = None
+            if source == "alphamissense" and sha256 != PINNED_SHA256:
+                from annotations.sources import ALPHAMISSENSE_UNVERIFIED
+
+                licence = ALPHAMISSENSE_UNVERIFIED
+            record_source(conn, source, path, rel, sha256, licence)
     size_after = store.stat().st_size if store.exists() else 0
     return {
         "source": source,
