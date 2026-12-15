@@ -1,0 +1,15 @@
+##fileformat=VCFv4.2
+##contig=<ID=1,length=100000>
+##FILTER=<ID=PASS,Description="All filters passed">
+##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+##INFO=<ID=CSQ,Number=.,Type=String,Description="Consequence annotations from Ensembl VEP. Format: Allele|Consequence|IMPACT|SYMBOL|Gene|Feature_type|Feature|BIOTYPE|HGVSc|HGVSp|CANONICAL|REVEL|MPC_score">
+##INFO=<ID=ANN,Number=.,Type=String,Description="Consequence annotations from Ensembl VEP. Format: Allele|Consequence|IMPACT|SYMBOL|Gene|Feature_type|Feature|BIOTYPE|HGVSc|HGVSp|CANONICAL|CADD_PHRED|am_class">
+##INFO=<ID=vep,Number=.,Type=String,Description="Consequence annotations from Ensembl VEP. Format: Allele|Consequence|SYMBOL|SpliceAI_pred_DS_AG|PrimateAI_score">
+##INFO=<ID=PrimateAI_score,Number=1,Type=Float,Description="PrimateAI score">
+##INFO=<ID=FATHMM_score,Number=1,Type=Float,Description="FATHMM score">
+##INFO=<ID=gnomad_AF,Number=A,Type=Float,Description="gnomAD AF">
+##INFO=<ID=CLNSIG,Number=.,Type=String,Description="ClinVar significance">
+##INFO=<ID=VQSLOD,Number=1,Type=Float,Description="VQSR log odds">
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	S1
+1	100	.	A	G	50	PASS	CSQ=G|missense_variant|MODERATE|GENE1|ENSG01|Transcript|ENST01|protein_coding|ENST01:c.1A>G|ENSP01:p.Met1Val|YES|0.17319|1.7319;ANN=G|missense_variant|MODERATE|GENE1|ENSG01|Transcript|ENST01|protein_coding|ENST01:c.1A>G|ENSP01:p.Met1Val|YES|21.7319|likely_benign;vep=G|missense_variant|GENE1|0.17319|0.817319;PrimateAI_score=0.817319;FATHMM_score=-1.7319;gnomad_AF=0.0001;CLNSIG=Benign;VQSLOD=1.5	GT	0/1
+1	200	.	C	T	50	PASS	CSQ=T|missense_variant|MODERATE|GENE2|ENSG02|Transcript|ENST02|protein_coding|ENST02:c.2A>G|ENSP02:p.Met2Val|YES|0.27319|2.7319,T|missense_variant|MODERATE|GENE9|ENSG09|Transcript|ENST09|protein_coding|ENST09:c.9A>G|ENSP09:p.Met9Val|YES|0.27319|2.7319|x7319;ANN=T|missense_variant|MODERATE|GENE2|ENSG02|Transcript|ENST02|protein_coding|ENST02:c.2A>G|ENSP02:p.Met2Val|YES|22.7319|likely_benign;vep=T|missense_variant|GENE2|0.27319|0.827319;PrimateAI_score=0.827319;FATHMM_score=-2.7319;gnomad_AF=0.0002;CLNSIG=Benign;VQSLOD=2.5	GT	0/1

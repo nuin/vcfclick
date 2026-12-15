@@ -30,16 +30,17 @@ BUNDLE_TABLES = (
 @click.option(
     "--include-restricted-annotations",
     is_flag=True,
-    help="Keep predictor keys under non-commercial or unverified licences "
-    "(REVEL, CADD, SpliceAI, BayesDel, Pangolin, dbNSFP) in the bundle. "
-    "By default they are removed from the bundle's info_extra.",
+    help="Keep every info_extra key and CSQ subfield in the bundle, "
+    "including predictor scores under non-commercial or unverified "
+    "licences (REVEL, CADD, SpliceAI, BayesDel, Pangolin, dbNSFP) and "
+    "keys not declared open. By default only open keys are kept.",
 )
 def db_push(name: str, out_path: str, include_restricted_annotations: bool) -> None:
     """Dump a database and bundle it as a portable tar.gz file.
 
-    Restricted predictor keys are removed from the bundle's copy of
-    variants.info_extra; the database itself is not changed. Every push
-    prints what was removed or kept, per source and licence."""
+    The bundle's copy of variants.info_extra keeps only keys declared
+    open; the database itself is not changed. Every push prints what was
+    removed or kept, per source and licence."""
     from export.bundle_strip import strip_variants_parquet
     from export.parquet import export_all
     from storage import db_path, get_session

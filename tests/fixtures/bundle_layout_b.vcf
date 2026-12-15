@@ -1,0 +1,9 @@
+##fileformat=VCFv4.2
+##contig=<ID=1,length=100000>
+##FILTER=<ID=PASS,Description="All filters passed">
+##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+##INFO=<ID=CSQ,Number=.,Type=String,Description="Consequence annotations from Ensembl VEP. Format: Allele|Consequence|IMPACT|SYMBOL|Gene|Feature_type|Feature|BIOTYPE|HGVSc|HGVSp|CANONICAL|CADD_PHRED|am_pathogenicity">
+##INFO=<ID=gnomad_AF,Number=A,Type=Float,Description="gnomAD AF">
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	S1
+1	300	.	G	A	50	PASS	CSQ=A|missense_variant|MODERATE|GENE3|ENSG03|Transcript|ENST03|protein_coding|ENST03:c.3A>G|ENSP03:p.Met3Val|YES|23.7319|0.35;gnomad_AF=0.0003	GT	0/1
+1	400	.	T	C	50	PASS	CSQ=C|missense_variant|MODERATE|GENE4|ENSG04|Transcript|ENST04|protein_coding|ENST04:c.4A>G|ENSP04:p.Met4Val|YES|24.7319|0.45;gnomad_AF=0.0004	GT	0/1

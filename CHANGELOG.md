@@ -157,15 +157,18 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- `db push` removes restricted predictor keys from the bundle's
-  `variants.info_extra`: keys of the REVEL, CADD, SpliceAI, BayesDel,
-  Pangolin and dbNSFP families (gnomAD-embedded copies included), and the
-  same subfields of a raw VEP `CSQ` string, which are blanked using the
-  source VCF's header. A raw CSQ string whose layout cannot be read is
-  removed whole. Every push prints the list per source and licence.
-  `--include-restricted-annotations` keeps them. The database is not
-  changed and `db pull` reads a stripped bundle. Rules in
-  `ingest/routing.py`; see `docs/BUNDLES.md`.
+- `db push` keeps only open keys in the bundle's `variants.info_extra`
+  (an allowlist, `OPEN_INFO` in `ingest/routing.py`: caller site
+  annotations, ClinVar, AlphaMissense, gnomAD frequencies). Every other
+  key is removed and reported under its family (REVEL, CADD, SpliceAI,
+  BayesDel, Pangolin, dbNSFP, gnomAD-embedded copies included) or as
+  `undeclared`. A raw `CSQ`, `ANN` or other `Format: a|b` string keeps
+  its open subfields (`OPEN_SUBFIELDS`) and has the rest blanked, using
+  the layout of each ingest's source VCF; one whose layout cannot be read,
+  or with an entry off its layout, is removed whole. Every push prints
+  the list per source and licence. `--include-restricted-annotations`
+  keeps everything. The database is not changed and `db pull` reads a
+  stripped bundle. See `docs/BUNDLES.md`.
 
 - `db trio` with a preset or an opt-in gate counts the whole-sample rows
   (and the variants) only when a report field reads them. A text run whose
