@@ -128,7 +128,10 @@ def _call(rng: random.Random, gt: str) -> str:
         ad = (0, dp)
     else:
         alt = sum(rng.random() < 0.5 for _ in range(dp))
-        alt = min(max(alt, 8), dp - 8)
+        # a het's alt fraction stays in [0.3, 0.7], inside the default
+        # `db trio` AB gate [0.25, 0.75]: a positive never fails on its call
+        edge = -(-3 * dp // 10)
+        alt = min(max(alt, edge), dp - edge)
         ad = (dp - alt, alt)
     return f"{gt}:{ad[0]},{ad[1]}:{dp}:{rng.randint(60, 99)}"
 

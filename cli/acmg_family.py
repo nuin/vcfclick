@@ -32,6 +32,7 @@ Without a run (the ACMG benchmark) every rule here is not_evaluable.
 from __future__ import annotations
 
 import csv
+import importlib
 import math
 from collections.abc import Sequence
 from pathlib import Path
@@ -53,6 +54,12 @@ from cli.acmg_points import (
     VERY_STRONG,
 )
 from cli.evidence import MET, NOT_EVALUABLE, NOT_MET
+
+# The rule modules before this one in RULE_MODULES register first, whoever
+# imports this module first (load_settings does, before load_rules): the
+# registration order is the order of the records.
+importlib.import_module("cli.acmg_population")
+importlib.import_module("cli.acmg_insilico")
 
 Key = tuple[str, int, str, str]
 
