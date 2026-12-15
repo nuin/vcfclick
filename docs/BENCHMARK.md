@@ -706,7 +706,17 @@ vcfclick benchmark-acmg predict-families --families fam/ -o fp.json   # fp.score
 
 Result (2026-12-15, seed 20261214, 50 met and 50 not met per criterion):
 
-FAMILY_TABLE
+| Criterion | chDB met on positives | chDB met on negatives | DuckDB met on positives | DuckDB met on negatives |
+|---|---|---|---|---|
+| PS2 | 50/50 | 0/50 | 50/50 | 0/50 |
+| PM6 | 50/50 | 0/50 | 50/50 | 0/50 |
+| PM3 | 50/50 | 0/50 | 50/50 | 0/50 |
+| PP1 | 50/50 | 0/50 | 50/50 | 0/50 |
+| BS4 | 50/50 | 0/50 | 50/50 | 0/50 |
+
+500 families per backend, 0 errors, 0 `not_evaluable`. Every PP1 positive
+scores 5 meioses (N 1/32, Strong); every PS2 positive 2 SVI points
+(Strong), every PM6 positive 1 (Moderate), every PM3 positive 1 (Moderate).
 
 ### Validation run (2026-12-14)
 
