@@ -10,7 +10,8 @@ call benign.
 
 The paper gives GRCh37 positions. The GRCh38 alleles below are the ClinVar
 records of the listed ClinVar variation IDs (ClinVar 2026-12-08 GRCh38 VCF),
-left-aligned as `bcftools norm` writes them.
+left-aligned as `bcftools norm` writes them (the ACAD9 dup matches gnomAD
+v4.1 genomes chr3:128879647 C>CTAAG, rs387906242; checked 2026-12-15).
 
 The list is the table `acmg_ba1_exceptions` of the annotation store, written
 by every writer connection (`annotations.db.ensure_schema`). A reader also

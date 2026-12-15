@@ -52,7 +52,8 @@ SRC_BS1 = (
     "(maximum credible AF)"
 )
 SRC_PM2 = (
-    "ClinGen SVI recommendation for PM2, version 1.0 (2020): PM2_Supporting; "
+    "ClinGen SVI Recommendation for Absence/Rarity Criterion PM2, Version 1.0 "
+    "(2020-09-04): PM2_Supporting; "
     "Richards 2015 Genet Med 17:405"
 )
 SRC_BS2 = "Richards 2015 Genet Med 17:405 (BS2); Ghosh 2018 Hum Mutat 39:1525"

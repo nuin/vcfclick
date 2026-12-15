@@ -68,7 +68,7 @@ fails a gnomAD FILTER gives no benign frequency evidence (BA1, BS1, BS2
 |---|---|---|---|
 | BA1 | benign statistic > 0.05 (or the gene's `ba1_af`), AN >= 2,000, PASS, not on the BA1 exception list. `not_evaluable` without AN or with AN < 2,000 | Stand-alone | Ghosh 2018 Hum Mutat 39:1525 (ClinGen SVI) |
 | BS1 | benign statistic > the BS1 threshold, AN >= 2,000, PASS | Strong | Richards 2015; Whiffin 2017 Genet Med 19:1151 |
-| PM2 | absent from gnomAD at a site of median depth >= 20 (`gnomad_coverage`), or pathogenic statistic <= BS1 threshold / 10 | Supporting | ClinGen SVI PM2 recommendation v1.0 (2020) |
+| PM2 | absent from gnomAD at a site of median depth >= 20 (`gnomad_coverage`), or pathogenic statistic <= BS1 threshold / 10 | Supporting | ClinGen SVI Recommendation for Absence/Rarity Criterion PM2, Version 1.0 (2020-09-04); threshold fold 10 is vcfclick's |
 | BS2 | gnomAD `nhomalt` >= 2, PASS, in a gene whose `bs2_early_onset` is true. `not_evaluable` when the gene file does not say | Strong | Richards 2015; Ghosh 2018 |
 | PP3 | the primary predictor's band is PP3 (`--predictor`, [PREDICTORS.md](PREDICTORS.md)) | the band's | Pejaver 2022 AJHG 109:2163; Bergquist 2025 Genet Med 27:101402 |
 | BP4 | the band is BP4 | the band's | as PP3 |

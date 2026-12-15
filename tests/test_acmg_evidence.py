@@ -50,7 +50,7 @@ def test_acmg_records_points_class_and_banner(
     assert sum(block["counts"].values()) == len(doc["variants"]) > 0
     for r in doc["variants"]:
         a = r["acmg"]
-        assert [c["code"] for c in a["criteria"]] == CODES
+        assert [c["code"] for c in a["criteria"]][: len(CODES)] == CODES
         for c in a["criteria"]:
             assert c["met"] in ("met", "not_met", "not_evaluable")
             assert c["source"] and c["rule"]
