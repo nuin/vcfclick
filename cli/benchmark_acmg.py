@@ -486,6 +486,9 @@ def predict_families_cmd(fam_dir, workers, phenotype_fit, output) -> None:
     out = Path(output)
     out.write_text(json.dumps(doc, indent=1) + "\n")
     report |= {"backend": doc["backend"], "errors": doc["errors"]}
+    if doc.get("banner"):
+        report["banner"] = doc["banner"]
+        click.echo(doc["banner"])
     score = out.with_suffix(".score.json")
     score.write_text(json.dumps(report, indent=1) + "\n")
     click.echo(
@@ -495,7 +498,14 @@ def predict_families_cmd(fam_dir, workers, phenotype_fit, output) -> None:
     for code, m in report["criteria"].items():
         click.echo(
             f"{code}: tp {m['tp']} fp {m['fp']} fn {m['fn']} tn {m['tn']}  "
-            f"not_evaluable {m['not_evaluable']}  precision {m['precision']}  "
-            f"recall {m['recall']}"
+            f"not_evaluable {m['not_evaluable']}  errors {m['errors']}  "
+            f"precision {m['precision']}  recall {m['recall']}"
         )
     click.echo(f"predictions -> {out}; score -> {score}")
+    if doc["errors"]:
+        failed = [p["family_id"] for p in doc["predictions"] if p.get("error")]
+        raise click.ClickException(
+            f"{doc['errors']} famil{'y' if doc['errors'] == 1 else 'ies'} failed "
+            f"to run ({', '.join(failed[:5])}{', ...' if len(failed) > 5 else ''}); "
+            "they are left out of the counts, so the score is incomplete"
+        )

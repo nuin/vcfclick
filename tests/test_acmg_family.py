@@ -446,6 +446,243 @@ def test_proband_not_carrying_is_not_evaluable_for_segregation():
     assert rec(c, "PP1").met == rec(c, "BS4").met == "not_evaluable"
 
 
+# ───────────────────────────── sex chromosomes and chrM ─────────────────────
+
+
+@pytest.mark.parametrize(
+    "chrom, pos, build, region",
+    [("chr1", 5, "unknown", "auto"), ("17", 5, "unknown", "auto"),
+     ("chr1_KI270706v1_random", 5, "unknown", "auto"),
+     ("chrX", 50_000_000, "unknown", "npx"), ("X", 1_000_000, "GRCh38", "par"),
+     ("chrX", 2_750_000, "unknown", "unsupported"),  # the builds disagree
+     ("chrX", 2_750_000, "GRCh38", "par"), ("chrX", 2_750_000, "GRCh37", "npx"),
+     ("chrM", 3000, "unknown", "mt"), ("MT", 3000, "unknown", "mt"),
+     ("chrY", 9_000_000, "GRCh38", "unsupported"),
+     ("chrXY", 5, "unknown", "unsupported")],
+)  # fmt: skip
+def test_contig_region(chrom, pos, build, region):
+    from cli.acmg_family import contig_region
+
+    assert contig_region(chrom, pos, build) == region
+
+
+@pytest.mark.parametrize(
+    "region, sex, carriers, via, unsure",
+    [("auto", "male", {"FA"}, "FA", False), ("auto", None, {"MO"}, "MO", False),
+     ("par", "male", {"FA"}, "FA", False),
+     # no father-to-son X; a daughter gets her father's X
+     ("npx", "male", {"FA"}, None, False), ("npx", "female", {"FA"}, "FA", False),
+     ("npx", None, {"FA"}, None, True), ("npx", "male", {"MO"}, "MO", False),
+     ("npx", "male", set(), None, False),
+     # chrM is maternal
+     ("mt", "female", {"FA"}, None, False), ("mt", "male", {"MO"}, "MO", False),
+     ("unsupported", "male", {"FA"}, None, True)],
+)  # fmt: skip
+def test_transmitting_parent(region, sex, carriers, via, unsure):
+    from cli.acmg_family import transmitting_parent
+
+    assert transmitting_parent(region, sex, "FA", "MO", carriers) == (via, unsure)
+
+
+def test_diploid_call():
+    from cli.acmg_family import diploid_call
+
+    assert diploid_call("auto", None) and diploid_call("par", "male")
+    assert diploid_call("npx", "female") is True
+    assert diploid_call("npx", "male") is False and diploid_call("npx", None) is None
+    assert diploid_call("mt", "female") is False
+    assert diploid_call("unsupported", "female") is False
+
+
+def test_son_of_a_carrier_father_on_npx_is_not_informative():
+    """A brother's 0/0 on non-PAR X says nothing when only the father
+    carries it: BS4 is not met at Strong and PP1 is not voided."""
+    rel = [("BRO", "affected", "noncarrier", None)]
+    fam = family(relatives=rel) | {"region": "npx"}
+    bs4 = rec(ctx(fam=fam), "BS4")
+    assert bs4.met == "not_evaluable" and bs4.points == 0
+    assert bs4.inputs["affected_relatives"] == []
+    # not voided by nonsegregation; the cohort counts no meiosis on chrX
+    assert rec(ctx(fam=fam), "PP1").met == "not_evaluable"
+
+
+def test_unknown_sex_on_npx_leaves_bs4_open():
+    fam = family(relatives=[("SIB", "affected", "noncarrier", None)]) | {
+        "region": "npx"
+    }
+    fam["relatives"][0]["transmission_unknown"] = True
+    r = rec(ctx(fam=fam), "BS4")
+    assert r.met == "not_evaluable" and "sex unknown" in r.missing_input
+    assert rec(ctx(fam=fam), "PP1").met != "met"
+
+
+@pytest.mark.parametrize("code", ["PP1", "BS4"])
+def test_segregation_on_an_unsupported_contig_is_not_evaluable(code):
+    fam = family(relatives=[("BRO", "affected", "noncarrier")]) | {
+        "region": "unsupported"
+    }
+    r = rec(ctx(fam=fam), code)
+    assert r.met == "not_evaluable" and "chrY" in r.missing_input
+
+
+def test_pp1_off_the_autosomes_needs_external_counts():
+    fam = family(relatives=CARRIERS) | {"region": "npx"}
+    r = rec(ctx(fam=fam), "PP1")
+    assert r.met == "not_evaluable" and "autosomes" in r.missing_input
+    seg = {("1", 5_000_000, "A", "G"): {"families": 2, "informative_meioses": 4,
+                                         "affected_noncarriers": 0, "source": "x"}}  # fmt: skip
+    assert rec(ctx(fam=fam, seg=seg), "PP1").met == "met"
+
+
+@pytest.mark.parametrize(
+    "region, sex, state, hom",
+    [("npx", "male", "not_met", "haploid call (npx, proband male)"),
+     ("mt", "female", "not_met", "haploid call (mt, proband female)"),
+     ("npx", None, "not_evaluable", "proband sex unknown on non-PAR chrX"),
+     ("npx", "female", "met", None), ("par", "male", "met", None)],
+)  # fmt: skip
+def test_pm3_counts_only_a_diploid_hom_alt(region, sex, state, hom):
+    fam = family() | {"region": region, "proband_sex": sex}
+    r = rec(ctx(pm3_items(gt=2), fam=fam, comphet={"partners": []}), "PM3")
+    assert r.met == state
+    assert r.inputs.get("hom_not_counted") == hom
+    if state == "met":
+        assert (r.strength, r.points) == ("Supporting", 1)
+
+
+def moi_item(*modes):
+    rows = [{"gene": "SYNFAM1", "moi": m} for m in modes]
+    return item("GENE_MOI", "not_met", rows)
+
+
+@pytest.mark.parametrize(
+    "moi, items, state",
+    [("AD", {}, "not_met"), ("Autosomal dominant", {}, "not_met"),
+     (None, {"GENE_MOI": moi_item("AD")}, "not_met"),
+     (None, {"GENE_MOI": moi_item("XLD", "AD")}, "not_met"),
+     (None, {"GENE_MOI": moi_item("AR")}, "met"),
+     (None, {"GENE_MOI": moi_item("AD", "AR")}, "met"),  # both: unknown
+     (None, {}, "met"), ("AR", {"GENE_MOI": moi_item("AD")}, "met")],
+)  # fmt: skip
+def test_pm3_reads_the_mode_of_inheritance(moi, items, state):
+    c = ctx(
+        pm3_items() | items,
+        fam=family(),
+        comphet={"partners": [partner("Pathogenic")]},
+        moi=moi,
+    )
+    r = rec(c, "PM3")
+    assert r.met == state
+    if state == "not_met":
+        assert r.inputs["moi"] == "dominant" and "recessive" in r.reason
+    elif moi is None and items.get("GENE_MOI") is None:
+        assert r.inputs["moi"] is None and r.inputs["moi_from"] is None
+
+
+def test_pp1_without_a_mode_takes_the_weaker_model():
+    """Dominant N 1/8 and a recessive pair N 1/64 for the same variant: the
+    post hoc better reading is not taken without a mode of inheritance."""
+    s = sib("I1", "I2", False, 3)
+    s["hits"].append(
+        {"model": "recessive", "status": "consistent",
+         "n_informative_meioses": 3, "p_random": 1 / 64}
+    )  # fmt: skip
+    fam = family(relatives=CARRIERS, sibships=[s])
+    r = rec(ctx(fam=fam), "PP1")
+    assert (r.inputs["model"], r.inputs["n"], r.strength) == (
+        "dominant",
+        1 / 8,
+        "Supporting",
+    )
+    assert r.inputs["moi"] is None
+    r = rec(ctx(fam=fam, moi="AR"), "PP1")
+    assert (r.inputs["model"], r.strength) == ("recessive", "Strong")
+    r = rec(ctx(fam=fam, items={"GENE_MOI": moi_item("AR"), **pm3_items()}), "PP1")
+    assert (r.inputs["model"], r.inputs["moi_from"]) == ("recessive", "GENE_MOI")
+
+
+def test_pp1_picks_the_best_pair_whatever_the_order():
+    hits = [
+        {"model": "recessive", "status": "consistent",
+         "n_informative_meioses": 2, "p_random": 1 / 16},
+        {"model": "recessive", "status": "consistent",
+         "n_informative_meioses": 3, "p_random": 1 / 64},
+    ]  # fmt: skip
+    out = []
+    for order in (hits, hits[::-1]):
+        s = sib("I1", "I2", False, 0) | {"hits": list(order)}
+        r = rec(ctx(fam=family(relatives=CARRIERS, sibships=[s]), moi="AR"), "PP1")
+        out.append((r.inputs["n"], r.strength))
+    assert out[0] == out[1] == (1 / 64, "Strong")
+
+
+SEX_VCF = """##fileformat=VCFv4.2
+##contig=<ID=chr1,length=248956422>
+##contig=<ID=chrX,length=156040895>
+##contig=<ID=chrM,length=16569>
+##FORMAT=<ID=GT,Number=1,Type=String,Description="GT">
+##FORMAT=<ID=AD,Number=R,Type=Integer,Description="AD">
+##FORMAT=<ID=DP,Number=1,Type=Integer,Description="DP">
+##FORMAT=<ID=GQ,Number=1,Type=Integer,Description="GQ">
+#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tDAD\tMOM\tKID\tBRO
+chr1\t5000000\t.\tA\tG\t50\tPASS\t.\tGT:AD:DP:GQ\t0/1:15,15:30:60\t0/0:30,0:30:60\t0/1:15,15:30:60\t0/0:30,0:30:60
+chrX\t50000000\t.\tC\tT\t50\tPASS\t.\tGT:AD:DP:GQ\t1:0,30:30:60\t0/0:30,0:30:60\t0/1:15,15:30:60\t0:30,0:30:60
+chrM\t3000\t.\tG\tA\t50\tPASS\t.\tGT:AD:DP:GQ\t1:0,30:30:60\t0:30,0:30:60\t1:0,30:30:60\t0:30,0:30:60
+"""
+SEX_PED = "F\tDAD\t0\t0\t1\t1\nF\tMOM\t0\t0\t2\t1\nF\tKID\tDAD\tMOM\t2\t2\nF\tBRO\tDAD\tMOM\t1\t2\n"
+
+
+@pytest.mark.parametrize("backend", ("chdb", "duckdb"))
+def test_bs4_through_db_evidence_on_chrx_and_chrm(backend, vcfclick_home, tmp_path):
+    """A daughter proband, her carrier father and an affected brother with a
+    stored 0/0: BS4 Strong on chr1, nothing on non-PAR chrX (a father gives
+    his X to daughters only) or chrM (maternal)."""
+    from tests.conftest import bgzip_vcf, run_cli
+
+    src = tmp_path / "sex.vcf"
+    src.write_text(SEX_VCF)
+    vcf = bgzip_vcf(src, tmp_path / "sex.vcf.gz")
+    ped = tmp_path / "sex.ped"
+    ped.write_text(SEX_PED)
+    run_cli(vcfclick_home, backend, "db", "create", "s")
+    run_cli(
+        vcfclick_home, backend, "db", "ingest", "s", str(vcf),
+        "--serial", "--keep-reference",
+    )  # fmt: skip
+    run_cli(vcfclick_home, backend, "db", "ped", "s", str(ped))
+    got = {}
+    for v in ("chr1:5000000:A:G", "chrX:50000000:C:T", "chrM:3000:G:A"):
+        r = run_cli(
+            vcfclick_home, backend, "db", "evidence", "s", "--proband", "KID",
+            "--variant", v, "--acmg", "--format", "json",
+        )  # fmt: skip
+        recs = {c["code"]: c for c in json.loads(r.stdout)["variants"][0]["acmg"]["criteria"]}  # fmt: skip
+        got[v] = recs
+    bs4 = got["chr1:5000000:A:G"]["BS4"]
+    assert (bs4["met"], bs4["points"]) == ("met", -4), bs4
+    for v, region in (("chrX:50000000:C:T", "npx"), ("chrM:3000:G:A", "mt")):
+        b = got[v]["BS4"]
+        assert b["met"] != "met" and b["inputs"]["region"] == region, b
+        assert b["inputs"]["affected_relatives"] == [], b
+        assert "nonsegregation" not in got[v]["PP1"]["reason"], got[v]["PP1"]
+    # the cohort counts no meiosis on chrX; the external file supplies them
+    seg = tmp_path / "seg.tsv"
+    seg.write_text(
+        "variant\tfamilies\tinformative_meioses\taffected_noncarriers\tsource\n"
+        "chrX:50000000:C:T\t2\t3\t0\tsynthetic\n"
+    )
+    r = run_cli(
+        vcfclick_home, backend, "db", "evidence", "s", "--proband", "KID",
+        "--variant", "chrX:50000000:C:T", "--acmg", "--format", "json",
+        "--acmg-segregation-file", str(seg),
+    )  # fmt: skip
+    recs = {c["code"]: c for c in json.loads(r.stdout)["variants"][0]["acmg"]["criteria"]}  # fmt: skip
+    assert got["chrX:50000000:C:T"]["PP1"]["met"] == "not_evaluable"
+    pp1 = recs["PP1"]
+    assert (pp1["met"], pp1["strength"]) == ("met", "Moderate"), pp1
+    assert pp1["inputs"]["external_meioses"] == 3 and pp1["inputs"]["families"] == 2
+
+
 # ───────────────────────────── segregation file ─────────────────────────────
 
 
@@ -470,10 +707,15 @@ def test_segregation_file(tmp_path):
             read_segregation_file(f)
 
 
-def test_family_options_need_acmg():
+def test_family_options_need_acmg(tmp_path):
     from cli.main import cli
 
-    for opt in (["--acmg-phenotype-fit", "consistent"],):
+    seg = tmp_path / "seg.tsv"
+    seg.write_text("variant\tinformative_meioses\nchr1:1:A:G\t2\n")
+    for opt in (
+        ["--acmg-phenotype-fit", "consistent"],
+        ["--acmg-segregation-file", str(seg)],
+    ):
         r = CliRunner().invoke(cli, ["db", "evidence", "x", "--proband", "P", *opt])
         assert r.exit_code == 2 and "need --acmg" in r.output
 
@@ -483,19 +725,90 @@ def test_family_options_need_acmg():
 
 @pytest.mark.parametrize("backend", ("chdb", "duckdb"))
 def test_vcfclick_on_the_synthetic_pedigrees(backend, tmp_path, monkeypatch):
-    """One met and one not-met family per criterion through create, ingest,
-    ped and `db evidence --acmg`, each in a spawned process."""
+    """Every scenario of every criterion (two families per class, so both
+    negative scenarios run) through create, ingest, ped and `db evidence
+    --acmg`, each in a spawned process. Each prediction must be the expected
+    state itself: a not_evaluable negative does not pass as a tn."""
+    import shutil
+
+    if not all(shutil.which(t) for t in ("bgzip", "tabix")):
+        pytest.skip("bgzip / tabix not on PATH")
+    from benchmark.acmg_families import SCENARIOS, generate_families, score_families
+    from benchmark.acmg_family_run import predict_families
+
+    manifest = generate_families(tmp_path / "fam", per_class=2)
+    ran = {(f["criterion"], f["scenario"]) for f in manifest["families"]}
+    assert ran == {
+        (code, s) for code, (pos, neg) in SCENARIOS.items() for s in (*pos, *neg)
+    }
+    doc = predict_families(tmp_path / "fam", backend=backend, workers=2)
+    assert doc["errors"] == 0, json.dumps(doc["predictions"], indent=1)[:3000]
+    by_id = {p["family_id"]: p["criteria"] for p in doc["predictions"]}
+    for f in manifest["families"]:
+        got = by_id[f["family_id"]].get(f["criterion"])
+        assert got == f["expected"], (f["family_id"], f["scenario"], got)
+    report = score_families(manifest, doc)
+    for code, m in report["criteria"].items():
+        assert (m["tp"], m["fn"], m["fp"], m["tn"]) == (2, 0, 0, 2), code
+        assert (m["not_evaluable"], m["no_call"], m["errors"]) == (0, 0, 0), code
+    assert Path(tmp_path / "fam" / "families.json").exists()
+
+
+def test_predict_families_command_fails_on_errored_families(tmp_path, monkeypatch):
+    """A family whose run crashed is left out of tp/fn/fp/tn, the banner is
+    printed and the command exits non-zero after writing both files."""
+    import shutil
+
+    if not all(shutil.which(t) for t in ("bgzip", "tabix")):
+        pytest.skip("bgzip / tabix not on PATH")
+    import benchmark.acmg_family_run as run_mod
+    from benchmark.acmg_families import generate_families
+    from cli.acmg_criteria import BANNER
+    from cli.main import cli
+
+    manifest = generate_families(tmp_path / "fam", per_class=1)
+
+    def fake(fam_dir, **_):
+        preds = []
+        for f in manifest["families"]:
+            if f["criterion"] == "PS2" and f["expected"] == "not_met":
+                preds.append({"family_id": f["family_id"], "criteria": {},
+                              "error": "Timeout: family did not finish"})  # fmt: skip
+            else:
+                preds.append(
+                    {"family_id": f["family_id"],
+                     "criteria": {f["criterion"]: f["expected"]}}
+                )  # fmt: skip
+        return {"schema": "x", "banner": BANNER, "backend": "duckdb",
+                "errors": 1, "predictions": preds}  # fmt: skip
+
+    monkeypatch.setattr(run_mod, "predict_families", fake)
+    out = tmp_path / "fp.json"
+    r = CliRunner().invoke(
+        cli,
+        ["benchmark-acmg", "predict-families", "--families", str(tmp_path / "fam"),
+         "-o", str(out)],
+    )  # fmt: skip
+    assert r.exit_code == 1, r.output
+    assert BANNER.splitlines()[0] in r.output
+    assert "1 family failed to run (PS2_not_met_001)" in r.output
+    score = json.loads(out.with_suffix(".score.json").read_text())
+    ps2 = score["criteria"]["PS2"]
+    assert (ps2["tp"], ps2["tn"], ps2["errors"]) == (1, 0, 1)
+    assert score["errors"] == 1 and score["banner"] == BANNER
+
+
+def test_score_families_leaves_errored_families_out(tmp_path):
     import shutil
 
     if not all(shutil.which(t) for t in ("bgzip", "tabix")):
         pytest.skip("bgzip / tabix not on PATH")
     from benchmark.acmg_families import generate_families, score_families
-    from benchmark.acmg_family_run import predict_families
 
     manifest = generate_families(tmp_path / "fam", per_class=1)
-    doc = predict_families(tmp_path / "fam", backend=backend, workers=2)
-    assert doc["errors"] == 0, json.dumps(doc["predictions"], indent=1)[:3000]
-    report = score_families(manifest, doc)
-    for code, m in report["criteria"].items():
-        assert (m["tp"], m["fn"], m["fp"], m["tn"]) == (1, 0, 0, 1), code
-    assert Path(tmp_path / "fam" / "families.json").exists()
+    preds = [
+        {"family_id": f["family_id"], "criteria": {}, "error": "exit -11"}
+        for f in manifest["families"]
+    ]
+    for m in score_families(manifest, {"predictions": preds})["criteria"].values():
+        assert (m["tp"], m["fn"], m["fp"], m["tn"], m["errors"]) == (0, 0, 0, 0, 2)

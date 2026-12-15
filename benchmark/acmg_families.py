@@ -397,7 +397,9 @@ def load_families(path: Path) -> dict:
 def score_families(manifest: dict, predictions: dict) -> dict:
     """Per family criterion: TP/FP/FN/TN, precision, recall, and the
     predicted-met count per scenario. `predictions` is
-    {"predictions": [{"family_id", "criteria": {code: met|not_met|not_evaluable}}]}."""
+    {"predictions": [{"family_id", "criteria": {code: met|not_met|not_evaluable}}]}.
+    A prediction with an `error` (a run that crashed or timed out) is
+    counted under `errors` and left out of TP/FP/FN/TN."""
     if isinstance(predictions, dict):
         if "predictions" not in predictions:
             raise FamilyError('family predictions need a "predictions" list')
@@ -407,6 +409,7 @@ def score_families(manifest: dict, predictions: dict) -> dict:
     if not isinstance(items, list):
         raise FamilyError('"predictions" must be a list')
     by_id: dict[str, dict] = {}
+    errored: set[str] = set()
     for p in items:
         if not isinstance(p, dict) or not isinstance(p.get("family_id"), str):
             raise FamilyError(f"family prediction without family_id: {p!r}")
@@ -416,12 +419,20 @@ def score_families(manifest: dict, predictions: dict) -> dict:
         if p["family_id"] in by_id:
             raise FamilyError(f"duplicate family_id {p['family_id']!r}")
         by_id[p["family_id"]] = crit
+        if p.get("error"):
+            errored.add(p["family_id"])
     out: dict = {}
     for code in FAMILY_CRITERIA:
         c = Counter()
         scen: dict[str, Counter] = {}
         for fam in manifest["families"]:
             if fam["criterion"] != code:
+                continue
+            if fam["family_id"] in errored:
+                # a family whose run failed has no prediction: it is not
+                # scored as a negative (tn) or a miss (fn)
+                c["errors"] += 1
+                scen.setdefault(fam["scenario"], Counter())["errors"] += 1
                 continue
             pred = by_id.get(fam["family_id"], {}).get(code)
             hit = pred == "met"
@@ -443,6 +454,7 @@ def score_families(manifest: dict, predictions: dict) -> dict:
             "tn": c["tn"],
             "not_evaluable": c["not_evaluable"],
             "no_call": c["no_call"],
+            "errors": c["errors"],
             "precision": ratio(c["tp"], c["tp"] + c["fp"]),
             "recall": ratio(c["tp"], c["tp"] + c["fn"]),
             "scenarios": {k: dict(v) for k, v in sorted(scen.items())},

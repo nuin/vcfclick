@@ -837,7 +837,7 @@ def test_family_calls_pass_the_default_gates_and_span_autosomes(families):
     0.75]) and a confirmed family's background on 10 or more autosomes (M3
     parentage needs them)."""
     manifest = load_families(families)
-    for fam in manifest["families"][::25]:
+    for fam in manifest["families"]:
         chroms = set()
         for line in gzip.open(families / fam["vcf"], "rt"):
             if line.startswith("#"):

@@ -704,6 +704,11 @@ class is the VCF's `INFO/CLNSIG`.
 vcfclick benchmark-acmg predict-families --families fam/ -o fp.json   # fp.score.json beside it
 ```
 
+The command prints the research-preview banner first. A family whose run
+crashed or passed the 600 s timeout has no prediction: the score counts it
+under `errors` and leaves it out of TP, FP, FN and TN. With any such
+family the command writes both files and then exits 1.
+
 Result (2026-12-15, seed 20261214, 50 met and 50 not met per criterion):
 
 | Criterion | chDB met on positives | chDB met on negatives | DuckDB met on positives | DuckDB met on negatives |

@@ -145,6 +145,15 @@ PM3, points per proband (SVI PM3 v1.0 Table 1):
   below 0.5, so it is `not_met`.
 - `db evidence` needs a trio or a duo, so the phase-unknown column has no
   input yet; the points function implements it.
+- PM3 is the recessive in-trans criterion. A dominant mode of inheritance
+  makes it `not_met`: the caller's mode, or GENE_MOI rows that name only
+  dominant modes (AD, XLD, SD). With no mode, or rows naming both, PM3 is
+  read and `inputs.moi` is null.
+- Homozygous counts only for a diploid call: autosomes, the chrX PAR, and
+  non-PAR chrX in a female. A haploid ALT call (male non-PAR chrX, chrY,
+  chrM) is stored as gt=2 too, so it scores nothing
+  (`inputs.hom_not_counted`). On non-PAR chrX with the proband's sex
+  unknown, PM3 is `not_evaluable`.
 
 PP1 and BS4 read `db segregate` on every sibship of the proband's family
 (one call per couple with genotyped children), plus the calls of every
@@ -159,17 +168,34 @@ genotyped blood relative:
   through it): one less dominant meiosis, one less factor 1/4.
 - One family: N <= 1/8 Supporting, 1/16 Moderate, 1/32 Strong. With
   external families: 1/4, 1/8, 1/16 (Jarvik 2016 Table 1).
-- The model with the smaller N is reported (`inputs.model`); `--acmg`
-  without a mode of inheritance tries both.
+- The model is the mode of inheritance (`inputs.moi`, from the caller or
+  from GENE_MOI rows naming one mode). Without one, both models are read
+  and the weaker reading (the larger N) of those the cohort lists is
+  reported (`inputs.model`): the better of two post hoc readings would
+  inflate the evidence. A variant in several recessive pairs takes the
+  pair with the smallest `p_random`, whatever the listing order.
 - Unaffected non-carriers count as informative meioses, as `db segregate`
   counts them. That assumes full penetrance; under reduced penetrance PP1
   overstates.
 - The SEGREGATION item keeps one best hit of the proband's sibship, so the
   rule calls `db segregate` again for every sibship.
-- X-linked segregation is not read: only the dominant and recessive models.
+- X-linked segregation is not read: only the dominant and recessive models,
+  which `db segregate` runs on autosomes. Off the autosomes the cohort
+  counts no meiosis, so PP1 is met only from external counts and is
+  otherwise `not_evaluable`.
 - BS4 counts an affected blood relative only when a genotyped parent of
-  theirs carries the variant: an affected aunt on the other side of the
-  family says nothing about it.
+  theirs carries the variant and could have passed it on: an affected
+  aunt on the other side of the family says nothing about it. Who passes
+  what depends on the contig (`inputs.region`): any carrier parent on
+  autosomes and the chrX PAR; on non-PAR chrX the mother, or the father to
+  a daughter only (a son's X is his mother's); on chrM the mother only.
+  A relative whose sex decides it (non-PAR chrX, only the father carrying)
+  leaves BS4 `not_evaluable`. The same rule decides when an affected
+  non-carrier voids PP1.
+- chrY, a PAR contig label (`chrXY`) and, with an unknown build, the chrX
+  bands where GRCh37 and GRCh38 disagree are not read: PP1 and BS4 are
+  `not_evaluable` there (pass `db evidence --build`). Non-PAR chrX follows
+  the build `db trio` resolved.
 - BS4 needs a stored hom-ref call (GQ and DP at the trio gates) for that
   relative. Ingest with `--keep-reference` to store 0/0; an absent row or a
   no-call makes BS4 `not_evaluable`. A phenocopy can mimic BS4 in a common

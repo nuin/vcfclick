@@ -32,9 +32,17 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   relative). New options `--acmg-phenotype-fit` (the phenotype fit the
   de novo points need) and `--acmg-segregation-file` (external
   segregation counts). Evidence schema 1.3: three keys added to
-  `acmg.settings`.
+  `acmg.settings`. BS4 and PP1 count a carrier parent only where it could
+  pass the variant on: any parent on autosomes and the chrX PAR, the
+  mother (or the father to a daughter) on non-PAR chrX, the mother on
+  chrM; chrY and ambiguous chrX bands are `not_evaluable`. PM3 scores a
+  homozygous call only when it is diploid (a haploid ALT is stored as
+  gt=2 too) and is `not_met` in a dominant gene. PP1 without a mode of
+  inheritance reports the weaker of the dominant and recessive readings.
 - `benchmark-acmg predict-families` runs `db evidence --acmg` on every
-  synthetic family and scores PS2, PM6, PM3, PP1 and BS4. The synthetic
+  synthetic family and scores PS2, PM6, PM3, PP1 and BS4; a family that
+  crashed or timed out is counted under `errors`, not as TN or FN, and
+  makes the command exit 1. The synthetic
   pedigrees now carry 2,000 background sites on chr1 to chr22, so M3
   parentage can confirm, and het calls inside the default AB gate.
 - `benchmark-acmg run --classifier vcfclick-acmg` runs the ACMG engine on
