@@ -3047,8 +3047,8 @@ Usage: vcfclick annotations load-constraint [OPTIONS]
 
 Options:
   --file FILE  The gene constraint metrics TSV from the gnomAD downloads page
-               (default: v4.1.2, gnomad.v4.1.2.constraint_metrics.tsv.bgz; the
-               v4.1 .tsv also loads). Not downloaded.  [required]
+               (gnomad.v4.1.2.constraint_metrics.tsv.bgz, the default release;
+               the v4.1 .tsv also loads). Not downloaded.  [required]
   --help       Show this message and exit.
 ```
 

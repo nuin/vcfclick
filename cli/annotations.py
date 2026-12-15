@@ -538,8 +538,8 @@ def annotations_load_dosage(path: str | None) -> None:
     type=click.Path(exists=True, dir_okay=False),
     required=True,
     help="The gene constraint metrics TSV from the gnomAD downloads page "
-    "(default: v4.1.2, gnomad.v4.1.2.constraint_metrics.tsv.bgz; the v4.1 .tsv "
-    "also loads). Not downloaded.",
+    "(gnomad.v4.1.2.constraint_metrics.tsv.bgz, the default release; the v4.1 "
+    ".tsv also loads). Not downloaded.",
 )
 def annotations_load_constraint(path: str) -> None:
     """Load gene constraint (LOEUF, pLI, missense Z) into gene_constraint.

@@ -141,7 +141,8 @@ higher AF wins. The kept row's `ac`, `an`, `nhomalt`,
 `faf95_grpmax` and `filters` all come from the dataset `dataset` names. The
 other dataset's values are dropped, not summed, so `ac` and `an` are never
 a mix of the two cohorts. An AF tie goes to the larger `an`, then to the
-stored row. A NULL AF loses. The result does not depend on load order. A reload of the same dataset replaces its rows, so
+stored row. A NULL AF loses. Outside a full tie (same filter status, AF and
+`an`) the kept row does not depend on load order. A reload of the same dataset replaces its rows, so
 reloading one dataset after the merge cannot bring back an allele's row from
 the other dataset that it now beats; reload both (`--replace`, then each
 dataset) to rebuild the merge exactly.

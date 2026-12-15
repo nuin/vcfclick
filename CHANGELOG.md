@@ -110,7 +110,7 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   never read. Multi-allelic records are split (they were skipped). Exomes
   and genomes load into one table: an allele in both keeps one whole row. A
   PASS row beats a row that fails a gnomAD filter, whatever the AF; between
-  rows of the same filter status the higher AF wins, in either load order.
+  rows of the same filter status the higher AF wins, then the larger AN.
   `annotations load-gnomad --dataset`.
 - `annotations load-coverage --file` loads a gnomAD coverage summary into
   `gnomad_coverage`, in 100-base bins (`--bin-size`) holding the lowest
