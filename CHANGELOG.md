@@ -23,7 +23,13 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   `cli/acmg_criteria.py` is the criterion registry later rules extend.
   See `docs/ACMG.md`.
 - `benchmark-acmg run --classifier vcfclick-acmg` runs the ACMG engine on
-  the ERepo truth set; the report gains `co_fires` (PM2+BS1, PM2+BA1).
+  the ERepo truth set; the report gains `co_fires` (PM2+BS1, PM2+BA1),
+  and `banner` when the predictions carry one (printed first, also by
+  `score`). `scripts/acmg_benchmark_store.sh` builds the documented
+  annotation store; an opt-in test pins the dev and held-out reports.
+- A variant in several genes of `--acmg-gene-file` uses the gene with the
+  highest BS1 threshold for BA1, BS1, PM2 and BS2 and lists every gene in
+  the record inputs; a gene BA1 is never below its BS1 threshold.
 - `vcfclick annotations load-predictor --source alphamissense|revel|
   bayesdel|cadd|spliceai [--file PATH] [--regions BED | --genes SYMBOLS]
   [--append]` loads predictor scores into the annotation store table

@@ -646,6 +646,9 @@ predictions document:
 ```
 
 `benchmark-acmg score --predictions p.json` scores a file made elsewhere.
+A predictions document may carry a `banner` string (`vcfclick-acmg`
+writes its research-preview banner there); the run and `score` print it
+first and copy it into `report.json`.
 
 ### Reading the report
 
@@ -750,6 +753,31 @@ genome coverage at those positions (1 bp bins, 393,809 and 670,344),
 AlphaMissense (Zenodo 10813168) and REVEL v1.3 predictor scores, primary
 predictor AlphaMissense. The PM2 fold (BS1 / 10) was fixed on dev before
 the single held-out run.
+
+`scripts/acmg_benchmark_store.sh` builds that store and runs the
+classifier; its header lists the source URLs. A region is every truth
+variant position padded by 5 bp, positions at most 1,000 bp apart merged
+(1,226 regions). The script keeps only the INFO keys `load-gnomad` reads,
+loads exomes before genomes and coverage at `--bin-size 1`:
+
+```bash
+scripts/acmg_benchmark_store.sh regions truth/ work/
+scripts/acmg_benchmark_store.sh fetch work/                     # network
+scripts/acmg_benchmark_store.sh load work/ revel-v1.3_all_chromosomes.zip
+scripts/acmg_benchmark_store.sh run truth/ work/ dev
+scripts/acmg_benchmark_store.sh run truth/ work/ heldout
+# = VCFCLICK_ANNOTATIONS_DB=work/store.duckdb vcfclick benchmark-acmg run \
+#     --truth truth/ --classifier vcfclick-acmg --split heldout -o work/runs/heldout
+```
+
+A store rebuilt from the fetched files at commit 09b5942 gave reports
+identical to the ones below. `tests/fixtures/acmg/vcfclick_acmg_7ec24a0f7d61.json`
+pins both reports whole and the store's row counts and content sums. With
+`VCFCLICK_ACMG_TRUTH_DIR` (the truth directory) and `VCFCLICK_ACMG_STORE`
+(the store) set, `test_vcfclick_acmg_reproduces_the_documented_run` reruns
+dev and held-out on a copy of the store (about 20 s) and compares; it is
+skipped otherwise. A threshold change (M9) updates the file with
+`VCFCLICK_UPDATE_GOLDENS=1` and this table in the same change.
 
 | Held-out (10,609 ERepo records) | TP | FP | FN | Not evaluable | Precision | Recall |
 |---|---|---|---|---|---|---|
