@@ -3305,10 +3305,15 @@ Options:
 
 ### db push
 
-Bundle a database as a portable tar.gz.
+Bundle a database as a portable tar.gz. Predictor keys under
+non-commercial or unverified licences (REVEL, CADD, SpliceAI, BayesDel,
+Pangolin, dbNSFP) are removed from the bundle's `info_extra`, and every
+push prints the list per source and licence. The database itself is not
+changed. See [Bundles](BUNDLES.md).
 
 ```bash
-vcfclick db push trio -o trio.tar.gz
+vcfclick db push trio trio.tar.gz
+vcfclick db push trio trio.tar.gz --include-restricted-annotations   # private copy
 ```
 
 <details><summary>options</summary>
@@ -3318,8 +3323,18 @@ Usage: vcfclick db push [OPTIONS] NAME OUT_PATH
 
   Dump a database and bundle it as a portable tar.gz file.
 
+  Restricted predictor keys are removed from the bundle's copy of
+  variants.info_extra; the database itself is not changed. Every push prints
+  what was removed or kept, per source and licence.
+
 Options:
-  --help  Show this message and exit.
+  --include-restricted-annotations
+                                  Keep predictor keys under non-commercial or
+                                  unverified licences (REVEL, CADD, SpliceAI,
+                                  BayesDel, Pangolin, dbNSFP) in the bundle.
+                                  By default they are removed from the
+                                  bundle's info_extra.
+  --help                          Show this message and exit.
 ```
 
 </details>

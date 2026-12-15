@@ -11,6 +11,9 @@ typed columns from VCF headers it has seen in the wild).
 
 from __future__ import annotations
 
+import re
+from dataclasses import dataclass
+
 from cyvcf2 import VCF
 
 INFO_SCALAR = {
@@ -123,3 +126,54 @@ def classify_header(vcf: VCF) -> dict[str, list[str]]:
         "typed_format": sorted(typed_format),
         "extra_format": sorted(extra_format),
     }
+
+
+# ---------------------------------------------------------------------------
+# Redistribution of info_extra keys (`db push`).
+#
+# A `db push` bundle copies variants.info_extra to whoever receives it.
+# Predictor scores pre-annotated into a VCF keep their own licences, and
+# several forbid redistribution or commercial use. An overflow key is
+# restricted when one of its name tokens names a family below; a key in
+# UNRESTRICTED_INFO is open even when a token matches. Keys no family
+# names are kept. The same test applies to the subfield names of a raw
+# VEP CSQ (or VEP-written ANN) string. docs/BUNDLES.md lists the rules.
+
+
+@dataclass(frozen=True)
+class RestrictedFamily:
+    name: str
+    licence: str
+    tokens: tuple[str, ...]  # a name token that starts with one of these
+
+
+# First match wins: dbNSFP_REVEL_score is reported as REVEL.
+RESTRICTED_INFO_FAMILIES: tuple[RestrictedFamily, ...] = (
+    RestrictedFamily("REVEL", "LicenseRef-REVEL-noncommercial", ("revel",)),
+    RestrictedFamily("CADD", "LicenseRef-CADD-noncommercial", ("cadd",)),
+    RestrictedFamily("SpliceAI", "LicenseRef-SpliceAI-noncommercial", ("spliceai",)),
+    RestrictedFamily("BayesDel", "LicenseRef-BayesDel-unverified", ("bayesdel",)),
+    RestrictedFamily("Pangolin", "LicenseRef-Pangolin-noncommercial", ("pangolin",)),
+    # dbNSFP academic releases are CC BY-NC-ND 4.0 as a compilation, so
+    # every dbNSFP_* key goes, its AlphaMissense copy included.
+    RestrictedFamily("dbNSFP", "CC-BY-NC-ND-4.0", ("dbnsfp",)),
+)
+
+# Overflow keys and CSQ subfield names declared open. CSQ / ANN / BCSQ
+# hold raw consequence strings, whose subfields are tested one by one.
+UNRESTRICTED_INFO: frozenset[str] = frozenset(
+    {"CSQ", "ANN", "BCSQ", "AlphaMissense", "am_pathogenicity", "am_class"}
+)
+
+_TOKEN_SPLIT = re.compile(r"[^a-z0-9]+")
+
+
+def restricted_family(key: str) -> RestrictedFamily | None:
+    """The restricted family an info_extra key or CSQ subfield belongs to."""
+    if key in UNRESTRICTED_INFO:
+        return None
+    tokens = [t for t in _TOKEN_SPLIT.split(key.lower()) if t]
+    for family in RESTRICTED_INFO_FAMILIES:
+        if any(t.startswith(p) for t in tokens for p in family.tokens):
+            return family
+    return None

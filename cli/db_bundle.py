@@ -27,8 +27,20 @@ BUNDLE_TABLES = (
 @db.command(name="push")
 @click.argument("name")
 @click.argument("out_path", type=click.Path(dir_okay=False))
-def db_push(name: str, out_path: str) -> None:
-    """Dump a database and bundle it as a portable tar.gz file."""
+@click.option(
+    "--include-restricted-annotations",
+    is_flag=True,
+    help="Keep predictor keys under non-commercial or unverified licences "
+    "(REVEL, CADD, SpliceAI, BayesDel, Pangolin, dbNSFP) in the bundle. "
+    "By default they are removed from the bundle's info_extra.",
+)
+def db_push(name: str, out_path: str, include_restricted_annotations: bool) -> None:
+    """Dump a database and bundle it as a portable tar.gz file.
+
+    Restricted predictor keys are removed from the bundle's copy of
+    variants.info_extra; the database itself is not changed. Every push
+    prints what was removed or kept, per source and licence."""
+    from export.bundle_strip import strip_variants_parquet
     from export.parquet import export_all
     from storage import db_path, get_session
 
@@ -44,6 +56,13 @@ def db_push(name: str, out_path: str) -> None:
     with tempfile.TemporaryDirectory(prefix="vcfclick_push_") as tmp:
         tmp_dir = Path(tmp)
         export_all(tmp_dir)
+        report = strip_variants_parquet(
+            tmp_dir / "variants.parquet",
+            tmp_dir / "ingestions.parquet",
+            include=include_restricted_annotations,
+        )
+        for line in report.lines():
+            click.echo(line)
         with tarfile.open(out, "w:gz") as tar:
             for f in sorted(tmp_dir.iterdir()):
                 tar.add(f, arcname=f.name)

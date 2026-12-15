@@ -147,6 +147,8 @@ Start here:
   list, and a recipe for Exomiser and LIRICAL.
 - [Sources](docs/SOURCES.md) - annotation sources, their licences and
   `annotations sources`.
+- [Bundles](docs/BUNDLES.md) - `db push` / `db pull`, and the restricted
+  predictor keys a push removes.
 - [Filter presets](docs/PRESETS.md) - named, shareable `db trio` filter
   sets (built-in starting points or your own), and a report of which
   gates actually bind in your data.
