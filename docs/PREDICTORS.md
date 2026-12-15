@@ -77,8 +77,8 @@ Measured on an M-series Mac (macOS, 10 cores), each into an empty store:
 
 | Load | Rows read | Alleles stored | Wall time | Peak RSS | Store size |
 |---|---|---|---|---|---|
-| AlphaMissense hg38, full | 71,697,556 | 71,034,269 | 62 s | 3.0 GB | 382 MB |
-| REVEL v1.3, full, after AlphaMissense | 81,590,735 | 77,489,039 | REVEL_TIME | REVEL_RSS | REVEL_SIZE |
+| AlphaMissense hg38, full | 71,697,556 | 71,034,269 | 49 to 62 s | 3.0 GB | 382 MB |
+| REVEL v1.3, full, after AlphaMissense (table rewritten) | 81,590,735 | 77,489,039 | 93 s | 3.4 GB | 1.0 GB (577 MB live, 377 MB free blocks the next write reuses) |
 
 ## Reading at query time
 
@@ -135,4 +135,30 @@ strength at prior 0.0441 (Pejaver 2022 Table 1: Supporting 2.406, Moderate
 5.790, Strong 33.53, Very Strong 1,124; the benign bounds are their
 reciprocals).
 
-CALIBRATION_TABLE
+Truth set: 7,664 P/LP and 12,748 B/LB variants. P / B: variants in the band.
+
+| Band | AlphaMissense P / B | LR+ (95% CI) | REVEL P / B | LR+ (95% CI) | LR+ bounds |
+|---|---|---|---|---|---|
+| PP3_Strong | 2,108 / 20 | 170.5 (117.1, 287.3) | 2,722 / 20 | 221.6 (150.4, 376.4) | [33.53, 1,124) |
+| PP3_Moderate | 2,181 / 129 | 27.36 (23.17, 32.77) | 2,732 / 125 | 35.58 (30.02, 42.75) | [5.790, 33.53) |
+| PP3_Supporting | 887 / 150 | 9.568 (8.144, 11.54) | 915 / 217 | 6.864 (5.938, 7.952) | [2.406, 5.790) |
+| indeterminate | 1,822 / 2,565 | 1.149 | 1,027 / 2,128 | 0.786 | |
+| BP4_Supporting | 157 / 2,631 | 0.097 (0.081, 0.113) | 123 / 2,067 | 0.097 (0.081, 0.115) | (0.1727, 0.4156] |
+| BP4_Moderate | 52 / 6,166 | 0.014 (0.010, 0.018) | 74 / 7,241 | 0.017 (0.013, 0.020) | (0.0298, 0.1727] |
+| BP4_Strong | | | 0 / 532 | 0.002 (0.001, 0.002), Haldane | (0.0009, 0.0298] |
+| BP4_Very Strong | | | 0 / 31 | 0.026 (0.019, 0.040), Haldane | <= 0.0009 |
+
+Every band reaches its strength (LR+ at or past the bound), except REVEL
+BP4 Very Strong: 31 benign variants and no pathogenic one are too few to
+show an LR below 0.0009. Inside the published interval: AlphaMissense
+PP3_Strong and PP3_Moderate, REVEL PP3_Strong and BP4_Strong. The other
+bands fall outside on the stronger side: on variants first classified after
+2020, each band separates P from B better than its strength requires.
+Submitters may have used these predictors when classifying, which inflates
+LR+ on ClinVar (Pejaver 2022 discusses this circularity).
+
+Spot check, 100 random rows per source (seed 20261214): AlphaMissense 100
+of 100 and REVEL 100 of 100 stored values equal the highest value the file
+gives their allele. Parsed in Python from the sampled row alone, 100 and 95
+match; the other 5 REVEL alleles have a second transcript row scoring
+higher.

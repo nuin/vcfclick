@@ -157,8 +157,8 @@ def calibrate(conn, n_boot: int, seed: int) -> dict:
             bounds = LR_BOUNDS.get(name)
             if bounds:
                 entry["published"] = list(bounds)
-                entry["inside"] = bounds[0] <= point[i] < bounds[1]
-                entry["meets"] = (
+                entry["inside"] = bool(bounds[0] <= point[i] < bounds[1])
+                entry["meets"] = bool(
                     point[i] >= bounds[0]
                     if name.startswith("PP3")
                     else point[i] <= bounds[1]
