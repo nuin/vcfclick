@@ -1341,8 +1341,6 @@ def evidence_document(
                 "items": [i.to_dict() for i in items],
             }
         )
-    if phenotype is not None:
-        prov.used.add("hpo")
     if store.genes_at or any(v.genes for v in variants):
         prov.used.add("gencode_genes")
     counts = {s: 0 for s in (MET, NOT_MET, NOT_EVALUABLE)}
@@ -1365,7 +1363,7 @@ def evidence_document(
         "notes": notes,
         "counts": {"variants": len(records), **counts},
         "sources": source_rows(prov),
-        "attribution": attribution_lines(prov, records, phenotype),
+        "attribution": attribution_lines(prov, records),
         "variants": records,
     }
 
@@ -1391,20 +1389,16 @@ def source_rows(prov: Provenance) -> list[dict]:
     return out
 
 
-def attribution_lines(prov: Provenance, records: list[dict], phenotype) -> list[str]:
+def attribution_lines(prov: Provenance, records: list[dict]) -> list[str]:
     """The notice each source used asks for (docs/SOURCES.md)."""
     used = prov.used
     lines = []
-    hpo_used = "hpo" in used or "hpo_genes_to_disease" in used
-    if hpo_used:
-        release = (
-            phenotype.release
-            if phenotype is not None
-            else prov.release("hpo_genes_to_disease")
-        )
+    hpo = [s for s in ("hpo", "hpo_genes_to_disease") if s in used]
+    if hpo:
+        releases = sorted({prov.release(s) for s in hpo})
         lines.append(
             "This service/product is using the Human Phenotype Ontology "
-            f"(version {release})."
+            f"(version {', '.join(releases)})."
         )
     if "orphanet_genes" in used:
         lines.append(

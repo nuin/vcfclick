@@ -78,6 +78,19 @@ def seed_store(path: Path) -> None:
             "('ENSG1', 'GENEA', 'ENST1', true, 0.3, 0.99, 3.1), "
             "('ENSG2', 'GENEB', 'ENST2', true, 1.2, 0.0, 0.1)"
         )
+        # GENEA alone has the term, out of three genes: a score above 0
+        conn.executemany(
+            "INSERT INTO hpo_gene_terms VALUES (?, ?, ?, ?)",
+            [
+                ("HP:0001250", "Seizure", "GENEA", "1"),
+                ("HP:0000118", "Phenotypic abnormality", "GENEB", "2"),
+                ("HP:0000118", "Phenotypic abnormality", "GENEC", "3"),
+            ],
+        )
+        conn.execute(
+            "INSERT INTO hpo_meta VALUES ('v2026-12-09', 'phenotype_to_genes.txt', "
+            "'2026-12-14')"
+        )
         src = path.with_suffix(".src")
         src.write_text("fixture")
         sha = hashlib.sha256(b"fixture").hexdigest()
@@ -91,6 +104,7 @@ def seed_store(path: Path) -> None:
             ("orphanet_genes", "2026-11-01"),
             ("clingen_dosage", None),
             ("gnomad_constraint", "v4.1.2"),
+            ("hpo", "v2026-12-09"),
         ):
             record_source(conn, source, src, release, sha)
         conn.close()
@@ -244,7 +258,7 @@ def test_every_candidate_gets_every_code_with_provenance(
     assert dn["GENE_DOSAGE"]["met"] == "met"
     assert dn["GENE_DOSAGE"]["source_release"].startswith("unversioned")
     assert dn["GENE_CONSTRAINT"]["met"] == "met"
-    assert dn["PHENOTYPE"]["missing_input"] == "hpo_gene_terms"
+    assert dn["PHENOTYPE"]["missing_input"] == "the proband's HPO terms (--hpo)"
 
     rec = _items(doc, "chr1:2000:C:T")
     assert rec["INH_RECESSIVE"]["met"] == "met"
@@ -314,6 +328,14 @@ def test_one_variant_and_the_table(
     assert items["POP_COHORT_AF"]["met"] == "not_met"
     assert items["POP_COHORT_AF"]["value"]["af"] == 0.3
     assert items["GENE_MOI"]["met"] == "not_evaluable"  # no gene at 4000
+
+    hpo = _json(
+        vcfclick_home, backend, "--variant", "chr1:1000:A:G", "--hpo", "HP:0001250"
+    )
+    ph = _items(hpo, "chr1:1000:A:G")["PHENOTYPE"]
+    assert ph["met"] == "met" and ph["value"]["gene"] == "GENEA"
+    assert ph["source_release"] == "v2026-12-09"
+    assert any("Human Phenotype Ontology" in line for line in hpo["attribution"])
 
     r = _evidence(vcfclick_home, backend, "--variant", "chr1:9999:A:C", ok=False)
     assert "not in the database" in r.stderr
