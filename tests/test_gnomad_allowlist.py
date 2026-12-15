@@ -1,5 +1,5 @@
 """gnomad_af stores only allowlisted gnomAD INFO keys, splits multi-allelic
-records, and merges the exomes and the genomes by the higher AF.
+records, and merges the exomes and the genomes: PASS first, then the higher AF.
 
 The VCFs here are synthetic. The prediction-score INFO fields a gnomAD v4
 record carries (SpliceAI, CADD, REVEL, Pangolin, phyloP, VEP) hold sentinel
@@ -244,7 +244,7 @@ def test_exomes_and_genomes_merge_by_max_af(tmp_path, isolated_annotation_db):
             tmp_path / "gnomad.exomes.v4.1.sites.chr22.vcf",
             [
                 # exomes higher: the exomes row replaces the genomes row
-                "chr22\t10\t.\tA\tG\t.\tAC0\tAC=50;AN=1000;AF=0.05;nhomalt=3",
+                "chr22\t10\t.\tA\tG\t.\tPASS\tAC=50;AN=1000;AF=0.05;nhomalt=3",
                 # exomes lower: the genomes row stays
                 "chr22\t20\t.\tA\tG\t.\tPASS\tAC=1;AN=1000;AF=0.001;nhomalt=0",
                 # exomes only
@@ -261,7 +261,7 @@ def test_exomes_and_genomes_merge_by_max_af(tmp_path, isolated_annotation_db):
         50,
         1000,
         3,
-        "AC0",
+        "PASS",
     )
     r20 = gnomad_af("chr22", 20, "A", "G")
     assert (r20.dataset, r20.ac) == ("genomes", 9)
@@ -282,6 +282,64 @@ def test_exomes_and_genomes_merge_by_max_af(tmp_path, isolated_annotation_db):
     assert gnomad_af("chr22", 20, "A", "G").ac == 8
     assert gnomad_af("chr22", 10, "A", "G").dataset == "exomes"
     assert _rows("SELECT count(*) FROM gnomad_af") == [(4,)]
+
+
+_PASS_LOW = "chr22\t10\t.\tA\tG\t.\tPASS\tAC=1;AN=1000;AF=0.001;nhomalt=0"
+_VQSR_HIGH = "chr22\t10\t.\tA\tG\t.\tAS_VQSR\tAC=50;AN=100;AF=0.5;nhomalt=9"
+_AC0_LOW = "chr22\t10\t.\tA\tG\t.\tAC0\tAC=0;AN=1000;AF=0.0;nhomalt=0"
+_PASS_HIGH = "chr22\t10\t.\tA\tG\t.\tPASS\tAC=20;AN=1000;AF=0.02;nhomalt=1"
+
+
+@pytest.mark.parametrize(
+    ("exomes", "genomes", "winner"),
+    [
+        # a PASS row beats a failing row whatever the AF
+        (_PASS_LOW, _VQSR_HIGH, "exomes"),
+        (_VQSR_HIGH, _PASS_LOW, "genomes"),
+        # both fail a filter: the higher AF wins
+        (_AC0_LOW, _VQSR_HIGH, "genomes"),
+        (_VQSR_HIGH, _AC0_LOW, "exomes"),
+        # both PASS: the higher AF wins
+        (_PASS_LOW, _PASS_HIGH, "genomes"),
+        (_PASS_HIGH, _PASS_LOW, "exomes"),
+    ],
+)
+@pytest.mark.parametrize("exomes_first", [True, False])
+def test_merge_prefers_pass_then_higher_af(
+    tmp_path, isolated_annotation_db, exomes, genomes, winner, exomes_first
+):
+    """The merged row does not depend on which dataset loads first."""
+    from annotations import gnomad_af
+    from annotations.loaders.gnomad import load
+
+    files = {
+        "exomes": _vcf(tmp_path / "gnomad.exomes.v4.1.sites.chr22.vcf", [exomes]),
+        "genomes": _vcf(tmp_path / "gnomad.genomes.v4.1.sites.chr22.vcf", [genomes]),
+    }
+    order = ["exomes", "genomes"] if exomes_first else ["genomes", "exomes"]
+    for name in order:
+        load(files[name])
+    row = gnomad_af("chr22", 10, "A", "G")
+    expected = exomes if winner == "exomes" else genomes
+    assert row.dataset == winner
+    assert row.filters == expected.split("\t")[6]
+    assert _rows("SELECT count(*) FROM gnomad_af") == [(1,)]
+
+
+def test_merge_counts_missing_filter_as_pass(tmp_path, isolated_annotation_db):
+    """A '.' FILTER (stored NULL) ranks with PASS above a failing row."""
+    from annotations import gnomad_af
+    from annotations.loaders.gnomad import load
+
+    load(_vcf(tmp_path / "gnomad.genomes.v4.1.sites.chr22.vcf", [_VQSR_HIGH]))
+    load(
+        _vcf(
+            tmp_path / "gnomad.exomes.v4.1.sites.chr22.vcf",
+            ["chr22\t10\t.\tA\tG\t.\t.\tAC=1;AN=1000;AF=0.001;nhomalt=0"],
+        )
+    )
+    row = gnomad_af("chr22", 10, "A", "G")
+    assert (row.dataset, row.filters) == ("exomes", None)
 
 
 def test_dataset_option_and_file_name(tmp_path, isolated_annotation_db):

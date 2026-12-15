@@ -73,8 +73,8 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   CC0, so the GRCh38 list is downloaded when `--file` is omitted.
   `annotations load-constraint --file PATH` loads gnomAD gene constraint
   (LOEUF, pLI, missense Z) into `gene_constraint`, one row per Ensembl gene
-  from its MANE Select transcript, else its canonical one; v4.1 and v4.1.2
-  files both load. Nothing is fetched for constraint: the gnomAD terms name
+  from its MANE Select transcript, else its canonical one; v4.1.2 (with
+  chrX and chrY) is the documented default, and the v4.1 file still loads. Nothing is fetched for constraint: the gnomAD terms name
   no licence for derived data. Both write an `annotation_sources` row. See
   `docs/SOURCES.md`.
 - Annotation downloads check certificates against certifi's bundle when it
@@ -108,8 +108,10 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   `fafmax_faf95_max`), `filters` and `dataset`, read through an explicit
   INFO allowlist; SpliceAI, CADD, REVEL, Pangolin and phyloP INFO fields are
   never read. Multi-allelic records are split (they were skipped). Exomes
-  and genomes load into one table: an allele in both keeps the whole row of
-  the dataset with the higher AF. `annotations load-gnomad --dataset`.
+  and genomes load into one table: an allele in both keeps one whole row. A
+  PASS row beats a row that fails a gnomAD filter, whatever the AF; between
+  rows of the same filter status the higher AF wins, then the larger AN.
+  `annotations load-gnomad --dataset`.
 - `annotations load-coverage --file` loads a gnomAD coverage summary into
   `gnomad_coverage`, in 100-base bins (`--bin-size`) holding the lowest
   per-base median depth; `annotations.db.coverage_at` reads it.

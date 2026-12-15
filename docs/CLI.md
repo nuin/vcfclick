@@ -2705,7 +2705,8 @@ vcfclick annotations load-transcripts
 
 Load gnomAD allele frequencies and counts from a sites VCF, exomes or
 genomes. Only allowlisted INFO keys are read; an allele in both datasets
-keeps the row with the higher AF. See [SOURCES.md](SOURCES.md#gnomad).
+keeps one row: a PASS row beats a row that fails a gnomAD filter, then the
+higher AF wins. See [SOURCES.md](SOURCES.md#gnomad).
 
 ```bash
 vcfclick annotations load-gnomad gnomad.vcf.gz
@@ -2728,7 +2729,8 @@ Usage: vcfclick annotations load-gnomad [OPTIONS] VCF
   fafmax_faf95_max) and FILTER, read through an allowlist of INFO keys;
   SpliceAI, CADD, REVEL and Pangolin scores are never read. Multi-allelic
   records are split. Load the exomes and the genomes one after the other: an
-  allele in both keeps the row with the higher AF.
+  allele in both keeps one row, a PASS row over a row that fails a gnomAD
+  filter, then the higher AF.
 
 Options:
   --replace                   Truncate gnomad_af before loading (default:
@@ -3023,8 +3025,8 @@ Optional: gnomAD gene constraint (`gene_constraint`): LOEUF, pLI, missense Z
 and the observed/expected pLoF ratio, one row per Ensembl gene from its MANE
 Select transcript, else its canonical transcript. Pass the constraint metrics
 TSV from the gnomAD downloads page; nothing is fetched, because the gnomAD
-terms name no licence for constraint data. v4.1 (autosomes only) and v4.1.2
-(adds chrX and chrY) both load. See
+terms name no licence for constraint data. v4.1.2 is the default release
+(it adds chrX and chrY); the older v4.1 file (autosomes only) also loads. See
 [SOURCES.md](SOURCES.md#gnomad-gene-constraint).
 
 ```bash
@@ -3045,8 +3047,8 @@ Usage: vcfclick annotations load-constraint [OPTIONS]
 
 Options:
   --file FILE  The gene constraint metrics TSV from the gnomAD downloads page
-               (gnomad.v4.1.2.constraint_metrics.tsv.bgz, or v4.1 .tsv). Not
-               downloaded.  [required]
+               (gnomad.v4.1.2.constraint_metrics.tsv.bgz, the default release;
+               the v4.1 .tsv also loads). Not downloaded.  [required]
   --help       Show this message and exit.
 ```
 
