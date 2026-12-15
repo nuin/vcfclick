@@ -67,8 +67,14 @@ def family(
         "gates": {"min_gq": 20, "min_dp": 10},
         "proband_state": proband_state,
         "relatives": [
-            {"sample": s, "affected": a, "state": st} for s, a, st in relatives
-        ],
+            {
+                "sample": r[0],
+                "affected": r[1],
+                "state": r[2],
+                "carrier_parent": r[3] if len(r) > 3 else "I1",
+            }
+            for r in relatives
+        ],  # fmt: skip
         "sibships": list(sibships),
     }
 
@@ -410,6 +416,15 @@ def test_affected_noncarrier_is_bs4_and_voids_pp1():
     assert rec(c, "PP1").met == "not_met"
     bs4 = rec(c, "BS4")
     assert (bs4.met, bs4.strength, bs4.points) == ("met", "Strong", -4)
+
+
+def test_affected_noncarrier_without_a_carrier_parent_is_not_informative():
+    """An affected paternal aunt without the maternally inherited variant
+    says nothing about its segregation."""
+    rel = [*CARRIERS, ("AUNT", "affected", "noncarrier", None)]
+    c = ctx(fam=family(relatives=rel, sibships=THREE_GEN))
+    assert rec(c, "BS4").met == "not_met"
+    assert rec(c, "PP1").met == "met"
 
 
 @pytest.mark.parametrize(

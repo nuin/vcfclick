@@ -2,7 +2,8 @@
 `benchmark-acmg families`: each family goes through `db create`, `db ingest
 --keep-reference`, `db ped` and `db evidence --acmg` on its target, in a
 fresh process (chDB holds one database per process) with its own
-VCFCLICK_HOME. The predictions feed `score_families`.
+VCFCLICK_HOME, killed after FAMILY_TIMEOUT_S. The predictions feed
+`score_families`.
 
 The annotation store is synthetic too, built once per run:
   - gene SYNFAM1 over chr1:4,990,000-5,010,000, so the comphet model pairs
@@ -17,12 +18,13 @@ from __future__ import annotations
 
 import gzip
 import json
-import multiprocessing
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from benchmark.acmg_families import (
@@ -50,7 +52,7 @@ def _invoke(*args: str) -> str:
     return r.stdout
 
 
-def _build_store(work: str, store: str) -> None:
+def _build_store(work: str, store: str) -> dict:
     """Load the synthetic gene, gnomAD record and coverage into `store`."""
     os.environ["VCFCLICK_ANNOTATIONS_DB"] = store
     os.environ["VCFCLICK_HOME"] = str(Path(work) / "store_home")
@@ -83,6 +85,7 @@ def _build_store(work: str, store: str) -> None:
     _invoke("annotations", "load", "--gff", str(gff))
     _invoke("annotations", "load-gnomad", str(vcf) + ".gz")
     _invoke("annotations", "load-coverage", "--file", str(cov), "--dataset", "genomes")
+    return {}
 
 
 def _one(task: dict) -> dict:
@@ -125,6 +128,41 @@ def _one(task: dict) -> dict:
     return out
 
 
+FAMILY_TIMEOUT_S = 600
+
+_WORKER = (
+    "import json, sys; from benchmark.acmg_family_run import _build_store, _one; "
+    "t = json.load(sys.stdin); "
+    "print(json.dumps(_one(t) if 'family' in t else _build_store(t['work'], t['store'])))"
+)
+
+
+def _child(task: dict) -> dict:
+    """Run `task` in a fresh interpreter (one chDB database per process); a
+    crash or a hang past FAMILY_TIMEOUT_S becomes the family's error."""
+    fid = task.get("family", {}).get("family_id", "store")
+    try:
+        r = subprocess.run(
+            [sys.executable, "-c", _WORKER],
+            input=json.dumps(task),
+            capture_output=True,
+            text=True,
+            timeout=FAMILY_TIMEOUT_S,
+        )
+    except subprocess.TimeoutExpired:
+        return {"family_id": fid, "criteria": {}, "error": (
+            f"Timeout: family {fid} did not finish in {FAMILY_TIMEOUT_S} s"
+        )}  # fmt: skip
+    lines = r.stdout.strip().splitlines()
+    if r.returncode != 0 or not lines:
+        return {
+            "family_id": fid,
+            "criteria": {},
+            "error": f"exit {r.returncode}: {r.stderr[-2000:]}",
+        }
+    return json.loads(lines[-1]) or {}
+
+
 def predict_families(
     fam_dir: Path,
     *,
@@ -144,11 +182,11 @@ def predict_families(
     if fam_dir.is_file():
         fam_dir = fam_dir.parent
     manifest = load_families(fam_dir)
-    ctx = multiprocessing.get_context("spawn")
     with tempfile.TemporaryDirectory(prefix="vcfclick-acmg-families-") as work:
         store = str(Path(work) / "annotations.duckdb")
-        with ctx.Pool(1) as pool:
-            pool.apply(_build_store, (work, store))
+        built = _child({"work": work, "store": store})
+        if built.get("error"):
+            raise FamilyError(f"synthetic annotation store: {built['error']}")
         tasks = [
             {
                 "family": f,
@@ -161,9 +199,9 @@ def predict_families(
             for f in manifest["families"]
         ]
         preds = []
-        with ctx.Pool(workers, maxtasksperchild=1) as pool:
-            for i, p in enumerate(pool.imap(_one, tasks), start=1):
-                preds.append(p)
+        with ThreadPoolExecutor(workers) as pool:
+            for i, pred in enumerate(pool.map(_child, tasks), start=1):
+                preds.append(pred)
                 if progress:
                     progress(i, len(tasks))
     return {

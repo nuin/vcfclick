@@ -39,6 +39,7 @@ from pathlib import Path
 
 from cli.acmg_criteria import (
     CRITERIA,
+    RULE_MODULES,
     AcmgContext,
     AcmgRun,
     criterion,
@@ -58,8 +59,8 @@ from cli.evidence import MET, NOT_EVALUABLE, NOT_MET
 # The rule modules before this one in RULE_MODULES register first, whoever
 # imports this module first (load_settings does, before load_rules): the
 # registration order is the order of the records.
-importlib.import_module("cli.acmg_population")
-importlib.import_module("cli.acmg_insilico")
+for _mod in RULE_MODULES[: RULE_MODULES.index("cli.acmg_family")]:
+    importlib.import_module(_mod)
 
 Key = tuple[str, int, str, str]
 
@@ -364,8 +365,9 @@ def prepare_family(run: AcmgRun | None, keys: Sequence[Key]) -> dict:
         if related:
             relatives.append(m)
     gates = _gates(run)
+    typed = [m for m in members if graph.is_genotyped(m)]
     calls, nocalls = member_calls(
-        sess, run.ingest_id, [run.proband, *relatives], list(keys)
+        sess, run.ingest_id, sorted({run.proband, *typed}), list(keys)
     )
     sibs = []
     if person is not None:
@@ -386,11 +388,25 @@ def prepare_family(run: AcmgRun | None, keys: Sequence[Key]) -> dict:
     }
     out = {}
     for k in keys:
+
+        def state(m, k=k):
+            return _state(calls.get((k, m)), (k, m) in nocalls, gates)
+
         rel = [
             {
                 "sample": m,
                 "affected": affection(m),
-                "state": _state(calls.get((k, m)), (k, m) in nocalls, gates),
+                "state": state(m),
+                # a parent with a carrier call: the relative's own meiosis
+                # could have passed the variant on
+                "carrier_parent": next(
+                    (
+                        par
+                        for par in graph.parents_of(m)
+                        if par and graph.is_genotyped(par) and state(par) == "carrier"
+                    ),
+                    None,
+                ),
             }
             for m in relatives
         ]
@@ -829,12 +845,13 @@ PP1_RULE = (
     "informative meiosis; recessive: its p_random), the proband's own "
     "meiosis left out, times 1/2 per external informative meiosis; one "
     "family: N <= 1/8 Supporting, 1/16 Moderate, 1/32 Strong; more than "
-    "one: 1/4, 1/8, 1/16. Not met when an affected blood relative does not "
-    "carry it"
+    "one: 1/4, 1/8, 1/16. Not met when an affected blood relative with a "
+    "carrier parent does not carry it"
 )
 BS4_RULE = (
-    "an affected blood relative of the proband has a stored hom-ref call "
-    "(GQ and DP at the trio gates) at a variant the proband carries, or the "
+    "an affected blood relative of the proband with a carrier parent has a "
+    "stored hom-ref call (GQ and DP at the trio gates) at a variant the "
+    "proband carries, or the "
     "external file counts an affected non-carrier; Strong. A phenocopy "
     "(a common or heterogeneous disease) can mimic it (Jarvik 2016)"
 )
@@ -845,10 +862,21 @@ def _external(ctx: AcmgContext) -> dict | None:
     return seg.get(norm_key(ctx.key))
 
 
+def _informative(fam: dict) -> list[dict]:
+    """Affected blood relatives with a carrier parent: the ones whose
+    non-carriage is nonsegregation (an affected aunt on the other side of
+    the family is not)."""
+    return [
+        r
+        for r in fam.get("relatives") or []
+        if r["affected"] == "affected" and r.get("carrier_parent")
+    ]
+
+
 def _affected_noncarriers(fam: dict) -> tuple[list[str], list[dict]]:
-    """(affected relatives with a hom-ref call, affected relatives whose
+    """(informative affected relatives with a hom-ref call, those whose
     state is unresolved)."""
-    aff = [r for r in fam.get("relatives") or [] if r["affected"] == "affected"]
+    aff = _informative(fam)
     non = [r["sample"] for r in aff if r["state"] == "noncarrier"]
     open_ = [r for r in aff if r["state"] not in ("carrier", "noncarrier")]
     return non, open_
@@ -1003,10 +1031,15 @@ def bs4(ctx: AcmgContext):
     fam = ctx.extra.get("family") or {}
     ext = _external(ctx)
     non, open_ = _affected_noncarriers(fam)
-    affected = [r for r in fam.get("relatives") or [] if r["affected"] == "affected"]
+    affected = _informative(fam)
     inputs = {
         "affected_relatives": [
-            {"sample": r["sample"], "state": r["state"]} for r in affected
+            {
+                "sample": r["sample"],
+                "state": r["state"],
+                "carrier_parent": r["carrier_parent"],
+            }
+            for r in affected
         ],
         "external": ext,
         "proband_state": fam.get("proband_state"),
