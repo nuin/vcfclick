@@ -110,8 +110,11 @@ def db_evidence(
     --variant): inheritance model, call quality per member, de novo
     posterior, parentage, segregation, consequence and HGVS, gnomAD and
     coverage, ClinVar, gene-disease mode, dosage, constraint, phenotype and
-    the primary in silico predictor's calibrated band, each met, not_met or not_evaluable with its source, release and licence.
-    No ACMG criterion is decided. The trio run uses the default gates."""
+    the primary in silico predictor's calibrated band, each met, not_met or
+    not_evaluable with its source, release and licence. Without --acmg no
+    ACMG criterion is decided; --acmg adds the criterion records, the
+    Tavtigian points and class under a research-preview banner. The trio run
+    uses the default gates."""
     from cli.evidence_analysis import evidence_document, table_rows
     from cli.parentage import CACHE_FILE
     from storage import db_path

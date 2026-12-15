@@ -155,9 +155,33 @@ def bs1_threshold(p: GeneParams | None) -> tuple[float, str]:
 
 
 def ba1_threshold(p: GeneParams | None) -> tuple[float, str]:
+    """A gene's ba1_af, else 5%; never below the gene's BS1 threshold
+    (Ghosh 2018: a gene BA1 is not lower than its BS1)."""
     if p is not None and p.ba1_af is not None:
         return p.ba1_af, f"{p.gene} ba1_af ({p.source or 'gene file'})"
+    bs1, bs1_from = bs1_threshold(p)
+    if bs1 > BA1_AF:
+        return bs1, f"raised to the BS1 threshold, {bs1_from}"
     return BA1_AF, "ClinGen SVI default"
+
+
+def gene_params(ctx: AcmgContext) -> tuple[GeneParams | None, list[str]]:
+    """(the parameters the population rules use, every gene of the variant
+    the gene file lists). Of several listed genes, the one with the highest
+    BS1 threshold is used for BA1, BS1, PM2 and BS2 alike: a frequency one of
+    the genes tolerates is not benign evidence, and one threshold keeps PM2
+    below BS1. Equal thresholds go to the first gene by name."""
+    listed = ctx.settings.listed(ctx.genes)
+    if not listed:
+        return None, []
+    best = max(listed, key=lambda p: bs1_threshold(p)[0])
+    return best, [p.gene for p in listed]
+
+
+def _gene_inputs(params: GeneParams | None, listed: list[str]) -> dict:
+    if len(listed) < 2:
+        return {}
+    return {"gene_file_genes": listed, "gene_params_from": params.gene}
 
 
 def pm2_threshold(p: GeneParams | None) -> float:
@@ -263,13 +287,18 @@ def ba1(ctx: AcmgContext):
     from annotations.acmg_ba1 import norm_key
 
     f = Freq(ctx)
-    params = ctx.settings.params_for(ctx.genes)
+    params, listed = gene_params(ctx)
     thr, thr_from = ba1_threshold(params)
     rule = (
         f"benign statistic > {thr:g} ({thr_from}) with AN >= {BA1_MIN_AN:,}, "
         "PASS, not on the BA1 exception list"
     )
-    inputs = {**f.inputs(), "threshold": thr, "threshold_from": thr_from}
+    inputs = {
+        **f.inputs(),
+        "threshold": thr,
+        "threshold_from": thr_from,
+        **_gene_inputs(params, listed),
+    }
     exc = ctx.settings.ba1_exceptions.get(norm_key(*ctx.key))
     if exc is not None:
         inputs["exception"] = exc
@@ -358,10 +387,15 @@ def ba1(ctx: AcmgContext):
 @criterion("BS1", BENIGN, source=SRC_BS1)
 def bs1(ctx: AcmgContext):
     f = Freq(ctx)
-    params = ctx.settings.params_for(ctx.genes)
+    params, listed = gene_params(ctx)
     thr, thr_from = bs1_threshold(params)
     rule = f"benign statistic > {thr:g} ({thr_from}) with AN >= {BA1_MIN_AN:,}, PASS"
-    inputs = {**f.inputs(), "threshold": thr, "threshold_from": thr_from}
+    inputs = {
+        **f.inputs(),
+        "threshold": thr,
+        "threshold_from": thr_from,
+        **_gene_inputs(params, listed),
+    }
     if f.state == NOT_EVALUABLE:
         return record(
             ctx,
@@ -429,7 +463,7 @@ def bs1(ctx: AcmgContext):
 @criterion("PM2", PATHOGENIC, source=SRC_PM2)
 def pm2(ctx: AcmgContext):
     f = Freq(ctx)
-    params = ctx.settings.params_for(ctx.genes)
+    params, listed = gene_params(ctx)
     bs1_thr, thr_from = bs1_threshold(params)
     thr = bs1_thr / PM2_FOLD
     cov_state, depth, cov_missing = _coverage(ctx)
@@ -443,6 +477,7 @@ def pm2(ctx: AcmgContext):
         "threshold": thr,
         "bs1_threshold_from": thr_from,
         "coverage_median_depth": depth,
+        **_gene_inputs(params, listed),
     }
     if f.rec is not None and not f.absent:
         if f.path_stat is None:
@@ -520,7 +555,7 @@ def pm2(ctx: AcmgContext):
 @criterion("BS2", BENIGN, source=SRC_BS2)
 def bs2(ctx: AcmgContext):
     f = Freq(ctx)
-    params = ctx.settings.params_for(ctx.genes)
+    params, listed = gene_params(ctx)
     flag = params.bs2_early_onset if params is not None else None
     rule = (
         f"gnomAD nhomalt >= {BS2_MIN_HOM} in a gene the user flags as fully "
@@ -530,6 +565,7 @@ def bs2(ctx: AcmgContext):
         **f.inputs(),
         "bs2_early_onset": flag,
         "gene": params.gene if params else None,
+        **_gene_inputs(params, listed),
     }
     if flag is None:
         return record(

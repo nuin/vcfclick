@@ -1754,6 +1754,15 @@ in `attribution`.
 ```text
 Usage: vcfclick db evidence [OPTIONS] NAME
 
+  Evidence items for every `db trio` candidate of a proband (or one
+  --variant): inheritance model, call quality per member, de novo posterior,
+  parentage, segregation, consequence and HGVS, gnomAD and coverage, ClinVar,
+  gene-disease mode, dosage, constraint, phenotype and the primary in silico
+  predictor's calibrated band, each met, not_met or not_evaluable with its
+  source, release and licence. Without --acmg no ACMG criterion is decided;
+  --acmg adds the criterion records, the Tavtigian points and class under a
+  research-preview banner. The trio run uses the default gates.
+
 Options:
   --proband TEXT                  Sample id of the affected child.  [required]
   --variant CHROM:POS:REF:ALT     One variant only (chr1:1000:A:G). It need
