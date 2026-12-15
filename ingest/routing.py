@@ -11,7 +11,12 @@ typed columns from VCF headers it has seen in the wild).
 
 from __future__ import annotations
 
+import re
+from dataclasses import dataclass
+
 from cyvcf2 import VCF
+
+from ingest.consequence import _ANN_SPEC
 
 INFO_SCALAR = {
     "AC": "info_AC",
@@ -123,3 +128,259 @@ def classify_header(vcf: VCF) -> dict[str, list[str]]:
         "typed_format": sorted(typed_format),
         "extra_format": sorted(extra_format),
     }
+
+
+# ---------------------------------------------------------------------------
+# Redistribution of info_extra keys (`db push`).
+#
+# A `db push` bundle copies variants.info_extra to whoever receives it.
+# Predictor scores pre-annotated into a VCF keep their own licences, and
+# several forbid redistribution or commercial use. The strip is an
+# allowlist: an overflow key is kept only when OPEN_INFO declares it
+# open, and every other key is removed. RESTRICTED_INFO_FAMILIES only
+# names the source and licence a removed key is reported under; a key
+# that no family names is reported as UNDECLARED. The subfields of a raw
+# VEP CSQ string (or another `|` layout) follow the same rule, with
+# OPEN_SUBFIELDS as the allowlist. docs/BUNDLES.md lists the rules.
+
+
+@dataclass(frozen=True)
+class RestrictedFamily:
+    name: str
+    licence: str
+    tokens: tuple[str, ...]  # a name token that starts with one of these
+
+
+# First match wins: dbNSFP_REVEL_score is reported as REVEL.
+RESTRICTED_INFO_FAMILIES: tuple[RestrictedFamily, ...] = (
+    RestrictedFamily("REVEL", "LicenseRef-REVEL-noncommercial", ("revel",)),
+    RestrictedFamily("CADD", "LicenseRef-CADD-noncommercial", ("cadd",)),
+    RestrictedFamily("SpliceAI", "LicenseRef-SpliceAI-noncommercial", ("spliceai",)),
+    RestrictedFamily("BayesDel", "LicenseRef-BayesDel-unverified", ("bayesdel",)),
+    RestrictedFamily("Pangolin", "LicenseRef-Pangolin-noncommercial", ("pangolin",)),
+    # dbNSFP academic releases are CC BY-NC-ND 4.0 as a compilation, so
+    # every dbNSFP_* key goes, its AlphaMissense copy included.
+    RestrictedFamily("dbNSFP", "CC-BY-NC-ND-4.0", ("dbnsfp",)),
+)
+
+# A removed key that no family names.
+UNDECLARED = RestrictedFamily("undeclared", "not declared open", ())
+
+_GNOMAD_POPS = (
+    "afr", "ami", "amr", "asj", "eas", "fin", "mid", "nfe", "oth", "remaining",
+    "sas",
+)  # fmt: skip
+# gnomAD primary data is CC0; only its frequency fields are open. The
+# predictor fields gnomAD embeds (cadd_phred, revel_max, spliceai_ds_max,
+# pangolin_largest_ds, polyphen, sift, phylop) are not listed.
+_GNOMAD_FIELDS = (
+    ("AF", "AC", "AN", "nhomalt", "faf95_grpmax", "faf95_popmax", "AF_grpmax")
+    + ("AF_popmax", "grpmax", "popmax", "filters")
+    + tuple(f"{f}_{p}" for f in ("AF", "AC", "AN", "nhomalt") for p in _GNOMAD_POPS)
+)
+_GNOMAD_PREFIXES = (
+    "gnomad", "gnomAD", "gnomADe", "gnomADg", "gnomad_exomes", "gnomad_genomes",
+)  # fmt: skip
+
+# Overflow keys a bundle may carry. Exact names only: a prefix rule would
+# reopen gnomad_cadd_phred or a dbNSFP copy.
+OPEN_INFO: frozenset[str] = frozenset(
+    # VCF reserved keys and the typed routing above.
+    set(INFO_SCALAR)
+    | set(INFO_PAIR)
+    | set(INFO_FLAG)
+    # Caller site annotations: GATK, bcftools, freebayes, vt.
+    | {
+        "VQSLOD",
+        "culprit",
+        "NEGATIVE_TRAIN_SITE",
+        "POSITIVE_TRAIN_SITE",
+        "RAW_MQ",
+        "RAW_MQandDP",
+        "DS",
+        "HaplotypeScore",
+        "AS_BaseQRankSum",
+        "AS_FS",
+        "AS_InbreedingCoeff",
+        "AS_MQ",
+        "AS_MQRankSum",
+        "AS_QD",
+        "AS_ReadPosRankSum",
+        "AS_SOR",
+        "AS_VQSLOD",
+        "AS_culprit",
+        "AS_FilterStatus",
+        "AS_RAW_BaseQRankSum",
+        "AS_RAW_MQ",
+        "AS_RAW_MQRankSum",
+        "AS_RAW_ReadPosRankSum",
+        "AS_SB_TABLE",
+        "INDEL",
+        "IDV",
+        "IMF",
+        "VDB",
+        "RPB",
+        "MQB",
+        "BQB",
+        "MQSB",
+        "RPBZ",
+        "MQBZ",
+        "BQBZ",
+        "MQSBZ",
+        "SCBZ",
+        "SGB",
+        "MQ0F",
+        "DP4",
+        "ICB",
+        "HOB",
+        "AC_Hom",
+        "AC_Het",
+        "AC_Hemi",
+        "MAF",
+        "HWE",
+        "ExcHet",
+        "F_MISSING",
+        "OLD_MULTIALLELIC",
+        "OLD_VARIANT",
+        "OLD_CLUMPED",
+        "TYPE",
+        "LEN",
+    }  # fmt: skip
+    # bcftools csq (fixed layout, no scores); SnpEff loss-of-function tags.
+    | {"BCSQ", "LOF", "NMD"}
+    # ClinVar VCF (public domain).
+    | {
+        "ALLELEID",
+        "CLNDN",
+        "CLNDNINCL",
+        "CLNDISDB",
+        "CLNDISDBINCL",
+        "CLNHGVS",
+        "CLNREVSTAT",
+        "CLNSIG",
+        "CLNSIGCONF",
+        "CLNSIGINCL",
+        "CLNSIGSCV",
+        "CLNVC",
+        "CLNVCSO",
+        "CLNVI",
+        "DBVARID",
+        "GENEINFO",
+        "MC",
+        "ORIGIN",
+        "RS",
+    }  # fmt: skip
+    # AlphaMissense (CC BY 4.0), as its TSV and the VEP plugin name it.
+    | {"AlphaMissense", "am_pathogenicity", "am_class"}
+    | {f"{p}_{f}" for p in _GNOMAD_PREFIXES for f in _GNOMAD_FIELDS}
+)
+
+_VEP_GNOMAD = ("gnomADe", "gnomADg")
+
+# Subfields of a raw CSQ / ANN string a bundle may carry: VEP core output,
+# its 1000 Genomes and gnomAD frequencies, ClinVar, AlphaMissense, and the
+# SnpEff ANN layout. VEP's SIFT and PolyPhen are not listed.
+OPEN_SUBFIELDS: frozenset[str] = frozenset(
+    {
+        "Allele",
+        "Consequence",
+        "IMPACT",
+        "SYMBOL",
+        "Gene",
+        "Feature_type",
+        "Feature",
+        "BIOTYPE",
+        "EXON",
+        "INTRON",
+        "HGVSc",
+        "HGVSp",
+        "HGVSg",
+        "cDNA_position",
+        "CDS_position",
+        "Protein_position",
+        "Amino_acids",
+        "Codons",
+        "Existing_variation",
+        "ALLELE_NUM",
+        "DISTANCE",
+        "STRAND",
+        "FLAGS",
+        "VARIANT_CLASS",
+        "PICK",
+        "MINIMISED",
+        "SYMBOL_SOURCE",
+        "HGNC_ID",
+        "CANONICAL",
+        "MANE",
+        "MANE_SELECT",
+        "MANE_PLUS_CLINICAL",
+        "TSL",
+        "APPRIS",
+        "CCDS",
+        "ENSP",
+        "SWISSPROT",
+        "TREMBL",
+        "UNIPARC",
+        "UNIPROT_ISOFORM",
+        "SOURCE",
+        "GENE_PHENO",
+        "DOMAINS",
+        "miRNA",
+        "HGVS_OFFSET",
+        "CLIN_SIG",
+        "SOMATIC",
+        "PHENO",
+        "PUBMED",
+        "CHECK_REF",
+        "GIVEN_REF",
+        "USED_REF",
+        "BAM_EDIT",
+        "REFSEQ_MATCH",
+        "REFSEQ_OFFSET",
+        "MOTIF_NAME",
+        "MOTIF_POS",
+        "HIGH_INF_POS",
+        "MOTIF_SCORE_CHANGE",
+        "TRANSCRIPTION_FACTORS",
+        "AF",
+        "AFR_AF",
+        "AMR_AF",
+        "EAS_AF",
+        "EUR_AF",
+        "SAS_AF",
+        "MAX_AF",
+        "MAX_AF_POPS",
+        "FREQS",
+        "am_class",
+        "am_pathogenicity",
+    }  # fmt: skip
+    | {f"{g}_AF" for g in _VEP_GNOMAD}
+    | {f"{g}_{p.upper()}_AF" for g in _VEP_GNOMAD for p in _GNOMAD_POPS}
+    | set(_ANN_SPEC)
+)
+
+_TOKEN_SPLIT = re.compile(r"[^a-z0-9]+")
+
+
+def restricted_family(key: str) -> RestrictedFamily | None:
+    """The restricted family a key or subfield names, by its name tokens."""
+    tokens = [t for t in _TOKEN_SPLIT.split(key.lower()) if t]
+    for family in RESTRICTED_INFO_FAMILIES:
+        if any(t.startswith(p) for t in tokens for p in family.tokens):
+            return family
+    return None
+
+
+def info_key_family(key: str) -> RestrictedFamily | None:
+    """None when an info_extra key may go into a bundle, else the family it
+    is removed under (UNDECLARED when no family names it)."""
+    if key in OPEN_INFO:
+        return None
+    return restricted_family(key) or UNDECLARED
+
+
+def subfield_family(name: str) -> RestrictedFamily | None:
+    """The same test for one subfield name of a raw `|` layout."""
+    if name in OPEN_SUBFIELDS:
+        return None
+    return restricted_family(name) or UNDECLARED

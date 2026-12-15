@@ -1,0 +1,24 @@
+##fileformat=VCFv4.2
+##contig=<ID=1,length=100000>
+##FILTER=<ID=PASS,Description="All filters passed">
+##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+##INFO=<ID=dbNSFP_REVEL_score,Number=.,Type=Float,Description="Field 'REVEL_score' from dbNSFP">
+##INFO=<ID=dbNSFP_CADD_phred,Number=.,Type=Float,Description="Field 'CADD_phred' from dbNSFP">
+##INFO=<ID=dbNSFP_CADD_raw,Number=.,Type=Float,Description="Field 'CADD_raw' from dbNSFP">
+##INFO=<ID=dbNSFP_BayesDel_noAF_score,Number=.,Type=Float,Description="Field 'BayesDel_noAF_score' from dbNSFP">
+##INFO=<ID=dbNSFP_AlphaMissense_score,Number=.,Type=Float,Description="Field 'AlphaMissense_score' from dbNSFP">
+##INFO=<ID=dbNSFP_SIFT_score,Number=.,Type=Float,Description="Field 'SIFT_score' from dbNSFP">
+##INFO=<ID=REVEL,Number=1,Type=Float,Description="REVEL score">
+##INFO=<ID=SpliceAI,Number=.,Type=String,Description="SpliceAIv1.3.1 variant annotation. Format: ALLELE|SYMBOL|DS_AG|DS_AL|DS_DG|DS_DL|DP_AG|DP_AL|DP_DG|DP_DL">
+##INFO=<ID=gnomad_revel_max,Number=1,Type=Float,Description="gnomAD revel_max">
+##INFO=<ID=gnomad_cadd_phred,Number=1,Type=Float,Description="gnomAD cadd_phred">
+##INFO=<ID=gnomad_spliceai_ds_max,Number=1,Type=Float,Description="gnomAD spliceai_ds_max">
+##INFO=<ID=gnomad_pangolin_largest_ds,Number=1,Type=Float,Description="gnomAD pangolin_largest_ds">
+##INFO=<ID=gnomad_AF,Number=A,Type=Float,Description="gnomAD AF">
+##INFO=<ID=CLNSIG,Number=.,Type=String,Description="ClinVar significance">
+##INFO=<ID=CSQ,Number=.,Type=String,Description="Consequence annotations from Ensembl VEP. Format: Allele|Consequence|IMPACT|SYMBOL|Gene|Feature_type|Feature|BIOTYPE|HGVSc|HGVSp|CANONICAL|REVEL|CADD_PHRED|SpliceAI_pred_DS_AG|BayesDel_addAF_score|am_pathogenicity">
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	S1	S2	S3
+1	100	.	A	G	50	PASS	dbNSFP_REVEL_score=0.17319;dbNSFP_CADD_phred=21.7319;dbNSFP_CADD_raw=1.7319;dbNSFP_BayesDel_noAF_score=-0.17319;dbNSFP_AlphaMissense_score=0.17319;dbNSFP_SIFT_score=0.17319;REVEL=0.17319;SpliceAI=G|GENEA|0.17319|0.00|0.00|0.00|-3|12|5|-1;gnomad_revel_max=0.17319;gnomad_cadd_phred=11.7319;gnomad_spliceai_ds_max=0.17319;gnomad_pangolin_largest_ds=0.17319;gnomad_AF=0.00012;CLNSIG=Uncertain_significance;CSQ=G|missense_variant|MODERATE|GENEA|ENSG01|Transcript|ENST01|protein_coding|ENST01:c.1A>G|ENSP01:p.Met1Val|YES|0.17319|21.7319|0.17319|-0.17319|0.15,G|downstream_gene_variant|MODIFIER|GENEZ|ENSG09|Transcript|ENST09|protein_coding||||||||	GT	0/1	0/0	0/1
+1	200	.	C	T	50	PASS	dbNSFP_REVEL_score=0.27319;dbNSFP_CADD_phred=22.7319;dbNSFP_CADD_raw=2.7319;dbNSFP_BayesDel_noAF_score=-0.27319;dbNSFP_AlphaMissense_score=0.27319;dbNSFP_SIFT_score=0.27319;REVEL=0.27319;SpliceAI=T|GENEA|0.27319|0.00|0.00|0.00|-3|12|5|-1;gnomad_revel_max=0.27319;gnomad_cadd_phred=12.7319;gnomad_spliceai_ds_max=0.27319;gnomad_pangolin_largest_ds=0.27319;gnomad_AF=0.00022;CLNSIG=Uncertain_significance;CSQ=T|missense_variant|MODERATE|GENEA|ENSG02|Transcript|ENST02|protein_coding|ENST02:c.2A>G|ENSP02:p.Met2Val|YES|0.27319|22.7319|0.27319|-0.27319|0.25,T|downstream_gene_variant|MODIFIER|GENEZ|ENSG09|Transcript|ENST09|protein_coding||||||||	GT	0/1	0/0	0/1
+1	300	.	G	A	50	PASS	dbNSFP_REVEL_score=0.37319;dbNSFP_CADD_phred=23.7319;dbNSFP_CADD_raw=3.7319;dbNSFP_BayesDel_noAF_score=-0.37319;dbNSFP_AlphaMissense_score=0.37319;dbNSFP_SIFT_score=0.37319;REVEL=0.37319;SpliceAI=A|GENEB|0.37319|0.00|0.00|0.00|-3|12|5|-1;gnomad_revel_max=0.37319;gnomad_cadd_phred=13.7319;gnomad_spliceai_ds_max=0.37319;gnomad_pangolin_largest_ds=0.37319;gnomad_AF=0.00032;CLNSIG=Uncertain_significance;CSQ=A|missense_variant|MODERATE|GENEB|ENSG03|Transcript|ENST03|protein_coding|ENST03:c.3A>G|ENSP03:p.Met3Val|YES|0.37319|23.7319|0.37319|-0.37319|0.35,A|downstream_gene_variant|MODIFIER|GENEZ|ENSG09|Transcript|ENST09|protein_coding||||||||	GT	0/1	0/0	0/1
+1	400	.	T	C	50	PASS	dbNSFP_REVEL_score=0.47319;dbNSFP_CADD_phred=24.7319;dbNSFP_CADD_raw=4.7319;dbNSFP_BayesDel_noAF_score=-0.47319;dbNSFP_AlphaMissense_score=0.47319;dbNSFP_SIFT_score=0.47319;REVEL=0.47319;SpliceAI=C|GENEC|0.47319|0.00|0.00|0.00|-3|12|5|-1;gnomad_revel_max=0.47319;gnomad_cadd_phred=14.7319;gnomad_spliceai_ds_max=0.47319;gnomad_pangolin_largest_ds=0.47319;gnomad_AF=0.00042;CLNSIG=Uncertain_significance;CSQ=C|missense_variant|MODERATE|GENEC|ENSG04|Transcript|ENST04|protein_coding|ENST04:c.4A>G|ENSP04:p.Met4Val|YES|0.47319|24.7319|0.47319|-0.47319|0.45,C|downstream_gene_variant|MODIFIER|GENEZ|ENSG09|Transcript|ENST09|protein_coding||||||||	GT	0/1	0/0	0/1

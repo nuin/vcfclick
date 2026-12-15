@@ -3305,10 +3305,16 @@ Options:
 
 ### db push
 
-Bundle a database as a portable tar.gz.
+Bundle a database as a portable tar.gz. The bundle's `info_extra` keeps
+only keys (and CSQ subfields) declared open in `ingest/routing.py`.
+Predictor keys under non-commercial or unverified licences (REVEL, CADD,
+SpliceAI, BayesDel, Pangolin, dbNSFP) and undeclared keys are removed,
+and every push prints the list per source and licence. The database
+itself is not changed. See [Bundles](BUNDLES.md).
 
 ```bash
-vcfclick db push trio -o trio.tar.gz
+vcfclick db push trio trio.tar.gz
+vcfclick db push trio trio.tar.gz --include-restricted-annotations   # private copy
 ```
 
 <details><summary>options</summary>
@@ -3318,8 +3324,19 @@ Usage: vcfclick db push [OPTIONS] NAME OUT_PATH
 
   Dump a database and bundle it as a portable tar.gz file.
 
+  The bundle's copy of variants.info_extra keeps only keys declared open; the
+  database itself is not changed. Every push prints what was removed or kept,
+  per source and licence.
+
 Options:
-  --help  Show this message and exit.
+  --include-restricted-annotations
+                                  Keep every info_extra key and CSQ subfield
+                                  in the bundle, including predictor scores
+                                  under non-commercial or unverified licences
+                                  (REVEL, CADD, SpliceAI, BayesDel, Pangolin,
+                                  dbNSFP) and keys not declared open. By
+                                  default only open keys are kept.
+  --help                          Show this message and exit.
 ```
 
 </details>
