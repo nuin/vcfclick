@@ -66,8 +66,12 @@ restricted annotations stripped: 16 keys, 64 values (pass --include-restricted-a
   BayesDel  LicenseRef-BayesDel-unverified          2 keys          8 values  CSQ:BayesDel_addAF_score, dbNSFP_BayesDel_noAF_score
   CADD      LicenseRef-CADD-noncommercial           4 keys         16 values  CSQ:CADD_PHRED, dbNSFP_CADD_phred, dbNSFP_CADD_raw, gnomad_cadd_phred
   ...
-other info_extra keys kept (no restricted family): 2
+other info_extra keys kept (no restricted family): 2  CLNSIG, gnomad_AF
 ```
+
+The last line names every kept key that no family claims, so a
+restricted field under an unexpected name is visible before the bundle
+is shared.
 
 A database without such keys prints
 `restricted annotations: none found (0 keys stripped)`.

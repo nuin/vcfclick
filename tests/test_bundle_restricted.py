@@ -170,3 +170,59 @@ def test_push_reports_none_found(vcfclick_home, tiny_vcf, tmp_path):
     _ingest(home, backend, tiny_vcf)
     out = run_cli(home, backend, "db", "push", "p", str(tmp_path / "t.tar.gz")).stdout
     assert "restricted annotations: none found (0 keys stripped)" in out
+
+
+def _synthetic_map(i: int):
+    kind = i % 6
+    if kind == 0:
+        return None
+    if kind == 1:
+        return []
+    if kind == 2:
+        return [("REVEL", f"0.{i}7319"), ("dbNSFP_SIFT_score", "0.17319")]
+    if kind == 3:
+        return [("gnomad_AF", f"{i}"), ("cadd_phred", "17319"), ("CLNSIG", "x")]
+    if kind == 4:
+        return [("CSQ", f"A|x|{i}"), ("BCSQ", f"b{i}"), ("SpliceAI", "s7319")]
+    return [("TYPE", f"t{i}")]
+
+
+def test_strip_rewrites_map_across_batches(tmp_path):
+    """The Map rebuild keeps every row's own keys over 4 row groups and 4
+    read batches: null, empty, all-restricted and mixed rows."""
+    import pyarrow as pa
+
+    from export.bundle_strip import strip_variants_parquet
+
+    n = 200_000
+    maps = [_synthetic_map(i) for i in range(n)]
+    table = pa.table(
+        {
+            "ingest_id": pa.array(["i1"] * n),
+            "pos": pa.array(range(n), type=pa.uint32()),
+            "info_extra": pa.array(maps, type=pa.map_(pa.string(), pa.string())),
+        }
+    )
+    path = tmp_path / "variants.parquet"
+    pq.write_table(table, path, row_group_size=50_000)
+    # No ingestions.parquet: CSQ layouts are unknown, so CSQ is removed.
+    report = strip_variants_parquet(path, tmp_path / "ingestions.parquet", False)
+
+    got = pq.read_table(path)
+    assert got.schema == table.schema
+    assert got.num_rows == n
+    assert got.column("pos").to_pylist() == list(range(n))
+    for i, row in enumerate(got.column("info_extra").to_pylist()):
+        src = maps[i]
+        want = (
+            None
+            if src is None
+            else [(k, v) for k, v in src if not restricted_family(k) and k != "CSQ"]
+        )
+        assert row == want, i
+    third = len(range(2, n, 6))
+    assert report.raw_dropped == {"CSQ": len(range(4, n, 6))}
+    assert report.families["REVEL"].values == third
+    assert report.families["dbNSFP"].values == third
+    assert report.families["CADD"].values == len(range(3, n, 6))
+    assert report.unclassified == {"gnomad_AF", "CLNSIG", "TYPE"}

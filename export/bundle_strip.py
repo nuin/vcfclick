@@ -23,6 +23,7 @@ BCSQ (bcftools csq) has a fixed layout with no score fields and is kept.
 
 from __future__ import annotations
 
+import functools
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -96,7 +97,7 @@ class StripReport:
         if self.unclassified:
             out.append(
                 f"other info_extra keys kept (no restricted family): "
-                f"{len(self.unclassified)}"
+                f"{len(self.unclassified)}  " + ", ".join(sorted(self.unclassified))
             )
         return out
 
@@ -147,6 +148,7 @@ def ingest_layouts(ingestions: Path) -> dict[str, dict[str, tuple[str, ...]] | N
     return out
 
 
+@functools.lru_cache(maxsize=64)
 def _restricted_positions(names: tuple[str, ...]) -> dict[int, str]:
     out = {}
     for i, n in enumerate(names):
