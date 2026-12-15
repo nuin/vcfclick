@@ -130,7 +130,11 @@ entries hold no missense entry), the citation, and `scores` with every
 predictor found (score, band, origin, release). `strength` and `points`
 stay null. A score read from `predictor_scores` has that table as its
 source; one read from the cohort's INFO or CSQ has `variants.info_extra`
-and the predictor's own licence. See [PREDICTORS.md](PREDICTORS.md).
+and the predictor's own licence (AlphaMissense: `LicenseRef-cohort-annotation`,
+since the annotator's file is unknown). A CADD primary score on an allele
+with no consequence entry makes both items `not_evaluable` with
+`missing_input` `consequence (missense status)`. See
+[PREDICTORS.md](PREDICTORS.md).
 
 ## Provenance
 

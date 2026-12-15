@@ -1174,6 +1174,10 @@ def phenotype_item(
 
 # ───────────────────────────── in silico ─────────────────────────────
 
+# The license of an AlphaMissense score read from the cohort's own INFO or
+# CSQ field: the annotator's source file and its licence are unknown.
+COHORT_ANNOTATION_LICENSE = "LicenseRef-cohort-annotation"
+
 
 def _is_missense(v: Variant, entries) -> bool | None:
     """True when a consequence entry of the allele is missense, False when it
@@ -1241,8 +1245,23 @@ def insilico_items(
         "missense": missense,
         "scores": scores,
     }
-    if label is None:
+    unknown = missense is None
+    missing = None
+    if label is None and unknown:
+        # CADD scores every SNV: with no consequence entry the allele may not
+        # be missense, and its bands are calibrated on missense only
+        reason = (
+            f"{LABEL[primary]} {hit.score:g}: no consequence entry for the allele, "
+            "so its missense status is unknown; the bands apply to missense only"
+        )
+        missing = "consequence (missense status)"
+    elif label is None:
         reason = f"{LABEL[primary]} {hit.score:g}: not missense, the bands do not apply"
+    elif unknown:
+        reason = (
+            f"{LABEL[primary]} {hit.score:g}: {label} (missense status unknown: "
+            "no consequence entry for the allele)"
+        )
     else:
         reason = f"{LABEL[primary]} {hit.score:g}: {label}"
     if hit.origin == table:
@@ -1252,10 +1271,19 @@ def insilico_items(
     else:
         source_table = "variants.info_extra"
         release = f"{b.prov.cohort_release} ({hit.origin})"
-        licence = LICENCES[primary].license_spdx
+        # the cohort's annotator chose the AlphaMissense file: no hash was
+        # checked, so the CC BY 4.0 release is not assumed
+        licence = (
+            COHORT_ANNOTATION_LICENSE
+            if primary == "alphamissense"
+            else LICENCES[primary].license_spdx
+        )
     out = []
     for code, prefix in zip(codes, ("PP3_", "BP4_")):
-        met = MET if label is not None and label.startswith(prefix) else NOT_MET
+        if missing is not None:
+            met = NOT_EVALUABLE
+        else:
+            met = MET if label is not None and label.startswith(prefix) else NOT_MET
         out.append(
             EvidenceItem(
                 code=code,
@@ -1264,7 +1292,7 @@ def insilico_items(
                 strength=None,
                 points=None,
                 met=met,
-                missing_input=None,
+                missing_input=missing,
                 source_table=source_table,
                 source_release=release,
                 license=licence,
@@ -1577,23 +1605,23 @@ def predictor_attribution(prov: Provenance, records: list[dict]) -> list[str]:
             for source, sc in (i["value"].get("scores") or {}).items():
                 shown.setdefault(source, set()).add(sc["origin"])
     lines = []
-    if "alphamissense" in shown:
-        row = prov.rows.get("alphamissense")
-        release = (
-            prov.release("alphamissense")
-            if row is not None
-            else "read from the cohort's annotation"
-        )
-        if row is not None and row.get("license_spdx") != "CC-BY-4.0":
+    am = "AlphaMissense predictions (Cheng et al. 2023, Science 381:eadg7492)"
+    origins = shown.get("alphamissense", set())
+    if "predictor_scores" in origins:
+        row = prov.rows.get("alphamissense") or {}
+        if row.get("license_spdx") != "CC-BY-4.0":
             terms = (
                 "licence not verified (the file is not the pinned CC BY 4.0 "
                 "release); do not redistribute"
             )
         else:
             terms = "CC BY 4.0"
+        lines.append(f"{am}, {terms}, {prov.release('alphamissense')}.")
+    cohort = sorted(origins - {"predictor_scores"})
+    if cohort:
         lines.append(
-            "AlphaMissense predictions (Cheng et al. 2023, Science "
-            f"381:eadg7492), {terms}, {release}."
+            f"{am} read from the cohort's annotation ({', '.join(cohort)}): the "
+            "licence is that of the cohort's annotation source, not verified."
         )
     for source in sorted(shown):
         if source in NONCOMMERCIAL:
