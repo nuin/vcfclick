@@ -56,6 +56,14 @@ LICENCES: dict[str, SourceLicence] = {
     "gnomad_constraint": SourceLicence("LicenseRef-gnomAD-terms", "attribution"),
     # gnomAD coverage summary: primary data under the gnomAD CC0 terms
     "gnomad_coverage": SourceLicence("CC0-1.0", "attribution"),
+    # in silico predictors (annotations/loaders/predictors.py). AlphaMissense
+    # predictions are CC BY 4.0 (Zenodo 10813168, the AlphaMissense README);
+    # the other four are free for non-commercial use only and never copied.
+    "alphamissense": SourceLicence("CC-BY-4.0", "attribution"),
+    "revel": SourceLicence("LicenseRef-REVEL-non-commercial", "no"),
+    "bayesdel": SourceLicence("LicenseRef-BayesDel-unverified-non-commercial", "no"),
+    "cadd": SourceLicence("LicenseRef-CADD-non-commercial", "no"),
+    "spliceai": SourceLicence("LicenseRef-SpliceAI-academic-non-commercial", "no"),
 }
 
 COLUMNS = (

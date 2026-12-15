@@ -111,6 +111,24 @@ def _load_all(tmp_path: Path) -> dict[str, Path]:
     cov = tmp_path / "gnomad.exomes.v4.0.coverage.summary.tsv"
     cov.write_text("locus\tmean\tmedian_approx\tover_20\nchr1:5\t30.0\t29\t0.9\n")
     coverage.load(cov)
+    # predictors: synthesised files, one per source (tests/test_predictors.py)
+    from annotations.loaders import predictors
+
+    pred = {
+        "alphamissense": ("AlphaMissense_hg38.tsv",
+                          "#CHROM\tPOS\tREF\tALT\tam_pathogenicity\nchr1\t5\tA\tG\t0.5\n"),
+        "revel": ("revel-v1.3.csv", "chr,hg19_pos,grch38_pos,ref,alt,REVEL\n1,5,5,A,G,0.5\n"),
+        "bayesdel": ("bayesdel.tsv", "#chr\tpos\tref\talt\tBayesDel_noAF_score\n1\t5\tA\tG\t0.1\n"),
+        "cadd": ("cadd.tsv", "#Chrom\tPos\tRef\tAlt\tPHRED\n1\t5\tA\tG\t20\n"),
+        "spliceai": ("spliceai.vcf",
+                     "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n"
+                     "1\t5\t.\tA\tG\t.\t.\tSpliceAI=G|X|0.1|0|0|0|1|1|1|1\n"),
+    }  # fmt: skip
+    for source, (name, body) in pred.items():
+        path = tmp_path / name
+        path.write_text(body)
+        predictors.load(source, path, append=True)
+        files[source] = path
     return files | {
         "gnomad_coverage": cov,
         "gencode_genes": gff,

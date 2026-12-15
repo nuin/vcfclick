@@ -272,6 +272,26 @@ CREATE TABLE IF NOT EXISTS gene_constraint (
     constraint_flags VARCHAR          -- the file's list, e.g. '["no_exp_lof"]'
 );
 
+-- Optional (`vcfclick annotations load-predictor --source ...`): in silico
+-- predictor scores, one row per allele, one column per source. A load fills
+-- its own column and leaves the others alone (annotations/loaders/predictors.py).
+-- Where a file scores an allele twice (overlapping genes), the highest score
+-- is kept. REVEL, BayesDel, CADD and SpliceAI are non-commercial: their
+-- annotation_sources rows say redistribution 'no'. docs/PREDICTORS.md.
+CREATE TABLE IF NOT EXISTS predictor_scores (
+    chrom           VARCHAR NOT NULL,  -- 'chr17' style, whatever the file used
+    pos             UINTEGER NOT NULL,  -- 1-based, GRCh38
+    ref             VARCHAR NOT NULL,
+    alt             VARCHAR NOT NULL,
+    alphamissense   DOUBLE,            -- am_pathogenicity, 0..1
+    revel           DOUBLE,            -- REVEL, 0..1
+    bayesdel_noaf   DOUBLE,            -- BayesDel without allele frequency
+    cadd_phred      DOUBLE,            -- CADD PHRED-scaled score
+    spliceai_max    DOUBLE,            -- max of DS_AG, DS_AL, DS_DG, DS_DL over genes
+    spliceai_detail VARCHAR,           -- the SpliceAI INFO value of that row
+    source_release  MAP(VARCHAR, VARCHAR) -- {source: release} of each filled column
+);
+
 -- A column added to an existing table above goes LAST in its CREATE TABLE:
 -- get_connection adds it to an older store with ALTER TABLE ADD COLUMN, which
 -- appends, and some loaders insert by position.

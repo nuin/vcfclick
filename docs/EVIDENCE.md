@@ -66,6 +66,8 @@ Every variant record lists exactly these codes, in this order.
 | `GENE_DOSAGE` | `gene_dosage`: ClinGen haploinsufficiency and triplosensitivity | haploinsufficiency score 3 |
 | `GENE_CONSTRAINT` | `gene_constraint`: LOEUF, pLI, missense z | LOEUF < 0.6 |
 | `PHENOTYPE` | `hpo_gene_terms`: the gene's score against `--hpo` | score > 0 |
+| `INSILICO_PATHOGENIC` | `predictor_scores`, else the cohort's INFO / CSQ predictor fields: the primary predictor (`--predictor`, default AlphaMissense) and every other score found | the primary score falls in a PP3 band (Pejaver 2022, Bergquist 2025); missense only |
+| `INSILICO_BENIGN` | as `INSILICO_PATHOGENIC` | the primary score falls in a BP4 band; missense only |
 
 `met` on a code is an observation, not a verdict. `POP_GNOMAD` met says
 gnomAD holds the allele; whether its frequency argues for or against
@@ -119,6 +121,17 @@ A variant's genes are the genes `db trio` reports for it (gene table
 overlap), else the gene table's genes at the position, plus the gene of a
 canonical consequence entry.
 
+### In silico items
+
+`INSILICO_PATHOGENIC` and `INSILICO_BENIGN` carry the same value: the
+primary predictor, its score, its calibrated band (`PP3_Supporting` ...
+`BP4_Strong`, `indeterminate`, or null for a variant whose consequence
+entries hold no missense entry), the citation, and `scores` with every
+predictor found (score, band, origin, release). `strength` and `points`
+stay null. A score read from `predictor_scores` has that table as its
+source; one read from the cohort's INFO or CSQ has `variants.info_extra`
+and the predictor's own licence. See [PREDICTORS.md](PREDICTORS.md).
+
 ## Provenance
 
 Every item carries `source_table`, `source_release` and `license`; none is
@@ -151,6 +164,10 @@ item read, and `attribution` the notice each asks for:
 - gnomAD (`gnomad`, `gnomad_coverage`, `gnomad_constraint`): "This tool
   includes data from the gnomAD ... release".
 - ClinVar and GENCODE, with their releases.
+- AlphaMissense, when a score is shown: Cheng et al. 2023, CC BY 4.0,
+  with the release; REVEL, BayesDel, CADD and SpliceAI: a line saying
+  the scores shown are for non-commercial use only
+  ([PREDICTORS.md](PREDICTORS.md)).
 
 The table output prints these lines after the items; JSON carries them in
 `attribution`, so stdout stays one JSON document.
@@ -159,10 +176,11 @@ The table output prints these lines after the items; JSON carries them in
 
 ```json
 {
-  "schema_version": "1.0",
+  "schema_version": "1.1",
   "proband": "CHILD",
   "trio": {"ingest_id": "g1", "father": "FATHER", "mother": "MOTHER", "siblings": ["SIB"]},
   "gates": {"min_gq": 20, "min_dp": 10, "min_ab": 0.25, "max_ab": 0.75, "max_af": 0.01, "af_gate": "applied"},
+  "predictor": "alphamissense",
   "variant": null,
   "truncated_models": [],
   "notes": [],
@@ -196,7 +214,8 @@ The table output prints these lines after the items; JSON carries them in
 ```
 
 `schema_version` follows the document: a key added is a minor bump, a key
-removed, renamed or retyped a major one. `db trio --format json` is
+removed, renamed or retyped a major one. 1.1 added the two `INSILICO_*`
+codes and the document's `predictor` key. `db trio --format json` is
 unchanged by this command; `tests/test_evidence_drift.py` maps every trio
 field the collectors read to one code (`cli/evidence.py`
 `TRIO_FIELD_CODES`).
@@ -204,5 +223,4 @@ field the collectors read to one code (`cli/evidence.py`
 ## Not covered yet
 
 - Same-codon ClinVar evidence (the other alleles sharing a `codon_key`).
-- Predictor scores (AlphaMissense, REVEL, SpliceAI).
 - Gate options and presets: the trio run uses the defaults above.

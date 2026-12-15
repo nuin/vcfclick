@@ -26,7 +26,7 @@ from typing import Any
 
 # The evidence document's own version. A key added to the document or to an
 # item is a minor bump; a key removed, renamed or retyped is a major bump.
-SCHEMA_VERSION = "1.0"
+SCHEMA_VERSION = "1.1"
 
 MET = "met"
 NOT_MET = "not_met"
@@ -182,6 +182,18 @@ CODES: dict[str, Code] = {
         "phenotype",
         "hpo_gene_terms: the gene's score against the proband's HPO terms",
         "score > 0",
+    ),
+    "INSILICO_PATHOGENIC": Code(
+        "in_silico",
+        "predictor_scores, else the cohort's INFO / CSQ predictor fields: the "
+        "primary predictor (default AlphaMissense) and every other score found",
+        "the primary predictor's score falls in a PP3 band (Pejaver 2022, "
+        "Bergquist 2025); missense variants only",
+    ),
+    "INSILICO_BENIGN": Code(
+        "in_silico",
+        "as INSILICO_PATHOGENIC",
+        "the primary predictor's score falls in a BP4 band; missense variants only",
     ),
 }
 

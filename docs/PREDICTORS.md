@@ -1,0 +1,138 @@
+# In silico predictor scores
+
+`vcfclick annotations load-predictor` loads missense and splice predictor
+scores into the annotation store table `predictor_scores`. `db evidence`
+reads them for its `INSILICO_PATHOGENIC` and `INSILICO_BENIGN` items, with
+the calibrated band each score falls in. No ACMG criterion is decided here.
+
+## Sources and licences
+
+| Source (`--source`) | Column | File | Licence (`license_spdx`) | How to obtain |
+|---|---|---|---|---|
+| `alphamissense` | `alphamissense` | `AlphaMissense_hg38.tsv.gz` | `CC-BY-4.0`, redistribution `attribution` | downloaded from [Zenodo 10813168](https://zenodo.org/records/10813168) when `--file` is omitted; refused unless its sha256 is the pinned one |
+| `revel` | `revel` | `revel-v1.3_all_chromosomes.zip` (or the CSV inside) | `LicenseRef-REVEL-non-commercial`, redistribution `no` | your own download from the [REVEL site](https://sites.google.com/site/revelgenomics/downloads) |
+| `bayesdel` | `bayesdel_noaf` | a TSV with chrom, pos, ref, alt and `BayesDel_noAF_score` (a dbNSFP extract works) | `LicenseRef-BayesDel-unverified-non-commercial`, redistribution `no` | your own copy |
+| `cadd` | `cadd_phred` | `whole_genome_SNVs.tsv.gz` (CADD v1.7) or a region extract, `PHRED` column | `LicenseRef-CADD-non-commercial`, redistribution `no` | your own download from [cadd.gs.washington.edu](https://cadd.gs.washington.edu/download) |
+| `spliceai` | `spliceai_max`, `spliceai_detail` | `spliceai_scores.raw.snv.hg38.vcf.gz` (precomputed, INFO/SpliceAI) | `LicenseRef-SpliceAI-academic-non-commercial`, redistribution `no` | your own download from Illumina BaseSpace (login) |
+
+AlphaMissense: the Zenodo record and the AlphaMissense README both license
+the predictions under CC BY 4.0. The file's own first lines still read
+"Licensed under CC BY-NC-SA 4.0", the licence of the first release; the
+bytes are the ones the CC BY 4.0 record lists (md5
+`9fd167735f16a1b87da6eb3e4c25fcb5`, sha256
+`0516cfd71c0767ac8f9c469252d429000e94e02c008b6e3a46d4b4646fcd3475`). A
+download with another hash is deleted and refused. A `--file` with another
+hash loads; its hash is recorded and a notice says the licence is not
+verified. Reports that show an AlphaMissense score print "AlphaMissense
+predictions (Cheng et al. 2023, Science 381:eadg7492), CC BY 4.0".
+
+REVEL, BayesDel, CADD and SpliceAI are free for non-commercial use only.
+vcfclick never downloads them. A load prints a notice, the
+`annotation_sources` row says redistribution `no`, and `db evidence` prints a
+non-commercial line for each one whose score it shows. The REVEL Zenodo copy
+(record 7072866) says ODbL 1.0, and the REVEL site says non-commercial;
+vcfclick takes the stricter one.
+
+## Loading
+
+```bash
+vcfclick annotations load-predictor --source alphamissense
+vcfclick annotations load-predictor --source revel --file revel-v1.3_all_chromosomes.zip
+vcfclick annotations load-predictor --source cadd --file whole_genome_SNVs.tsv.gz --genes BRCA1,TP53
+vcfclick annotations load-predictor --source spliceai --file spliceai.snv.vcf.gz --regions panel.bed
+```
+
+- One column per source. A load fills its own column and leaves the other
+  sources' columns alone.
+- By default a load replaces its source: the values it loaded before are
+  cleared first. `--append` keeps them, to load target genes in batches.
+- `--regions BED` or `--genes SYMBOLS` keeps only the rows inside those
+  intervals. Gene coordinates come from `refseq_genes` (`annotations load`).
+  With a tabix index next to the file (`.tbi` or `.csi`) and `tabix` on
+  PATH, only those regions are read. Otherwise the file is scanned once and
+  filtered.
+- Chromosome names are stored `chr`-prefixed (`1`, `chr1` and `MT`, `chrM`
+  are the same contig), whichever spelling the file uses.
+- A file that scores an allele twice keeps the highest score (AlphaMissense
+  scores 663,287 alleles twice, where canonical transcripts of two genes
+  overlap; REVEL lists one row per transcript). The load reports how many
+  rows were collapsed.
+- dbNSFP-style cells holding one value per transcript (`0.31;.;0.12`) keep
+  the highest number.
+- SpliceAI: `spliceai_max` is the highest of DS_AG, DS_AL, DS_DG and DS_DL
+  over the row's genes; `spliceai_detail` keeps the INFO value.
+- `--release` records a release when the file name and header name none
+  (REVEL `revel-v1.3...` is `v1.3`, CADD `## CADD GRCh38-v1.7` is
+  `v1.7 GRCh38`, SpliceAI `SpliceAIv1.3` is `v1.3`, a dbNSFP file name gives
+  `dbNSFP 4.4a`).
+- `source_release` in each row maps each filled column's source to its
+  release; `annotations sources` shows each source's row.
+
+Memory: DuckDB reads the file as a stream, with `memory_limit` 2 GB and a
+temporary spill directory (`VCFCLICK_PREDICTOR_MEMORY` changes the limit). A
+load that touches more than 2 million rows rewrites the table sorted by
+position; smaller loads update it in place.
+
+Measured on an M-series Mac (macOS, 10 cores), each into an empty store:
+
+| Load | Rows read | Alleles stored | Wall time | Peak RSS | Store size |
+|---|---|---|---|---|---|
+| AlphaMissense hg38, full | 71,697,556 | 71,034,269 | 62 s | 3.0 GB | 382 MB |
+| REVEL v1.3, full, after AlphaMissense | 81,590,735 | 77,489,039 | REVEL_TIME | REVEL_RSS | REVEL_SIZE |
+
+## Reading at query time
+
+`db evidence` reads, per variant and per source:
+
+1. `predictor_scores`, when it scores the allele;
+2. else an INFO key in `variants.info_extra` written by a dbNSFP-style
+   annotator: `AlphaMissense_score`, `REVEL_score`, `BayesDel_noAF_score`,
+   `CADD_phred`, `SpliceAI_pred_DS_AG` / `_AL` / `_DG` / `_DL`, with or
+   without the SnpSift `dbNSFP_` prefix, or a SpliceAI `SpliceAI=` value;
+3. else the same field names inside the raw CSQ or ANN string, over the
+   entries for the row's ALT. The field order comes from the `Format:` of
+   the ingested VCF's header, read from the path the ingestion recorded;
+   when that file has moved, only INFO keys are read.
+
+No typed column is added at ingest. A score read from the cohort carries
+the source table `variants.info_extra`, the release `ingest <id> (<date>)
+(<key or field>)`, and the predictor's licence (dbNSFP-derived values keep
+their component's terms).
+
+## Calibrated bands
+
+`--predictor alphamissense|revel|bayesdel|cadd` on `db evidence` picks the
+primary predictor (AlphaMissense by default). Its score's band decides
+`met`: `INSILICO_PATHOGENIC` is met for a `PP3_*` band, `INSILICO_BENIGN`
+for a `BP4_*` band. Both items carry the band and every score found. The
+bands apply to missense variants only: a variant whose consequence entries
+hold no missense entry gets no band. `strength` and `points` stay null; a
+later classifier decides them, and how many predictors it may count.
+
+| Predictor | BP4 Very Strong | BP4 Strong | BP4 Moderate | BP4 Supporting | PP3 Supporting | PP3 Moderate | PP3 Strong |
+|---|---|---|---|---|---|---|---|
+| AlphaMissense | | | <= 0.099 | <= 0.169 | >= 0.792 | >= 0.906 | >= 0.990 |
+| REVEL | <= 0.003 | <= 0.016 | <= 0.183 | <= 0.290 | >= 0.644 | >= 0.773 | >= 0.932 |
+| BayesDel noAF | | | <= -0.36 | <= -0.18 | >= 0.13 | >= 0.27 | >= 0.50 |
+| CADD PHRED | | <= 0.15 | <= 17.3 | <= 22.7 | >= 25.3 | >= 28.1 | |
+
+REVEL, BayesDel and CADD: Pejaver et al., Am J Hum Genet 2022;109:2163,
+Table 2. AlphaMissense: Bergquist et al., Genet Med 2025;27:101402, Table 1;
+its 3-point interval (0.972 to 0.989) is part of Moderate here. The
+developer's 0.564 threshold is not a calibrated band.
+
+## Validation
+
+`python -m benchmark.predictor_calibration calibrate` rebuilds the check
+below; `spot-check` compares 100 random rows of a source file with the
+store.
+
+Truth set: ClinVar 2026-12-08, SNVs with a missense molecular consequence,
+2 stars or more, P/LP against B/LB, whose Variation ID the 2020-12-19
+release does not list (first submitted after 2020). LR+ per band with a 95%
+bootstrap interval (2,000 resamples), against the LR+ bounds of its
+strength at prior 0.0441 (Pejaver 2022 Table 1: Supporting 2.406, Moderate
+5.790, Strong 33.53, Very Strong 1,124; the benign bounds are their
+reciprocals).
+
+CALIBRATION_TABLE
