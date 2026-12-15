@@ -453,6 +453,38 @@ def segregate(
 
 
 @mcp.tool()
+def variant_evidence(
+    proband: str,
+    variant: str | None = None,
+    hpo: list[str] | None = None,
+    build: str = "auto",
+    limit: int = 200,
+) -> dict:
+    """Evidence items for a proband's `db trio` candidates (default gates), or
+    for one `variant` given as CHROM:POS:REF:ALT. Each variant gets one item
+    per code (INH_DENOVO ... PHENOTYPE, see docs/EVIDENCE.md), each `met`,
+    `not_met` or `not_evaluable` (with `missing_input`), with its source
+    table, release and licence. Decides no ACMG criterion. `hpo` is the
+    proband's HPO terms, for the PHENOTYPE item. `attribution` lists the
+    notices of the sources read: show them with any result. Reads only. Same
+    JSON as `vcfclick db evidence --format json`."""
+    import click
+
+    from cli.evidence_analysis import evidence_document
+
+    try:
+        return evidence_document(
+            proband,
+            variant=variant,
+            hpo=tuple(hpo or ()),
+            build=build,
+            limit=min(max(limit, 1), 10000),
+        )
+    except click.ClickException as e:  # includes UsageError and BadParameter
+        return {"error": e.format_message()}
+
+
+@mcp.tool()
 def position_for_gene(symbol: str) -> dict | None:
     """Translate an HGNC gene symbol to GRCh38 coordinates."""
     g = _position_for_gene(symbol)

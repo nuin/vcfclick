@@ -1,0 +1,18 @@
+##fileformat=VCFv4.2
+##contig=<ID=chr1,length=10000000>
+##FILTER=<ID=PASS,Description="All filters passed">
+##INFO=<ID=AF,Number=A,Type=Float,Description="Population allele frequency">
+##INFO=<ID=CSQ,Number=.,Type=String,Description="Consequence annotations from Ensembl VEP. Format: Allele|Consequence|IMPACT|SYMBOL|Gene|Feature_type|Feature|BIOTYPE|HGVSc|HGVSp|CANONICAL">
+##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+##FORMAT=<ID=GQ,Number=1,Type=Integer,Description="Genotype quality">
+##FORMAT=<ID=DP,Number=1,Type=Integer,Description="Read depth">
+##FORMAT=<ID=AD,Number=R,Type=Integer,Description="Allelic depths">
+##FORMAT=<ID=PL,Number=G,Type=Integer,Description="Phred-scaled genotype likelihoods">
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	FATHER	MOTHER	CHILD	SIB
+chr1	1000	.	A	G	50	PASS	AF=0.0001;CSQ=G|missense_variant|MODERATE|GENEA|ENSG1|Transcript|ENST1|protein_coding|ENST1:c.10A>G|ENSP1:p.Lys4Glu|YES	GT:GQ:DP:AD:PL	0/0:90:30:30,0:0,90,900	0/0:90:30:30,0:0,90,900	0/1:99:30:15,15:300,0,300	0/0:90:30:30,0:0,90,900
+chr1	2000	.	C	T	50	PASS	AF=0.001;CSQ=T|stop_gained|HIGH|GENEB|ENSG2|Transcript|ENST2|protein_coding|ENST2:c.20C>T|ENSP2:p.Gln7Ter|YES	GT:GQ:DP:AD:PL	0/1:99:30:15,15:300,0,300	0/1:99:30:15,15:300,0,300	1/1:99:30:0,30:900,90,0	0/1:99:30:15,15:300,0,300
+chr1	3000	.	G	A	50	PASS	AF=0.002;CSQ=A|synonymous_variant|LOW|GENEA|ENSG1|Transcript|ENST1|protein_coding|ENST1:c.30G>A|ENSP1:p.Leu10=|YES	GT:GQ:DP:AD:PL	0/1:99:30:15,15:300,0,300	0/0:90:30:30,0:0,90,900	0/1:99:28:14,14:300,0,300	0/0:90:30:30,0:0,90,900
+chr1	4000	.	T	C	50	PASS	AF=0.3	GT:GQ:DP:AD:PL	0/1:99:30:15,15:300,0,300	0/0:90:30:30,0:0,90,900	0/1:99:30:15,15:300,0,300	0/1:99:30:15,15:300,0,300
+chr1	5000	.	A	T	50	PASS	AF=0.001	GT:GQ:DP:AD:PL	./.:.:.:.:.	0/0:90:30:30,0:0,90,900	0/1:99:30:15,15:300,0,300	0/0:90:30:30,0:0,90,900
+chr1	6000	.	G	C	50	PASS	AF=0.001	GT:GQ:DP:AD:PL	0/1:99:30:15,15:300,0,300	0/0:90:30:30,0:0,90,900	0/1:99:30:15,15:300,0,300	0/0:90:30:30,0:0,90,900
+chr1	7000	.	C	G	50	PASS	AF=0.001	GT:GQ:DP:AD:PL	0/0:90:30:30,0:0,90,900	0/1:99:30:15,15:300,0,300	0/1:99:30:15,15:300,0,300	0/1:15:8:4,4:100,0,100
