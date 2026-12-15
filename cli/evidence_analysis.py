@@ -1388,11 +1388,14 @@ def evidence_document(
     limit: int = 1000,
     cache_path=None,
     predictor: str = "alphamissense",
+    acmg=None,
 ) -> dict:
     """The evidence document of `proband` on the active database. Raises
     click.ClickException for a refusal (no single ingestion, unknown proband,
     a --variant the database lacks). `predictor` is the primary in silico
-    predictor of the INSILICO items (annotations/predictors.py PRIMARY)."""
+    predictor of the INSILICO items (annotations/predictors.py PRIMARY).
+    `acmg` (an AcmgSettings) adds the ACMG criteria, points and class of
+    each variant (cli/acmg_analysis.py)."""
     from annotations.predictors import PRIMARY
 
     from cli.trio_analysis import _sole_ingest_id
@@ -1492,7 +1495,7 @@ def evidence_document(
         for i in r["items"]:
             counts[i["met"]] += 1
     truncated = [m for m in MODELS if ctx.models[m].get("truncated")]
-    return {
+    out = {
         "schema_version": SCHEMA_VERSION,
         "proband": ctx.proband,
         "trio": {
@@ -1511,6 +1514,11 @@ def evidence_document(
         "attribution": attribution_lines(prov, records),
         "variants": records,
     }
+    if acmg is not None:
+        from cli.acmg_analysis import add_to_document
+
+        add_to_document(out, acmg, doc)
+    return out
 
 
 def source_rows(prov: Provenance) -> list[dict]:

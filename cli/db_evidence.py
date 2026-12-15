@@ -65,6 +65,27 @@ from cli.xchrom import BUILD_CHOICES
     "or CSQ / ANN fields (docs/PREDICTORS.md).",
 )
 @click.option(
+    "--acmg",
+    is_flag=True,
+    help="Add ACMG criteria records (BA1, BS1, PM2, BS2, PP3, BP4, PP5, BP6), "
+    "the Tavtigian point sum and class, and the ACMG 2015 table as a "
+    "cross-check (docs/ACMG.md). Research preview, not clinical.",
+)
+@click.option(
+    "--acmg-gene-file",
+    type=click.Path(exists=True, dir_okay=False),
+    default=None,
+    help="Tab-separated per-gene ACMG parameters: gene, bs1_af (a CSpec or "
+    "maximum credible AF), Whiffin inputs, ba1_af, bs2_early_onset "
+    "(docs/ACMG.md). With --acmg.",
+)
+@click.option(
+    "--acmg-allow-pp5-bp6",
+    is_flag=True,
+    help="Evaluate PP5 and BP6 from ClinVar. Off by default: ClinGen SVI "
+    "recommends against them (Biesecker 2018). With --acmg.",
+)
+@click.option(
     "--format",
     "out_format",
     type=click.Choice(["json", "table"]),
@@ -80,6 +101,9 @@ def db_evidence(
     build: str,
     limit: int,
     predictor: str,
+    acmg: bool,
+    acmg_gene_file: str | None,
+    acmg_allow_pp5_bp6: bool,
     out_format: str,
 ) -> None:
     """Evidence items for every `db trio` candidate of a proband (or one
@@ -92,8 +116,21 @@ def db_evidence(
     from cli.parentage import CACHE_FILE
     from storage import db_path
 
+    if (acmg_gene_file or acmg_allow_pp5_bp6) and not acmg:
+        raise click.UsageError("--acmg-gene-file and --acmg-allow-pp5-bp6 need --acmg")
     if not db_path(name).exists():
         raise click.ClickException(f"db {name!r} does not exist.")
+    settings = None
+    if acmg:
+        from cli.acmg_analysis import load_settings
+        from cli.acmg_population import GeneFileError
+
+        try:
+            settings = load_settings(
+                allow_pp5_bp6=acmg_allow_pp5_bp6, gene_file=acmg_gene_file
+            )
+        except GeneFileError as err:
+            raise click.BadParameter(str(err), param_hint="--acmg-gene-file") from None
     _set_db(name)
     doc = evidence_document(
         proband,
@@ -104,12 +141,15 @@ def db_evidence(
         limit=limit,
         cache_path=db_path(name) / CACHE_FILE,
         predictor=predictor,
+        acmg=settings,
     )
     for note in doc["notes"]:
         click.echo(f"note: {note}", err=True)
     if out_format == "json":
         click.echo(json.dumps(doc, indent=2, default=str))
         return
+    if acmg:
+        click.echo(f"ACMG: {doc['acmg']['banner']}")
     c = doc["counts"]
     click.echo(
         f"evidence: proband={doc['proband']} father={doc['trio']['father'] or '.'} "
@@ -134,5 +174,10 @@ def db_evidence(
                 "  ".join(x.ljust(w) for x, w in zip(r[:3], widths, strict=True))
                 + f"  {r[3]}  [{r[4]}]"
             )
+    if acmg:
+        from cli.acmg_analysis import table_lines
+
+        for line in table_lines(doc):
+            click.echo(line)
     for line in doc["attribution"]:
         click.echo(line)

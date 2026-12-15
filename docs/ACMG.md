@@ -1,0 +1,171 @@
+# ACMG criteria and points (research preview)
+
+`db evidence --acmg` turns the evidence items of [EVIDENCE.md](EVIDENCE.md)
+into ACMG/AMP criterion records, sums their Tavtigian points and prints a
+class (P, LP, VUS, LB, B), with the ACMG 2015 combining table beside it.
+
+**Research preview, not for clinical use.** Every table and JSON document
+carries this banner. vcfclick evaluates only the criteria listed below; the
+others (PVS1, PS1, PS3, PS4, PM1, PM4, PM5, PP4, BP7 and the family
+criteria) are absent, so the class is not a variant classification.
+
+```bash
+vcfclick db evidence fam1 --proband CHILD --acmg
+vcfclick db evidence fam1 --proband CHILD --acmg --format json
+vcfclick db evidence fam1 --proband CHILD --acmg --acmg-gene-file genes.tsv
+vcfclick db evidence fam1 --proband CHILD --acmg --acmg-allow-pp5-bp6
+```
+
+## Points and class
+
+`cli/acmg_points.py`, a pure function, after Tavtigian 2020 (Hum Mutat
+41:1734). A met criterion scores by its applied strength: Supporting 1,
+Moderate 2, Strong 4, Very Strong 8, negative for a benign criterion. The
+sum is not clamped.
+
+| Sum | Class |
+|---|---|
+| 10 or more | P |
+| 6 to 9 | LP |
+| 0 to 5 | VUS |
+| -1 to -6 | LB |
+| -7 or less | B |
+
+A fractional sum reads the bounds over the reals: LP is 6 up to 10, VUS 0
+up to 6, LB above -7 and below 0. BA1 met forces B before the sum is read;
+BA1 itself scores 0 and the raw sum is still reported (`points`,
+`override: "BA1"`).
+
+`acmg2015` is the Richards 2015 Table 5 class of the same records, counted
+by applied strength (Very Strong as PVS, Strong as PS, Moderate as PM,
+Supporting as PP; a benign Moderate as BP, a benign Very Strong as BS).
+When the met criteria reach both a pathogenic and a benign class it is VUS
+(contradictory). `agrees` is false when it differs from the points class;
+the table prints `DISAGREE`. PVS1 plus one PP is LP by points and VUS by
+the 2015 table, for example.
+
+## Criteria
+
+Each record has `code`, `direction`, `met` (`met`, `not_met`,
+`not_evaluable`), `strength`, `points`, `inputs` (the values read),
+`missing_input` (set exactly when not evaluable), `rule` (as applied, with
+thresholds), `source` (paper, SVI recommendation and version) and
+`reason`.
+
+Frequencies come from the `POP_GNOMAD` item (`gnomad_af`). Two statistics
+are read from the record:
+
+- benign statistic: `faf95_grpmax`, else `af_grpmax`, else `af` (BA1, BS1);
+- pathogenic statistic: the largest of `af`, `af_grpmax`, `faf95_grpmax`
+  (PM2).
+
+`an` is the AN of the dataset row `gnomad_af` kept (exomes or genomes), not
+the AN of the group-max group: the store holds no group AN. A record that
+fails a gnomAD FILTER gives no benign frequency evidence (BA1, BS1, BS2
+`not_met`) and still counts against PM2. A record with AC 0 is absent.
+
+| Code | Met when | Strength | Source |
+|---|---|---|---|
+| BA1 | benign statistic > 0.05 (or the gene's `ba1_af`), AN >= 2,000, PASS, not on the BA1 exception list. `not_evaluable` without AN or with AN < 2,000 | Stand-alone | Ghosh 2018 Hum Mutat 39:1525 (ClinGen SVI) |
+| BS1 | benign statistic > the BS1 threshold, AN >= 2,000, PASS | Strong | Richards 2015; Whiffin 2017 Genet Med 19:1151 |
+| PM2 | absent from gnomAD at a site of median depth >= 20 (`gnomad_coverage`), or pathogenic statistic <= BS1 threshold / 10 | Supporting | ClinGen SVI PM2 recommendation v1.0 (2020) |
+| BS2 | gnomAD `nhomalt` >= 2, PASS, in a gene whose `bs2_early_onset` is true. `not_evaluable` when the gene file does not say | Strong | Richards 2015; Ghosh 2018 |
+| PP3 | the primary predictor's band is PP3 (`--predictor`, [PREDICTORS.md](PREDICTORS.md)) | the band's | Pejaver 2022 AJHG 109:2163; Bergquist 2025 Genet Med 27:101402 |
+| BP4 | the band is BP4 | the band's | as PP3 |
+| PP5 | ClinVar P/LP, 2 stars or more, no conflict. Only with `--acmg-allow-pp5-bp6`, else `not_evaluable` | Supporting | Richards 2015; SVI advises against: Biesecker 2018 Genet Med 20:1687 |
+| BP6 | ClinVar B/LB, as PP5 | Supporting | as PP5 |
+
+The BS1 threshold is the gene's `bs1_af`, else the Whiffin 2017 maximum
+credible AF from the gene's inputs (dominant model: prevalence x allelic
+contribution x genetic contribution / penetrance / 2), else 1%. PM2's
+threshold is always BS1's divided by 10, so PM2 and BS1 cannot both be met:
+the benign statistic is one of the three values the pathogenic statistic
+is the maximum of. `tests/test_acmg_population.py` checks about 200,000
+combinations of frequencies, AC, FILTER, AN, coverage and thresholds.
+
+PP3 and BP4 apply the band's strength as calibrated (Pejaver 2022: a tool's
+maximal strength is committed to), REVEL <= 0.003 as BP4 Very Strong (-8).
+The ClinGen cap on PP3 plus PM1 (4 points) waits for PM1 (M9);
+`cap_pp3_pm1` in `cli/acmg_points.py` is the hook.
+
+### BA1 exception list
+
+Table `acmg_ba1_exceptions` of the annotation store holds the nine variants
+of Ghosh 2018 Table 1, the same nine the ClinGen SVI page posts as "BA1
+Exception List" (2018-07-30). The paper gives GRCh37 positions; the GRCh38
+alleles are the ClinVar records of the listed variation IDs.
+
+| Gene | Variant | ClinVar ID | GRCh38 |
+|---|---|---|---|
+| ACAD9 | NM_014049.4:c.-44_-41dupTAAG | 1018 | chr3:128879647 C>CTAAG |
+| GJB2 | NM_004004.5:c.109G>A (p.Val37Ile) | 17023 | chr13:20189473 C>T |
+| HFE | NM_000410.3:c.187C>G (p.His63Asp) | 10 | chr6:26090951 C>G |
+| HFE | NM_000410.3:c.845G>A (p.Cys282Tyr) | 9 | chr6:26092913 G>A |
+| MEFV | NM_000243.2:c.1105C>T (p.Pro369Ser) | 2551 | chr16:3249586 G>A |
+| MEFV | NM_000243.2:c.1223G>A (p.Arg408Gln) | 2552 | chr16:3249468 C>T |
+| PIBF1 | NM_006346.2:c.1214G>A (p.Arg405Gln) | 217689 | chr13:72835359 G>A |
+| ACADS | NM_000017.3:c.511C>T (p.Arg171Trp) | 3830 | chr12:120737875 C>T |
+| BTD | NM_000060.4:c.1330G>C (p.Asp444His) | 1900 | chr3:15645186 G>C |
+
+Every writer connection to the store writes the table. A reader also uses
+the list in `annotations/acmg_ba1.py`, so a store without the table never
+lets BA1 call one of these benign.
+
+## Gene file
+
+`--acmg-gene-file` is tab-separated with a header naming `gene` and any of:
+
+| Column | Meaning |
+|---|---|
+| `bs1_af` | BS1 threshold (a VCEP CSpec value or your own maximum credible AF) |
+| `prevalence`, `allelic_contribution`, `genetic_contribution`, `penetrance` | Whiffin 2017 inputs, dominant model; used when `bs1_af` is empty |
+| `ba1_af` | a gene-specific BA1 threshold; refused when below the gene's BS1 threshold |
+| `bs2_early_onset` | true when full penetrance is expected at an early age (BS2) |
+| `source` | where the values come from, echoed in each record's `inputs` |
+
+```text
+gene	bs1_af	ba1_af	bs2_early_onset	source
+MYH7	0.00004	0.001	false	CSpec MYH7 v2
+GJB2			true	my lab
+```
+
+Lines starting with `#` are skipped. A variant in several genes uses the
+first gene (alphabetically) the file lists.
+
+## JSON
+
+With `--acmg` each variant record gains `acmg`:
+
+```json
+"acmg": {
+  "criteria": [{"code": "PM2", "direction": "pathogenic", "met": "met",
+                "strength": "Supporting", "points": 1, "inputs": {...},
+                "missing_input": null, "rule": "...", "source": "...",
+                "reason": "absent from gnomAD, median depth 30"}, ...],
+  "points": 1, "class": "VUS", "override": null, "met": ["PM2_Supporting"],
+  "source": "Tavtigian 2020 Hum Mutat 41:1734 (doi:10.1002/humu.24088)",
+  "acmg2015": {"class": "VUS", "rule": "...", "source": "...", "agrees": true}
+}
+```
+
+and the document gains `acmg` with `banner`, `settings` (thresholds, gene
+file, exception list version), `counts` per class and `disagree_with_2015`.
+Schema 1.2 ([EVIDENCE.md](EVIDENCE.md)). Without `--acmg` neither key is
+written.
+
+## Adding a criterion
+
+`cli/acmg_criteria.py` holds `CriterionRecord`, `AcmgContext` and the
+registry. A rule module registers a function per code with
+`@criterion("PS2", PATHOGENIC, source="...")` and is listed in
+`RULE_MODULES`; `@preparer(name)` registers a batch lookup over every
+variant of a run, whose value a rule reads at `ctx.extra[name]`. Fields
+are added to the context and the record, never renamed or removed.
+
+## Benchmark
+
+`benchmark-acmg run --classifier vcfclick-acmg` runs this engine on the
+ERepo truth set ([BENCHMARK.md](BENCHMARK.md#vcfclick-acmg-classifier)). It
+reads only the annotation store named by `VCFCLICK_ANNOTATIONS_DB`
+(`VCFCLICK_ACMG_GENE_FILE` names a gene file); PP5 and BP6 stay off, since
+ClinVar is part of the truth.

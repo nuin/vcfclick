@@ -120,7 +120,7 @@ def _echo_truth_summary(manifest: dict) -> None:
 @click.option(
     "--classifier",
     default=None,
-    help="Built-in classifier (echo-erepo, all-vus) or module:function.",
+    help="Built-in classifier (vcfclick-acmg, echo-erepo, all-vus) or module:function.",
 )
 @click.option(
     "--classifier-cmd",
@@ -288,6 +288,10 @@ def _write_report(truth, records, predictions, split, out: Path, csq_summary) ->
             f"{s}: freq {d['frequency']} non-freq {d['non_frequency']} mixed {d['mixed']}"
             for s, d in dis.items()
         )
+    )
+    click.echo(
+        "co-fires (both met on one record): "
+        + "  ".join(f"{k} {v}" for k, v in report["co_fires"].items())
     )
     if csq_summary is not None:
         click.echo(

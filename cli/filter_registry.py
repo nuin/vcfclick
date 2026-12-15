@@ -205,6 +205,12 @@ NEVER_PRESET: dict[str, str] = {
     "calling": _EVIDENCE + " (it declares how the cohort was called)",
     "absent": _EVIDENCE + " (absent=called infers reference from absence)",
     "max_unaffected_carriers": _EVIDENCE + " (it tolerates unaffected carriers)",
+    # `db evidence --acmg` (M7)
+    "acmg_allow_pp5_bp6": _EVIDENCE
+    + " (PP5/BP6 count another lab's assertion; ClinGen SVI advises against them)",
+    "acmg": _OUTPUT + " (it adds the ACMG criteria to the evidence document)",
+    "acmg_gene_file": _ENVIRONMENT
+    + " (per-gene ACMG thresholds read from a user file)",
 }
 
 

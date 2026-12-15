@@ -1,0 +1,248 @@
+"""The ACMG engine on vcfclick's evidence: `db evidence --acmg` and the
+`vcfclick-acmg` classifier of `benchmark-acmg run`.
+
+Both paths build one AcmgContext per variant from M5 evidence items
+(cli/evidence_analysis.py), run every registered rule
+(cli/acmg_criteria.py) and combine the records (cli/acmg_points.py).
+`db evidence` passes the items it already built; the benchmark, which has
+no samples, builds only the annotation items (POP_GNOMAD, POP_COVERAGE,
+CLINVAR, INSILICO_*) from the store.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Sequence
+from pathlib import Path
+
+from cli.acmg_criteria import (
+    BANNER,
+    AcmgContext,
+    AcmgRun,
+    AcmgSettings,
+    evaluate,
+    prepare,
+)
+from cli.acmg_points import CLASSES, TAVTIGIAN_2020, combine
+
+Key = tuple[str, int, str, str]
+
+
+def load_settings(
+    *, allow_pp5_bp6: bool = False, gene_file: str | None = None
+) -> AcmgSettings:
+    """Settings of a run: the BA1 exception list (module constant plus the
+    store's acmg_ba1_exceptions) and the user's gene file."""
+    from annotations.acmg_ba1 import exception_map
+    from annotations.db import read_connection
+
+    from cli.acmg_population import read_gene_file
+
+    conn = read_connection()
+    try:
+        exceptions = exception_map(conn)
+    finally:
+        conn.close()
+    params = read_gene_file(gene_file) if gene_file else {}
+    inputs = {"gene_file": str(gene_file)} if gene_file else {}
+    return AcmgSettings(
+        allow_pp5_bp6=allow_pp5_bp6,
+        gene_params=params,
+        ba1_exceptions=exceptions,
+        inputs=inputs,
+    )
+
+
+def settings_summary(settings: AcmgSettings) -> dict:
+    from annotations.acmg_ba1 import LIST_VERSION
+
+    from cli import acmg_population as pop
+
+    return {
+        "allow_pp5_bp6": settings.allow_pp5_bp6,
+        "gene_file": settings.inputs.get("gene_file"),
+        "genes_with_parameters": sorted(settings.gene_params),
+        "ba1_af": pop.BA1_AF,
+        "ba1_min_an": pop.BA1_MIN_AN,
+        "bs1_af_default": pop.BS1_AF,
+        "pm2_fold": pop.PM2_FOLD,
+        "ba1_exception_list": LIST_VERSION,
+        "ba1_exceptions": len(settings.ba1_exceptions),
+    }
+
+
+def classify(ctx: AcmgContext) -> dict:
+    """{criteria: [record dicts], points, class, override, met, source,
+    acmg2015} for one variant."""
+    records = evaluate(ctx)
+    return {"criteria": [r.to_dict() for r in records], **combine(records)}
+
+
+def _class_counts(results: Sequence[dict]) -> dict:
+    c = Counter(r["class"] for r in results)
+    return {k: c[k] for k in CLASSES}
+
+
+def add_to_document(doc: dict, settings: AcmgSettings, trio: dict | None) -> None:
+    """Add `acmg` to each variant record of an evidence document, and the
+    run's `acmg` block (banner, settings, class counts) to the document."""
+    run = AcmgRun(
+        ingest_id=doc["trio"]["ingest_id"],
+        proband=doc["proband"],
+        father=doc["trio"]["father"],
+        mother=doc["trio"]["mother"],
+        siblings=tuple(doc["trio"]["siblings"]),
+        trio=trio,
+    )
+    keys = [(r["chrom"], r["pos"], r["ref"], r["alt"]) for r in doc["variants"]]
+    extra = prepare(run, keys)
+    results = []
+    for r, key in zip(doc["variants"], keys, strict=True):
+        ctx = AcmgContext(
+            key=key,
+            genes=tuple(r["genes"]),
+            items={i["code"]: i for i in r["items"]},
+            settings=settings,
+            run=run,
+            extra=extra.get(key, {}),
+        )
+        r["acmg"] = classify(ctx)
+        results.append(r["acmg"])
+    doc["acmg"] = {
+        "banner": BANNER,
+        "points_source": TAVTIGIAN_2020,
+        "classes": "P >= 10, LP 6..9, VUS 0..5, LB -1..-6, B <= -7; BA1 forces B",
+        "settings": settings_summary(settings),
+        "counts": _class_counts(results),
+        "disagree_with_2015": sum(1 for x in results if not x["acmg2015"]["agrees"]),
+    }
+
+
+def table_lines(doc: dict) -> list[str]:
+    """The --acmg part of the `db evidence` table."""
+    block = doc["acmg"]
+    lines = [f"ACMG: {block['banner']}"]
+    c = block["counts"]
+    lines.append(
+        "  classes: "
+        + "  ".join(f"{k} {c[k]}" for k in CLASSES)
+        + f"  (2015 table disagrees on {block['disagree_with_2015']})"
+    )
+    for r in doc["variants"]:
+        a = r["acmg"]
+        label = f"{r['chrom']}:{r['pos']}:{r['ref']}:{r['alt']}"
+        view = a["acmg2015"]
+        flag = "" if view["agrees"] else "  DISAGREE"
+        over = f" ({a['override']} stand-alone)" if a["override"] else ""
+        lines.append(
+            f"  {label}  class {a['class']}{over}  points {a['points']}  "
+            f"2015 {view['class']}{flag}  met: {', '.join(a['met']) or '-'}"
+        )
+        for rec in a["criteria"]:
+            miss = f" (missing: {rec['missing_input']})" if rec["missing_input"] else ""
+            pts = f" {rec['points']:+g}" if rec["met"] == "met" else ""
+            lines.append(
+                f"    {rec['code']:4s} {rec['met']:13s}{pts}  {rec['reason']}{miss}  "
+                f"[{rec['source']}]"
+            )
+    lines.append(f"ACMG: {block['banner']}")
+    return lines
+
+
+# ───────────────────────────── the benchmark classifier ─────────────────────────────
+
+
+def store_items(keys: Sequence[Key], predictor: str = "alphamissense") -> dict:
+    """{key: {code: item dict}} of the annotation items, without a cohort:
+    POP_GNOMAD, POP_COVERAGE, CLINVAR, INSILICO_PATHOGENIC / _BENIGN."""
+    from annotations.predictors import store_scores
+
+    from cli.evidence_analysis import (
+        Builder,
+        Provenance,
+        Variant,
+        clinvar_item,
+        coverage_item,
+        gnomad_item,
+        insilico_items,
+        load_store,
+    )
+
+    keys = list(dict.fromkeys(keys))
+    store = load_store(keys, {k: [] for k in keys})
+    b = Builder(Provenance(store.sources, "no cohort"))
+    scores = store_scores(keys)
+    out = {}
+    for k in keys:
+        v = Variant(k, candidate=False)
+        items = [
+            gnomad_item(b, v, store),
+            coverage_item(b, v, store),
+            clinvar_item(b, v, store),
+            *insilico_items(b, v, scores.get(k, {}), predictor, None),
+        ]
+        out[k] = {i.code: i.to_dict() for i in items}
+    return out
+
+
+def _key(variant: str) -> Key:
+    c, p, r, a = variant.split(":")
+    return (c, int(p), r, a)
+
+
+def benchmark_predictions(
+    records: Sequence[dict], settings: AcmgSettings, predictor: str = "alphamissense"
+) -> dict:
+    """A `vcfclick.acmg-predictions/1` document for benchmark records
+    (record_id, variant, gene, moi). Criteria are base codes; PP5 and BP6
+    are left out (the benchmark ignores them, and ClinVar is its truth)."""
+    from benchmark.acmg_score import PREDICTIONS_SCHEMA
+
+    keys = [_key(r["variant"]) for r in records]
+    items = store_items(keys, predictor)
+    extra = prepare(None, list(dict.fromkeys(keys)))
+    preds = []
+    for rec, key in zip(records, keys, strict=True):
+        gene = rec.get("gene")
+        ctx = AcmgContext(
+            key=key,
+            genes=(gene,) if gene else (),
+            items=items[key],
+            settings=settings,
+            moi=rec.get("moi"),
+            extra=extra.get(key, {}),
+        )
+        result = classify(ctx)
+        crit = {
+            c["code"]: c["met"]
+            for c in result["criteria"]
+            if c["code"] not in ("PP5", "BP6")
+        }
+        preds.append(
+            {
+                "record_id": rec["record_id"],
+                "classification": result["class"],
+                "criteria": crit,
+                "points": result["points"],
+                "acmg2015": result["acmg2015"]["class"],
+            }
+        )
+    return {
+        "schema": PREDICTIONS_SCHEMA,
+        "classifier": "vcfclick-acmg",
+        "banner": BANNER,
+        "settings": settings_summary(settings),
+        "predictions": preds,
+    }
+
+
+def benchmark_classifier(inp) -> dict:
+    """The `vcfclick-acmg` classifier (benchmark/acmg_classifiers.py).
+    VCFCLICK_ACMG_GENE_FILE names a gene file; PP5 / BP6 stay off."""
+    import os
+
+    gene_file = os.environ.get("VCFCLICK_ACMG_GENE_FILE") or None
+    if gene_file and not Path(gene_file).exists():
+        raise FileNotFoundError(gene_file)
+    settings = load_settings(allow_pp5_bp6=False, gene_file=gene_file)
+    return benchmark_predictions(inp.records, settings)

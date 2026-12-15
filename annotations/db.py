@@ -306,15 +306,20 @@ class AnnotationStoreUnavailable(RuntimeError):
 
 
 def _all_ddl() -> str:
+    from annotations.acmg_ba1 import TABLE_DDL as ACMG_BA1_DDL
     from annotations.transcripts import TRANSCRIPTS_SCHEMA_DDL
 
-    return SCHEMA_DDL + TRANSCRIPTS_SCHEMA_DDL
+    return SCHEMA_DDL + TRANSCRIPTS_SCHEMA_DDL + ACMG_BA1_DDL
 
 
 def ensure_schema(conn: duckdb.DuckDBPyConnection) -> None:
     """Create every annotation table and index the store lacks. Writers only:
-    the loaders, through `get_connection`."""
+    the loaders, through `get_connection`. Also writes the static ClinGen
+    BA1 exception list (annotations/acmg_ba1.py) into acmg_ba1_exceptions."""
+    from annotations.acmg_ba1 import seed
+
     conn.execute(_all_ddl())
+    seed(conn)
 
 
 _DECLARED: dict[str, list[tuple[str, str]]] | None = None
