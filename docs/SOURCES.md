@@ -133,21 +133,24 @@ A multi-allelic record is split: each ALT takes its own value of a Number=A
 key and shares `AN` and FILTER.
 
 The exomes and the genomes load into the same table, one row per allele.
-When the second dataset loaded holds an allele the first stored, the row
-with the higher AF is kept whole: its `ac`, `an`, `nhomalt`,
+When the second dataset loaded holds an allele the first stored, one row is
+kept whole. A row whose `filters` is `PASS` beats a row that fails a gnomAD
+filter (`AS_VQSR`, `AC0`, `InbreedingCoeff`), whatever the AF; a `.` FILTER
+(NULL) ranks with `PASS`. Between two rows of the same filter status the
+higher AF wins. The kept row's `ac`, `an`, `nhomalt`,
 `faf95_grpmax` and `filters` all come from the dataset `dataset` names. The
 other dataset's values are dropped, not summed, so `ac` and `an` are never
-a mix of the two cohorts. A tie goes to the larger `an`, then to the stored
-row. A NULL AF loses. A reload of the same dataset replaces its rows, so
+a mix of the two cohorts. An AF tie goes to the larger `an`, then to the
+stored row. A NULL AF loses. The result does not depend on load order. A reload of the same dataset replaces its rows, so
 reloading one dataset after the merge cannot bring back an allele's row from
 the other dataset that it now beats; reload both (`--replace`, then each
 dataset) to rebuild the merge exactly.
 
-Two consequences of choosing the row on `af`: `popmax` (what `db trio
+One consequence of choosing a whole row: `popmax` (what `db trio
 --gnomad-max-af` reads) is the winning row's `af_grpmax`, which can be lower
-than the other dataset's `af_grpmax`; and a row that fails a gnomAD filter
-(`AS_VQSR`, `AC0`) can beat a PASS row from the other dataset. `filters` says
-which happened.
+than the other dataset's `af_grpmax`. A PASS row with a low AF beats a
+failing row with a high AF, so a rarity filter reads the PASS frequency.
+`filters` says which row was kept.
 
 ### gnomAD coverage
 
@@ -361,7 +364,8 @@ TSV from `--file`.
   (read 2026-12-14)
 - Registry: <https://registry.opendata.aws/broad-gnomad/>
 - Download: <https://gnomad.broadinstitute.org/downloads#v4-constraint>
-  (`gnomad.v4.1.2.constraint_metrics.tsv.bgz`; the v4.1 file
+  (default: v4.1.2, `gnomad.v4.1.2.constraint_metrics.tsv.bgz`, which adds
+  chrX and chrY; the older v4.1 file
   `release/4.1/constraint/gnomad.v4.1.constraint_metrics.tsv` also loads)
 
 The file has one row per transcript. The table has one row per Ensembl gene:

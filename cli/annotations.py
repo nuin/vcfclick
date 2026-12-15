@@ -115,15 +115,16 @@ def annotations_load_gnomad(vcf: str, replace: bool, dataset: str | None) -> Non
     AF (v4 fafmax_faf95_max) and FILTER, read through an allowlist of INFO
     keys; SpliceAI, CADD, REVEL and Pangolin scores are never read.
     Multi-allelic records are split. Load the exomes and the genomes one
-    after the other: an allele in both keeps the row with the higher AF.
+    after the other: an allele in both keeps one row, a PASS row over a
+    row that fails a gnomAD filter, then the higher AF.
     """
     from annotations.loaders.gnomad import load
 
     n = load(Path(vcf), replace=replace, dataset=dataset)
     click.echo(
         f"\nloaded   {n:,} gnomAD allele frequencies into the annotation store "
-        "(an allele whose stored row from the other dataset has the higher AF "
-        "keeps that row)"
+        "(an allele whose stored row from the other dataset wins, PASS first, "
+        "then the higher AF, keeps that row)"
     )
 
 
@@ -537,7 +538,8 @@ def annotations_load_dosage(path: str | None) -> None:
     type=click.Path(exists=True, dir_okay=False),
     required=True,
     help="The gene constraint metrics TSV from the gnomAD downloads page "
-    "(gnomad.v4.1.2.constraint_metrics.tsv.bgz, or v4.1 .tsv). Not downloaded.",
+    "(default: v4.1.2, gnomad.v4.1.2.constraint_metrics.tsv.bgz; the v4.1 .tsv "
+    "also loads). Not downloaded.",
 )
 def annotations_load_constraint(path: str) -> None:
     """Load gene constraint (LOEUF, pLI, missense Z) into gene_constraint.

@@ -18,8 +18,8 @@ own non-commercial terms: the loader never reads them, so they never reach
 the store (tests/test_gnomad_allowlist.py pins the set).
 
 Exomes and genomes both load into gnomad_af, one row per allele. When one
-dataset holds an allele the other already stored, the row with the higher
-AF is kept whole (see `load`).
+dataset holds an allele the other already stored, one row is kept whole: a
+PASS row beats a failing one, then the higher AF wins (see `load`).
 
 Loaded via `vcfclick annotations load-gnomad <vcf>`; the MCP
 `gnomad_lookup` tool and `db trio --gnomad-max-af` resolve against it.
@@ -257,11 +257,17 @@ def _stage(
 
 # A new row replaces the stored row of the same allele when both come from the
 # same dataset (or either does not say which: a store loaded before `dataset`
-# existed), so a reload of a dataset wins. Across datasets the higher AF wins
-# whole: a NULL AF loses, a tie goes to the larger AN, then to the stored row.
+# existed), so a reload of a dataset wins. Across datasets a PASS row beats a
+# row that fails a gnomAD filter, whatever the AF (a '.' FILTER, NULL, counts
+# as PASS). Between rows of the same filter status the higher AF wins whole: a
+# NULL AF loses, a tie goes to the larger AN, then to the stored row.
+_N_PASS = "coalesce(n.filters, 'PASS') = 'PASS'"
+_G_PASS = "coalesce(g.filters, 'PASS') = 'PASS'"
 _NEW_WINS = (
     "(g.dataset IS NULL OR n.dataset IS NULL OR g.dataset = n.dataset "
-    "OR (n.af IS NOT NULL AND (g.af IS NULL OR n.af > g.af "
+    f"OR ({_N_PASS} AND NOT {_G_PASS}) "
+    f"OR (({_N_PASS}) = ({_G_PASS}) "
+    "AND n.af IS NOT NULL AND (g.af IS NULL OR n.af > g.af "
     "OR (n.af = g.af AND coalesce(n.an, 0) > coalesce(g.an, 0)))))"
 )
 
@@ -278,10 +284,11 @@ def load(vcf_path: Path, replace: bool = False, dataset: str | None = None) -> i
     `dataset` (exomes | genomes) defaults to what the file name says
     (`gnomad.exomes...`); NULL when neither says. An allele already stored
     from the same dataset is replaced (latest load wins). An allele stored
-    from the other dataset keeps the row with the higher AF, every column of
-    it: the stored ac, an, nhomalt, faf95_grpmax and filters are those of the
-    dataset whose AF won, and `dataset` names it. The losing dataset's values
-    are dropped, not combined.
+    from the other dataset keeps one row whole: a PASS row beats a row that
+    fails a gnomAD filter, whatever the AF; between two rows of the same
+    filter status the higher AF wins. The stored ac, an, nhomalt,
+    faf95_grpmax and filters are those of the winning row, and `dataset`
+    names it. The losing dataset's values are dropped, not combined.
 
     The file is parsed in batches into a scratch DuckDB file first, so memory
     stays flat for a full per-chromosome VCF and the store is held only for
@@ -343,7 +350,7 @@ def load(vcf_path: Path, replace: bool = False, dataset: str | None = None) -> i
     if kept:
         log.info(
             "[gnomad] %s alleles kept the stored row from the other dataset "
-            "(its AF is higher)",
+            "(it is PASS where the new row fails a filter, or its AF is higher)",
             f"{kept:,}",
         )
     if no_max:
