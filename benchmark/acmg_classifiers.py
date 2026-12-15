@@ -8,7 +8,8 @@ normalised variant, gene, disease, MONDO id, mode of inheritance), the
 normalised VCF and, when the run ingested it, the database name. It never
 carries the assertion, ClinVar significance or evidence codes.
 
-Two stubs ship:
+Three ship: `vcfclick-acmg`, vcfclick's ACMG engine (cli/acmg_analysis.py,
+reading the annotation store VCFCLICK_ANNOTATIONS_DB names), and two stubs:
   - `echo-erepo` copies the ERepo met / not-met codes. It reads the truth
     file, which a real classifier must not do, and scores 1.00 on every
     criterion with a truth-met record.
@@ -77,7 +78,19 @@ def all_vus(inp: ClassifierInput) -> dict:
     return {"schema": PREDICTIONS_SCHEMA, "classifier": "all-vus", "predictions": preds}
 
 
-BUILTIN: dict[str, Classifier] = {"echo-erepo": echo_erepo, "all-vus": all_vus}
+def vcfclick_acmg(inp: ClassifierInput) -> dict:
+    """vcfclick's own ACMG engine (cli/acmg_analysis.py): population and in
+    silico criteria from the annotation store, Tavtigian points and class."""
+    from cli.acmg_analysis import benchmark_classifier
+
+    return benchmark_classifier(inp)
+
+
+BUILTIN: dict[str, Classifier] = {
+    "echo-erepo": echo_erepo,
+    "all-vus": all_vus,
+    "vcfclick-acmg": vcfclick_acmg,
+}
 
 
 class ClassifierError(Exception):

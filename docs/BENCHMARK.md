@@ -623,9 +623,9 @@ entry.
 
 A classifier is one of:
 
-- a built-in: `echo-erepo` (copies the ERepo codes; reads the truth file,
-  so it only checks the harness) or `all-vus` (every record VUS, no
-  criteria);
+- a built-in: `vcfclick-acmg` (vcfclick's ACMG engine, below),
+  `echo-erepo` (copies the ERepo codes; reads the truth file, so it only
+  checks the harness) or `all-vus` (every record VUS, no criteria);
 - `--classifier module:function`, a Python callable taking a
   `benchmark.acmg_classifiers.ClassifierInput` and returning a predictions
   document;
@@ -646,6 +646,9 @@ predictions document:
 ```
 
 `benchmark-acmg score --predictions p.json` scores a file made elsewhere.
+A predictions document may carry a `banner` string (`vcfclick-acmg`
+writes its research-preview banner there); the run and `score` print it
+first and copy it into `report.json`.
 
 ### Reading the report
 
@@ -658,8 +661,10 @@ predicted met. Precision and recall are `null` when their denominator is 0.
 `agree`, `frequency` (every disagreeing code is BA1, BS1 or PM2),
 `non_frequency` or `mixed`, per stratum. `classification` gives agreement,
 the truth class shares and a confusion table for all records, ERepo and
-ClinVar. The `echo-erepo` stub scores 1.00 on every criterion; `all-vus`
-agreement equals the truth set's VUS share.
+ClinVar. `co_fires` counts records where both PM2 and BS1 (or PM2 and
+BA1) are predicted met; the run prints it. The `echo-erepo` stub scores
+1.00 on every criterion; `all-vus` agreement equals the truth set's VUS
+share.
 
 Counts are per record. A variant curated for three diseases or by two
 panels adds three (or two) to every count, so the figures lean toward
@@ -731,3 +736,68 @@ set (about 20 s) and compares them; it is skipped otherwise. `all-vus` agreement
 held-out, 0.1833 overall (ERepo 0.2994, ClinVar 0.0088). Against `all-vus`
 (no criterion met), 2,618 ERepo records disagree only on BA1, BS1 or PM2,
 1,439 only on other criteria and 9,361 on both.
+
+### vcfclick-acmg classifier
+
+`--classifier vcfclick-acmg` runs vcfclick's ACMG engine
+([ACMG.md](ACMG.md)): BA1, BS1, PM2, BS2, PP3 and BP4 from the annotation
+store `VCFCLICK_ANNOTATIONS_DB` names, Tavtigian points and class. It needs
+no ingest (no `--csq-gff`); PP5 and BP6 stay off, as ClinVar is part of the
+truth. `VCFCLICK_ACMG_GENE_FILE` names a gene file; none was used below, so
+every gene gets the generic thresholds (BA1 5%, BS1 1%, PM2 0.1%).
+
+Run of 2026-12-15 on truth `7ec24a0f7d61`. Store: gnomAD v4.1 exomes and
+genomes sites for the truth variants' regions (393,028 and 162,373
+records, fetched over tabix-HTTPS; no chrM), gnomAD v4.0 exome and v3.0.1
+genome coverage at those positions (1 bp bins, 393,809 and 670,344),
+AlphaMissense (Zenodo 10813168) and REVEL v1.3 predictor scores, primary
+predictor AlphaMissense. The PM2 fold (BS1 / 10) was fixed on dev before
+the single held-out run.
+
+`scripts/acmg_benchmark_store.sh` builds that store and runs the
+classifier; its header lists the source URLs. A region is every truth
+variant position padded by 5 bp, positions at most 1,000 bp apart merged
+(1,226 regions). The script keeps only the INFO keys `load-gnomad` reads,
+loads exomes before genomes and coverage at `--bin-size 1`:
+
+```bash
+scripts/acmg_benchmark_store.sh regions truth/ work/
+scripts/acmg_benchmark_store.sh fetch work/                     # network
+scripts/acmg_benchmark_store.sh load work/ revel-v1.3_all_chromosomes.zip
+scripts/acmg_benchmark_store.sh run truth/ work/ dev
+scripts/acmg_benchmark_store.sh run truth/ work/ heldout
+# = VCFCLICK_ANNOTATIONS_DB=work/store.duckdb vcfclick benchmark-acmg run \
+#     --truth truth/ --classifier vcfclick-acmg --split heldout -o work/runs/heldout
+```
+
+A store rebuilt from the fetched files at commit 09b5942 gave reports
+identical to the ones below. `tests/fixtures/acmg/vcfclick_acmg_7ec24a0f7d61.json`
+pins both reports whole and the store's row counts and content sums. With
+`VCFCLICK_ACMG_TRUTH_DIR` (the truth directory) and `VCFCLICK_ACMG_STORE`
+(the store) set, `test_vcfclick_acmg_reproduces_the_documented_run` reruns
+dev and held-out on a copy of the store (about 20 s) and compares; it is
+skipped otherwise. A threshold change (M9) updates the file with
+`VCFCLICK_UPDATE_GOLDENS=1` and this table in the same change.
+
+| Held-out (10,609 ERepo records) | TP | FP | FN | Not evaluable | Precision | Recall |
+|---|---|---|---|---|---|---|
+| BA1 | 232 | 3 | 670 | 22 | 0.9872 | 0.2572 |
+| BS1 | 23 | 158 | 583 | 16 | 0.1271 | 0.0380 |
+| PM2, all | 7,145 | 1,397 | 177 | 190 | 0.8365 | 0.9758 |
+| PM2, approved on or after 2023-11-01 | 5,101 | 1,120 | 101 | 90 | 0.8200 | 0.9806 |
+| PM2, approved before 2023-11-01 | 2,044 | 277 | 76 | 100 | 0.8807 | 0.9642 |
+| PP3 | 1,997 | 368 | 1,286 | 1,984 | 0.8444 | 0.6083 |
+| BP4 | 557 | 391 | 1,358 | 2,023 | 0.5876 | 0.2909 |
+
+Co-fires: PM2+BS1 0, PM2+BA1 0. Of the 177 PM2 misses, 151 are
+`not_evaluable`, 148 of them on chrM (no gnomAD chrM data loaded). The 3
+BA1 false positives are RUNX1 indels the Myeloid Malignancy VCEP curated
+LB or VUS. Most BA1 and BS1 misses are VCEP gene-specific thresholds below
+the generic ones (dev: 121 of 204 BA1 misses have a benign statistic
+between 0.1% and 5%); they need the CSpec rules of M9. Classification
+agreement is 0.3134 on ERepo records (VUS share 0.2994): PVS1, PS1, PS3,
+PM1, PM4, PM5, PP4, BP7 and the family criteria are not evaluated yet.
+
+Dev (3,550 ERepo records, same store): BA1 precision 0.9902 (101 / 102),
+PM2 recall 0.9582 (0.9612 on or after 2023-11-01, 0.9489 before); 0
+co-fires. With exome coverage only, dev PM2 recall was 0.9476.

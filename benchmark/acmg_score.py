@@ -69,13 +69,19 @@ def read_predictions(path: Path) -> dict:
 
 
 def parse_predictions(doc) -> dict:
-    """{"classifier": str|None, "by_id": {record_id: {...}}, "ignored": Counter}."""
+    """{"classifier": str|None, "banner": str|None, "by_id": {record_id:
+    {...}}, "ignored": Counter}. `banner` is the document's research-preview
+    banner, which the report repeats."""
+    banner = None
     if isinstance(doc, dict):
         schema = doc.get("schema", PREDICTIONS_SCHEMA)
         if schema != PREDICTIONS_SCHEMA:
             raise PredictionError(f"schema {schema!r}, expected {PREDICTIONS_SCHEMA!r}")
         items = doc.get("predictions")
         classifier = doc.get("classifier")
+        banner = doc.get("banner")
+        if banner is not None and not isinstance(banner, str):
+            raise PredictionError("`banner` must be a string")
     else:
         items, classifier = doc, None
     if not isinstance(items, list):
@@ -108,7 +114,12 @@ def parse_predictions(doc) -> dict:
             if criteria.get(base) != "met":  # met wins over a weaker duplicate
                 criteria[base] = state
         by_id[item["record_id"]] = {"classification": cls, "criteria": criteria}
-    return {"classifier": classifier, "by_id": by_id, "ignored": ignored}
+    return {
+        "classifier": classifier,
+        "banner": banner,
+        "by_id": by_id,
+        "ignored": ignored,
+    }
 
 
 def _criterion_counts(records: list[dict], by_id: dict, code: str) -> dict:
@@ -195,6 +206,22 @@ def score_classification(records: list[dict], by_id: dict) -> dict:
     }
 
 
+# Criterion pairs that must never both be met on one record.
+CO_FIRE_PAIRS = (("PM2", "BS1"), ("PM2", "BA1"))
+
+
+def co_fires(records: list[dict], by_id: dict) -> dict:
+    """{"PM2+BS1": n, ...}: records where both criteria are predicted met."""
+    out = {}
+    for a, b in CO_FIRE_PAIRS:
+        n = 0
+        for rec in records:
+            crit = by_id.get(rec["record_id"], {}).get("criteria", {})
+            n += crit.get(a) == "met" and crit.get(b) == "met"
+        out[f"{a}+{b}"] = n
+    return out
+
+
 def score(truth: dict, records: list[dict], predictions: dict, *, split: str) -> dict:
     """The benchmark report for `records` (already cut to `split`)."""
     by_id = predictions["by_id"]
@@ -238,6 +265,7 @@ def score(truth: dict, records: list[dict], predictions: dict, *, split: str) ->
             s: score_criteria(recs, by_id) for s, recs in by_date.items()
         },
         "criteria_disagreements": disagreements,
+        "co_fires": co_fires(records, by_id),
         "classification": {
             "all": score_classification(records, by_id),
             "erepo": score_classification(erepo, by_id),

@@ -120,7 +120,7 @@ def _echo_truth_summary(manifest: dict) -> None:
 @click.option(
     "--classifier",
     default=None,
-    help="Built-in classifier (echo-erepo, all-vus) or module:function.",
+    help="Built-in classifier (vcfclick-acmg, echo-erepo, all-vus) or module:function.",
 )
 @click.option(
     "--classifier-cmd",
@@ -267,9 +267,14 @@ def _write_report(truth, records, predictions, split, out: Path, csq_summary) ->
     report = score(truth, records, predictions, split=split)
     if csq_summary is not None:
         report["consequence_step"] = csq_summary
+    banner = predictions.get("banner")
+    if banner:
+        report["banner"] = banner
     (out / "report.json").write_text(json.dumps(report, indent=1) + "\n")
     table = criteria_table(report)
     (out / "criteria.tsv").write_text(table)
+    if banner:
+        click.echo(banner)
     click.echo(
         f"classifier {report['classifier']}  split {split}  truth {report['truth_version']}  "
         f"records {report['records']['all']} (erepo {report['records']['erepo']}, "
@@ -288,6 +293,10 @@ def _write_report(truth, records, predictions, split, out: Path, csq_summary) ->
             f"{s}: freq {d['frequency']} non-freq {d['non_frequency']} mixed {d['mixed']}"
             for s, d in dis.items()
         )
+    )
+    click.echo(
+        "co-fires (both met on one record): "
+        + "  ".join(f"{k} {v}" for k, v in report["co_fires"].items())
     )
     if csq_summary is not None:
         click.echo(

@@ -8,6 +8,28 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `db evidence --acmg` adds ACMG criterion records (BA1, BS1, PM2, BS2,
+  PP3, BP4; PP5 and BP6 only with `--acmg-allow-pp5-bp6`), each `met`,
+  `not_met` or `not_evaluable` with strength, points, inputs, missing
+  input and its rule source; the Tavtigian 2020 point sum (not clamped)
+  and class P / LP / VUS / LB / B, BA1 forcing B; and the ACMG 2015
+  combining table as a cross-check with disagreements flagged. Every table
+  and JSON output carries a research-preview banner. `--acmg-gene-file`
+  takes per-gene BS1 (CSpec value or Whiffin 2017 inputs), BA1 and BS2
+  parameters. PM2 needs gnomAD median depth >= 20 for an absent variant
+  and its threshold is BS1's / 10, so PM2 and BS1 never both fire. New
+  annotation table `acmg_ba1_exceptions` (Ghosh 2018 Table 1). Evidence
+  schema 1.2: the `acmg` keys, written only with `--acmg`.
+  `cli/acmg_criteria.py` is the criterion registry later rules extend.
+  See `docs/ACMG.md`.
+- `benchmark-acmg run --classifier vcfclick-acmg` runs the ACMG engine on
+  the ERepo truth set; the report gains `co_fires` (PM2+BS1, PM2+BA1),
+  and `banner` when the predictions carry one (printed first, also by
+  `score`). `scripts/acmg_benchmark_store.sh` builds the documented
+  annotation store; an opt-in test pins the dev and held-out reports.
+- A variant in several genes of `--acmg-gene-file` uses the gene with the
+  highest BS1 threshold for BA1, BS1, PM2 and BS2 and lists every gene in
+  the record inputs; a gene BA1 is never below its BS1 threshold.
 - `vcfclick annotations load-predictor --source alphamissense|revel|
   bayesdel|cadd|spliceai [--file PATH] [--regions BED | --genes SYMBOLS]
   [--append]` loads predictor scores into the annotation store table

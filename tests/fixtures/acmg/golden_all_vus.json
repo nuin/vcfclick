@@ -630,6 +630,10 @@
    "mixed": 0
   }
  },
+ "co_fires": {
+  "PM2+BS1": 0,
+  "PM2+BA1": 0
+ },
  "classification": {
   "all": {
    "records": 32,

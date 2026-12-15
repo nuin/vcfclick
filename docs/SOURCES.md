@@ -392,6 +392,16 @@ v4.1.2), and a few symbols (MATR3, TBCE, ...) name two Ensembl genes. `loeuf`
 is `lof.oe_ci.upper`, `pli` is `lof.pLI` (high-confidence pLoF), `mis_z` is
 `mis.z_score`; `NA` values are NULL.
 
+## ClinGen SVI BA1 exception list
+
+Table `acmg_ba1_exceptions`: the nine variants of Ghosh R, et al. Hum Mutat
+2018;39:1525-1530 (doi:10.1002/humu.23642), Table 1, which the ClinGen SVI
+page posts as "BA1 Exception List" (2018-07-30). Nine alleles with their
+gene, HGVS, ClinVar variation ID and ClinGen allele ID: facts cited from
+the paper, shipped in `annotations/acmg_ba1.py` and written by every writer
+connection to the store. No loader and no `annotation_sources` row. See
+[ACMG.md](ACMG.md#ba1-exception-list).
+
 ## Rank benchmark inputs
 
 `vcfclick benchmark-rank` ([BENCHMARK.md](BENCHMARK.md#rank-benchmark))

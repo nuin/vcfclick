@@ -6,10 +6,11 @@ says whether its rule holds (`met`), does not hold (`not_met`), or cannot be
 checked (`not_evaluable`, with the missing input named), and where its input
 came from: the table, the release and the licence.
 
-No ACMG/AMP criterion is decided here. The codes are vcfclick's own, each
-names one input and one plain rule, and a later classifier reads them.
+No ACMG/AMP criterion is decided by the items. The codes are vcfclick's
+own, each names one input and one plain rule, and a classifier reads them.
 `strength` and `points` are `null` on every item: no source read here
-defines them.
+defines them. `--acmg` adds the ACMG criterion records, points and class
+that the engine computes from these items ([ACMG.md](ACMG.md)).
 
 Research preview, not for clinical use.
 
@@ -180,7 +181,7 @@ The table output prints these lines after the items; JSON carries them in
 
 ```json
 {
-  "schema_version": "1.1",
+  "schema_version": "1.2",
   "proband": "CHILD",
   "trio": {"ingest_id": "g1", "father": "FATHER", "mother": "MOTHER", "siblings": ["SIB"]},
   "gates": {"min_gq": 20, "min_dp": 10, "min_ab": 0.25, "max_ab": 0.75, "max_af": 0.01, "af_gate": "applied"},
@@ -219,7 +220,9 @@ The table output prints these lines after the items; JSON carries them in
 
 `schema_version` follows the document: a key added is a minor bump, a key
 removed, renamed or retyped a major one. 1.1 added the two `INSILICO_*`
-codes and the document's `predictor` key. `db trio --format json` is
+codes and the document's `predictor` key. 1.2 added the `acmg` keys that
+`db evidence --acmg` writes (docs/ACMG.md); without `--acmg` the document
+is 1.1's. `db trio --format json` is
 unchanged by this command; `tests/test_evidence_drift.py` maps every trio
 field the collectors read to one code (`cli/evidence.py`
 `TRIO_FIELD_CODES`).

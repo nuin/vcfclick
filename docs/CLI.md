@@ -1724,8 +1724,12 @@ item per code (inheritance model, call quality per member, de novo posterior,
 parentage, segregation, consequence and HGVS, cohort AF, gnomAD and coverage,
 ClinVar, gene-disease mode, dosage, constraint, phenotype, the primary in
 silico predictor's calibrated band), each `met`,
-`not_met` or `not_evaluable` with its source table, release and licence. No
-ACMG criterion is decided. Read-only. See [EVIDENCE.md](EVIDENCE.md).
+`not_met` or `not_evaluable` with its source table, release and licence.
+Without `--acmg` no ACMG criterion is decided. With `--acmg` it adds ACMG
+criterion records (BA1, BS1, PM2, BS2, PP3, BP4; PP5 and BP6 behind
+`--acmg-allow-pp5-bp6`), the Tavtigian point sum and class and the ACMG
+2015 table as a cross-check, under a research-preview banner. Read-only.
+See [EVIDENCE.md](EVIDENCE.md) and [ACMG.md](ACMG.md).
 
 ```bash
 vcfclick db evidence fam1 --proband CHILD
@@ -1733,6 +1737,8 @@ vcfclick db evidence fam1 --proband CHILD --format json
 vcfclick db evidence fam1 --proband CHILD --variant chr1:1000:A:G
 vcfclick db evidence fam1 --proband CHILD --hpo HP:0001250
 vcfclick db evidence fam1 --proband CHILD --predictor revel
+vcfclick db evidence fam1 --proband CHILD --acmg
+vcfclick db evidence fam1 --proband CHILD --acmg --acmg-gene-file genes.tsv --format json
 ```
 
 The candidates are those `db trio --proband CHILD` lists with the default
@@ -1747,6 +1753,15 @@ in `attribution`.
 
 ```text
 Usage: vcfclick db evidence [OPTIONS] NAME
+
+  Evidence items for every `db trio` candidate of a proband (or one
+  --variant): inheritance model, call quality per member, de novo posterior,
+  parentage, segregation, consequence and HGVS, gnomAD and coverage, ClinVar,
+  gene-disease mode, dosage, constraint, phenotype and the primary in silico
+  predictor's calibrated band, each met, not_met or not_evaluable with its
+  source, release and licence. Without --acmg no ACMG criterion is decided;
+  --acmg adds the criterion records, the Tavtigian points and class under a
+  research-preview banner. The trio run uses the default gates.
 
 Options:
   --proband TEXT                  Sample id of the affected child.  [required]
@@ -1769,6 +1784,18 @@ Options:
                                   cohort's INFO or CSQ / ANN fields
                                   (docs/PREDICTORS.md).  [default:
                                   alphamissense]
+  --acmg                          Add ACMG criteria records (BA1, BS1, PM2,
+                                  BS2, PP3, BP4, PP5, BP6), the Tavtigian
+                                  point sum and class, and the ACMG 2015 table
+                                  as a cross-check (docs/ACMG.md). Research
+                                  preview, not clinical.
+  --acmg-gene-file FILE           Tab-separated per-gene ACMG parameters:
+                                  gene, bs1_af (a CSpec or maximum credible
+                                  AF), Whiffin inputs, ba1_af, bs2_early_onset
+                                  (docs/ACMG.md). With --acmg.
+  --acmg-allow-pp5-bp6            Evaluate PP5 and BP6 from ClinVar. Off by
+                                  default: ClinGen SVI recommends against them
+                                  (Biesecker 2018). With --acmg.
   --format [json|table]           [default: table]
   --help                          Show this message and exit.
 ```
@@ -2599,8 +2626,8 @@ Usage: vcfclick benchmark-acmg run [OPTIONS]
 Options:
   --truth DIRECTORY          Truth directory from `benchmark-acmg truth`.
                              [required]
-  --classifier TEXT          Built-in classifier (echo-erepo, all-vus) or
-                             module:function.
+  --classifier TEXT          Built-in classifier (vcfclick-acmg, echo-erepo,
+                             all-vus) or module:function.
   --classifier-cmd TEXT      Command that writes predictions JSON to {out};
                              {records}, {vcf} and {db} are replaced with the
                              input paths and the database name. {vcf} holds
