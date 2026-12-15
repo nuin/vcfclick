@@ -743,7 +743,7 @@ def test_family_genotypes_match_their_scenario(families):
                 assert affected - carriers
             elif s == "unaffected_carrier":
                 assert carriers - affected and not affected - carriers
-        n_bg = 5 if fam["parentage"] == "unconfirmed" else 200
+        n_bg = 5 if fam["parentage"] == "unconfirmed" else 2000
         assert fam["background_sites"] == n_bg
 
 

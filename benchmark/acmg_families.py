@@ -4,16 +4,17 @@
 where the criterion is met and `per_class` where it is not (default 50 and
 50), each as a bgzipped, tabix-indexed VCF (GT:AD:DP:GQ, every call
 explicit) and a PED file, plus `families.json` with the expected state.
-No classifier for these criteria exists yet; `score_families` is the hook a
-later one is scored with.
+`score_families` scores a classifier's predictions; benchmark/acmg_family_run.py
+produces vcfclick's own (`benchmark-acmg predict-families`).
 
 Every family carries background sites drawn under Mendelian inheritance
 (founders from Hardy-Weinberg genotypes, each child one allele from each
-parent), so a parentage check has data:
-  - confirmed:    200 background sites, all Mendelian-consistent.
+parent) on chr1 to chr22, so `db trio --parentage check` (M3: at least
+1,000 marker SNVs over 10 Mb on 10 or more autosomes) has data:
+  - confirmed:    2,000 background sites, all Mendelian-consistent.
   - unconfirmed:  5 background sites, too few to confirm parentage.
-  - contradicted: 200 sites with the father's genotypes drawn independently
-                  of the proband (non-paternity).
+  - contradicted: 2,000 sites with the father's genotypes drawn
+                  independently of the proband (non-paternity).
 
 Scenarios (target variant on chr1 at 5,000,000; PM3 partner 100 bp on):
   PS2  met:     de novo (both parents 0/0, depth 30-45), parentage confirmed.
@@ -53,10 +54,23 @@ FAMILIES_SCHEMA = "vcfclick.acmg-families/1"
 FAMILY_PREDICTIONS_SCHEMA = "vcfclick.acmg-family-predictions/1"
 DEFAULT_SEED = 20261214
 CHROM = "chr1"
-CHROM_LENGTH = 248_956_422
+# GRCh38 autosome lengths (the VCF header declares every contig it uses)
+AUTOSOMES = {
+    "chr1": 248_956_422, "chr2": 242_193_529, "chr3": 198_295_559,
+    "chr4": 190_214_555, "chr5": 181_538_259, "chr6": 170_805_979,
+    "chr7": 159_345_973, "chr8": 145_138_636, "chr9": 138_394_717,
+    "chr10": 133_797_422, "chr11": 135_086_622, "chr12": 133_275_309,
+    "chr13": 114_364_328, "chr14": 107_043_718, "chr15": 101_991_189,
+    "chr16": 90_338_345, "chr17": 83_257_441, "chr18": 80_373_285,
+    "chr19": 58_617_616, "chr20": 64_444_167, "chr21": 46_709_983,
+    "chr22": 50_818_468,
+}  # fmt: skip
+CHROM_LENGTH = AUTOSOMES[CHROM]
+# background positions: inside every autosome, clear of the target region
+BG_START, BG_END = 10_000_000, 45_000_000
 TARGET_POS = 5_000_000
 PARTNER_POS = 5_000_100
-N_CONFIRMED = 200
+N_CONFIRMED = 2000
 N_UNCONFIRMED = 5
 
 SCENARIOS = {
@@ -129,11 +143,15 @@ def _gt(a: int, b: int) -> str:
 
 
 def _background(rng: random.Random, members: list[Member], n: int, nonpaternity: bool):
-    """`n` Mendelian sites as (pos, ref, alt, {iid: gt}). With `nonpaternity`
-    the trio father's genotype is redrawn independently of the proband."""
-    positions = sorted(rng.sample(range(10_000_000, 200_000_000), n))
+    """`n` Mendelian sites as (chrom, pos, ref, alt, {iid: gt}), spread over
+    chr1 to chr22. With `nonpaternity` the trio father's genotype is redrawn
+    independently of the proband."""
+    chroms = list(AUTOSOMES)
+    placed: set[tuple[int, int]] = set()
+    while len(placed) < n:
+        placed.add((rng.randrange(len(chroms)), rng.randrange(BG_START, BG_END)))
     sites = []
-    for pos in positions:
+    for ci, pos in sorted(placed):
         ref = rng.choice("ACGT")
         alt = rng.choice([b for b in "ACGT" if b != ref])
         p = rng.uniform(0.1, 0.5)
@@ -146,7 +164,7 @@ def _background(rng: random.Random, members: list[Member], n: int, nonpaternity:
                 gts[m.iid] = _gt(rng.choice(f), rng.choice(mo))
         if nonpaternity:
             gts["FA"] = _gt(int(rng.random() < p), int(rng.random() < p))
-        sites.append((pos, ref, alt, gts))
+        sites.append((chroms[ci], pos, ref, alt, gts))
     return sites
 
 
@@ -213,7 +231,7 @@ def _write_family(path_base: Path, fid: str, members, rows) -> None:
     lines = [
         "##fileformat=VCFv4.2",
         "##source=vcfclick benchmark-acmg families",
-        f"##contig=<ID={CHROM},length={CHROM_LENGTH}>",
+        *(f"##contig=<ID={c},length={n}>" for c, n in AUTOSOMES.items()),
         '##INFO=<ID=CLNSIG,Number=.,Type=String,Description="ClinVar significance '
         '(synthetic, PM3 partner only)">',
         '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">',
@@ -222,9 +240,12 @@ def _write_family(path_base: Path, fid: str, members, rows) -> None:
         '##FORMAT=<ID=GQ,Number=1,Type=Integer,Description="Genotype quality">',
         "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\t" + "\t".join(samples),
     ]
-    for pos, vid, ref, alt, info, calls in sorted(rows, key=lambda r: r[0]):
+    order = {c: i for i, c in enumerate(AUTOSOMES)}
+    for chrom, pos, vid, ref, alt, info, calls in sorted(
+        rows, key=lambda r: (order[r[0]], r[1])
+    ):
         lines.append(
-            f"{CHROM}\t{pos}\t{vid}\t{ref}\t{alt}\t60\tPASS\t{info}\tGT:AD:DP:GQ\t"
+            f"{chrom}\t{pos}\t{vid}\t{ref}\t{alt}\t60\tPASS\t{info}\tGT:AD:DP:GQ\t"
             + "\t".join(calls[s] for s in samples)
         )
     plain = path_base.with_suffix(".vcf")
@@ -303,6 +324,7 @@ def _one_family(
     n_bg = N_UNCONFIRMED if parentage == "unconfirmed" else N_CONFIRMED
     rows = [
         (
+            CHROM,
             TARGET_POS,
             "target",
             ref,
@@ -317,6 +339,7 @@ def _one_family(
         partner = f"{CHROM}:{PARTNER_POS}:{pref}:{palt}"
         rows.append(
             (
+                CHROM,
                 PARTNER_POS,
                 "partner",
                 pref,
@@ -325,11 +348,19 @@ def _one_family(
                 {s: _call(rng, g) for s, g in partner_gts.items()},
             )
         )
-    for pos, bref, balt, gts in _background(
+    for chrom, pos, bref, balt, gts in _background(
         rng, members, n_bg, nonpaternity=parentage == "contradicted"
     ):
         rows.append(
-            (pos, ".", bref, balt, ".", {s: _call(rng, g) for s, g in gts.items()})
+            (
+                chrom,
+                pos,
+                ".",
+                bref,
+                balt,
+                ".",
+                {s: _call(rng, g) for s, g in gts.items()},
+            )
         )
     _write_family(crit_dir / fid, fid, members, rows)
     proband = "PR" if members is TRIO else "III1"
