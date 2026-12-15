@@ -69,13 +69,19 @@ def read_predictions(path: Path) -> dict:
 
 
 def parse_predictions(doc) -> dict:
-    """{"classifier": str|None, "by_id": {record_id: {...}}, "ignored": Counter}."""
+    """{"classifier": str|None, "banner": str|None, "by_id": {record_id:
+    {...}}, "ignored": Counter}. `banner` is the document's research-preview
+    banner, which the report repeats."""
+    banner = None
     if isinstance(doc, dict):
         schema = doc.get("schema", PREDICTIONS_SCHEMA)
         if schema != PREDICTIONS_SCHEMA:
             raise PredictionError(f"schema {schema!r}, expected {PREDICTIONS_SCHEMA!r}")
         items = doc.get("predictions")
         classifier = doc.get("classifier")
+        banner = doc.get("banner")
+        if banner is not None and not isinstance(banner, str):
+            raise PredictionError("`banner` must be a string")
     else:
         items, classifier = doc, None
     if not isinstance(items, list):
@@ -108,7 +114,12 @@ def parse_predictions(doc) -> dict:
             if criteria.get(base) != "met":  # met wins over a weaker duplicate
                 criteria[base] = state
         by_id[item["record_id"]] = {"classification": cls, "criteria": criteria}
-    return {"classifier": classifier, "by_id": by_id, "ignored": ignored}
+    return {
+        "classifier": classifier,
+        "banner": banner,
+        "by_id": by_id,
+        "ignored": ignored,
+    }
 
 
 def _criterion_counts(records: list[dict], by_id: dict, code: str) -> dict:

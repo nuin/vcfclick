@@ -1,0 +1,1542 @@
+{
+ "store": {
+  "rows": {
+   "gnomad_af": 473417,
+   "gnomad_chroms": 22,
+   "gnomad_coverage": 1064153,
+   "predictor_scores": 79506176
+  },
+  "gnomad_sums": [
+   248184584,
+   398741201630,
+   61553982,
+   331030
+  ],
+  "coverage": [
+   [
+    "exomes",
+    393809,
+    10566394.0
+   ],
+   [
+    "genomes",
+    670344,
+    20926045.0
+   ]
+  ],
+  "sources": [
+   [
+    "alphamissense",
+    "Zenodo 10813168"
+   ],
+   [
+    "gnomad",
+    "v4.1"
+   ],
+   [
+    "gnomad_coverage",
+    "v3.0.1"
+   ],
+   [
+    "revel",
+    "v1.3"
+   ]
+  ]
+ },
+ "dev": {
+  "schema": "vcfclick.acmg-benchmark/1",
+  "truth_version": "7ec24a0f7d61",
+  "classifier": "vcfclick-acmg",
+  "split": "dev",
+  "records": {
+   "all": 7752,
+   "erepo": 3550,
+   "clinvar": 4202,
+   "predicted": 7752
+  },
+  "count_unit": "record",
+  "variants": {
+   "all": 7752,
+   "erepo": 3550,
+   "clinvar": 4202
+  },
+  "off_criteria": [
+   "PP5",
+   "BP6",
+   "clinvar_match"
+  ],
+  "ignored_predictions": {},
+  "unknown_record_ids": 0,
+  "criteria": {
+   "BA1": {
+    "truth_met": 305,
+    "truth_not_met": 805,
+    "tp": 101,
+    "fp": 1,
+    "fn": 204,
+    "tn": 804,
+    "not_evaluable": 18,
+    "no_call": 0,
+    "predicted_met_unscored": 0,
+    "precision": 0.9902,
+    "recall": 0.3311
+   },
+   "BS1": {
+    "truth_met": 210,
+    "truth_not_met": 924,
+    "tp": 16,
+    "fp": 14,
+    "fn": 194,
+    "tn": 910,
+    "not_evaluable": 12,
+    "no_call": 0,
+    "predicted_met_unscored": 144,
+    "precision": 0.5333,
+    "recall": 0.0762
+   },
+   "PM2": {
+    "truth_met": 2634,
+    "truth_not_met": 459,
+    "tp": 2524,
+    "fp": 348,
+    "fn": 110,
+    "tn": 111,
+    "not_evaluable": 130,
+    "no_call": 0,
+    "predicted_met_unscored": 171,
+    "precision": 0.8788,
+    "recall": 0.9582
+   },
+   "PVS1": {
+    "truth_met": 915,
+    "truth_not_met": 452,
+    "tp": 0,
+    "fp": 0,
+    "fn": 915,
+    "tn": 452,
+    "not_evaluable": 0,
+    "no_call": 1367,
+    "predicted_met_unscored": 0,
+    "precision": null,
+    "recall": 0.0
+   },
+   "PP3": {
+    "truth_met": 1308,
+    "truth_not_met": 751,
+    "tp": 864,
+    "fp": 107,
+    "fn": 444,
+    "tn": 644,
+    "not_evaluable": 313,
+    "no_call": 0,
+    "predicted_met_unscored": 16,
+    "precision": 0.8898,
+    "recall": 0.6606
+   },
+   "BP4": {
+    "truth_met": 586,
+    "truth_not_met": 781,
+    "tp": 198,
+    "fp": 143,
+    "fn": 388,
+    "tn": 638,
+    "not_evaluable": 447,
+    "no_call": 0,
+    "predicted_met_unscored": 102,
+    "precision": 0.5806,
+    "recall": 0.3379
+   },
+   "BP7": {
+    "truth_met": 225,
+    "truth_not_met": 468,
+    "tp": 0,
+    "fp": 0,
+    "fn": 225,
+    "tn": 468,
+    "not_evaluable": 0,
+    "no_call": 693,
+    "predicted_met_unscored": 0,
+    "precision": null,
+    "recall": 0.0
+   },
+   "PM4": {
+    "truth_met": 69,
+    "truth_not_met": 474,
+    "tp": 0,
+    "fp": 0,
+    "fn": 69,
+    "tn": 474,
+    "not_evaluable": 0,
+    "no_call": 543,
+    "predicted_met_unscored": 0,
+    "precision": null,
+    "recall": 0.0
+   },
+   "BP3": {
+    "truth_met": 11,
+    "truth_not_met": 353,
+    "tp": 0,
+    "fp": 0,
+    "fn": 11,
+    "tn": 353,
+    "not_evaluable": 0,
+    "no_call": 364,
+    "predicted_met_unscored": 0,
+    "precision": null,
+    "recall": 0.0
+   },
+   "PM5": {
+    "truth_met": 296,
+    "truth_not_met": 895,
+    "tp": 0,
+    "fp": 0,
+    "fn": 296,
+    "tn": 895,
+    "not_evaluable": 0,
+    "no_call": 1191,
+    "predicted_met_unscored": 0,
+    "precision": null,
+    "recall": 0.0
+   },
+   "PS1": {
+    "truth_met": 82,
+    "truth_not_met": 696,
+    "tp": 0,
+    "fp": 0,
+    "fn": 82,
+    "tn": 696,
+    "not_evaluable": 0,
+    "no_call": 778,
+    "predicted_met_unscored": 0,
+    "precision": null,
+    "recall": 0.0
+   }
+  },
+  "criteria_by_date": {
+   "before_2023_11": {
+    "BA1": {
+     "truth_met": 90,
+     "truth_not_met": 332,
+     "tp": 20,
+     "fp": 0,
+     "fn": 70,
+     "tn": 332,
+     "not_evaluable": 16,
+     "no_call": 0,
+     "predicted_met_unscored": 0,
+     "precision": 1.0,
+     "recall": 0.2222
+    },
+    "BS1": {
+     "truth_met": 51,
+     "truth_not_met": 352,
+     "tp": 1,
+     "fp": 8,
+     "fn": 50,
+     "tn": 344,
+     "not_evaluable": 11,
+     "no_call": 0,
+     "predicted_met_unscored": 28,
+     "precision": 0.1111,
+     "recall": 0.0196
+    },
+    "PM2": {
+     "truth_met": 626,
+     "truth_not_met": 114,
+     "tp": 594,
+     "fp": 56,
+     "fn": 32,
+     "tn": 58,
+     "not_evaluable": 49,
+     "no_call": 0,
+     "predicted_met_unscored": 51,
+     "precision": 0.9138,
+     "recall": 0.9489
+    },
+    "PVS1": {
+     "truth_met": 177,
+     "truth_not_met": 255,
+     "tp": 0,
+     "fp": 0,
+     "fn": 177,
+     "tn": 255,
+     "not_evaluable": 0,
+     "no_call": 432,
+     "predicted_met_unscored": 0,
+     "precision": null,
+     "recall": 0.0
+    },
+    "PP3": {
+     "truth_met": 315,
+     "truth_not_met": 210,
+     "tp": 198,
+     "fp": 9,
+     "fn": 117,
+     "tn": 201,
+     "not_evaluable": 94,
+     "no_call": 0,
+     "predicted_met_unscored": 5,
+     "precision": 0.9565,
+     "recall": 0.6286
+    },
+    "BP4": {
+     "truth_met": 154,
+     "truth_not_met": 288,
+     "tp": 58,
+     "fp": 45,
+     "fn": 96,
+     "tn": 243,
+     "not_evaluable": 129,
+     "no_call": 0,
+     "predicted_met_unscored": 23,
+     "precision": 0.5631,
+     "recall": 0.3766
+    },
+    "BP7": {
+     "truth_met": 69,
+     "truth_not_met": 238,
+     "tp": 0,
+     "fp": 0,
+     "fn": 69,
+     "tn": 238,
+     "not_evaluable": 0,
+     "no_call": 307,
+     "predicted_met_unscored": 0,
+     "precision": null,
+     "recall": 0.0
+    },
+    "PM4": {
+     "truth_met": 8,
+     "truth_not_met": 268,
+     "tp": 0,
+     "fp": 0,
+     "fn": 8,
+     "tn": 268,
+     "not_evaluable": 0,
+     "no_call": 276,
+     "predicted_met_unscored": 0,
+     "precision": null,
+     "recall": 0.0
+    },
+    "BP3": {
+     "truth_met": 0,
+     "truth_not_met": 206,
+     "tp": 0,
+     "fp": 0,
+     "fn": 0,
+     "tn": 206,
+     "not_evaluable": 0,
+     "no_call": 206,
+     "predicted_met_unscored": 0,
+     "precision": null,
+     "recall": null
+    },
+    "PM5": {
+     "truth_met": 87,
+     "truth_not_met": 331,
+     "tp": 0,
+     "fp": 0,
+     "fn": 87,
+     "tn": 331,
+     "not_evaluable": 0,
+     "no_call": 418,
+     "predicted_met_unscored": 0,
+     "precision": null,
+     "recall": 0.0
+    },
+    "PS1": {
+     "truth_met": 10,
+     "truth_not_met": 314,
+     "tp": 0,
+     "fp": 0,
+     "fn": 10,
+     "tn": 314,
+     "not_evaluable": 0,
+     "no_call": 324,
+     "predicted_met_unscored": 0,
+     "precision": null,
+     "recall": 0.0
+    }
+   },
+   "after_2023_11": {
+    "BA1": {
+     "truth_met": 215,
+     "truth_not_met": 473,
+     "tp": 81,
+     "fp": 1,
+     "fn": 134,
+     "tn": 472,
+     "not_evaluable": 2,
+     "no_call": 0,
+     "predicted_met_unscored": 0,
+     "precision": 0.9878,
+     "recall": 0.3767
+    },
+    "BS1": {
+     "truth_met": 159,
+     "truth_not_met": 572,
+     "tp": 15,
+     "fp": 6,
+     "fn": 144,
+     "tn": 566,
+     "not_evaluable": 1,
+     "no_call": 0,
+     "predicted_met_unscored": 116,
+     "precision": 0.7143,
+     "recall": 0.0943
+    },
+    "PM2": {
+     "truth_met": 2008,
+     "truth_not_met": 345,
+     "tp": 1930,
+     "fp": 292,
+     "fn": 78,
+     "tn": 53,
+     "not_evaluable": 81,
+     "no_call": 0,
+     "predicted_met_unscored": 120,
+     "precision": 0.8686,
+     "recall": 0.9612
+    },
+    "PVS1": {
+     "truth_met": 738,
+     "truth_not_met": 197,
+     "tp": 0,
+     "fp": 0,
+     "fn": 738,
+     "tn": 197,
+     "not_evaluable": 0,
+     "no_call": 935,
+     "predicted_met_unscored": 0,
+     "precision": null,
+     "recall": 0.0
+    },
+    "PP3": {
+     "truth_met": 993,
+     "truth_not_met": 541,
+     "tp": 666,
+     "fp": 98,
+     "fn": 327,
+     "tn": 443,
+     "not_evaluable": 219,
+     "no_call": 0,
+     "predicted_met_unscored": 11,
+     "precision": 0.8717,
+     "recall": 0.6707
+    },
+    "BP4": {
+     "truth_met": 432,
+     "truth_not_met": 493,
+     "tp": 140,
+     "fp": 98,
+     "fn": 292,
+     "tn": 395,
+     "not_evaluable": 318,
+     "no_call": 0,
+     "predicted_met_unscored": 79,
+     "precision": 0.5882,
+     "recall": 0.3241
+    },
+    "BP7": {
+     "truth_met": 156,
+     "truth_not_met": 230,
+     "tp": 0,
+     "fp": 0,
+     "fn": 156,
+     "tn": 230,
+     "not_evaluable": 0,
+     "no_call": 386,
+     "predicted_met_unscored": 0,
+     "precision": null,
+     "recall": 0.0
+    },
+    "PM4": {
+     "truth_met": 61,
+     "truth_not_met": 206,
+     "tp": 0,
+     "fp": 0,
+     "fn": 61,
+     "tn": 206,
+     "not_evaluable": 0,
+     "no_call": 267,
+     "predicted_met_unscored": 0,
+     "precision": null,
+     "recall": 0.0
+    },
+    "BP3": {
+     "truth_met": 11,
+     "truth_not_met": 147,
+     "tp": 0,
+     "fp": 0,
+     "fn": 11,
+     "tn": 147,
+     "not_evaluable": 0,
+     "no_call": 158,
+     "predicted_met_unscored": 0,
+     "precision": null,
+     "recall": 0.0
+    },
+    "PM5": {
+     "truth_met": 209,
+     "truth_not_met": 564,
+     "tp": 0,
+     "fp": 0,
+     "fn": 209,
+     "tn": 564,
+     "not_evaluable": 0,
+     "no_call": 773,
+     "predicted_met_unscored": 0,
+     "precision": null,
+     "recall": 0.0
+    },
+    "PS1": {
+     "truth_met": 72,
+     "truth_not_met": 382,
+     "tp": 0,
+     "fp": 0,
+     "fn": 72,
+     "tn": 382,
+     "not_evaluable": 0,
+     "no_call": 454,
+     "predicted_met_unscored": 0,
+     "precision": null,
+     "recall": 0.0
+    }
+   },
+   "unknown": {
+    "BA1": {
+     "truth_met": 0,
+     "truth_not_met": 0,
+     "tp": 0,
+     "fp": 0,
+     "fn": 0,
+     "tn": 0,
+     "not_evaluable": 0,
+     "no_call": 0,
+     "predicted_met_unscored": 0,
+     "precision": null,
+     "recall": null
+    },
+    "BS1": {
+     "truth_met": 0,
+     "truth_not_met": 0,
+     "tp": 0,
+     "fp": 0,
+     "fn": 0,
+     "tn": 0,
+     "not_evaluable": 0,
+     "no_call": 0,
+     "predicted_met_unscored": 0,
+     "precision": null,
+     "recall": null
+    },
+    "PM2": {
+     "truth_met": 0,
+     "truth_not_met": 0,
+     "tp": 0,
+     "fp": 0,
+     "fn": 0,
+     "tn": 0,
+     "not_evaluable": 0,
+     "no_call": 0,
+     "predicted_met_unscored": 0,
+     "precision": null,
+     "recall": null
+    },
+    "PVS1": {
+     "truth_met": 0,
+     "truth_not_met": 0,
+     "tp": 0,
+     "fp": 0,
+     "fn": 0,
+     "tn": 0,
+     "not_evaluable": 0,
+     "no_call": 0,
+     "predicted_met_unscored": 0,
+     "precision": null,
+     "recall": null
+    },
+    "PP3": {
+     "truth_met": 0,
+     "truth_not_met": 0,
+     "tp": 0,
+     "fp": 0,
+     "fn": 0,
+     "tn": 0,
+     "not_evaluable": 0,
+     "no_call": 0,
+     "predicted_met_unscored": 0,
+     "precision": null,
+     "recall": null
+    },
+    "BP4": {
+     "truth_met": 0,
+     "truth_not_met": 0,
+     "tp": 0,
+     "fp": 0,
+     "fn": 0,
+     "tn": 0,
+     "not_evaluable": 0,
+     "no_call": 0,
+     "predicted_met_unscored": 0,
+     "precision": null,
+     "recall": null
+    },
+    "BP7": {
+     "truth_met": 0,
+     "truth_not_met": 0,
+     "tp": 0,
+     "fp": 0,
+     "fn": 0,
+     "tn": 0,
+     "not_evaluable": 0,
+     "no_call": 0,
+     "predicted_met_unscored": 0,
+     "precision": null,
+     "recall": null
+    },
+    "PM4": {
+     "truth_met": 0,
+     "truth_not_met": 0,
+     "tp": 0,
+     "fp": 0,
+     "fn": 0,
+     "tn": 0,
+     "not_evaluable": 0,
+     "no_call": 0,
+     "predicted_met_unscored": 0,
+     "precision": null,
+     "recall": null
+    },
+    "BP3": {
+     "truth_met": 0,
+     "truth_not_met": 0,
+     "tp": 0,
+     "fp": 0,
+     "fn": 0,
+     "tn": 0,
+     "not_evaluable": 0,
+     "no_call": 0,
+     "predicted_met_unscored": 0,
+     "precision": null,
+     "recall": null
+    },
+    "PM5": {
+     "truth_met": 0,
+     "truth_not_met": 0,
+     "tp": 0,
+     "fp": 0,
+     "fn": 0,
+     "tn": 0,
+     "not_evaluable": 0,
+     "no_call": 0,
+     "predicted_met_unscored": 0,
+     "precision": null,
+     "recall": null
+    },
+    "PS1": {
+     "truth_met": 0,
+     "truth_not_met": 0,
+     "tp": 0,
+     "fp": 0,
+     "fn": 0,
+     "tn": 0,
+     "not_evaluable": 0,
+     "no_call": 0,
+     "predicted_met_unscored": 0,
+     "precision": null,
+     "recall": null
+    }
+   }
+  },
+  "criteria_disagreements": {
+   "all": {
+    "agree": 919,
+    "frequency": 332,
+    "non_frequency": 1811,
+    "mixed": 487
+   },
+   "before_2023_11": {
+    "agree": 250,
+    "frequency": 81,
+    "non_frequency": 404,
+    "mixed": 122
+   },
+   "after_2023_11": {
+    "agree": 669,
+    "frequency": 251,
+    "non_frequency": 1407,
+    "mixed": 365
+   },
+   "unknown": {
+    "agree": 0,
+    "frequency": 0,
+    "non_frequency": 0,
+    "mixed": 0
+   }
+  },
+  "co_fires": {
+   "PM2+BS1": 0,
+   "PM2+BA1": 0
+  },
+  "classification": {
+   "all": {
+    "records": 7752,
+    "predicted": 7752,
+    "agreement": 0.1738,
+    "truth_share": {
+     "P": 0.4757,
+     "LP": 0.1109,
+     "VUS": 0.1357,
+     "LB": 0.1388,
+     "B": 0.1388
+    },
+    "confusion": {
+     "P": {
+      "VUS": 3683,
+      "LB": 5
+     },
+     "LP": {
+      "VUS": 856,
+      "LB": 4
+     },
+     "VUS": {
+      "VUS": 930,
+      "LB": 122
+     },
+     "LB": {
+      "VUS": 1004,
+      "LB": 71,
+      "B": 1
+     },
+     "B": {
+      "VUS": 334,
+      "LB": 396,
+      "B": 346
+     }
+    }
+   },
+   "erepo": {
+    "records": 3550,
+    "predicted": 3550,
+    "agreement": 0.3073,
+    "truth_share": {
+     "P": 0.2763,
+     "LP": 0.2377,
+     "VUS": 0.293,
+     "LB": 0.093,
+     "B": 0.1
+    },
+    "confusion": {
+     "P": {
+      "VUS": 977,
+      "LB": 4
+     },
+     "LP": {
+      "VUS": 840,
+      "LB": 4
+     },
+     "VUS": {
+      "VUS": 922,
+      "LB": 118
+     },
+     "LB": {
+      "VUS": 261,
+      "LB": 68,
+      "B": 1
+     },
+     "B": {
+      "VUS": 144,
+      "LB": 110,
+      "B": 101
+     }
+    }
+   },
+   "clinvar": {
+    "records": 4202,
+    "predicted": 4202,
+    "agreement": 0.0609,
+    "truth_share": {
+     "P": 0.6442,
+     "LP": 0.0038,
+     "VUS": 0.0029,
+     "LB": 0.1775,
+     "B": 0.1716
+    },
+    "confusion": {
+     "P": {
+      "VUS": 2706,
+      "LB": 1
+     },
+     "LP": {
+      "VUS": 16
+     },
+     "VUS": {
+      "VUS": 8,
+      "LB": 4
+     },
+     "LB": {
+      "VUS": 743,
+      "LB": 3
+     },
+     "B": {
+      "VUS": 190,
+      "LB": 286,
+      "B": 245
+     }
+    }
+   }
+  },
+  "banner": "RESEARCH PREVIEW, NOT FOR CLINICAL USE. Automated ACMG/AMP criteria from stored data only; criteria vcfclick does not evaluate are absent, so the class is not a variant classification."
+ },
+ "heldout": {
+  "schema": "vcfclick.acmg-benchmark/1",
+  "truth_version": "7ec24a0f7d61",
+  "classifier": "vcfclick-acmg",
+  "split": "heldout",
+  "records": {
+   "all": 15832,
+   "erepo": 10609,
+   "clinvar": 5223,
+   "predicted": 15832
+  },
+  "count_unit": "record",
+  "variants": {
+   "all": 15820,
+   "erepo": 10597,
+   "clinvar": 5223
+  },
+  "off_criteria": [
+   "PP5",
+   "BP6",
+   "clinvar_match"
+  ],
+  "ignored_predictions": {},
+  "unknown_record_ids": 0,
+  "criteria": {
+   "BA1": {
+    "truth_met": 902,
+    "truth_not_met": 3493,
+    "tp": 232,
+    "fp": 3,
+    "fn": 670,
+    "tn": 3490,
+    "not_evaluable": 22,
+    "no_call": 0,
+    "predicted_met_unscored": 1,
+    "precision": 0.9872,
+    "recall": 0.2572
+   },
+   "BS1": {
+    "truth_met": 606,
+    "truth_not_met": 3847,
+    "tp": 23,
+    "fp": 158,
+    "fn": 583,
+    "tn": 3689,
+    "not_evaluable": 16,
+    "no_call": 0,
+    "predicted_met_unscored": 282,
+    "precision": 0.1271,
+    "recall": 0.038
+   },
+   "PM2": {
+    "truth_met": 7322,
+    "truth_not_met": 1863,
+    "tp": 7145,
+    "fp": 1397,
+    "fn": 177,
+    "tn": 466,
+    "not_evaluable": 190,
+    "no_call": 0,
+    "predicted_met_unscored": 728,
+    "precision": 0.8365,
+    "recall": 0.9758
+   },
+   "PVS1": {
+    "truth_met": 2276,
+    "truth_not_met": 2189,
+    "tp": 0,
+    "fp": 0,
+    "fn": 2276,
+    "tn": 2189,
+    "not_evaluable": 0,
+    "no_call": 4465,
+    "predicted_met_unscored": 0,
+    "precision": null,
+    "recall": 0.0
+   },
+   "PP3": {
+    "truth_met": 3283,
+    "truth_not_met": 3576,
+    "tp": 1997,
+    "fp": 368,
+    "fn": 1286,
+    "tn": 3208,
+    "not_evaluable": 1984,
+    "no_call": 0,
+    "predicted_met_unscored": 173,
+    "precision": 0.8444,
+    "recall": 0.6083
+   },
+   "BP4": {
+    "truth_met": 1915,
+    "truth_not_met": 2775,
+    "tp": 557,
+    "fp": 391,
+    "fn": 1358,
+    "tn": 2384,
+    "not_evaluable": 2023,
+    "no_call": 0,
+    "predicted_met_unscored": 484,
+    "precision": 0.5876,
+    "recall": 0.2909
+   },
+   "BP7": {
+    "truth_met": 959,
+    "truth_not_met": 2377,
+    "tp": 0,
+    "fp": 0,
+    "fn": 959,
+    "tn": 2377,
+    "not_evaluable": 0,
+    "no_call": 3336,
+    "predicted_met_unscored": 0,
+    "precision": null,
+    "recall": 0.0
+   },
+   "PM4": {
+    "truth_met": 193,
+    "truth_not_met": 2824,
+    "tp": 0,
+    "fp": 0,
+    "fn": 193,
+    "tn": 2824,
+    "not_evaluable": 0,
+    "no_call": 3017,
+    "predicted_met_unscored": 0,
+    "precision": null,
+    "recall": 0.0
+   },
+   "BP3": {
+    "truth_met": 12,
+    "truth_not_met": 2281,
+    "tp": 0,
+    "fp": 0,
+    "fn": 12,
+    "tn": 2281,
+    "not_evaluable": 0,
+    "no_call": 2293,
+    "predicted_met_unscored": 0,
+    "precision": null,
+    "recall": 0.0
+   },
+   "PM5": {
+    "truth_met": 1143,
+    "truth_not_met": 3437,
+    "tp": 0,
+    "fp": 0,
+    "fn": 1143,
+    "tn": 3437,
+    "not_evaluable": 0,
+    "no_call": 4580,
+    "predicted_met_unscored": 0,
+    "precision": null,
+    "recall": 0.0
+   },
+   "PS1": {
+    "truth_met": 153,
+    "truth_not_met": 3257,
+    "tp": 0,
+    "fp": 0,
+    "fn": 153,
+    "tn": 3257,
+    "not_evaluable": 0,
+    "no_call": 3410,
+    "predicted_met_unscored": 0,
+    "precision": null,
+    "recall": 0.0
+   }
+  },
+  "criteria_by_date": {
+   "before_2023_11": {
+    "BA1": {
+     "truth_met": 425,
+     "truth_not_met": 822,
+     "tp": 102,
+     "fp": 0,
+     "fn": 323,
+     "tn": 822,
+     "not_evaluable": 20,
+     "no_call": 0,
+     "predicted_met_unscored": 0,
+     "precision": 1.0,
+     "recall": 0.24
+    },
+    "BS1": {
+     "truth_met": 208,
+     "truth_not_met": 919,
+     "tp": 8,
+     "fp": 76,
+     "fn": 200,
+     "tn": 843,
+     "not_evaluable": 14,
+     "no_call": 0,
+     "predicted_met_unscored": 122,
+     "precision": 0.0952,
+     "recall": 0.0385
+    },
+    "PM2": {
+     "truth_met": 2120,
+     "truth_not_met": 485,
+     "tp": 2044,
+     "fp": 277,
+     "fn": 76,
+     "tn": 208,
+     "not_evaluable": 100,
+     "no_call": 0,
+     "predicted_met_unscored": 471,
+     "precision": 0.8807,
+     "recall": 0.9642
+    },
+    "PVS1": {
+     "truth_met": 889,
+     "truth_not_met": 463,
+     "tp": 0,
+     "fp": 0,
+     "fn": 889,
+     "tn": 463,
+     "not_evaluable": 0,
+     "no_call": 1352,
+     "predicted_met_unscored": 0,
+     "precision": null,
+     "recall": 0.0
+    },
+    "PP3": {
+     "truth_met": 1033,
+     "truth_not_met": 963,
+     "tp": 623,
+     "fp": 129,
+     "fn": 410,
+     "tn": 834,
+     "not_evaluable": 572,
+     "no_call": 0,
+     "predicted_met_unscored": 48,
+     "precision": 0.8285,
+     "recall": 0.6031
+    },
+    "BP4": {
+     "truth_met": 345,
+     "truth_not_met": 869,
+     "tp": 82,
+     "fp": 119,
+     "fn": 263,
+     "tn": 750,
+     "not_evaluable": 577,
+     "no_call": 0,
+     "predicted_met_unscored": 165,
+     "precision": 0.408,
+     "recall": 0.2377
+    },
+    "BP7": {
+     "truth_met": 204,
+     "truth_not_met": 620,
+     "tp": 0,
+     "fp": 0,
+     "fn": 204,
+     "tn": 620,
+     "not_evaluable": 0,
+     "no_call": 824,
+     "predicted_met_unscored": 0,
+     "precision": null,
+     "recall": 0.0
+    },
+    "PM4": {
+     "truth_met": 58,
+     "truth_not_met": 670,
+     "tp": 0,
+     "fp": 0,
+     "fn": 58,
+     "tn": 670,
+     "not_evaluable": 0,
+     "no_call": 728,
+     "predicted_met_unscored": 0,
+     "precision": null,
+     "recall": 0.0
+    },
+    "BP3": {
+     "truth_met": 6,
+     "truth_not_met": 552,
+     "tp": 0,
+     "fp": 0,
+     "fn": 6,
+     "tn": 552,
+     "not_evaluable": 0,
+     "no_call": 558,
+     "predicted_met_unscored": 0,
+     "precision": null,
+     "recall": 0.0
+    },
+    "PM5": {
+     "truth_met": 358,
+     "truth_not_met": 822,
+     "tp": 0,
+     "fp": 0,
+     "fn": 358,
+     "tn": 822,
+     "not_evaluable": 0,
+     "no_call": 1180,
+     "predicted_met_unscored": 0,
+     "precision": null,
+     "recall": 0.0
+    },
+    "PS1": {
+     "truth_met": 24,
+     "truth_not_met": 755,
+     "tp": 0,
+     "fp": 0,
+     "fn": 24,
+     "tn": 755,
+     "not_evaluable": 0,
+     "no_call": 779,
+     "predicted_met_unscored": 0,
+     "precision": null,
+     "recall": 0.0
+    }
+   },
+   "after_2023_11": {
+    "BA1": {
+     "truth_met": 477,
+     "truth_not_met": 2671,
+     "tp": 130,
+     "fp": 3,
+     "fn": 347,
+     "tn": 2668,
+     "not_evaluable": 2,
+     "no_call": 0,
+     "predicted_met_unscored": 1,
+     "precision": 0.9774,
+     "recall": 0.2725
+    },
+    "BS1": {
+     "truth_met": 398,
+     "truth_not_met": 2928,
+     "tp": 15,
+     "fp": 82,
+     "fn": 383,
+     "tn": 2846,
+     "not_evaluable": 2,
+     "no_call": 0,
+     "predicted_met_unscored": 160,
+     "precision": 0.1546,
+     "recall": 0.0377
+    },
+    "PM2": {
+     "truth_met": 5202,
+     "truth_not_met": 1378,
+     "tp": 5101,
+     "fp": 1120,
+     "fn": 101,
+     "tn": 258,
+     "not_evaluable": 90,
+     "no_call": 0,
+     "predicted_met_unscored": 257,
+     "precision": 0.82,
+     "recall": 0.9806
+    },
+    "PVS1": {
+     "truth_met": 1387,
+     "truth_not_met": 1726,
+     "tp": 0,
+     "fp": 0,
+     "fn": 1387,
+     "tn": 1726,
+     "not_evaluable": 0,
+     "no_call": 3113,
+     "predicted_met_unscored": 0,
+     "precision": null,
+     "recall": 0.0
+    },
+    "PP3": {
+     "truth_met": 2250,
+     "truth_not_met": 2613,
+     "tp": 1374,
+     "fp": 239,
+     "fn": 876,
+     "tn": 2374,
+     "not_evaluable": 1412,
+     "no_call": 0,
+     "predicted_met_unscored": 125,
+     "precision": 0.8518,
+     "recall": 0.6107
+    },
+    "BP4": {
+     "truth_met": 1570,
+     "truth_not_met": 1906,
+     "tp": 475,
+     "fp": 272,
+     "fn": 1095,
+     "tn": 1634,
+     "not_evaluable": 1446,
+     "no_call": 0,
+     "predicted_met_unscored": 319,
+     "precision": 0.6359,
+     "recall": 0.3025
+    },
+    "BP7": {
+     "truth_met": 755,
+     "truth_not_met": 1757,
+     "tp": 0,
+     "fp": 0,
+     "fn": 755,
+     "tn": 1757,
+     "not_evaluable": 0,
+     "no_call": 2512,
+     "predicted_met_unscored": 0,
+     "precision": null,
+     "recall": 0.0
+    },
+    "PM4": {
+     "truth_met": 135,
+     "truth_not_met": 2154,
+     "tp": 0,
+     "fp": 0,
+     "fn": 135,
+     "tn": 2154,
+     "not_evaluable": 0,
+     "no_call": 2289,
+     "predicted_met_unscored": 0,
+     "precision": null,
+     "recall": 0.0
+    },
+    "BP3": {
+     "truth_met": 6,
+     "truth_not_met": 1729,
+     "tp": 0,
+     "fp": 0,
+     "fn": 6,
+     "tn": 1729,
+     "not_evaluable": 0,
+     "no_call": 1735,
+     "predicted_met_unscored": 0,
+     "precision": null,
+     "recall": 0.0
+    },
+    "PM5": {
+     "truth_met": 785,
+     "truth_not_met": 2615,
+     "tp": 0,
+     "fp": 0,
+     "fn": 785,
+     "tn": 2615,
+     "not_evaluable": 0,
+     "no_call": 3400,
+     "predicted_met_unscored": 0,
+     "precision": null,
+     "recall": 0.0
+    },
+    "PS1": {
+     "truth_met": 129,
+     "truth_not_met": 2502,
+     "tp": 0,
+     "fp": 0,
+     "fn": 129,
+     "tn": 2502,
+     "not_evaluable": 0,
+     "no_call": 2631,
+     "predicted_met_unscored": 0,
+     "precision": null,
+     "recall": 0.0
+    }
+   },
+   "unknown": {
+    "BA1": {
+     "truth_met": 0,
+     "truth_not_met": 0,
+     "tp": 0,
+     "fp": 0,
+     "fn": 0,
+     "tn": 0,
+     "not_evaluable": 0,
+     "no_call": 0,
+     "predicted_met_unscored": 0,
+     "precision": null,
+     "recall": null
+    },
+    "BS1": {
+     "truth_met": 0,
+     "truth_not_met": 0,
+     "tp": 0,
+     "fp": 0,
+     "fn": 0,
+     "tn": 0,
+     "not_evaluable": 0,
+     "no_call": 0,
+     "predicted_met_unscored": 0,
+     "precision": null,
+     "recall": null
+    },
+    "PM2": {
+     "truth_met": 0,
+     "truth_not_met": 0,
+     "tp": 0,
+     "fp": 0,
+     "fn": 0,
+     "tn": 0,
+     "not_evaluable": 0,
+     "no_call": 0,
+     "predicted_met_unscored": 0,
+     "precision": null,
+     "recall": null
+    },
+    "PVS1": {
+     "truth_met": 0,
+     "truth_not_met": 0,
+     "tp": 0,
+     "fp": 0,
+     "fn": 0,
+     "tn": 0,
+     "not_evaluable": 0,
+     "no_call": 0,
+     "predicted_met_unscored": 0,
+     "precision": null,
+     "recall": null
+    },
+    "PP3": {
+     "truth_met": 0,
+     "truth_not_met": 0,
+     "tp": 0,
+     "fp": 0,
+     "fn": 0,
+     "tn": 0,
+     "not_evaluable": 0,
+     "no_call": 0,
+     "predicted_met_unscored": 0,
+     "precision": null,
+     "recall": null
+    },
+    "BP4": {
+     "truth_met": 0,
+     "truth_not_met": 0,
+     "tp": 0,
+     "fp": 0,
+     "fn": 0,
+     "tn": 0,
+     "not_evaluable": 0,
+     "no_call": 0,
+     "predicted_met_unscored": 0,
+     "precision": null,
+     "recall": null
+    },
+    "BP7": {
+     "truth_met": 0,
+     "truth_not_met": 0,
+     "tp": 0,
+     "fp": 0,
+     "fn": 0,
+     "tn": 0,
+     "not_evaluable": 0,
+     "no_call": 0,
+     "predicted_met_unscored": 0,
+     "precision": null,
+     "recall": null
+    },
+    "PM4": {
+     "truth_met": 0,
+     "truth_not_met": 0,
+     "tp": 0,
+     "fp": 0,
+     "fn": 0,
+     "tn": 0,
+     "not_evaluable": 0,
+     "no_call": 0,
+     "predicted_met_unscored": 0,
+     "precision": null,
+     "recall": null
+    },
+    "BP3": {
+     "truth_met": 0,
+     "truth_not_met": 0,
+     "tp": 0,
+     "fp": 0,
+     "fn": 0,
+     "tn": 0,
+     "not_evaluable": 0,
+     "no_call": 0,
+     "predicted_met_unscored": 0,
+     "precision": null,
+     "recall": null
+    },
+    "PM5": {
+     "truth_met": 0,
+     "truth_not_met": 0,
+     "tp": 0,
+     "fp": 0,
+     "fn": 0,
+     "tn": 0,
+     "not_evaluable": 0,
+     "no_call": 0,
+     "predicted_met_unscored": 0,
+     "precision": null,
+     "recall": null
+    },
+    "PS1": {
+     "truth_met": 0,
+     "truth_not_met": 0,
+     "tp": 0,
+     "fp": 0,
+     "fn": 0,
+     "tn": 0,
+     "not_evaluable": 0,
+     "no_call": 0,
+     "predicted_met_unscored": 0,
+     "precision": null,
+     "recall": null
+    }
+   }
+  },
+  "criteria_disagreements": {
+   "all": {
+    "agree": 2721,
+    "frequency": 1371,
+    "non_frequency": 5145,
+    "mixed": 1349
+   },
+   "before_2023_11": {
+    "agree": 824,
+    "frequency": 486,
+    "non_frequency": 1682,
+    "mixed": 369
+   },
+   "after_2023_11": {
+    "agree": 1897,
+    "frequency": 885,
+    "non_frequency": 3463,
+    "mixed": 980
+   },
+   "unknown": {
+    "agree": 0,
+    "frequency": 0,
+    "non_frequency": 0,
+    "mixed": 0
+   }
+  },
+  "co_fires": {
+   "PM2+BS1": 0,
+   "PM2+BA1": 0
+  },
+  "classification": {
+   "all": {
+    "records": 15832,
+    "predicted": 15832,
+    "agreement": 0.236,
+    "truth_share": {
+     "P": 0.4027,
+     "LP": 0.152,
+     "VUS": 0.2065,
+     "LB": 0.1204,
+     "B": 0.1184
+    },
+    "confusion": {
+     "P": {
+      "VUS": 6355,
+      "LB": 20
+     },
+     "LP": {
+      "VUS": 2387,
+      "LB": 19
+     },
+     "VUS": {
+      "VUS": 2903,
+      "LB": 366,
+      "B": 1
+     },
+     "LB": {
+      "VUS": 1615,
+      "LB": 286,
+      "B": 5
+     },
+     "B": {
+      "VUS": 653,
+      "LB": 675,
+      "B": 547
+     }
+    }
+   },
+   "erepo": {
+    "records": 10609,
+    "predicted": 10609,
+    "agreement": 0.3134,
+    "truth_share": {
+     "P": 0.2636,
+     "LP": 0.2073,
+     "VUS": 0.3015,
+     "LB": 0.1281,
+     "B": 0.0994
+    },
+    "confusion": {
+     "P": {
+      "VUS": 2781,
+      "LB": 16
+     },
+     "LP": {
+      "VUS": 2181,
+      "LB": 18
+     },
+     "VUS": {
+      "VUS": 2837,
+      "LB": 361,
+      "B": 1
+     },
+     "LB": {
+      "VUS": 1100,
+      "LB": 256,
+      "B": 3
+     },
+     "B": {
+      "VUS": 436,
+      "LB": 387,
+      "B": 232
+     }
+    }
+   },
+   "clinvar": {
+    "records": 5223,
+    "predicted": 5223,
+    "agreement": 0.0787,
+    "truth_share": {
+     "P": 0.685,
+     "LP": 0.0396,
+     "VUS": 0.0136,
+     "LB": 0.1047,
+     "B": 0.157
+    },
+    "confusion": {
+     "P": {
+      "VUS": 3574,
+      "LB": 4
+     },
+     "LP": {
+      "VUS": 206,
+      "LB": 1
+     },
+     "VUS": {
+      "VUS": 66,
+      "LB": 5
+     },
+     "LB": {
+      "VUS": 515,
+      "LB": 30,
+      "B": 2
+     },
+     "B": {
+      "VUS": 217,
+      "LB": 288,
+      "B": 315
+     }
+    }
+   }
+  },
+  "banner": "RESEARCH PREVIEW, NOT FOR CLINICAL USE. Automated ACMG/AMP criteria from stored data only; criteria vcfclick does not evaluate are absent, so the class is not a variant classification."
+ }
+}

@@ -168,6 +168,13 @@ def test_ba1_exception_list_matches_any_contig_spelling():
         r = by_code(c)["BA1"]
         assert r.met == "not_met" and "exception" in r.reason
         assert "HFE" in r.inputs["exception"]
+        # the same key and gnomAD record without the list: BA1 is met
+        r = by_code(
+            AcmgContext(
+                key=c.key, genes=c.genes, items=c.items, settings=AcmgSettings()
+            )
+        )["BA1"]
+        assert r.met == "met" and "exception" not in r.inputs
 
 
 def test_ba1_exception_table_is_written_by_the_store(isolated_annotation_db):
@@ -195,6 +202,59 @@ def test_bs1_flat_default_and_gene_threshold():
     r = by_code(ctx(gnomad(af=0.005, faf=0.004), settings=s))["BS1"]
     assert r.met == "met" and r.inputs["threshold"] == 0.001
     assert "CSpec 1.0" in r.inputs["threshold_from"]
+
+
+def test_bs1_boundary_is_strictly_above():
+    assert by_code(ctx(gnomad(af=0.01)))["BS1"].met == "not_met"
+    assert by_code(ctx(gnomad(af=0.0100001)))["BS1"].met == "met"
+
+
+def test_bs1_needs_an_2000():
+    r = by_code(ctx(gnomad(af=0.02, an=1999)))["BS1"]
+    assert r.met == "not_evaluable" and "2,000" in r.missing_input
+    assert by_code(ctx(gnomad(af=0.02, an=2000)))["BS1"].met == "met"
+
+
+def test_pm2_boundary_is_at_or_below():
+    assert by_code(ctx(gnomad(af=1e-3)))["PM2"].met == "met"
+    assert by_code(ctx(gnomad(af=1.0001e-3)))["PM2"].met == "not_met"
+
+
+def test_gene_ba1_is_never_below_its_bs1():
+    """Ghosh 2018: a gene BA1 is not lower than BS1. A gene bs1_af above 5%
+    with no ba1_af raises BA1 to it."""
+    s = AcmgSettings(gene_params={"GENEA": GeneParams("GENEA", bs1_af=0.08)})
+    r = by_code(ctx(gnomad(af=0.06), settings=s))
+    assert r["BA1"].met == "not_met" and r["BS1"].met == "not_met"
+    assert r["BA1"].inputs["threshold"] == 0.08
+    r = by_code(ctx(gnomad(af=0.09), settings=s))
+    assert r["BA1"].met == "met" and r["BS1"].met == "met"
+    # a gene BS1 below 5% leaves the default
+    s = AcmgSettings(gene_params={"GENEA": GeneParams("GENEA", bs1_af=0.001)})
+    assert by_code(ctx(gnomad(af=0.06), settings=s))["BA1"].met == "met"
+
+
+def test_several_listed_genes_use_the_highest_bs1():
+    """A variant in two listed genes takes the more tolerant BS1 threshold,
+    whatever the gene names; the records list both genes."""
+    for strict, tolerant in (("GENEA", "GENEB"), ("GENEB", "GENEA")):
+        s = AcmgSettings(
+            gene_params={
+                strict: GeneParams(strict, bs1_af=0.0005),
+                tolerant: GeneParams(tolerant, bs1_af=0.05),
+            }
+        )
+        r = by_code(ctx(gnomad(af=0.001), genes=("GENEA", "GENEB"), settings=s))
+        assert r["BS1"].met == "not_met"
+        assert r["BS1"].inputs["threshold"] == 0.05
+        assert r["BS1"].inputs["gene_file_genes"] == ["GENEA", "GENEB"]
+        assert r["BS1"].inputs["gene_params_from"] == tolerant
+        assert r["PM2"].inputs["threshold"] == pytest.approx(0.005)
+        assert r["PM2"].met == "met"
+    # one listed gene: no extra inputs
+    s = AcmgSettings(gene_params={"GENEA": GeneParams("GENEA", bs1_af=0.05)})
+    r = by_code(ctx(gnomad(af=0.001), genes=("GENEA", "GENEB"), settings=s))
+    assert "gene_file_genes" not in r["BS1"].inputs
 
 
 def test_whiffin_dominant_maximum_credible_af():
@@ -415,3 +475,34 @@ def test_vcfclick_acmg_classifier_on_store_records(isolated_annotation_db):
     assert all("PP5" not in p["criteria"] for p in doc["predictions"])
     assert "RESEARCH PREVIEW" in doc["banner"]
     assert set(parse_predictions(doc)["by_id"]) == set(by)
+
+
+def test_pm2_coverage_boundary_is_read_from_the_store(isolated_annotation_db):
+    """The POP_COVERAGE item the store gives: median depth 20 shows absence
+    (PM2 met), 19.99 does not (PM2 not_evaluable)."""
+    from annotations.db import get_connection
+
+    from cli.acmg_analysis import benchmark_predictions, load_settings
+
+    conn = get_connection()
+    conn.execute(
+        "INSERT INTO gnomad_af VALUES "
+        "('chr3', 5000, 'A', 'G', 0.2, 0.3, 30000, 150000, 3000, 0.25, 'PASS', 'genomes')"
+    )
+    conn.execute("INSERT INTO gnomad_chroms VALUES ('chr3')")
+    conn.execute(
+        "INSERT INTO gnomad_coverage VALUES "
+        "('chr3', 100, 100, 'exomes', 1, 20, 21, 0.6), "
+        "('chr3', 200, 200, 'exomes', 1, 19.99, 21, 0.6)"
+    )
+    conn.close()
+    recs = [
+        {"record_id": "at20", "variant": "chr3:100:C:T", "gene": "G1", "moi": "AD"},
+        {"record_id": "below", "variant": "chr3:200:C:T", "gene": "G1", "moi": "AD"},
+    ]
+    by = {
+        p["record_id"]: p["criteria"]
+        for p in benchmark_predictions(recs, load_settings())["predictions"]
+    }
+    assert by["at20"]["PM2"] == "met"
+    assert by["below"]["PM2"] == "not_evaluable"

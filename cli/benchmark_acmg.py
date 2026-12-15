@@ -267,9 +267,14 @@ def _write_report(truth, records, predictions, split, out: Path, csq_summary) ->
     report = score(truth, records, predictions, split=split)
     if csq_summary is not None:
         report["consequence_step"] = csq_summary
+    banner = predictions.get("banner")
+    if banner:
+        report["banner"] = banner
     (out / "report.json").write_text(json.dumps(report, indent=1) + "\n")
     table = criteria_table(report)
     (out / "criteria.tsv").write_text(table)
+    if banner:
+        click.echo(banner)
     click.echo(
         f"classifier {report['classifier']}  split {split}  truth {report['truth_version']}  "
         f"records {report['records']['all']} (erepo {report['records']['erepo']}, "

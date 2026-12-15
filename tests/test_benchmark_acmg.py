@@ -607,6 +607,7 @@ def test_cli_classifier_command_and_score(vcfclick_home, tmp_path, truth_dir):
     )  # fmt: skip
     report = json.loads((out / "report.json").read_text())
     assert report["classifier"] == "cmd" and report["split"] == "heldout"
+    assert "banner" not in report  # the document carries none
     ba1 = report["criteria"]["BA1"]
     assert ba1["recall"] == 1.0 and ba1["fp"] == ba1["truth_not_met"]
     assert report["criteria"]["PVS1"]["not_evaluable"] == (
@@ -619,6 +620,35 @@ def test_cli_classifier_command_and_score(vcfclick_home, tmp_path, truth_dir):
         "--predictions", str(out / "predictions.json"), "--split", "heldout",
         "-o", str(again),
     )  # fmt: skip
+    assert json.loads((again / "report.json").read_text()) == report
+
+
+@pytest.mark.usefixtures("needs_bcftools")
+def test_cli_vcfclick_acmg_report_carries_the_banner(
+    vcfclick_home, tmp_path, truth_dir
+):
+    """The ACMG classes of `vcfclick-acmg` are printed and stored under the
+    research-preview banner: predictions.json, report.json and the console,
+    and again when `score` reads the predictions back."""
+    from cli.acmg_criteria import BANNER
+
+    backend = "duckdb"  # no --db: the run never opens storage
+    out = tmp_path / "out"
+    r = run_cli(
+        vcfclick_home, backend, "benchmark-acmg", "run", "--truth", str(truth_dir),
+        "--classifier", "vcfclick-acmg", "--split", "heldout", "-o", str(out),
+    )  # fmt: skip
+    assert r.stdout.splitlines()[0] == BANNER
+    report = json.loads((out / "report.json").read_text())
+    assert report["banner"] == BANNER
+    assert json.loads((out / "predictions.json").read_text())["banner"] == BANNER
+    again = tmp_path / "again"
+    r = run_cli(
+        vcfclick_home, backend, "benchmark-acmg", "score", "--truth", str(truth_dir),
+        "--predictions", str(out / "predictions.json"), "--split", "heldout",
+        "-o", str(again),
+    )  # fmt: skip
+    assert r.stdout.splitlines()[0] == BANNER
     assert json.loads((again / "report.json").read_text()) == report
 
 
@@ -945,3 +975,99 @@ def test_real_truth_set_reproduces_the_documented_counts(tmp_path):
     if UPDATE:
         REAL_EXPECTED.write_text(json.dumps(got, indent=1) + "\n")
     assert got == json.loads(REAL_EXPECTED.read_text())
+
+
+# ------------------------------------------- vcfclick-acmg on real data (opt-in)
+
+ACMG_EXPECTED = FIX / "vcfclick_acmg_7ec24a0f7d61.json"
+ACMG_ENV = ("VCFCLICK_ACMG_TRUTH_DIR", "VCFCLICK_ACMG_STORE")
+
+
+def _store_fingerprint(store: Path) -> dict:
+    import duckdb
+
+    conn = duckdb.connect(str(store), read_only=True)
+    try:
+        rows = {
+            t: conn.execute(f"SELECT count(*) FROM {t}").fetchone()[0]
+            for t in (
+                "gnomad_af",
+                "gnomad_chroms",
+                "gnomad_coverage",
+                "predictor_scores",
+            )
+        }
+        # content sums: a fresh fetch writes other VCF headers (dates), so
+        # the file hashes differ while the records do not
+        gnomad = conn.execute(
+            "SELECT sum(ac), sum(an), sum(nhomalt), count(*) FILTER "
+            "(WHERE filters = 'PASS') FROM gnomad_af"
+        ).fetchone()
+        coverage = conn.execute(
+            "SELECT dataset, count(*), sum(median_depth) FROM gnomad_coverage "
+            "GROUP BY dataset ORDER BY dataset"
+        ).fetchall()
+        sources = conn.execute(
+            "SELECT source, release FROM annotation_sources ORDER BY source"
+        ).fetchall()
+    finally:
+        conn.close()
+    return {
+        "rows": rows,
+        "gnomad_sums": [int(x) for x in gnomad],
+        "coverage": [[d, int(n), float(s)] for d, n, s in coverage],
+        "sources": [list(s) for s in sources],
+    }
+
+
+@pytest.mark.timeout(1200)
+@pytest.mark.skipif(
+    not all(os.environ.get(k) for k in ACMG_ENV),
+    reason="real truth set / annotation store not set: " + ", ".join(ACMG_ENV),
+)
+def test_vcfclick_acmg_reproduces_the_documented_run(tmp_path):
+    """`benchmark-acmg run --classifier vcfclick-acmg` on truth 7ec24a0f7d61
+    and the store scripts/acmg_benchmark_store.sh builds: the whole dev and
+    held-out reports docs/BENCHMARK.md quotes. The store's row counts and
+    source hashes are checked first, so another store fails there and a code
+    change fails on the reports. Set VCFCLICK_ACMG_TRUTH_DIR (the
+    `benchmark-acmg truth` directory) and VCFCLICK_ACMG_STORE (the store);
+    VCFCLICK_UPDATE_GOLDENS=1 rewrites the file. The store is copied, never
+    written."""
+    import subprocess
+
+    truth = Path(os.environ["VCFCLICK_ACMG_TRUTH_DIR"])
+    store = tmp_path / "store.duckdb"
+    shutil.copyfile(os.environ["VCFCLICK_ACMG_STORE"], store)
+    got = {"store": _store_fingerprint(store)}
+    expected = None if UPDATE else json.loads(ACMG_EXPECTED.read_text())
+    if expected is not None:
+        assert got["store"] == expected["store"]
+    exe = shutil.which("vcfclick") or str(Path(sys.executable).parent / "vcfclick")
+    env = {
+        **os.environ,
+        "VCFCLICK_HOME": str(tmp_path / "home"),
+        "VCFCLICK_BACKEND": "duckdb",
+        "VCFCLICK_ANNOTATIONS_DB": str(store),
+    }
+    env.pop("VCFCLICK_ACMG_GENE_FILE", None)
+    for split in ("dev", "heldout"):
+        out = tmp_path / split
+        r = subprocess.run(
+            [exe, "benchmark-acmg", "run", "--truth", str(truth),
+             "--classifier", "vcfclick-acmg", "--split", split, "-o", str(out)],
+            env=env, capture_output=True, text=True, timeout=900,
+        )  # fmt: skip
+        assert r.returncode == 0, r.stderr
+        got[split] = json.loads((out / "report.json").read_text())
+    if UPDATE:
+        ACMG_EXPECTED.write_text(json.dumps(got, indent=1) + "\n")
+    assert got == json.loads(ACMG_EXPECTED.read_text())
+    # the figures docs/BENCHMARK.md prints
+    held = got["heldout"]
+    ba1, pm2 = held["criteria"]["BA1"], held["criteria"]["PM2"]
+    assert (ba1["tp"], ba1["fp"], ba1["fn"], ba1["precision"]) == (232, 3, 670, 0.9872)
+    assert (pm2["tp"], pm2["fp"], pm2["fn"], pm2["recall"]) == (7145, 1397, 177, 0.9758)
+    assert held["criteria_by_date"]["after_2023_11"]["PM2"]["recall"] == 0.9806
+    assert held["co_fires"] == {"PM2+BS1": 0, "PM2+BA1": 0}
+    assert got["dev"]["criteria"]["PM2"]["recall"] == 0.9582

@@ -89,13 +89,10 @@ class AcmgSettings:
     # free-form user inputs a later rule reads (phenotype consistency, ...)
     inputs: Mapping[str, Any] = field(default_factory=dict)
 
-    def params_for(self, genes: Sequence[str]) -> GeneParams | None:
-        """The parameters of the first of `genes` (sorted) the file lists."""
-        for g in sorted(genes):
-            p = self.gene_params.get(g.upper())
-            if p is not None:
-                return p
-        return None
+    def listed(self, genes: Sequence[str]) -> list[GeneParams]:
+        """The parameters of every one of `genes` the gene file lists, by name."""
+        found = (self.gene_params.get(g.upper()) for g in sorted(set(genes)))
+        return [p for p in found if p is not None]
 
 
 @dataclass(frozen=True)

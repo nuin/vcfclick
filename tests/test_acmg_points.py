@@ -57,13 +57,22 @@ def test_every_class_boundary(total, cls):
     assert points_class(total) == cls
 
 
-def test_integer_sums_match_the_paper_table():
-    for s in range(-20, 21):
-        want = (
-            "P" if s >= 10 else "LP" if s >= 6 else "VUS" if s >= 0
-            else "LB" if s >= -6 else "B"
-        )  # fmt: skip
-        assert points_class(s) == want
+# Tavtigian 2020 Table 2, written out: P >= 10, LP 6 to 9, VUS 0 to 5,
+# LB -1 to -6, B <= -7.
+PAPER_TABLE = {
+    "P": (10, 11, 12, 16, 20),
+    "LP": (6, 7, 8, 9),
+    "VUS": (0, 1, 2, 3, 4, 5),
+    "LB": (-1, -2, -3, -4, -5, -6),
+    "B": (-7, -8, -12, -20),
+}
+
+
+@pytest.mark.parametrize(
+    "total, cls", [(t, c) for c, ts in PAPER_TABLE.items() for t in ts]
+)
+def test_integer_sums_match_the_paper_table(total, cls):
+    assert points_class(total) == cls
 
 
 def test_strength_points():
@@ -128,6 +137,13 @@ def test_ba1_forces_b_before_the_sum_and_the_sum_is_reported():
         ([B("BP4", SUPPORTING), B("BP7", SUPPORTING)], "LB"),
         ([B("BS1", STRONG)], "VUS"),
         ([P("PS1", STRONG), P("PS3", STRONG), B("BS1", STRONG), B("BS2", STRONG)], "VUS"),
+        # a second Very Strong counts as a Strong: PVS + PS, P(i)
+        ([P("PVS1", VERY_STRONG), P("PS2", VERY_STRONG)], "P"),
+        # benign Very Strong (BP4 band) counts as BS: 2 BS, B(ii)
+        ([B("BP4", VERY_STRONG), B("BS1", STRONG)], "B"),
+        # benign Moderate (BP4 band) counts as BP
+        ([B("BP4", MODERATE), B("BP7", SUPPORTING)], "LB"),
+        ([B("BP4", MODERATE), B("BS1", STRONG)], "LB"),
     ],
 )  # fmt: skip
 def test_acmg_2015_table(recs, cls):

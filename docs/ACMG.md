@@ -68,7 +68,7 @@ fails a gnomAD FILTER gives no benign frequency evidence (BA1, BS1, BS2
 
 | Code | Met when | Strength | Source |
 |---|---|---|---|
-| BA1 | benign statistic > 0.05 (or the gene's `ba1_af`), AN >= 2,000, PASS, not on the BA1 exception list. `not_evaluable` without AN or with AN < 2,000 | Stand-alone | Ghosh 2018 Hum Mutat 39:1525 (ClinGen SVI) |
+| BA1 | benign statistic > 0.05 (or the gene's `ba1_af`; never below the gene's BS1 threshold), AN >= 2,000, PASS, not on the BA1 exception list. `not_evaluable` without AN or with AN < 2,000 | Stand-alone | Ghosh 2018 Hum Mutat 39:1525 (ClinGen SVI) |
 | BS1 | benign statistic > the BS1 threshold, AN >= 2,000, PASS | Strong | Richards 2015; Whiffin 2017 Genet Med 19:1151 |
 | PM2 | absent from gnomAD at a site of median depth >= 20 (`gnomad_coverage`), or pathogenic statistic <= BS1 threshold / 10 | Supporting | ClinGen SVI Recommendation for Absence/Rarity Criterion PM2, Version 1.0 (2020-09-04); threshold fold 10 is vcfclick's |
 | BS2 | gnomAD `nhomalt` >= 2, PASS, in a gene whose `bs2_early_onset` is true. `not_evaluable` when the gene file does not say | Strong | Richards 2015; Ghosh 2018 |
@@ -226,8 +226,12 @@ MYH7	0.00004	0.001	false	CSpec MYH7 v2
 GJB2			true	my lab
 ```
 
-Lines starting with `#` are skipped. A variant in several genes uses the
-first gene (alphabetically) the file lists.
+Lines starting with `#` are skipped. A variant in several listed genes
+uses the gene with the highest BS1 threshold for BA1, BS1, PM2 and BS2
+(ties go to the first by name); the records then list every listed gene
+in `inputs.gene_file_genes` and the one used in `inputs.gene_params_from`.
+A gene with a `bs1_af` above 5% and no `ba1_af` gets its BS1 threshold as
+its BA1 threshold.
 
 ## JSON
 
