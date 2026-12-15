@@ -140,6 +140,9 @@ Start here:
 - [Trio / family analysis](docs/TRIO.md) - merge per-sample VCFs, load
   a pedigree, and report de-novo / recessive / dominant / compound-het
   candidates.
+- [Evidence records](docs/EVIDENCE.md) - `db evidence`: per candidate,
+  the inputs a classification reads, each met / not met / not evaluable
+  with its source, release and licence.
 - [Phenotype](docs/PHENOTYPE.md) - HPO terms to a `db trio --gene-file`
   list, and a recipe for Exomiser and LIRICAL.
 - [Sources](docs/SOURCES.md) - annotation sources, their licences and
