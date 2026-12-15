@@ -8,6 +8,34 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `vcfclick annotations load-predictor --source alphamissense|revel|
+  bayesdel|cadd|spliceai [--file PATH] [--regions BED | --genes SYMBOLS]
+  [--append]` loads predictor scores into the annotation store table
+  `predictor_scores`, one column per source; a load leaves the other
+  sources' columns alone. AlphaMissense (CC BY 4.0) downloads from Zenodo
+  10813168 with a pinned sha256 (a `--file` with another hash records
+  licence `LicenseRef-AlphaMissense-unverified`, redistribution `no`);
+  REVEL, BayesDel, CADD and SpliceAI are
+  read from your own file, print a non-commercial notice and record
+  redistribution `no`. Indexed files read only the requested regions
+  through tabix. The 71M AlphaMissense rows load in about 60 s in bounded
+  memory. The store is GRCh38: a file whose name or header names GRCh37 /
+  hg19, or a REVEL file with no `grch38_pos` column, is refused unless
+  `--assume-grch38`. NaN and infinite cells are skipped. See
+  `docs/PREDICTORS.md`.
+- `db evidence` gains `INSILICO_PATHOGENIC` and `INSILICO_BENIGN` (schema
+  1.1) and `--predictor` (default AlphaMissense): the primary predictor's
+  score from `predictor_scores`, else from the cohort's dbNSFP-style INFO
+  keys or CSQ / ANN fields, with its calibrated band (Pejaver 2022 for
+  REVEL, BayesDel and CADD; Bergquist 2025 for AlphaMissense). No
+  strength or points are set. A CADD score on an allele with no
+  consequence entry is `not_evaluable` (missense status unknown). An
+  AlphaMissense score read from the cohort is licensed
+  `LicenseRef-cohort-annotation`, not CC BY 4.0.
+- `python -m benchmark.predictor_calibration` checks the bands against
+  ClinVar variants first submitted after 2020 (LR+ with a bootstrap
+  interval) and spot-checks a loaded source against its file with a parser
+  that shares no code with the loader.
 - `vcfclick db evidence --proband ID [--variant CHROM:POS:REF:ALT]
   --format json|table` and the MCP tool `variant_evidence` list the
   evidence of each `db trio` candidate (default gates): one item per code

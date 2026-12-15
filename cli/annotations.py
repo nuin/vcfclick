@@ -563,6 +563,128 @@ def annotations_load_constraint(path: str) -> None:
     )
 
 
+@annotations.command(name="load-predictor")
+@click.option(
+    "--source",
+    type=click.Choice(["alphamissense", "revel", "bayesdel", "cadd", "spliceai"]),
+    required=True,
+    help="The predictor the file holds.",
+)
+@click.option(
+    "--file",
+    "path",
+    type=click.Path(exists=True, dir_okay=False),
+    default=None,
+    help="The score file (gzip, bgzip, zip or plain). Required for every "
+    "source but alphamissense, which is downloaded from Zenodo when omitted.",
+)
+@click.option(
+    "--regions",
+    type=click.Path(exists=True, dir_okay=False),
+    default=None,
+    help="BED file: keep only the rows inside these intervals.",
+)
+@click.option(
+    "--genes",
+    multiple=True,
+    help="Gene symbols (comma-separated or repeated): keep only the rows "
+    "inside these genes, from the GENCODE coordinates of `annotations load`.",
+)
+@click.option(
+    "--append",
+    is_flag=True,
+    help="Keep this source's scores loaded before (default: replace them). "
+    "Other sources' columns are never touched.",
+)
+@click.option(
+    "--release",
+    default=None,
+    help="The release to record when the file name and header name none.",
+)
+@click.option(
+    "--assume-grch38",
+    is_flag=True,
+    help="Load a file whose name or header names GRCh37 / hg19 (or a REVEL "
+    "file with no grch38_pos column), which is refused by default: its "
+    "positions are taken as GRCh38.",
+)
+def annotations_load_predictor(
+    source: str,
+    path: str | None,
+    regions: str | None,
+    genes: tuple[str, ...],
+    append: bool,
+    release: str | None,
+    assume_grch38: bool,
+) -> None:
+    """Load in silico predictor scores into predictor_scores.
+
+    One column per source (alphamissense, revel, bayesdel_noaf, cadd_phred,
+    spliceai_max); a load fills its own column and leaves the others. Where
+    a file scores an allele twice, the highest score is kept. With a tabix
+    index next to the file, --regions / --genes read only those regions.
+
+    AlphaMissense predictions are CC BY 4.0. Without --file the file is
+    downloaded and refused unless its sha256 is the pinned Zenodo release;
+    a --file with another hash loads and the hash is recorded. REVEL,
+    BayesDel, CADD and SpliceAI are free for non-commercial use only: they
+    are read from your own copy and recorded with redistribution 'no'. The
+    store is GRCh38: a file whose name or header names GRCh37 / hg19, or a
+    REVEL file with no grch38_pos column, is refused unless --assume-grch38
+    is given. See docs/PREDICTORS.md.
+    """
+    from annotations.loaders.predictors import (
+        NONCOMMERCIAL,
+        NOTICE,
+        gene_regions,
+        load,
+        read_bed,
+    )
+
+    if regions and genes:
+        raise click.UsageError("give --regions or --genes, not both")
+    try:
+        wanted = None
+        if regions:
+            wanted = read_bed(Path(regions))
+        elif genes:
+            wanted = gene_regions(g for arg in genes for g in arg.split(","))
+        if source in NONCOMMERCIAL:
+            click.echo(
+                f"notice: {NOTICE[source]}. Its rows are recorded with "
+                "redistribution 'no'.",
+                err=True,
+            )
+        s = load(
+            source,
+            Path(path) if path else None,
+            regions=wanted,
+            append=append,
+            release=release,
+            assume_grch38=assume_grch38,
+        )
+    except ValueError as e:
+        raise click.ClickException(str(e)) from None
+    if source == "alphamissense" and not s["pinned"]:
+        click.echo(
+            f"notice: sha256 {s['sha256']} is not the pinned CC BY 4.0 release "
+            "(Zenodo 10813168); the hash is recorded, the licence is not verified.",
+            err=True,
+        )
+    where = (
+        f" in {s['regions']:,} region(s){' via tabix' if s['tabix'] else ''}"
+        if s["regions"] is not None
+        else ""
+    )
+    grown = (s["store_bytes_after"] - s["store_bytes_before"]) / 1e6
+    click.echo(
+        f"\nloaded   {s['alleles']:,} {source} scores{where} "
+        f"({s['rows_read']:,} rows read, {s['duplicates']:,} duplicates "
+        f"collapsed to the highest; release {s['release'] or 'unknown'}; "
+        f"{s['seconds']}s; store {grown:+,.0f} MB) into predictor_scores"
+    )
+
+
 @annotations.command(name="sources")
 @click.option(
     "--format",
@@ -578,7 +700,8 @@ def annotations_sources(fmt: str) -> None:
     One row per loader (clinvar, gnomad, gencode_genes, gencode_transcripts,
     hgnc_aliases, hpo, hpo_ontology, clingen_dosage, gnomad_constraint,
     gnomad_coverage) and per gene-disease file (hpoa, hpo_genes_to_disease,
-    gencc, clingen_validity, orphanet_genes, orphanet_phenotypes, mondo_sssom):
+    gencc, clingen_validity, orphanet_genes, orphanet_phenotypes, mondo_sssom)
+    and per predictor (alphamissense, revel, bayesdel, cadd, spliceai):
     release, SPDX licence, redistribution (allowed | attribution | no), sha256
     of the file loaded, load time (UTC) and the vcfclick version that loaded
     it. A source loaded before vcfclick recorded provenance has no row until it

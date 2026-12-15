@@ -56,7 +56,19 @@ LICENCES: dict[str, SourceLicence] = {
     "gnomad_constraint": SourceLicence("LicenseRef-gnomAD-terms", "attribution"),
     # gnomAD coverage summary: primary data under the gnomAD CC0 terms
     "gnomad_coverage": SourceLicence("CC0-1.0", "attribution"),
+    # in silico predictors (annotations/loaders/predictors.py). AlphaMissense
+    # predictions are CC BY 4.0 (Zenodo 10813168, the AlphaMissense README);
+    # the other four are free for non-commercial use only and never copied.
+    "alphamissense": SourceLicence("CC-BY-4.0", "attribution"),
+    "revel": SourceLicence("LicenseRef-REVEL-non-commercial", "no"),
+    "bayesdel": SourceLicence("LicenseRef-BayesDel-unverified-non-commercial", "no"),
+    "cadd": SourceLicence("LicenseRef-CADD-non-commercial", "no"),
+    "spliceai": SourceLicence("LicenseRef-SpliceAI-academic-non-commercial", "no"),
 }
+
+# An AlphaMissense file whose sha256 is not the pinned CC BY 4.0 release: an
+# older CC BY-NC-SA 4.0 file still circulates, so it is not copied.
+ALPHAMISSENSE_UNVERIFIED = SourceLicence("LicenseRef-AlphaMissense-unverified", "no")
 
 COLUMNS = (
     "source",
@@ -162,10 +174,17 @@ def clingen_release(header_lines: list[str]) -> str | None:
 
 
 def record_source(
-    conn, source: str, path: Path, release: str | None, sha256: str
+    conn,
+    source: str,
+    path: Path,
+    release: str | None,
+    sha256: str,
+    licence: SourceLicence | None = None,
 ) -> None:
-    """Replace `source`'s row. Call inside the loader's store_transaction."""
-    lic = LICENCES[source]
+    """Replace `source`'s row. Call inside the loader's store_transaction.
+    `licence` overrides LICENCES[source] for this file (an AlphaMissense file
+    whose hash is not the pinned CC BY 4.0 release)."""
+    lic = licence or LICENCES[source]
     conn.execute("DELETE FROM annotation_sources WHERE source = ?", [source])
     conn.execute(
         f"INSERT INTO annotation_sources ({', '.join(COLUMNS)}) "

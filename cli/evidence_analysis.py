@@ -1172,6 +1172,136 @@ def phenotype_item(
 # ───────────────────────────── the document ─────────────────────────────
 
 
+# ───────────────────────────── in silico ─────────────────────────────
+
+# The license of an AlphaMissense score read from the cohort's own INFO or
+# CSQ field: the annotator's source file and its licence are unknown.
+COHORT_ANNOTATION_LICENSE = "LicenseRef-cohort-annotation"
+
+
+def _is_missense(v: Variant, entries) -> bool | None:
+    """True when a consequence entry of the allele is missense, False when it
+    has entries and none is, None when it has none."""
+    mine = (entries or {}).get(v.key)
+    if not mine:
+        return None
+    return any(e[1] in ("missense_variant", "missense") for e in mine)
+
+
+def insilico_items(
+    b: Builder, v: Variant, found: dict, primary: str, missense: bool | None
+) -> list[EvidenceItem]:
+    """INSILICO_PATHOGENIC and INSILICO_BENIGN: the primary predictor's score
+    and its calibrated band (annotations/predictors.py), with every other
+    score found. Neither strength nor points is set: M9 decides those."""
+    from annotations.predictors import CITATION, LABEL, band
+    from annotations.sources import LICENCES
+
+    codes = ("INSILICO_PATHOGENIC", "INSILICO_BENIGN")
+    table = "predictor_scores"
+    scores = {}
+    for source, f in found.items():
+        entry = {
+            "score": f.score,
+            "band": band(source, f.score, missense),
+            "origin": f.origin,
+            "release": f.release,
+        }
+        if source == "spliceai":
+            entry["detail"] = f.detail
+        scores[source] = entry
+        if f.origin == table:
+            b.prov.used.add(source)
+    hit = found.get(primary)
+    if hit is None:
+        loaded = primary in b.prov.rows
+        release = b.prov.release(primary) if loaded else NOT_LOADED
+        why = (
+            f"no {LABEL[primary]} score for the allele in predictor_scores, "
+            "the INFO keys or the CSQ / ANN fields"
+        )
+        return [
+            EvidenceItem(
+                code=code,
+                category=CODES[code].category,
+                value={"primary": primary, "scores": scores} if scores else None,
+                strength=None,
+                points=None,
+                met=NOT_EVALUABLE,
+                missing_input=f"{LABEL[primary]} score",
+                source_table=table,
+                source_release=release,
+                license=b.prov.license(primary),
+                reason=why,
+            )
+            for code in codes
+        ]
+    label = band(primary, hit.score, missense)
+    value = {
+        "primary": primary,
+        "score": hit.score,
+        "band": label,
+        "calibration": CITATION[primary],
+        "missense": missense,
+        "scores": scores,
+    }
+    unknown = missense is None
+    missing = None
+    if label is None and unknown:
+        # CADD scores every SNV: with no consequence entry the allele may not
+        # be missense, and its bands are calibrated on missense only
+        reason = (
+            f"{LABEL[primary]} {hit.score:g}: no consequence entry for the allele, "
+            "so its missense status is unknown; the bands apply to missense only"
+        )
+        missing = "consequence (missense status)"
+    elif label is None:
+        reason = f"{LABEL[primary]} {hit.score:g}: not missense, the bands do not apply"
+    elif unknown:
+        reason = (
+            f"{LABEL[primary]} {hit.score:g}: {label} (missense status unknown: "
+            "no consequence entry for the allele)"
+        )
+    else:
+        reason = f"{LABEL[primary]} {hit.score:g}: {label}"
+    if hit.origin == table:
+        source_table = table
+        release = b.prov.release(primary)
+        licence = b.prov.license(primary)
+    else:
+        source_table = "variants.info_extra"
+        release = f"{b.prov.cohort_release} ({hit.origin})"
+        # the cohort's annotator chose the AlphaMissense file: no hash was
+        # checked, so the CC BY 4.0 release is not assumed
+        licence = (
+            COHORT_ANNOTATION_LICENSE
+            if primary == "alphamissense"
+            else LICENCES[primary].license_spdx
+        )
+    out = []
+    for code, prefix in zip(codes, ("PP3_", "BP4_")):
+        if missing is not None:
+            met = NOT_EVALUABLE
+        else:
+            met = MET if label is not None and label.startswith(prefix) else NOT_MET
+        out.append(
+            EvidenceItem(
+                code=code,
+                category=CODES[code].category,
+                value=value,
+                strength=None,
+                points=None,
+                met=met,
+                missing_input=missing,
+                source_table=source_table,
+                source_release=release,
+                license=licence,
+                reason=reason,
+            )
+        )
+    return out
+
+
 def _trio_document(sess, ingest_id: str, proband: str, *, build, limit, cache_path):
     """The `db trio --format json` document of `proband` with the default gates,
     --denovo-posterior and --parentage check."""
@@ -1257,15 +1387,23 @@ def evidence_document(
     build: str = "auto",
     limit: int = 1000,
     cache_path=None,
+    predictor: str = "alphamissense",
 ) -> dict:
     """The evidence document of `proband` on the active database. Raises
     click.ClickException for a refusal (no single ingestion, unknown proband,
-    a --variant the database lacks)."""
+    a --variant the database lacks). `predictor` is the primary in silico
+    predictor of the INSILICO items (annotations/predictors.py PRIMARY)."""
+    from annotations.predictors import PRIMARY
+
     from cli.trio_analysis import _sole_ingest_id
     from storage import get_readonly_session
 
     if limit < 1:
         raise click.ClickException("limit must be at least 1")
+    if predictor not in PRIMARY:
+        raise click.ClickException(
+            f"predictor must be one of {', '.join(PRIMARY)}, not {predictor!r}"
+        )
     wanted = parse_variant(variant) if variant else None
     ingest_id = _sole_ingest_id(None)
     if ingest_id is None:
@@ -1300,6 +1438,9 @@ def evidence_document(
     entries = consequence_entries(sess, ingest_id, keys)
     store = load_store(keys, {v.key: _genes(v, None, entries) for v in variants})
     prov = Provenance(store.sources, cohort_release(sess, ingest_id))
+    from cli.predictor_values import predictor_values
+
+    predicted = predictor_values(sess, ingest_id, keys, notes=notes)
     b = Builder(prov)
     members = [s for s in (ctx.proband, ctx.father, ctx.mother) if s]
     calls, nocalls = member_calls(sess, ingest_id, members, keys)
@@ -1326,6 +1467,9 @@ def evidence_document(
             dosage_item(b, genes, store),
             constraint_item(b, genes, store),
             phenotype_item(b, genes, phenotype, phenotype_why, store),
+            *insilico_items(
+                b, v, predicted.get(v.key, {}), predictor, _is_missense(v, entries)
+            ),
         ]
         assert [i.code for i in items] == list(CODES), "one item per code, in order"
         chrom, pos, ref, alt = v.key
@@ -1358,6 +1502,7 @@ def evidence_document(
             "siblings": [s["sample"] for s in ctx.siblings],
         },
         "gates": ctx.gates,
+        "predictor": predictor,
         "variant": None if wanted is None else ":".join(str(x) for x in wanted),
         "truncated_models": truncated,
         "notes": notes,
@@ -1442,6 +1587,48 @@ def attribution_lines(prov: Provenance, records: list[dict]) -> list[str]:
         lines.append(f"ClinVar (NCBI), release {prov.release('clinvar')}.")
     if "gencode_genes" in used:
         lines.append(f"GENCODE gene annotation, {prov.release('gencode_genes')}.")
+    lines += predictor_attribution(prov, records)
+    return lines
+
+
+def predictor_attribution(prov: Provenance, records: list[dict]) -> list[str]:
+    """AlphaMissense's CC BY 4.0 notice, and a line per non-commercial
+    predictor whose score a record shows (docs/PREDICTORS.md)."""
+    from annotations.loaders.predictors import NONCOMMERCIAL
+    from annotations.predictors import LABEL
+
+    shown: dict[str, set[str]] = {}
+    for r in records:
+        for i in r["items"]:
+            if i["code"] != "INSILICO_PATHOGENIC" or not isinstance(i["value"], dict):
+                continue
+            for source, sc in (i["value"].get("scores") or {}).items():
+                shown.setdefault(source, set()).add(sc["origin"])
+    lines = []
+    am = "AlphaMissense predictions (Cheng et al. 2023, Science 381:eadg7492)"
+    origins = shown.get("alphamissense", set())
+    if "predictor_scores" in origins:
+        row = prov.rows.get("alphamissense") or {}
+        if row.get("license_spdx") != "CC-BY-4.0":
+            terms = (
+                "licence not verified (the file is not the pinned CC BY 4.0 "
+                "release); do not redistribute"
+            )
+        else:
+            terms = "CC BY 4.0"
+        lines.append(f"{am}, {terms}, {prov.release('alphamissense')}.")
+    cohort = sorted(origins - {"predictor_scores"})
+    if cohort:
+        lines.append(
+            f"{am} read from the cohort's annotation ({', '.join(cohort)}): the "
+            "licence is that of the cohort's annotation source, not verified."
+        )
+    for source in sorted(shown):
+        if source in NONCOMMERCIAL:
+            lines.append(
+                f"{LABEL[source]} scores ({', '.join(sorted(shown[source]))}) are "
+                "for non-commercial use only; do not redistribute them."
+            )
     return lines
 
 

@@ -56,6 +56,15 @@ from cli.xchrom import BUILD_CHOICES
     help="At most this many candidates per `db trio` model.",
 )
 @click.option(
+    "--predictor",
+    type=click.Choice(["alphamissense", "revel", "bayesdel", "cadd"]),
+    default="alphamissense",
+    show_default=True,
+    help="The primary in silico predictor of the INSILICO items. Its score "
+    "comes from `annotations load-predictor`, else from the cohort's INFO "
+    "or CSQ / ANN fields (docs/PREDICTORS.md).",
+)
+@click.option(
     "--format",
     "out_format",
     type=click.Choice(["json", "table"]),
@@ -70,13 +79,14 @@ def db_evidence(
     hpo_method: str,
     build: str,
     limit: int,
+    predictor: str,
     out_format: str,
 ) -> None:
     """Evidence items for every `db trio` candidate of a proband (or one
     --variant): inheritance model, call quality per member, de novo
     posterior, parentage, segregation, consequence and HGVS, gnomAD and
-    coverage, ClinVar, gene-disease mode, dosage, constraint and phenotype,
-    each met, not_met or not_evaluable with its source, release and licence.
+    coverage, ClinVar, gene-disease mode, dosage, constraint, phenotype and
+    the primary in silico predictor's calibrated band, each met, not_met or not_evaluable with its source, release and licence.
     No ACMG criterion is decided. The trio run uses the default gates."""
     from cli.evidence_analysis import evidence_document, table_rows
     from cli.parentage import CACHE_FILE
@@ -93,6 +103,7 @@ def db_evidence(
         build=build,
         limit=limit,
         cache_path=db_path(name) / CACHE_FILE,
+        predictor=predictor,
     )
     for note in doc["notes"]:
         click.echo(f"note: {note}", err=True)

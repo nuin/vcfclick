@@ -14,7 +14,7 @@ Which JSON outputs are stable for scripts, and the few Python functions usable a
 - **Family / trio analysis** — [`db ped`](#db-ped) · [`db families`](#db-families) · [`db trio`](#db-trio) · [`db segregate`](#db-segregate) · [`db qc`](#db-qc) · [`db relatedness`](#db-relatedness)
 - **Filter presets** — [`preset list`](#preset-list) · [`preset show`](#preset-show) · [`preset save`](#preset-save) · [`preset set` / `unset` / `edit` / `rename` / `rm`](#preset-set-unset-edit-rename-rm) · [`preset export` / `import`](#preset-export-import) · [`preset validate`](#preset-validate) · [`preset path`](#preset-path)
 - **Benchmarking** — [`benchmark`](#benchmark) · [`benchmark-cohort`](#benchmark-cohort) · [`benchmark-rank`](#benchmark-rank) · [`benchmark-acmg`](#benchmark-acmg)
-- **Annotations** — [`annotations load`](#annotations-load) · [`annotations load-clinvar`](#annotations-load-clinvar) · [`annotations load-transcripts`](#annotations-load-transcripts) · [`annotations load-gnomad`](#annotations-load-gnomad) · [`annotations load-coverage`](#annotations-load-coverage) · [`annotations load-hgnc`](#annotations-load-hgnc) · [`annotations load-hpo`](#annotations-load-hpo) · [`annotations load-hpo-ontology`](#annotations-load-hpo-ontology) · [`annotations load-gene-disease`](#annotations-load-gene-disease) · [`annotations load-mondo-xref`](#annotations-load-mondo-xref) · [`annotations load-dosage`](#annotations-load-dosage) · [`annotations load-constraint`](#annotations-load-constraint) · [`annotations hpo-genes`](#annotations-hpo-genes) · [`annotations sources`](#annotations-sources)
+- **Annotations** — [`annotations load`](#annotations-load) · [`annotations load-clinvar`](#annotations-load-clinvar) · [`annotations load-transcripts`](#annotations-load-transcripts) · [`annotations load-gnomad`](#annotations-load-gnomad) · [`annotations load-coverage`](#annotations-load-coverage) · [`annotations load-hgnc`](#annotations-load-hgnc) · [`annotations load-hpo`](#annotations-load-hpo) · [`annotations load-hpo-ontology`](#annotations-load-hpo-ontology) · [`annotations load-gene-disease`](#annotations-load-gene-disease) · [`annotations load-mondo-xref`](#annotations-load-mondo-xref) · [`annotations load-dosage`](#annotations-load-dosage) · [`annotations load-constraint`](#annotations-load-constraint) · [`annotations load-predictor`](#annotations-load-predictor) · [`annotations hpo-genes`](#annotations-hpo-genes) · [`annotations sources`](#annotations-sources)
 - **Export & sharing** — [`db export`](#db-export) · [`db dump`](#db-dump) · [`db ingest-parquet`](#db-ingest-parquet) · [`db push`](#db-push) · [`db pull`](#db-pull)
 - **Interactive UIs** — [`tui`](#tui) · [`web`](#web)
 
@@ -1722,7 +1722,8 @@ Options:
 The evidence a variant classification reads, per candidate of a proband: one
 item per code (inheritance model, call quality per member, de novo posterior,
 parentage, segregation, consequence and HGVS, cohort AF, gnomAD and coverage,
-ClinVar, gene-disease mode, dosage, constraint, phenotype), each `met`,
+ClinVar, gene-disease mode, dosage, constraint, phenotype, the primary in
+silico predictor's calibrated band), each `met`,
 `not_met` or `not_evaluable` with its source table, release and licence. No
 ACMG criterion is decided. Read-only. See [EVIDENCE.md](EVIDENCE.md).
 
@@ -1731,6 +1732,7 @@ vcfclick db evidence fam1 --proband CHILD
 vcfclick db evidence fam1 --proband CHILD --format json
 vcfclick db evidence fam1 --proband CHILD --variant chr1:1000:A:G
 vcfclick db evidence fam1 --proband CHILD --hpo HP:0001250
+vcfclick db evidence fam1 --proband CHILD --predictor revel
 ```
 
 The candidates are those `db trio --proband CHILD` lists with the default
@@ -1760,6 +1762,13 @@ Options:
                                   [default: auto]
   --limit INTEGER                 At most this many candidates per `db trio`
                                   model.  [default: 1000]
+  --predictor [alphamissense|revel|bayesdel|cadd]
+                                  The primary in silico predictor of the
+                                  INSILICO items. Its score comes from
+                                  `annotations load-predictor`, else from the
+                                  cohort's INFO or CSQ / ANN fields
+                                  (docs/PREDICTORS.md).  [default:
+                                  alphamissense]
   --format [json|table]           [default: table]
   --help                          Show this message and exit.
 ```
@@ -3099,6 +3108,69 @@ Options:
                (gnomad.v4.1.2.constraint_metrics.tsv.bgz, the default release;
                the v4.1 .tsv also loads). Not downloaded.  [required]
   --help       Show this message and exit.
+```
+
+</details>
+
+### annotations load-predictor
+
+Optional: in silico predictor scores (`predictor_scores`), one column per
+source. AlphaMissense (CC BY 4.0) is downloaded from Zenodo when `--file` is
+omitted and refused unless its sha256 is the pinned one. REVEL, BayesDel,
+CADD and SpliceAI are non-commercial: pass your own file; a notice prints at
+load. `--genes` / `--regions` load target genes only (tabix regions when the
+file is indexed). A file that names GRCh37 / hg19 is refused unless
+`--assume-grch38`. See [PREDICTORS.md](PREDICTORS.md).
+
+```bash
+vcfclick annotations load-predictor --source alphamissense
+vcfclick annotations load-predictor --source revel --file revel-v1.3_all_chromosomes.zip --genes BRCA1,TP53
+```
+
+<details><summary>options</summary>
+
+```
+Usage: vcfclick annotations load-predictor [OPTIONS]
+
+  Load in silico predictor scores into predictor_scores.
+
+  One column per source (alphamissense, revel, bayesdel_noaf, cadd_phred,
+  spliceai_max); a load fills its own column and leaves the others. Where a
+  file scores an allele twice, the highest score is kept. With a tabix index
+  next to the file, --regions / --genes read only those regions.
+
+  AlphaMissense predictions are CC BY 4.0. Without --file the file is
+  downloaded and refused unless its sha256 is the pinned Zenodo release; a
+  --file with another hash loads and the hash is recorded. REVEL, BayesDel,
+  CADD and SpliceAI are free for non-commercial use only: they are read from
+  your own copy and recorded with redistribution 'no'. The store is GRCh38: a
+  file whose name or header names GRCh37 / hg19, or a REVEL file with no
+  grch38_pos column, is refused unless --assume-grch38 is given. See
+  docs/PREDICTORS.md.
+
+Options:
+  --source [alphamissense|revel|bayesdel|cadd|spliceai]
+                                  The predictor the file holds.  [required]
+  --file FILE                     The score file (gzip, bgzip, zip or plain).
+                                  Required for every source but alphamissense,
+                                  which is downloaded from Zenodo when
+                                  omitted.
+  --regions FILE                  BED file: keep only the rows inside these
+                                  intervals.
+  --genes TEXT                    Gene symbols (comma-separated or repeated):
+                                  keep only the rows inside these genes, from
+                                  the GENCODE coordinates of `annotations
+                                  load`.
+  --append                        Keep this source's scores loaded before
+                                  (default: replace them). Other sources'
+                                  columns are never touched.
+  --release TEXT                  The release to record when the file name and
+                                  header name none.
+  --assume-grch38                 Load a file whose name or header names
+                                  GRCh37 / hg19 (or a REVEL file with no
+                                  grch38_pos column), which is refused by
+                                  default: its positions are taken as GRCh38.
+  --help                          Show this message and exit.
 ```
 
 </details>
