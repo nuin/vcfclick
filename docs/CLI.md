@@ -1717,6 +1717,55 @@ Options:
 
 </details>
 
+### db evidence
+
+The evidence a variant classification reads, per candidate of a proband: one
+item per code (inheritance model, call quality per member, de novo posterior,
+parentage, segregation, consequence and HGVS, cohort AF, gnomAD and coverage,
+ClinVar, gene-disease mode, dosage, constraint, phenotype), each `met`,
+`not_met` or `not_evaluable` with its source table, release and licence. No
+ACMG criterion is decided. Read-only. See [EVIDENCE.md](EVIDENCE.md).
+
+```bash
+vcfclick db evidence fam1 --proband CHILD
+vcfclick db evidence fam1 --proband CHILD --format json
+vcfclick db evidence fam1 --proband CHILD --variant chr1:1000:A:G
+vcfclick db evidence fam1 --proband CHILD --hpo HP:0001250
+```
+
+The candidates are those `db trio --proband CHILD` lists with the default
+gates, with `--denovo-posterior` and `--parentage check` on; the command takes
+no gate option and no preset. `--variant` reports one variant, candidate or
+not. The table ends with the attribution lines of the sources read (HPO,
+Orphanet, MONDO, GenCC, ClinGen, gnomAD, ClinVar, GENCODE); JSON carries them
+in `attribution`.
+
+<details>
+<summary>All options</summary>
+
+```text
+Usage: vcfclick db evidence [OPTIONS] NAME
+
+Options:
+  --proband TEXT                  Sample id of the affected child.  [required]
+  --variant CHROM:POS:REF:ALT     One variant only (chr1:1000:A:G). It need
+                                  not be a `db trio` candidate; it must be in
+                                  the database.
+  --hpo TEXT                      The proband's HPO terms, as `db trio --hpo`
+                                  takes them, for the PHENOTYPE item. Without
+                                  them PHENOTYPE is not_evaluable.
+  --hpo-method [ic|resnik]        As `db trio --hpo-method`.  [default: ic]
+  --build [auto|GRCh37|GRCh38|CHM13]
+                                  Assembly of chrX, as `db trio --build`.
+                                  [default: auto]
+  --limit INTEGER                 At most this many candidates per `db trio`
+                                  model.  [default: 1000]
+  --format [json|table]           [default: table]
+  --help                          Show this message and exit.
+```
+
+</details>
+
 ### db qc
 
 Per-sample QC: het/hom, Ti/Tv, call rate, chrX-het sex check. See [QC.md](QC.md).

@@ -48,6 +48,7 @@ EXPECTED_TOOLS = {
     "splice_site_distance",
     "variants_in_gene",
     "segregate",
+    "variant_evidence",
 }
 
 

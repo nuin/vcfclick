@@ -8,6 +8,16 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `vcfclick db evidence --proband ID [--variant CHROM:POS:REF:ALT]
+  --format json|table` and the MCP tool `variant_evidence` list the
+  evidence of each `db trio` candidate (default gates): one item per code
+  (`INH_*`, `CALL_*`, `DENOVO_POSTERIOR`, `PARENTAGE`, `SEGREGATION`,
+  `CSQ_*`, `POP_*`, `CLINVAR`, `GENE_*`, `PHENOTYPE`), each `met`,
+  `not_met` or `not_evaluable` with the missing input named, and each with
+  its source table, release and licence. The document has its own
+  `schema_version` (1.0) and an `attribution` list (HPO, Orphanet, MONDO,
+  GenCC, ClinGen, gnomAD, ClinVar, GENCODE). No ACMG criterion is decided.
+  `db trio` output is unchanged. See `docs/EVIDENCE.md`.
 - `vcfclick benchmark-acmg` scores ACMG criteria against public truth.
   `truth` builds a truth set from a ClinGen Evidence Repository export
   (CC0 1.0) and ClinVar 3- and 4-star records on a `bcftools norm`
