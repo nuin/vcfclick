@@ -29,10 +29,15 @@ Key = tuple[str, int, str, str]
 
 
 def load_settings(
-    *, allow_pp5_bp6: bool = False, gene_file: str | None = None
+    *,
+    allow_pp5_bp6: bool = False,
+    gene_file: str | None = None,
+    phenotype_fit: str | None = None,
+    segregation_file: str | None = None,
 ) -> AcmgSettings:
     """Settings of a run: the BA1 exception list (module constant plus the
-    store's acmg_ba1_exceptions) and the user's gene file."""
+    store's acmg_ba1_exceptions), the user's gene file, the phenotype fit of
+    the de novo criteria and the external segregation counts."""
     from annotations.acmg_ba1 import exception_map
     from annotations.db import read_connection
 
@@ -44,7 +49,20 @@ def load_settings(
     finally:
         conn.close()
     params = read_gene_file(gene_file) if gene_file else {}
-    inputs = {"gene_file": str(gene_file)} if gene_file else {}
+    inputs: dict = {"gene_file": str(gene_file)} if gene_file else {}
+    if phenotype_fit is not None:
+        from cli.acmg_family import PHENOTYPE_FITS
+
+        if phenotype_fit not in PHENOTYPE_FITS:
+            raise ValueError(
+                f"phenotype fit must be one of {', '.join(PHENOTYPE_FITS)}"
+            )
+        inputs["phenotype_fit"] = phenotype_fit
+    if segregation_file:
+        from cli.acmg_family import read_segregation_file
+
+        inputs["segregation"] = read_segregation_file(segregation_file)
+        inputs["segregation_file"] = str(segregation_file)
     return AcmgSettings(
         allow_pp5_bp6=allow_pp5_bp6,
         gene_params=params,
@@ -68,6 +86,9 @@ def settings_summary(settings: AcmgSettings) -> dict:
         "pm2_fold": pop.PM2_FOLD,
         "ba1_exception_list": LIST_VERSION,
         "ba1_exceptions": len(settings.ba1_exceptions),
+        "phenotype_fit": settings.inputs.get("phenotype_fit"),
+        "segregation_file": settings.inputs.get("segregation_file"),
+        "external_segregation_variants": len(settings.inputs.get("segregation") or {}),
     }
 
 

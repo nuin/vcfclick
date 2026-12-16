@@ -22,6 +22,29 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   schema 1.2: the `acmg` keys, written only with `--acmg`.
   `cli/acmg_criteria.py` is the criterion registry later rules extend.
   See `docs/ACMG.md`.
+- `db evidence --acmg` evaluates the family criteria PS2 and PM6 (ClinGen
+  SVI de novo v1.1 points: confirmed parentage from M3, both parents
+  unaffected in the PED), PM3 (SVI PM3 v1.0 points: in trans from the
+  `db trio` comphet pair, partner class from ClinVar or the cohort's
+  INFO/CLNSIG, both variants meeting PM2), and PP1 and BS4 (Jarvik and
+  Browning 2016 cut-offs on `db segregate` meioses over every sibship of
+  the family; BS4 from a stored hom-ref call of an affected blood
+  relative). New options `--acmg-phenotype-fit` (the phenotype fit the
+  de novo points need) and `--acmg-segregation-file` (external
+  segregation counts). Evidence schema 1.3: three keys added to
+  `acmg.settings`. BS4 and PP1 count a carrier parent only where it could
+  pass the variant on: any parent on autosomes and the chrX PAR, the
+  mother (or the father to a daughter) on non-PAR chrX, the mother on
+  chrM; chrY and ambiguous chrX bands are `not_evaluable`. PM3 scores a
+  homozygous call only when it is diploid (a haploid ALT is stored as
+  gt=2 too) and is `not_met` in a dominant gene. PP1 without a mode of
+  inheritance reports the weaker of the dominant and recessive readings.
+- `benchmark-acmg predict-families` runs `db evidence --acmg` on every
+  synthetic family and scores PS2, PM6, PM3, PP1 and BS4; a family that
+  crashed or timed out is counted under `errors`, not as TN or FN, and
+  makes the command exit 1. The synthetic
+  pedigrees now carry 2,000 background sites on chr1 to chr22, so M3
+  parentage can confirm, and het calls inside the default AB gate.
 - `benchmark-acmg run --classifier vcfclick-acmg` runs the ACMG engine on
   the ERepo truth set; the report gains `co_fires` (PM2+BS1, PM2+BA1),
   and `banner` when the predictions carry one (printed first, also by

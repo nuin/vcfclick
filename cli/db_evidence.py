@@ -67,7 +67,8 @@ from cli.xchrom import BUILD_CHOICES
 @click.option(
     "--acmg",
     is_flag=True,
-    help="Add ACMG criteria records (BA1, BS1, PM2, BS2, PP3, BP4, PP5, BP6), "
+    help="Add ACMG criteria records (BA1, BS1, PM2, BS2, PP3, BP4, PP5, BP6, "
+    "PS2, PM6, PM3, PP1, BS4), "
     "the Tavtigian point sum and class, and the ACMG 2015 table as a "
     "cross-check (docs/ACMG.md). Research preview, not clinical.",
 )
@@ -84,6 +85,24 @@ from cli.xchrom import BUILD_CHOICES
     is_flag=True,
     help="Evaluate PP5 and BP6 from ClinVar. Off by default: ClinGen SVI "
     "recommends against them (Biesecker 2018). With --acmg.",
+)
+@click.option(
+    "--acmg-phenotype-fit",
+    type=click.Choice(
+        ["highly_specific", "consistent", "consistent_heterogeneous", "not_consistent"]
+    ),
+    default=None,
+    help="How the proband's phenotype fits the gene, for PS2/PM6 (ClinGen "
+    "SVI de novo v1.1 Table 1). Without it PS2 and PM6 are not_evaluable. "
+    "With --acmg.",
+)
+@click.option(
+    "--acmg-segregation-file",
+    type=click.Path(exists=True, dir_okay=False),
+    default=None,
+    help="Tab-separated external segregation counts for PP1/BS4: variant, "
+    "families, informative_meioses, affected_noncarriers, source "
+    "(docs/ACMG.md). With --acmg.",
 )
 @click.option(
     "--format",
@@ -104,6 +123,8 @@ def db_evidence(
     acmg: bool,
     acmg_gene_file: str | None,
     acmg_allow_pp5_bp6: bool,
+    acmg_phenotype_fit: str | None,
+    acmg_segregation_file: str | None,
     out_format: str,
 ) -> None:
     """Evidence items for every `db trio` candidate of a proband (or one
@@ -119,21 +140,37 @@ def db_evidence(
     from cli.parentage import CACHE_FILE
     from storage import db_path
 
-    if (acmg_gene_file or acmg_allow_pp5_bp6) and not acmg:
-        raise click.UsageError("--acmg-gene-file and --acmg-allow-pp5-bp6 need --acmg")
+    if (
+        acmg_gene_file
+        or acmg_allow_pp5_bp6
+        or acmg_phenotype_fit
+        or acmg_segregation_file
+    ) and not acmg:
+        raise click.UsageError(
+            "--acmg-gene-file, --acmg-allow-pp5-bp6, --acmg-phenotype-fit and "
+            "--acmg-segregation-file need --acmg"
+        )
     if not db_path(name).exists():
         raise click.ClickException(f"db {name!r} does not exist.")
     settings = None
     if acmg:
         from cli.acmg_analysis import load_settings
+        from cli.acmg_family import SegregationFileError
         from cli.acmg_population import GeneFileError
 
         try:
             settings = load_settings(
-                allow_pp5_bp6=acmg_allow_pp5_bp6, gene_file=acmg_gene_file
+                allow_pp5_bp6=acmg_allow_pp5_bp6,
+                gene_file=acmg_gene_file,
+                phenotype_fit=acmg_phenotype_fit,
+                segregation_file=acmg_segregation_file,
             )
         except GeneFileError as err:
             raise click.BadParameter(str(err), param_hint="--acmg-gene-file") from None
+        except SegregationFileError as err:
+            raise click.BadParameter(
+                str(err), param_hint="--acmg-segregation-file"
+            ) from None
     _set_db(name)
     doc = evidence_document(
         proband,

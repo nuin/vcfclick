@@ -53,6 +53,7 @@ Key = tuple[str, int, str, str]
 RULE_MODULES: list[str] = [
     "cli.acmg_population",
     "cli.acmg_insilico",
+    "cli.acmg_family",
 ]
 
 # The banner every --acmg output carries (table and JSON).

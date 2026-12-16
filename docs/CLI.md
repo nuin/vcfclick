@@ -1726,8 +1726,9 @@ ClinVar, gene-disease mode, dosage, constraint, phenotype, the primary in
 silico predictor's calibrated band), each `met`,
 `not_met` or `not_evaluable` with its source table, release and licence.
 Without `--acmg` no ACMG criterion is decided. With `--acmg` it adds ACMG
-criterion records (BA1, BS1, PM2, BS2, PP3, BP4; PP5 and BP6 behind
-`--acmg-allow-pp5-bp6`), the Tavtigian point sum and class and the ACMG
+criterion records (BA1, BS1, PM2, BS2, PP3, BP4, the family criteria PS2,
+PM6, PM3, PP1 and BS4; PP5 and BP6 behind `--acmg-allow-pp5-bp6`), the
+Tavtigian point sum and class and the ACMG
 2015 table as a cross-check, under a research-preview banner. Read-only.
 See [EVIDENCE.md](EVIDENCE.md) and [ACMG.md](ACMG.md).
 
@@ -1739,6 +1740,7 @@ vcfclick db evidence fam1 --proband CHILD --hpo HP:0001250
 vcfclick db evidence fam1 --proband CHILD --predictor revel
 vcfclick db evidence fam1 --proband CHILD --acmg
 vcfclick db evidence fam1 --proband CHILD --acmg --acmg-gene-file genes.tsv --format json
+vcfclick db evidence fam1 --proband CHILD --acmg --acmg-phenotype-fit consistent --acmg-segregation-file seg.tsv
 ```
 
 The candidates are those `db trio --proband CHILD` lists with the default
@@ -1785,10 +1787,11 @@ Options:
                                   (docs/PREDICTORS.md).  [default:
                                   alphamissense]
   --acmg                          Add ACMG criteria records (BA1, BS1, PM2,
-                                  BS2, PP3, BP4, PP5, BP6), the Tavtigian
-                                  point sum and class, and the ACMG 2015 table
-                                  as a cross-check (docs/ACMG.md). Research
-                                  preview, not clinical.
+                                  BS2, PP3, BP4, PP5, BP6, PS2, PM6, PM3, PP1,
+                                  BS4), the Tavtigian point sum and class, and
+                                  the ACMG 2015 table as a cross-check
+                                  (docs/ACMG.md). Research preview, not
+                                  clinical.
   --acmg-gene-file FILE           Tab-separated per-gene ACMG parameters:
                                   gene, bs1_af (a CSpec or maximum credible
                                   AF), Whiffin inputs, ba1_af, bs2_early_onset
@@ -1796,6 +1799,15 @@ Options:
   --acmg-allow-pp5-bp6            Evaluate PP5 and BP6 from ClinVar. Off by
                                   default: ClinGen SVI recommends against them
                                   (Biesecker 2018). With --acmg.
+  --acmg-phenotype-fit [highly_specific|consistent|consistent_heterogeneous|not_consistent]
+                                  How the proband's phenotype fits the gene,
+                                  for PS2/PM6 (ClinGen SVI de novo v1.1 Table
+                                  1). Without it PS2 and PM6 are
+                                  not_evaluable. With --acmg.
+  --acmg-segregation-file FILE    Tab-separated external segregation counts
+                                  for PP1/BS4: variant, families,
+                                  informative_meioses, affected_noncarriers,
+                                  source (docs/ACMG.md). With --acmg.
   --format [json|table]           [default: table]
   --help                          Show this message and exit.
 ```
@@ -2593,6 +2605,7 @@ vcfclick benchmark-acmg run --truth truth/ --classifier echo-erepo --csq-gff gen
 vcfclick benchmark-acmg score --truth truth/ --predictions p.json -o out/
 vcfclick benchmark-acmg families -o fam/
 vcfclick benchmark-acmg score-families --families fam/ --predictions fp.json
+vcfclick benchmark-acmg predict-families --families fam/ -o fp.json
 ```
 
 <details><summary>truth options</summary>
@@ -2697,6 +2710,29 @@ Options:
                       "criteria"}]}.  [required]
   -o, --output FILE
   --help              Show this message and exit.
+```
+
+</details>
+
+<details><summary>predict-families options</summary>
+
+```
+Usage: vcfclick benchmark-acmg predict-families [OPTIONS]
+
+  Run `db evidence --acmg` on every synthetic family (a fresh database in its
+  own process) and score PS2, PM6, PM3, PP1 and BS4.
+
+Options:
+  --families PATH                 Directory from `benchmark-acmg families` (or
+                                  its families.json).  [required]
+  --workers INTEGER RANGE         Families run at once, each in its own
+                                  process.  [default: 4; 1<=x<=64]
+  --phenotype-fit [highly_specific|consistent|consistent_heterogeneous|not_consistent]
+                                  Passed to `db evidence --acmg-phenotype-fit`
+                                  for PS2/PM6.  [default: highly_specific]
+  -o, --output FILE               Predictions JSON; its score is written
+                                  beside it (.score.json).  [required]
+  --help                          Show this message and exit.
 ```
 
 </details>

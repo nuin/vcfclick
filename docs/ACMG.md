@@ -6,14 +6,16 @@ class (P, LP, VUS, LB, B), with the ACMG 2015 combining table beside it.
 
 **Research preview, not for clinical use.** Every table and JSON document
 carries this banner. vcfclick evaluates only the criteria listed below; the
-others (PVS1, PS1, PS3, PS4, PM1, PM4, PM5, PP4, BP7 and the family
-criteria) are absent, so the class is not a variant classification.
+others (PVS1, PS1, PS3, PS4, PM1, PM4, PM5, PP4, BP7) are absent, so the
+class is not a variant classification.
 
 ```bash
 vcfclick db evidence fam1 --proband CHILD --acmg
 vcfclick db evidence fam1 --proband CHILD --acmg --format json
 vcfclick db evidence fam1 --proband CHILD --acmg --acmg-gene-file genes.tsv
 vcfclick db evidence fam1 --proband CHILD --acmg --acmg-allow-pp5-bp6
+vcfclick db evidence fam1 --proband CHILD --acmg --acmg-phenotype-fit consistent
+vcfclick db evidence fam1 --proband CHILD --acmg --acmg-segregation-file seg.tsv
 ```
 
 ## Points and class
@@ -88,6 +90,127 @@ maximal strength is committed to), REVEL <= 0.003 as BP4 Very Strong (-8).
 The ClinGen cap on PP3 plus PM1 (4 points) waits for PM1 (M9);
 `cap_pp3_pm1` in `cli/acmg_points.py` is the hook.
 
+### Family criteria
+
+PS2, PM6, PM3, PP1 and BS4 (`cli/acmg_family.py`) read the run's pedigree
+and calls. Without one (the ERepo benchmark) they are `not_evaluable`. The
+SVI tables score their own evidence points, not Tavtigian points; the SVI
+total is in `inputs.svi_points` and maps to a strength: 0.5 Supporting,
+1 Moderate, 2 Strong, 4 Very Strong.
+
+| Code | Met when | Source |
+|---|---|---|
+| PS2 | `db trio` lists it de novo (`INH_DENOVO`), both parents unaffected (PED 1), parentage `ok` (M3, `PARENTAGE`), and the SVI points reach 0.5 | ClinGen SVI Recommendation for de novo Criteria (PS2 & PM6) v1.1 (2018-03-18, updated 2021-05-05), Tables 1-2 |
+| PM6 | as PS2 with parentage `not_evaluable` (assumed relationships) | as PS2 |
+| PM3 | affected proband (PED 2), the variant meets PM2, and the SVI points reach 0.5 | ClinGen SVI Recommendation for in trans Criterion (PM3) v1.0 (2019-05-02), Tables 1-2 |
+| PP1 | cosegregation N reaches a Jarvik cut-off and no affected blood relative with a carrier parent is a non-carrier | Jarvik and Browning 2016 Am J Hum Genet 98:1077, Table 1 |
+| BS4 | an affected blood relative with a carrier parent has a stored hom-ref call at a variant the proband carries, or the segregation file counts an affected non-carrier | as PP1 |
+
+PS2 and PM6, points per proband (SVI de novo v1.1 Table 1):
+
+| `--acmg-phenotype-fit` | confirmed (PS2) | assumed (PM6) |
+|---|---|---|
+| `highly_specific` | 2 | 1 |
+| `consistent` | 1 | 0.5 |
+| `consistent_heterogeneous` | 0.5 | 0.25 |
+| `not_consistent` | 0 | 0 |
+
+- Parentage that fails, or a de novo posterior below 0.9, makes both
+  `not_met`. A posterior that cannot be computed (no PL) is recorded and
+  does not block.
+- A parent who is affected makes both `not_met`. An unknown phenotype (PED
+  0) makes them `not_evaluable`.
+- Without `--acmg-phenotype-fit` both are `not_evaluable`. The fit is a
+  user input until phenotype matching (M10).
+- One proband contributes, so PS2 tops out at Strong and PM6 at Moderate.
+  The SVI's step down for a de novo in a recessive gene is not applied.
+
+PM3, points per proband (SVI PM3 v1.0 Table 1):
+
+| Other allele | Confirmed in trans | Phase unknown |
+|---|---|---|
+| Pathogenic | 1.0 | 0.5 (singletons only) |
+| Likely pathogenic | 1.0 | 0.25 (singletons only) |
+| Homozygous | 0.5 (cap 1.0) | - |
+| Uncertain significance | 0.25 (cap 0.5) | 0 |
+
+- In trans means the `db trio` comphet model pairs the variant with a
+  half from the other parent: parent-confirmed trans counts as phase
+  confirmed.
+- The partner must meet PM2 too. Its class comes from ClinVar in the
+  store, else the cohort VCF's `INFO/CLNSIG`; a conflict reads as VUS and
+  `Pathogenic/Likely_pathogenic` as LP. No star filter applies (PP5 needs
+  2 stars); a multi-valued `CLNSIG` reads its first value.
+- A proband scores its best observation. A VUS partner alone (0.25) stays
+  below 0.5, so it is `not_met`.
+- `db evidence` needs a trio or a duo, so the phase-unknown column has no
+  input yet; the points function implements it.
+- PM3 is the recessive in-trans criterion. A dominant mode of inheritance
+  makes it `not_met`: the caller's mode, or GENE_MOI rows that name only
+  dominant modes (AD, XLD, SD). With no mode, or rows naming both, PM3 is
+  read and `inputs.moi` is null.
+- Homozygous counts only for a diploid call: autosomes, the chrX PAR, and
+  non-PAR chrX in a female. A haploid ALT call (male non-PAR chrX, chrY,
+  chrM) is stored as gt=2 too, so it scores nothing
+  (`inputs.hom_not_counted`). On non-PAR chrX with the proband's sex
+  unknown, PM3 is `not_evaluable`.
+
+PP1 and BS4 read `db segregate` on every sibship of the proband's family
+(one call per couple with genotyped children), plus the calls of every
+genotyped blood relative:
+
+- Dominant: N = (1/2)^m, m the informative meioses `db segregate` counts
+  (affected carriers and unaffected non-carriers) in each sibship that
+  lists the variant `consistent` or `consistent_inferred`.
+- Recessive: N = the product of `p_random` (1/4 per affected, 3/4 per
+  unaffected child).
+- The proband's own meiosis is left out (the family was ascertained
+  through it): one less dominant meiosis, one less factor 1/4.
+- One family: N <= 1/8 Supporting, 1/16 Moderate, 1/32 Strong. With
+  external families: 1/4, 1/8, 1/16 (Jarvik 2016 Table 1).
+- The model is the mode of inheritance (`inputs.moi`, from the caller or
+  from GENE_MOI rows naming one mode). Without one, both models are read
+  and the weaker reading (the larger N) of those the cohort lists is
+  reported (`inputs.model`): the better of two post hoc readings would
+  inflate the evidence. A variant in several recessive pairs takes the
+  pair with the smallest `p_random`, whatever the listing order.
+- Unaffected non-carriers count as informative meioses, as `db segregate`
+  counts them. That assumes full penetrance; under reduced penetrance PP1
+  overstates.
+- The SEGREGATION item keeps one best hit of the proband's sibship, so the
+  rule calls `db segregate` again for every sibship.
+- X-linked segregation is not read: only the dominant and recessive models,
+  which `db segregate` runs on autosomes. Off the autosomes the cohort
+  counts no meiosis, so PP1 is met only from external counts and is
+  otherwise `not_evaluable`.
+- BS4 counts an affected blood relative only when a genotyped parent of
+  theirs carries the variant and could have passed it on: an affected
+  aunt on the other side of the family says nothing about it. Who passes
+  what depends on the contig (`inputs.region`): any carrier parent on
+  autosomes and the chrX PAR; on non-PAR chrX the mother, or the father to
+  a daughter only (a son's X is his mother's); on chrM the mother only.
+  A relative whose sex decides it (non-PAR chrX, only the father carrying)
+  leaves BS4 `not_evaluable`. The same rule decides when an affected
+  non-carrier voids PP1.
+- chrY, a PAR contig label (`chrXY`) and, with an unknown build, the chrX
+  bands where GRCh37 and GRCh38 disagree are not read: PP1 and BS4 are
+  `not_evaluable` there (pass `db evidence --build`). Non-PAR chrX follows
+  the build `db trio` resolved.
+- BS4 needs a stored hom-ref call (GQ and DP at the trio gates) for that
+  relative. Ingest with `--keep-reference` to store 0/0; an absent row or a
+  no-call makes BS4 `not_evaluable`. A phenocopy can mimic BS4 in a common
+  or heterogeneous disease (Jarvik 2016).
+
+`--acmg-segregation-file` adds counts from families outside the cohort:
+
+```text
+variant	families	informative_meioses	affected_noncarriers	source
+chr1:5000000:A:G	2	4	0	PMID 12345
+```
+
+A row with meioses and no `families` counts one family. External meioses
+multiply N by 1/2 each; an external affected non-carrier meets BS4.
+
 ### BA1 exception list
 
 Table `acmg_ba1_exceptions` of the annotation store holds the nine variants
@@ -154,7 +277,8 @@ With `--acmg` each variant record gains `acmg`:
 
 and the document gains `acmg` with `banner`, `settings` (thresholds, gene
 file, exception list version), `counts` per class and `disagree_with_2015`.
-Schema 1.2 ([EVIDENCE.md](EVIDENCE.md)). Without `--acmg` neither key is
+Schema 1.3 ([EVIDENCE.md](EVIDENCE.md)); 1.3 added `phenotype_fit`,
+`segregation_file` and `external_segregation_variants` to `settings`. Without `--acmg` neither key is
 written.
 
 ## Adding a criterion

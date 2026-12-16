@@ -685,9 +685,43 @@ Each family is a bgzipped, indexed VCF (GT:AD:DP:GQ) and a PED file;
 are near misses: an inherited variant or non-paternity for PS2, a parent
 no-call for PM6, in cis or a benign partner for PM3, one meiosis or an
 affected non-carrier for PP1, full cosegregation or an unaffected carrier
-for BS4. Background sites (200, or 5 where parentage is meant to stay
-unconfirmed) follow Mendelian inheritance. The seed is fixed (20261214).
-No classifier for these criteria exists yet; `score-families` is the hook.
+for BS4. Background sites follow Mendelian inheritance on chr1 to chr22:
+2,000 where parentage is meant to confirm or contradict (M3 needs 1,000
+marker SNVs on 10 or more autosomes), 5 where it is meant to stay
+unconfirmed. A het call's alt fraction is kept in [0.3, 0.7], inside the
+default AB gate. The seed is fixed (20261214).
+
+`predict-families` runs vcfclick's own family rules on every family:
+`db create`, `db ingest --keep-reference --serial`, `db ped` and
+`db evidence --acmg --acmg-phenotype-fit highly_specific --variant TARGET`,
+each family in a fresh process with its own `VCFCLICK_HOME`, on the
+backend `VCFCLICK_BACKEND` names. The annotation store is synthetic: gene
+SYNFAM1 over the target and the PM3 partner, one gnomAD record elsewhere
+on chr1 and 30x coverage at both sites, so both meet PM2. The partner's
+class is the VCF's `INFO/CLNSIG`.
+
+```bash
+vcfclick benchmark-acmg predict-families --families fam/ -o fp.json   # fp.score.json beside it
+```
+
+The command prints the research-preview banner first. A family whose run
+crashed or passed the 600 s timeout has no prediction: the score counts it
+under `errors` and leaves it out of TP, FP, FN and TN. With any such
+family the command writes both files and then exits 1.
+
+Result (2026-12-15, seed 20261214, 50 met and 50 not met per criterion):
+
+| Criterion | chDB met on positives | chDB met on negatives | DuckDB met on positives | DuckDB met on negatives |
+|---|---|---|---|---|
+| PS2 | 50/50 | 0/50 | 50/50 | 0/50 |
+| PM6 | 50/50 | 0/50 | 50/50 | 0/50 |
+| PM3 | 50/50 | 0/50 | 50/50 | 0/50 |
+| PP1 | 50/50 | 0/50 | 50/50 | 0/50 |
+| BS4 | 50/50 | 0/50 | 50/50 | 0/50 |
+
+500 families per backend, 0 errors, 0 `not_evaluable`. Every PP1 positive
+scores 5 meioses (N 1/32, Strong); every PS2 positive 2 SVI points
+(Strong), every PM6 positive 1 (Moderate), every PM3 positive 1 (Moderate).
 
 ### Validation run (2026-12-14)
 
@@ -796,7 +830,8 @@ LB or VUS. Most BA1 and BS1 misses are VCEP gene-specific thresholds below
 the generic ones (dev: 121 of 204 BA1 misses have a benign statistic
 between 0.1% and 5%); they need the CSpec rules of M9. Classification
 agreement is 0.3134 on ERepo records (VUS share 0.2994): PVS1, PS1, PS3,
-PM1, PM4, PM5, PP4, BP7 and the family criteria are not evaluated yet.
+PM1, PM4, PM5, PP4 and BP7 are not evaluated yet; the family criteria are
+scored on the synthetic pedigrees only.
 
 Dev (3,550 ERepo records, same store): BA1 precision 0.9902 (101 / 102),
 PM2 recall 0.9582 (0.9612 on or after 2023-11-01, 0.9489 before); 0

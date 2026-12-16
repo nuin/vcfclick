@@ -773,7 +773,7 @@ def test_family_genotypes_match_their_scenario(families):
                 assert affected - carriers
             elif s == "unaffected_carrier":
                 assert carriers - affected and not affected - carriers
-        n_bg = 5 if fam["parentage"] == "unconfirmed" else 200
+        n_bg = 5 if fam["parentage"] == "unconfirmed" else 2000
         assert fam["background_sites"] == n_bg
 
 
@@ -830,6 +830,27 @@ def test_family_background_matches_its_parentage(families):
             assert errors == 0, (fam["family_id"], errors)
         seen.add(fam["parentage"])
     assert seen == {"confirmed", "unconfirmed", "contradicted"}
+
+
+def test_family_calls_pass_the_default_gates_and_span_autosomes(families):
+    """Het alt fractions in [0.3, 0.7] (the `db trio` AB gate is [0.25,
+    0.75]) and a confirmed family's background on 10 or more autosomes (M3
+    parentage needs them)."""
+    manifest = load_families(families)
+    for fam in manifest["families"]:
+        chroms = set()
+        for line in gzip.open(families / fam["vcf"], "rt"):
+            if line.startswith("#"):
+                continue
+            f = line.rstrip("\n").split("\t")
+            chroms.add(f[0])
+            for call in f[9:]:
+                gt, ad, dp, _ = call.split(":")
+                if gt == "0/1":
+                    alt = int(ad.split(",")[1])
+                    assert 0.3 <= alt / int(dp) <= 0.7, (fam["family_id"], call)
+        if fam["parentage"] != "unconfirmed":
+            assert len(chroms) >= 10, fam["family_id"]
 
 
 def test_score_families_hook(families):

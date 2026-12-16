@@ -428,3 +428,84 @@ def score_families_cmd(fam_dir, predictions, output) -> None:
             f"{code}: tp {m['tp']} fp {m['fp']} fn {m['fn']} tn {m['tn']}  "
             f"precision {m['precision']}  recall {m['recall']}"
         )
+
+
+@benchmark_acmg.command(name="predict-families")
+@click.option(
+    "--families",
+    "fam_dir",
+    required=True,
+    type=click.Path(exists=True),
+    help="Directory from `benchmark-acmg families` (or its families.json).",
+)
+@click.option(
+    "--workers",
+    default=4,
+    show_default=True,
+    type=click.IntRange(1, 64),
+    help="Families run at once, each in its own process.",
+)
+@click.option(
+    "--phenotype-fit",
+    type=click.Choice(
+        ["highly_specific", "consistent", "consistent_heterogeneous", "not_consistent"]
+    ),
+    default="highly_specific",
+    show_default=True,
+    help="Passed to `db evidence --acmg-phenotype-fit` for PS2/PM6.",
+)
+@click.option(
+    "-o",
+    "--output",
+    required=True,
+    type=click.Path(dir_okay=False),
+    help="Predictions JSON; its score is written beside it (.score.json).",
+)
+def predict_families_cmd(fam_dir, workers, phenotype_fit, output) -> None:
+    """Run `db evidence --acmg` on every synthetic family (a fresh database
+    in its own process) and score PS2, PM6, PM3, PP1 and BS4."""
+    from benchmark.acmg_families import FamilyError, load_families, score_families
+    from benchmark.acmg_family_run import predict_families
+    from storage.db import backend
+
+    def progress(i, n):
+        if i % 25 == 0 or i == n:
+            click.echo(f"  {i}/{n} families", err=True)
+
+    try:
+        doc = predict_families(
+            Path(fam_dir),
+            backend=backend(),
+            workers=workers,
+            phenotype_fit=phenotype_fit,
+            progress=progress,
+        )
+        report = score_families(load_families(Path(fam_dir)), doc)
+    except FamilyError as err:
+        raise click.ClickException(str(err)) from None
+    out = Path(output)
+    out.write_text(json.dumps(doc, indent=1) + "\n")
+    report |= {"backend": doc["backend"], "errors": doc["errors"]}
+    if doc.get("banner"):
+        report["banner"] = doc["banner"]
+        click.echo(doc["banner"])
+    score = out.with_suffix(".score.json")
+    score.write_text(json.dumps(report, indent=1) + "\n")
+    click.echo(
+        f"backend {doc['backend']}  families {len(doc['predictions'])}  "
+        f"errors {doc['errors']}"
+    )
+    for code, m in report["criteria"].items():
+        click.echo(
+            f"{code}: tp {m['tp']} fp {m['fp']} fn {m['fn']} tn {m['tn']}  "
+            f"not_evaluable {m['not_evaluable']}  errors {m['errors']}  "
+            f"precision {m['precision']}  recall {m['recall']}"
+        )
+    click.echo(f"predictions -> {out}; score -> {score}")
+    if doc["errors"]:
+        failed = [p["family_id"] for p in doc["predictions"] if p.get("error")]
+        raise click.ClickException(
+            f"{doc['errors']} famil{'y' if doc['errors'] == 1 else 'ies'} failed "
+            f"to run ({', '.join(failed[:5])}{', ...' if len(failed) > 5 else ''}); "
+            "they are left out of the counts, so the score is incomplete"
+        )

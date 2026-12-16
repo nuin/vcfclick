@@ -200,7 +200,7 @@ def test_every_candidate_gets_every_code_with_provenance(
     monkeypatch.setenv("VCFCLICK_ANNOTATIONS_DB", str(seeded))
     build(vcfclick_home, backend, tmp_path, "evidence_sibship.ped")
     doc = _json(vcfclick_home, backend)
-    assert doc["schema_version"] == "1.2"
+    assert doc["schema_version"] == "1.3"
     assert "acmg" not in doc  # only with --acmg
 
     # the same candidates `db trio` lists with its defaults

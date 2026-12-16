@@ -211,6 +211,11 @@ NEVER_PRESET: dict[str, str] = {
     "acmg": _OUTPUT + " (it adds the ACMG criteria to the evidence document)",
     "acmg_gene_file": _ENVIRONMENT
     + " (per-gene ACMG thresholds read from a user file)",
+    # `db evidence --acmg` family criteria (M7b)
+    "acmg_phenotype_fit": _ATTEST
+    + " (how one patient's phenotype fits the gene, for PS2/PM6)",
+    "acmg_segregation_file": _ENVIRONMENT
+    + " (external segregation counts for PP1/BS4 read from a user file)",
 }
 
 
