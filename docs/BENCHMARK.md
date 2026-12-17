@@ -879,9 +879,11 @@ users). Held-out ran once per setting on 2026-12-17:
 Excluding the expert-panel records turns 10 held-out true positives into
 misses (9 of them `not_evaluable`) and leaves the 45 false positives.
 
-The tables in this section are the runs after the in-frame fix of M9b
-([Protein criteria](#protein-criteria-m9b)): before it, every in-frame
-deletion was typed nonsense, with 70 held-out and 15 dev false positives.
+The tables above and the breakdown below are the runs after the in-frame
+fix of M9b ([Protein criteria](#protein-criteria-m9b)): before it, every
+in-frame deletion was typed nonsense, with 70 held-out and 15 dev false
+positives. The critical-region threshold table further down is the
+decision record from before the fix.
 
 The breakdown below is the default run (route on, nothing excluded):
 
@@ -933,9 +935,8 @@ ClinVar route (the run's `settings.pvs1_clinvar_mechanism` is then false):
 | `VCFCLICK_ACMG_PVS1_CLINVAR_MECHANISM=0` | 1,360 | 37 | 916 | 2,152 | 842 | 0.7866 | 0.8022 (1,091 / 1,360) |
 
 Before the in-frame fix, 728 of the 2,143 held-out met calls rested on the
-ClinVar route alone (713
-agree with the truth, 15 do not); closing it turns them `not_evaluable`
-(`MECH?`).
+ClinVar route alone (713 agree with the truth, 15 do not); closing it
+turns them `not_evaluable` (`MECH?`).
 
 Critical-region threshold (decision of 2026-12-17): the proxy needs one
 downstream ClinVar 2-star P/LP truncating variant. Two was evaluated on
@@ -1001,8 +1002,11 @@ PS1 Moderate 22 / 14, Strong 25 / 9.
   splice-site variants of HNF1A, BMPR2, IDUA and RPGR.
 - PM5 false positives cluster in genes whose CSpec drops or restricts PM5
   (LDLR, ITGB3, CDKL5 on dev): the CSpec hook's `off` list is the fix.
-- PM4 misses without a PVS1 call are CSpec strength choices (35 held-out
-  records Supporting in the truth).
+- PM4 strength: 35 of the 135 held-out both-met records are Supporting in
+  the truth (a CSpec choice) against Moderate here. Held-out PM4 misses:
+  40 not met with no PVS1 call (not characterised further), 11 not met
+  because PVS1 is met, 7 `not_evaluable`. 19 of the 38 false positives are
+  RUNX1 (dev had none). Held-out is spent: no rule changed after it.
 
 ERepo 3-class agreement (P/LP, VUS, LB/B, from points), with and without
 the M9b criteria's points in the same run:
