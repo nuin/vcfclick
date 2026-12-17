@@ -141,11 +141,13 @@ class World:
     def pairs(
         self, view: ps.View, baseline: bool = False
     ) -> tuple[np.ndarray, np.ndarray]:
+        gm = self.baseline_genes if baseline else self.genes
+        if view.slot_ids is not view.disease_ids:  # an emptied disease
+            return gm.index_for(view.slot_ids)
         last = view.disease_ids[-1] if view.disease_ids else ""
         key = (view.n_slots, last, baseline)
         if key not in self._pairs:
-            gm = self.baseline_genes if baseline else self.genes
-            self._pairs[key] = gm.index_for(view.disease_ids)
+            self._pairs[key] = gm.index_for(view.slot_ids)
         return self._pairs[key]
 
     def reduced_view(self, disease: str, pmid: str) -> tuple[ps.View, int]:

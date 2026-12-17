@@ -1,0 +1,4 @@
+{"case_id": "SYN_case_1", "gene": "SYNG1", "disease": "ORPHA:9900001", "pmid": "PMID:90000001", "moi": "AD", "split": "train", "hpo": ["HP:0007359", "HP:0001263"], "variants": []}
+{"case_id": "SYN_case_2", "gene": "SYNG2", "disease": "ORPHA:9900002", "pmid": "PMID:90000004", "moi": "AR", "split": "held_out", "hpo": ["HP:0001251", "HP:0000505"], "variants": []}
+{"case_id": "SYN_case_3", "gene": "SYNG3", "disease": "ORPHA:9900003", "pmid": "PMID:90000009", "moi": "AD", "split": "held_out", "hpo": ["HP:0001166", "HP:0000518", "HP:0002652", "HP:0000924", "HP:0000478"], "variants": []}
+{"case_id": "SYN_case_4", "gene": "NOTAGENE", "disease": "ORPHA:9900005", "pmid": "PMID:90000008", "moi": "AD", "split": "train", "hpo": ["HP:0000518"], "variants": []}

@@ -404,6 +404,8 @@ class View:
         self.patch_index: int | None = None
         self.patch: Closure | None = None
         self.disease_ids = ids
+        # disease id per slot for gene links: None for a slot that is gone
+        self.slot_ids: list[str | None] = ids
         self.n_slots = len(ids)
         n = corpus.n
         if patch is not None:
@@ -412,6 +414,7 @@ class View:
             if i is None:  # a disease the corpus lacks: one extra slot
                 i = len(ids)
                 self.disease_ids = [*ids, disease]
+                self.slot_ids = self.disease_ids
                 self.n_slots = len(ids) + 1
                 old = Closure({}, set(), {}, set(), {})
                 was_counted = False
@@ -427,6 +430,11 @@ class View:
             now_counted = bool(new.direct or new.absent)
             n += int(now_counted) - int(was_counted)
             self.patch_index, self.patch = i, new
+            if not now_counted:
+                # an emptied disease keeps its slot but links to no gene, as
+                # in a corpus rebuilt without it
+                self.slot_ids = list(self.disease_ids)
+                self.slot_ids[i] = None
         self.n = n
         self.count = count
         with np.errstate(divide="ignore"):
@@ -925,16 +933,25 @@ DISEASE_IC_SOURCE = "disease_ic"
 DISEASE_IC_INPUTS = ("hpoa", "orphanet_phenotypes", "hpo_ontology")
 
 
-def input_releases(conn) -> str:
-    """`hpoa=v2026-12-09;orphanet_phenotypes=...;hpo_ontology=...` from
-    annotation_sources (a source not loaded reads `-`)."""
-    have = dict(
-        conn.execute(
-            "SELECT source, coalesce(release, '') || '@' || coalesce(file_sha256, '') "
+def input_releases(conn) -> tuple[str, str]:
+    """(`hpoa=v2026-12-09;orphanet_phenotypes=...;hpo_ontology=...`, a
+    sha256 over each input's release, file hash and load time) from
+    annotation_sources; a source not loaded reads `-`. The hash changes on
+    any reload, so a disease_ic built before it reads as stale."""
+    import hashlib
+
+    have = {
+        r[0]: r[1:]
+        for r in conn.execute(
+            "SELECT source, release, file_sha256, CAST(loaded_at AS VARCHAR) "
             "FROM annotation_sources"
         ).fetchall()
+    }
+    short = ";".join(
+        f"{s}={(have[s][0] or '?') if s in have else '-'}" for s in DISEASE_IC_INPUTS
     )
-    return ";".join(f"{s}={have.get(s, '-')}" for s in DISEASE_IC_INPUTS)
+    full = "|".join(f"{s}={have.get(s)}" for s in DISEASE_IC_INPUTS)
+    return short, hashlib.sha256(full.encode()).hexdigest()
 
 
 def build_disease_ic(conn) -> tuple[int, int, str]:
@@ -942,8 +959,6 @@ def build_disease_ic(conn) -> tuple[int, int, str]:
     write it, with an annotation_sources row whose release names the inputs.
     `conn` is a writer inside a transaction. Returns (terms, diseases,
     release)."""
-    import hashlib
-
     from annotations.sources import LICENCES, SourceLicence, record_source
 
     onto = read_ontology(conn)
@@ -969,7 +984,7 @@ def build_disease_ic(conn) -> tuple[int, int, str]:
         )
         for t in keep.tolist()
     ]
-    release = input_releases(conn)
+    release, fingerprint = input_releases(conn)
     conn.execute("DELETE FROM disease_ic")
     conn.executemany("INSERT INTO disease_ic VALUES (?, ?, ?, ?, ?)", table)
     lic: SourceLicence = LICENCES[DISEASE_IC_SOURCE]
@@ -978,7 +993,7 @@ def build_disease_ic(conn) -> tuple[int, int, str]:
         DISEASE_IC_SOURCE,
         None,
         release,
-        hashlib.sha256(release.encode()).hexdigest(),
+        fingerprint,
         lic,
     )
     return len(table), view.n, release
@@ -987,14 +1002,15 @@ def build_disease_ic(conn) -> tuple[int, int, str]:
 def disease_ic_state(conn) -> str:
     """'missing', 'stale' (the inputs changed since the build) or 'ok'."""
     row = conn.execute(
-        "SELECT release FROM annotation_sources WHERE source = ?", [DISEASE_IC_SOURCE]
+        "SELECT file_sha256 FROM annotation_sources WHERE source = ?",
+        [DISEASE_IC_SOURCE],
     ).fetchone()
     if (
         row is None
         or conn.execute("SELECT 1 FROM disease_ic LIMIT 1").fetchone() is None
     ):
         return "missing"
-    return "ok" if row[0] == input_releases(conn) else "stale"
+    return "ok" if row[0] == input_releases(conn)[1] else "stale"
 
 
 def ontology_release(conn) -> str:
