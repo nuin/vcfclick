@@ -439,7 +439,9 @@ def skip_criteria(text: str) -> list[str]:
         codes = M9B_CRITERIA if part.lower() == "m9b" else (part.upper(),)
         for code in codes:
             if code not in known:
-                raise ValueError(f"VCFCLICK_ACMG_SKIP_CRITERIA: unknown criterion {part!r}")
+                raise ValueError(
+                    f"VCFCLICK_ACMG_SKIP_CRITERIA: unknown criterion {part!r}"
+                )
             if code not in out:
                 out.append(code)
     return out

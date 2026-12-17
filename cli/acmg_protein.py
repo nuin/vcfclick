@@ -312,13 +312,18 @@ def prepare_protein(run, keys) -> dict:
         regions = {k: _region_span(k) for k in keys}
         repeats = (
             _overlaps(
-                conn, "repeat_regions", "t.start_pos, t.end_pos, t.repeat_class", regions
+                conn,
+                "repeat_regions",
+                "t.start_pos, t.end_pos, t.repeat_class",
+                regions,
             )
             if loaded["repeat_regions"]
             else {}
         )
         domains = (
-            _overlaps(conn, "protein_domains", "t.start_pos, t.end_pos, t.name", regions)
+            _overlaps(
+                conn, "protein_domains", "t.start_pos, t.end_pos, t.name", regions
+            )
             if loaded["protein_domains"]
             else {}
         )
