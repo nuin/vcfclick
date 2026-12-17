@@ -104,11 +104,13 @@ def cap_pp3_pm1(records: list) -> list:
 
 
 def apply_caps(records) -> list:
-    """Every cap on combined criteria (today PP3 + PM1, Pejaver 2022): the
-    records a document prints. The Walker 2023 PVS1 + splice PP3 cap waits
+    """Every cap on combined criteria (PP3 + PM1, Pejaver 2022; PM4 beside
+    PVS1, Abou Tayoun 2018): the records a document prints. The Walker 2023 PVS1 + splice PP3 cap waits
     for a PP3 that reads a splice predictor; PP3 reads missense predictors
     only, so on a +/-1,2 variant it is never met."""
-    return cap_pp3_pm1(list(records))
+    from cli.acmg_protein import pvs1_pm4
+
+    return pvs1_pm4(cap_pp3_pm1(list(records)))
 
 
 def _counts(records: Iterable[_Record]) -> Counter:

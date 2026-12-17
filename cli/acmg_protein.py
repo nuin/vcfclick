@@ -75,7 +75,9 @@ SRC_PM5 = (
     f"{RICHARDS} (PM5); PM5_Supporting for a Likely pathogenic comparator as "
     "ClinGen VCEP CSpecs write it"
 )
-SRC_PM4 = f"{RICHARDS} (PM4)"
+SRC_PM4 = (
+    f"{RICHARDS} (PM4); not combined with PVS1: Abou Tayoun 2018 Hum Mutat 39:1517"
+)
 SRC_BP3 = f"{RICHARDS} (BP3)"
 SRC_PM1 = (
     f"{RICHARDS} (PM1), from a ClinGen VCEP CSpec hotspot or the user's domain "
@@ -925,6 +927,32 @@ def cap_pp3_pm1(records: list) -> list:
     return out
 
 
+def pvs1_pm4(records: list) -> list:
+    """PM4 is not combined with PVS1 (Abou Tayoun 2018: one length change
+    counted once): with PVS1 met, a met PM4 becomes not_met and names PVS1."""
+    by = {r.code: i for i, r in enumerate(records)}
+    if "PVS1" not in by or "PM4" not in by:
+        return records
+    pvs1, pm4_rec = records[by["PVS1"]], records[by["PM4"]]
+    if pvs1.met != MET or pm4_rec.met != MET:
+        return records
+    out = list(records)
+    out[by["PM4"]] = dataclasses.replace(
+        pm4_rec,
+        met=NOT_MET,
+        strength=None,
+        points=0,
+        inputs={
+            **pm4_rec.inputs,
+            "subsumed_by": "PVS1",
+            "capped_from": pm4_rec.strength,
+        },
+        reason=pm4_rec.reason + f"; PVS1 is met ({pvs1.strength}): PM4 is not "
+        "combined with it (Abou Tayoun 2018)",
+    )
+    return out
+
+
 __all__ = [
     "CODON_TABLE",
     "bp1",
@@ -937,5 +965,6 @@ __all__ = [
     "pm5",
     "pp2",
     "prepare_protein",
+    "pvs1_pm4",
     "ps1",
 ]

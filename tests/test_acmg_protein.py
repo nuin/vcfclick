@@ -456,6 +456,17 @@ def test_pp3_plus_pm1_is_capped_at_four_points():
     assert apply_caps(kept) == kept
 
 
+def test_pm4_is_not_combined_with_pvs1():
+    from cli.acmg_points import apply_caps, combine
+
+    recs = [_rec("PVS1", STRONG), _rec("PM4", MODERATE)]
+    out = apply_caps(recs)
+    assert out[1].met == NOT_MET and out[1].inputs["subsumed_by"] == "PVS1"
+    assert combine(recs)["points"] == 4
+    alone = [_rec("PM4", MODERATE)]
+    assert apply_caps(alone) == alone
+
+
 # ───────────────────────────── loaders ─────────────────────────────
 
 
