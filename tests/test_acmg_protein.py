@@ -535,3 +535,45 @@ def test_loads_record_their_licence(tmp_path, isolated_annotation_db):
     finally:
         conn.close()
     assert lic == "LicenseRef-user-supplied"
+
+
+# ───────────────────────────── db evidence --acmg --fasta ─────────────────────────────
+
+NEW_CODES = ("PS1", "PM5", "PM4", "BP3", "PM1", "PP2", "BP1")
+
+
+@pytest.mark.parametrize("backend", ("chdb", "duckdb"))
+def test_db_evidence_carries_the_protein_criteria(
+    backend, vcfclick_home, tmp_path, monkeypatch
+):
+    import json
+
+    from tests.conftest import run_cli
+    from tests.test_acmg_pvs1 import _cohort
+
+    monkeypatch.setenv("VCFCLICK_ANNOTATIONS_DB", str(tmp_path / "ann.duckdb"))
+    g = _gene("-")
+    query, other = _at(g, 2, "C"), _at(g, 2, "T")
+    fa = _store(tmp_path, g, [(other, "Pathogenic", TWO_STARS, "101")])
+    vcf = _cohort(tmp_path, g, [query])
+    ped = tmp_path / "t.ped"
+    ped.write_text("f\tCHILD\tFATHER\tMOTHER\t1\t2\nf\tFATHER\t0\t0\t1\t1\n"
+                   "f\tMOTHER\t0\t0\t2\t1\n")  # fmt: skip
+    run_cli(vcfclick_home, backend, "db", "create", "t")
+    run_cli(vcfclick_home, backend, "db", "ingest", "t", str(vcf), "--serial")
+    run_cli(vcfclick_home, backend, "db", "ped", "t", str(ped))
+    r = run_cli(
+        vcfclick_home, backend, "db", "evidence", "t", "--proband", "CHILD",
+        "--variant", f"{CONTIG}:{query.pos}:{query.ref}:{query.alt}",
+        "--acmg", "--fasta", str(fa), "--format", "json",
+    )  # fmt: skip
+    doc = json.loads(r.stdout)
+    assert doc["schema_version"] == "1.6"
+    assert doc["acmg"]["settings"]["protein_exclude_expert_panel"] is False
+    recs = {c["code"]: c for c in doc["variants"][0]["acmg"]["criteria"]}
+    assert set(NEW_CODES) <= set(recs)
+    assert (recs["PS1"]["met"], recs["PS1"]["strength"]) == (MET, STRONG)
+    assert "PS1_Strong" in doc["variants"][0]["acmg"]["met"]
+    # no consequence entries in this ingest: the term-reading rules say so
+    assert recs["PM4"]["missing_input"] == "consequences"
+    assert recs["PP2"]["met"] == NOT_EVALUABLE
