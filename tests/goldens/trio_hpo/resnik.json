@@ -642,7 +642,7 @@
       "HP:0001250"
     ],
     "unknown_terms": [],
-    "hpo_release": "2026-12-17",
+    "hpo_release": "2026-01-01",
     "min_score": null,
     "method": "resnik",
     "hp_obo_release": "v2026-09-01"

@@ -9,6 +9,7 @@ to make a phenosim change pass).
 
 from __future__ import annotations
 
+import datetime
 import os
 from pathlib import Path
 from unittest import mock
@@ -18,6 +19,7 @@ import pytest
 from tests.conftest import FIXTURES, run_cli
 
 GOLDENS = Path(__file__).parent / "goldens" / "trio_hpo"
+RELEASE_DAY = datetime.date(2026, 1, 1)
 UPDATE = os.environ.get("VCFCLICK_UPDATE_GOLDENS") == "1"
 CASES = {
     "ic": ("--hpo", "HP:0000252,HP:0001250"),
@@ -36,7 +38,9 @@ def world(request, tmp_path_factory):
     store = base / "ann.duckdb"
     with mock.patch.dict(os.environ, {"VCFCLICK_ANNOTATIONS_DB": str(store)}):
         gencode_genes.load(FIXTURES / "scope_genes.gff3")
-        hpo.load(FIXTURES / "phenotype_to_genes.txt")
+        # the file name has no vYYYY-MM-DD: pin the load date, which becomes
+        # the release the JSON prints
+        hpo.load(FIXTURES / "phenotype_to_genes.txt", today=RELEASE_DAY)
         hpo_ontology.load(FIXTURES / "hp_mini.obo")
     run_cli(home, request.param, "db", "create", "t")
     run_cli(
