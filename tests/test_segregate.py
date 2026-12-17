@@ -555,7 +555,7 @@ CANDIDATE_KEYS = [
     "n_affected_carrying", "n_unaffected_carrying", "n_unaffected_ref",
     "unresolved", "contradicting", "inferred_reference", "reduced_penetrance",
     "partial_call_site", "parental_mosaic_suspect", "parent_alt_reads",
-    "carrier_parent", "n_informative_meioses", "p_random",
+    "carrier_parent", "n_informative_meioses", "p_random", "n_informative_affected",
 ]  # fmt: skip
 
 

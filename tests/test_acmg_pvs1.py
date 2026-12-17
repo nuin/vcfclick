@@ -404,6 +404,61 @@ def test_a_fasta_without_the_transcripts_contig_is_not_evaluable(strand, tmp_pat
 # ───────────────────────────── gene file ─────────────────────────────
 
 
+def test_expert_panel_exclusion_drops_hits_from_every_count():
+    """--acmg-pvs1-exclude-expert-panel: expert-panel and practice-guideline
+    ClinVar records leave the mechanism count and the critical-region
+    proxy (both read GeneFacts.clinvar); the path records how many."""
+    from types import SimpleNamespace
+
+    from cli.acmg_criteria import AcmgContext, AcmgSettings
+    from cli.acmg_pvs1 import _facts
+    from cli.pvs1_tree import ClinVarHit, Var, evaluate
+
+    g = gene_a("+")
+    m = g.model()
+
+    def hit(v, status):
+        return ClinVarHit(
+            CONTIG, v.pos, v.ref, v.alt, "Pathogenic", 3, False,
+            "SO:0001587|nonsense", status,
+        )  # fmt: skip
+
+    clin = (
+        hit(g.nonsense(15), "reviewed_by_expert_panel"),
+        hit(g.nonsense(50), "practice_guideline"),
+        hit(g.nonsense(160), "reviewed_by_expert_panel"),
+        hit(g.nonsense(170), "criteria_provided,_multiple_submitters,_no_conflicts"),
+    )
+    ext = {
+        "clinvar": {m.gene_symbol: clin},
+        "dosage": {m.gene_symbol: None},
+        "loeuf": {},
+        "gnomad": (),
+    }
+    v = g.nonsense(140)
+    key = (CONTIG, v.pos, v.ref, v.alt)
+    on = _facts(AcmgContext(key=key), ext, m)
+    assert len(on.clinvar) == 4 and on.clinvar_excluded == 0
+    off = _facts(
+        AcmgContext(
+            key=key,
+            settings=AcmgSettings(inputs={"pvs1_exclude_expert_panel": True}),
+        ),
+        ext,
+        m,
+    )
+    assert len(off.clinvar) == 1 and off.clinvar_excluded == 3
+    rel = SimpleNamespace(relevant=True, basis="MANE Select")
+    res = evaluate(m, Var(*key), fetch=g.fetch, term=None, facts=on, relevance=rel)
+    assert res.leaf == "NF3"
+    # 1 non-expert LoF hit: no mechanism without HI
+    res = evaluate(m, Var(*key), fetch=g.fetch, term=None, facts=off, relevance=rel)
+    assert res.leaf == "MECH?"
+    mech = next(n for n in res.path if n["node"] == "mechanism")
+    assert mech["inputs"]["clinvar_expert_excluded"] == 3
+    assert mech["inputs"]["clinvar_lof_2star"] == 1
+
+
 def test_gene_file_lof_mechanism(tmp_path):
     from cli.acmg_population import GeneFileError, read_gene_file
 
@@ -515,7 +570,7 @@ def test_db_evidence_acmg_fasta(backend, vcfclick_home, tmp_path, monkeypatch):
         return doc, rec
 
     doc, rec = pvs1()
-    assert doc["schema_version"] == "1.4" and doc["acmg"]["settings"]["fasta"] is None
+    assert doc["schema_version"] == "1.5" and doc["acmg"]["settings"]["fasta"] is None
     assert (rec["met"], rec["missing_input"]) == (NOT_EVALUABLE, "--fasta")
     doc, rec = pvs1("--fasta", str(fa))
     assert doc["acmg"]["settings"]["fasta"] == str(fa)

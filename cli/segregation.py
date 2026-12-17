@@ -555,6 +555,7 @@ def row_candidate(model: str, ctx: RunContext, site: Site, j: sv.Judgement) -> d
         "carrier_parent": carrier,
         "n_informative_meioses": j.n_informative_meioses,
         "p_random": j.p_random,
+        "n_informative_affected": j.n_informative_affected,
     }
     return {"base": out, "rest": rest}
 

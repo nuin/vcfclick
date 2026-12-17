@@ -216,6 +216,9 @@ NEVER_PRESET: dict[str, str] = {
     + " (how one patient's phenotype fits the gene, for PS2/PM6)",
     "acmg_segregation_file": _ENVIRONMENT
     + " (external segregation counts for PP1/BS4 read from a user file)",
+    # `db evidence --acmg` PVS1 (decisions of 2026-12-17)
+    "acmg_pvs1_exclude_expert_panel": _EVIDENCE
+    + " (it changes which ClinVar records PVS1 counts; a benchmark setting)",
 }
 
 

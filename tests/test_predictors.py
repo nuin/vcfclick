@@ -335,6 +335,116 @@ def test_second_source_keeps_the_first_and_genes_limit_the_rows(
     assert rows[("chr2", 500, "G", "A")][0] == 0.1234
 
 
+def _seed_mane(store: Path, ids=("ENST2.3", "ENST7.1")) -> None:
+    from annotations.db import get_connection
+
+    conn = get_connection()
+    try:
+        for i, tid in enumerate(ids):
+            conn.execute(
+                "INSERT INTO transcripts VALUES (?, 'G', 'chr1', 1, 1000, '+', "
+                "'protein_coding', true, false)",
+                [tid],
+            )
+        conn.execute(
+            "INSERT INTO transcripts VALUES ('ENST1.9', 'G', 'chr1', 1, 1000, '+', "
+            "'protein_coding', false, false)"
+        )
+    finally:
+        conn.close()
+
+
+def _rules(store: Path) -> dict:
+    conn = duckdb.connect(str(store), read_only=True)
+    try:
+        return {
+            (c, p, r, a): (am, rv, rule)
+            for c, p, r, a, am, rv, rule in conn.execute(
+                "SELECT chrom, pos, ref, alt, alphamissense, revel, score_rule "
+                "FROM predictor_scores"
+            ).fetchall()
+        }
+    finally:
+        conn.close()
+
+
+def write_am_tx(path: Path, rows) -> Path:
+    lines = [
+        f"{c}\t{p}\t{r}\t{a}\thg38\tP1\t{t}\tA1B\t{s}\tx\n" for c, p, r, a, t, s in rows
+    ]
+    with gzip.open(path, "wt") as fh:
+        fh.write(AM_HEAD + "".join(lines))
+    return path
+
+
+AM_TX_ROWS = [
+    ("chr1", 150, "C", "T", "ENST1.4", 0.7),  # not MANE, the higher score
+    ("chr1", 150, "C", "T", "ENST2.2", 0.5),  # MANE Select (another version)
+    ("chr1", 160, "G", "A", "ENST1.4", 0.3),
+    ("chr1", 160, "G", "A", "ENST5.1", 0.6),  # neither MANE: the highest
+    ("chr1", 170, "T", "C", "ENST2.2", 0.4),  # scored once: no rule
+]
+
+
+@pytest.mark.parametrize("rebuild", [False, True], ids=["update", "rebuild"])
+def test_duplicate_alleles_keep_the_mane_select_row(
+    rebuild, tmp_path, isolated_annotation_db, monkeypatch
+):
+    """Decision of 2026-12-17: an allele a file scores on several transcripts
+    keeps the MANE Select row's score when the store has MANE transcripts,
+    else the highest; score_rule says which, per source."""
+    import annotations.loaders.predictors as lp
+
+    if rebuild:
+        monkeypatch.setattr(lp, "REBUILD_ROWS", 0)
+    am = write_am_tx(tmp_path / "AlphaMissense_hg38.tsv.gz", AM_TX_ROWS)
+    # no transcripts loaded: the highest, as before
+    r = _invoke("--source", "alphamissense", "--file", str(am))
+    assert r.exit_code == 0, r.output
+    rows = _rules(isolated_annotation_db)
+    assert rows[("chr1", 150, "C", "T")] == (0.7, None, {"alphamissense": "max"})
+    assert rows[("chr1", 170, "T", "C")] == (0.4, None, None)
+
+    _seed_mane(isolated_annotation_db)
+    stats = lp.load("alphamissense", am)
+    assert stats["mane_transcripts"] == 2
+    assert stats["duplicate_rule"] == {"mane": 1, "max": 1}
+    assert stats["mane_changed"] == 1
+    rows = _rules(isolated_annotation_db)
+    assert rows[("chr1", 150, "C", "T")] == (0.5, None, {"alphamissense": "mane"})
+    assert rows[("chr1", 160, "G", "A")] == (0.6, None, {"alphamissense": "max"})
+    assert rows[("chr1", 170, "T", "C")][2] in (None, {})
+
+    # REVEL joins several ids with ';'; its rule sits next to AlphaMissense's
+    body = (
+        "chr,hg19_pos,grch38_pos,ref,alt,aaref,aaalt,REVEL,Ensembl_transcriptid\n"
+        "1,140,150,C,T,R,W,0.9,ENST1\n"
+        "1,140,150,C,T,R,W,0.2,ENST9;ENST7\n"
+        "1,150,160,G,A,R,W,0.3,ENST1\n"
+    )
+    revel = tmp_path / "revel-v1.3_all_chromosomes.zip"
+    with zipfile.ZipFile(revel, "w") as zf:
+        zf.writestr("revel.csv", body)
+    r = _invoke("--source", "revel", "--file", str(revel))
+    assert r.exit_code == 0, r.output
+    assert "1 kept the MANE Select row (1 differ from the highest)" in r.output
+    rows = _rules(isolated_annotation_db)
+    assert rows[("chr1", 150, "C", "T")] == (
+        0.5,
+        0.2,
+        {"alphamissense": "mane", "revel": "mane"},
+    )
+    assert rows[("chr1", 160, "G", "A")] == (0.6, 0.3, {"alphamissense": "max"})
+
+    # reloading AlphaMissense without duplicates clears its rules only
+    am1 = write_am_tx(tmp_path / "am1.tsv.gz", [AM_TX_ROWS[1], AM_TX_ROWS[2]])
+    assert lp.load("alphamissense", am1)["duplicate_rule"] == {"mane": 0, "max": 0}
+    rows = _rules(isolated_annotation_db)
+    assert rows[("chr1", 150, "C", "T")] == (0.5, 0.2, {"revel": "mane"})
+    assert rows[("chr1", 160, "G", "A")][:2] == (0.3, 0.3)
+    assert rows[("chr1", 160, "G", "A")][2] in (None, {})
+
+
 CADD_HEAD = "#Chrom\tPos\tRef\tAlt\tRawScore\tPHRED\n"
 
 
@@ -566,7 +676,7 @@ def test_evidence_reads_store_then_cohort(
         raise AssertionError(v)
 
     d = doc()
-    assert d["schema_version"] == "1.4" and d["predictor"] == "alphamissense"
+    assert d["schema_version"] == "1.5" and d["predictor"] == "alphamissense"
     mis = items(d, "chr1:1000:A:G")
     p, b = mis["INSILICO_PATHOGENIC"], mis["INSILICO_BENIGN"]
     assert (p["met"], b["met"]) == ("met", "not_met")

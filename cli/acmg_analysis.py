@@ -35,6 +35,7 @@ def load_settings(
     phenotype_fit: str | None = None,
     segregation_file: str | None = None,
     fasta: str | None = None,
+    pvs1_exclude_expert_panel: bool = False,
 ) -> AcmgSettings:
     """Settings of a run: the BA1 exception list (module constant plus the
     store's acmg_ba1_exceptions), the user's gene file, the phenotype fit of
@@ -70,6 +71,8 @@ def load_settings(
 
         open_fasta(fasta)
         inputs["fasta"] = str(fasta)
+    if pvs1_exclude_expert_panel:
+        inputs["pvs1_exclude_expert_panel"] = True
     return AcmgSettings(
         allow_pp5_bp6=allow_pp5_bp6,
         gene_params=params,
@@ -82,6 +85,7 @@ def settings_summary(settings: AcmgSettings) -> dict:
     from annotations.acmg_ba1 import LIST_VERSION
 
     from cli import acmg_population as pop
+    from cli.pvs1_tree import CRITICAL_MIN_CLINVAR
 
     return {
         "allow_pp5_bp6": settings.allow_pp5_bp6,
@@ -99,6 +103,14 @@ def settings_summary(settings: AcmgSettings) -> dict:
         "fasta": settings.inputs.get("fasta"),
         # False only in the benchmark's ablation of PVS1's ClinVar route
         "pvs1_clinvar_mechanism": settings.inputs.get("pvs1_clinvar_mechanism", True),
+        # True: ClinVar expert-panel and practice-guideline records are left
+        # out of PVS1's mechanism and critical-region counts
+        "pvs1_exclude_expert_panel": bool(
+            settings.inputs.get("pvs1_exclude_expert_panel", False)
+        ),
+        "pvs1_critical_min_clinvar": int(
+            settings.inputs.get("pvs1_critical_min_clinvar", CRITICAL_MIN_CLINVAR)
+        ),
     }
 
 
@@ -126,7 +138,7 @@ def add_to_document(doc: dict, settings: AcmgSettings, trio: dict | None) -> Non
         trio=trio,
     )
     keys = [(r["chrom"], r["pos"], r["ref"], r["alt"]) for r in doc["variants"]]
-    extra = prepare(run, keys)
+    extra = prepare(run, keys, settings)
     results = []
     for r, key in zip(doc["variants"], keys, strict=True):
         ctx = AcmgContext(
@@ -343,7 +355,11 @@ def benchmark_classifier(inp) -> dict:
     run's --fasta is PVS1's reference, and its consequence-step database
     gives the bcftools csq transcript. VCFCLICK_ACMG_PVS1_CLINVAR_MECHANISM=0
     closes PVS1's ClinVar mechanism route (the ablation docs/BENCHMARK.md
-    reports): only ClinGen HI and the gene file establish LoF."""
+    reports): only ClinGen HI and the gene file establish LoF.
+    VCFCLICK_ACMG_PVS1_EXCLUDE_EXPERT_PANEL=1 leaves ClinVar expert-panel and
+    practice-guideline records out of PVS1's ClinVar counts (the leak-free
+    run: the truth set is those curations). VCFCLICK_ACMG_PVS1_CRITICAL_MIN
+    sets how many ClinVar hits make a region critical."""
     import dataclasses
     import os
 
@@ -357,8 +373,21 @@ def benchmark_classifier(inp) -> dict:
     route = os.environ.get("VCFCLICK_ACMG_PVS1_CLINVAR_MECHANISM", "1")
     if route not in ("0", "1"):
         raise ValueError(f"VCFCLICK_ACMG_PVS1_CLINVAR_MECHANISM={route!r}: 0 or 1")
+    extra: dict = {}
     if route == "0":
-        settings = dataclasses.replace(
-            settings, inputs={**settings.inputs, "pvs1_clinvar_mechanism": False}
-        )
+        extra["pvs1_clinvar_mechanism"] = False
+    expert = os.environ.get("VCFCLICK_ACMG_PVS1_EXCLUDE_EXPERT_PANEL", "0")
+    if expert not in ("0", "1"):
+        raise ValueError(f"VCFCLICK_ACMG_PVS1_EXCLUDE_EXPERT_PANEL={expert!r}: 0 or 1")
+    if expert == "1":
+        extra["pvs1_exclude_expert_panel"] = True
+    critical = os.environ.get("VCFCLICK_ACMG_PVS1_CRITICAL_MIN")
+    if critical:
+        if not critical.isdigit() or int(critical) < 1:
+            raise ValueError(
+                f"VCFCLICK_ACMG_PVS1_CRITICAL_MIN={critical!r}: a positive integer"
+            )
+        extra["pvs1_critical_min_clinvar"] = int(critical)
+    if extra:
+        settings = dataclasses.replace(settings, inputs={**settings.inputs, **extra})
     return benchmark_predictions(inp.records, settings, db=inp.db)

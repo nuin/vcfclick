@@ -1194,7 +1194,8 @@ def _pvs1_block(report: dict) -> dict:
 )
 def test_vcfclick_acmg_reproduces_the_documented_pvs1_run(tmp_path):
     """The PVS1 table of docs/BENCHMARK.md: `run-pvs1` on truth 7ec24a0f7d61
-    (dev, held-out, and held-out with VCFCLICK_ACMG_PVS1_CLINVAR_MECHANISM=0)
+    (dev, held-out, held-out with VCFCLICK_ACMG_PVS1_CLINVAR_MECHANISM=0 and
+    held-out with VCFCLICK_ACMG_PVS1_EXCLUDE_EXPERT_PANEL=1)
     against the M8 store (`acmg_benchmark_store.sh load-pvs1`), GENCODE v45
     and the GRCh38 primary assembly. Pins the PVS1 blocks of the reports
     only. Set VCFCLICK_ACMG_TRUTH_DIR, VCFCLICK_ACMG_PVS1_STORE,
@@ -1214,10 +1215,11 @@ def test_vcfclick_acmg_reproduces_the_documented_pvs1_run(tmp_path):
     }
     env.pop("VCFCLICK_ACMG_GENE_FILE", None)
     got = {}
-    for name, split, route in (
-        ("dev", "dev", "1"),
-        ("heldout", "heldout", "1"),
-        ("heldout_clinvar_route_off", "heldout", "0"),
+    for name, split, route, expert in (
+        ("dev", "dev", "1", "0"),
+        ("heldout", "heldout", "1", "0"),
+        ("heldout_clinvar_route_off", "heldout", "0", "0"),
+        ("heldout_expert_panel_excluded", "heldout", "1", "1"),
     ):
         out = tmp_path / name
         r = subprocess.run(
@@ -1225,7 +1227,11 @@ def test_vcfclick_acmg_reproduces_the_documented_pvs1_run(tmp_path):
              "--classifier", "vcfclick-acmg", "--split", split,
              "--csq-gff", os.environ["VCFCLICK_ACMG_PVS1_GFF"],
              "--fasta", os.environ["VCFCLICK_ACMG_PVS1_FASTA"], "-o", str(out)],
-            env={**env, "VCFCLICK_ACMG_PVS1_CLINVAR_MECHANISM": route},
+            env={
+                **env,
+                "VCFCLICK_ACMG_PVS1_CLINVAR_MECHANISM": route,
+                "VCFCLICK_ACMG_PVS1_EXCLUDE_EXPERT_PANEL": expert,
+            },
             capture_output=True, text=True, timeout=1200,
         )  # fmt: skip
         assert r.returncode == 0, r.stderr

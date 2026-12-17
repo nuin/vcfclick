@@ -1743,6 +1743,7 @@ vcfclick db evidence fam1 --proband CHILD --acmg
 vcfclick db evidence fam1 --proband CHILD --acmg --acmg-gene-file genes.tsv --format json
 vcfclick db evidence fam1 --proband CHILD --acmg --acmg-phenotype-fit consistent --acmg-segregation-file seg.tsv
 vcfclick db evidence fam1 --proband CHILD --acmg --fasta GRCh38.fa.gz
+vcfclick db evidence fam1 --proband CHILD --acmg --fasta GRCh38.fa.gz --acmg-pvs1-exclude-expert-panel
 ```
 
 The candidates are those `db trio --proband CHILD` lists with the default
@@ -1797,8 +1798,9 @@ Options:
   --acmg-gene-file FILE           Tab-separated per-gene ACMG parameters:
                                   gene, bs1_af (a CSpec or maximum credible
                                   AF), Whiffin inputs, ba1_af,
-                                  bs2_early_onset, lof_mechanism
-                                  (docs/ACMG.md). With --acmg.
+                                  bs2_early_onset, lof_mechanism,
+                                  reduced_penetrance (docs/ACMG.md). With
+                                  --acmg.
   --acmg-allow-pp5-bp6            Evaluate PP5 and BP6 from ClinVar. Off by
                                   default: ClinGen SVI recommends against them
                                   (Biesecker 2018). With --acmg.
@@ -1818,6 +1820,13 @@ Options:
                                   without a consequence entry. Without it
                                   those PVS1 nodes are not_evaluable. With
                                   --acmg.
+  --acmg-pvs1-exclude-expert-panel
+                                  Leave ClinVar records reviewed by an expert
+                                  panel or a practice guideline out of PVS1's
+                                  ClinVar counts (the >= 2 LoF variants of the
+                                  mechanism and the critical-region proxy).
+                                  For a benchmark against ClinGen curations,
+                                  which those records are. With --acmg.
   --format [json|table]           [default: table]
   --help                          Show this message and exit.
 ```

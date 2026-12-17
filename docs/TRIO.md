@@ -963,6 +963,10 @@ unaffected child a dominant site passes by chance 25 percent of the time.
 parent is hom-alt; `null` for de novo) and `p_random` (dominant `0.5^k`;
 recessive and comphet `0.25^a * 0.75^u` for `a` resolved affected and `u`
 resolved unaffected children; `null` for de novo) say how much it could mean.
+`n_informative_affected` counts the affected ones alone (dominant and
+recessive candidates; zero when the carrier parent is hom-alt; `null` for
+de novo, X-linked and comphet pairs): the affected-only count of Jarvik and
+Browning 2016 that `db evidence --acmg` reads for a reduced-penetrance gene.
 Monozygotic twins and duplicate samples are not detected: declare them with
 `--mz-pair A,B` (both must share a phenotype), and they count as one meiosis
 and one affected group. How much a count of meioses is worth under ACMG/AMP
@@ -1044,7 +1048,8 @@ snake_case, no object is keyed by a sample id, and the order of
                   "partial_call_site": false, "parental_mosaic_suspect": false,
                   "parent_alt_reads": null,
                   "carrier_parent": {"sample": "FA", "affected": null},
-                  "n_informative_meioses": 2, "p_random": 0.25}]},
+                  "n_informative_meioses": 2, "p_random": 0.25,
+                  "n_informative_affected": 1}]},
    "comphet": {"count": 1, "n_compatible": 0, "by_status": {"...": 0},
                "n_af_filtered": 0, "blocked": false, "blocked_reason": null,
                "needs_genes": false, "truncated": false,

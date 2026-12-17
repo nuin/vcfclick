@@ -859,8 +859,27 @@ The default suite does not run this table. With `VCFCLICK_ACMG_TRUTH_DIR`,
 `VCFCLICK_ACMG_PVS1_STORE`, `VCFCLICK_ACMG_PVS1_GFF` and
 `VCFCLICK_ACMG_PVS1_FASTA` set,
 `test_vcfclick_acmg_reproduces_the_documented_pvs1_run` reruns dev,
-held-out and the held-out ClinVar-route ablation and compares their PVS1
-report blocks with `tests/fixtures/acmg/vcfclick_acmg_pvs1_7ec24a0f7d61.json`.
+held-out, the held-out run with expert-panel ClinVar records excluded and
+the held-out ClinVar-route ablation, and compares their PVS1 report blocks
+with `tests/fixtures/acmg/vcfclick_acmg_pvs1_7ec24a0f7d61.json`.
+
+Headline, leak-free: the ClinVar store holds the expert-panel submissions
+the truth set comes from, so the headline run leaves ClinVar records
+reviewed by an expert panel or a practice guideline (3 and 4 stars) out of
+PVS1's ClinVar counts (`VCFCLICK_ACMG_PVS1_EXCLUDE_EXPERT_PANEL=1`, the
+`db evidence --acmg-pvs1-exclude-expert-panel` setting; off by default for
+users). Held-out ran once per setting on 2026-12-17:
+
+| PVS1, held-out ERepo records | TP | FP | FN | TN | Not evaluable | Met/not-met agreement | Exact strength (both met) |
+|---|---|---|---|---|---|---|---|
+| **ClinVar route on, expert panel excluded (leak-free)** | 2,063 | 70 | 213 | 2,119 | 126 | **0.9366** | 0.8100 (1,671 / 2,063) |
+| ClinVar route on (default) | 2,073 | 70 | 203 | 2,119 | 117 | 0.9389 | 0.8186 (1,697 / 2,073) |
+| ClinVar route closed (`VCFCLICK_ACMG_PVS1_CLINVAR_MECHANISM=0`) | 1,360 | 55 | 916 | 2,134 | 849 | 0.7825 | 0.8022 (1,091 / 1,360) |
+
+Excluding the expert-panel records turns 10 held-out true positives into
+misses (9 of them `not_evaluable`) and leaves the 70 false positives.
+
+The breakdown below is the default run (route on, nothing excluded):
 
 | PVS1, ERepo records | Truth met | Truth not met | TP | FP | FN | TN | Not evaluable | Met/not-met agreement | Exact strength (both met) |
 |---|---|---|---|---|---|---|---|---|---|
@@ -912,6 +931,22 @@ ClinVar route (the run's `settings.pvs1_clinvar_mechanism` is then false):
 728 of the 2,143 held-out met calls rest on the ClinVar route alone (713
 agree with the truth, 15 do not); closing it turns them `not_evaluable`
 (`MECH?`).
+
+Critical-region threshold (decision of 2026-12-17): the proxy needs one
+downstream ClinVar 2-star P/LP truncating variant. Two was evaluated on
+the dev split only, to be adopted only if dev met/not-met agreement did
+not drop (`VCFCLICK_ACMG_PVS1_CRITICAL_MIN=2`):
+
+| PVS1, dev | TP | FP | FN | TN | Not evaluable | Met/not-met agreement |
+|---|---|---|---|---|---|---|
+| >= 1 (kept), route on | 831 | 15 | 84 | 437 | 26 | 0.9276 |
+| >= 2, route on | 828 | 15 | 87 | 437 | 26 | 0.9254 |
+| >= 1 (kept), expert panel excluded | 816 | 15 | 99 | 437 | 26 | 0.9166 |
+| >= 2, expert panel excluded | 810 | 15 | 105 | 437 | 26 | 0.9122 |
+
+Agreement dropped, so >= 1 stays and held-out was not run at >= 2. On dev
+the second variant removed no false positive: every NF3 call it undid was
+a true positive.
 
 The gnomAD exon-frequency node reads only the gnomAD rows of the store,
 which here hold the truth variants' regions (+/-5 bp), so it rarely finds a

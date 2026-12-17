@@ -8,13 +8,30 @@ AlphaMissense). The band's strength is applied as calibrated (Pejaver 2022:
 "the maximal strength of a tool must be committed to"); points follow
 Tavtigian 2020 (Supporting 1, Moderate 2, Strong 4, Very Strong 8). The
 ClinGen cap on PP3 plus PM1 waits for PM1 (M9): cli/acmg_points.cap_pp3_pm1.
+
+One exception: BP4 is capped at Strong (-4 points). REVEL's Very Strong
+benign band (<= 0.003, Pejaver 2022) would give -8, which alone reaches
+Benign (<= -7) whatever else is met; one predictor must not classify a
+variant B (decision of 2026-12-17). The record keeps the calibrated band
+in `inputs.band` and names the cap in `inputs.capped_from` and the reason.
 """
 
 from __future__ import annotations
 
 from cli.acmg_criteria import AcmgContext, criterion, record
-from cli.acmg_points import BENIGN, PATHOGENIC, STRENGTHS, SUPPORTING
+from cli.acmg_points import (
+    BENIGN,
+    PATHOGENIC,
+    STRENGTHS,
+    STRONG,
+    SUPPORTING,
+    VERY_STRONG,
+)
 from cli.evidence import MET, NOT_EVALUABLE, NOT_MET
+
+# The strongest strength BP4 is applied at, and why
+BP4_MAX = STRONG
+BP4_CAP_REASON = "BP4 capped at Strong: one predictor alone must not classify B"
 
 SRC_PP3 = (
     "Pejaver 2022 AJHG 109:2163 (ClinGen SVI PP3/BP4 calibration); Bergquist "
@@ -33,7 +50,9 @@ def _band_rule(code: str, prefix: str, ctx: AcmgContext):
     item = ctx.items.get("INSILICO_PATHOGENIC")
     rule = (
         f"the primary predictor's score falls in a {prefix} band; applied at the "
-        "band's strength; missense only"
+        "band's strength"
+        + (" (BP4 at most Strong)" if prefix == "BP4" else "")
+        + "; missense only"
     )
     if not item:
         return record(
@@ -64,6 +83,11 @@ def _band_rule(code: str, prefix: str, ctx: AcmgContext):
     if band and band.startswith(prefix + "_"):
         strength = band.split("_", 1)[1]
         if strength in STRENGTHS:
+            reason = f"{value.get('primary')} {value.get('score')}: {band}"
+            if code == "BP4" and strength == VERY_STRONG:
+                inputs["capped_from"] = strength
+                strength = BP4_MAX
+                reason += f"; {BP4_CAP_REASON}"
             return record(
                 ctx,
                 code,
@@ -71,7 +95,7 @@ def _band_rule(code: str, prefix: str, ctx: AcmgContext):
                 strength,
                 inputs=inputs,
                 rule=rule,
-                reason=f"{value.get('primary')} {value.get('score')}: {band}",
+                reason=reason,
             )
     return record(
         ctx,

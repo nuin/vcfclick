@@ -359,7 +359,7 @@ def insilico(band, met="met", score=0.95):
         ("BP4_Supporting", "not_met", "met", -1),
         ("BP4_Moderate", "not_met", "met", -2),
         ("BP4_Strong", "not_met", "met", -4),
-        ("BP4_Very Strong", "not_met", "met", -8),
+        ("BP4_Very Strong", "not_met", "met", -4),  # capped at Strong
         ("indeterminate", "not_met", "not_met", 0),
         (None, "not_met", "not_met", 0),
     ],
@@ -368,6 +368,25 @@ def test_pp3_bp4_take_the_band_strength(band, pp3, bp4, points):
     r = by_code(ctx(ABSENT, insilico=insilico(band)))
     assert r["PP3"].met == pp3 and r["BP4"].met == bp4
     assert r["PP3"].points + r["BP4"].points == points
+
+
+def test_bp4_very_strong_band_is_capped_at_strong():
+    """REVEL <= 0.003 is a Very Strong benign band (Pejaver 2022); BP4 is
+    applied at Strong so one predictor cannot classify B alone."""
+    item = insilico("BP4_Very Strong", score=0.002)
+    item["value"]["primary"] = "revel"
+    r = by_code(ctx(ABSENT, insilico=item))["BP4"]
+    assert (r.met, r.strength, r.points) == ("met", "Strong", -4)
+    assert r.inputs["band"] == "BP4_Very Strong"
+    assert r.inputs["capped_from"] == "Very Strong"
+    assert "capped at Strong" in r.reason
+    strong = by_code(ctx(ABSENT, insilico=insilico("BP4_Strong", score=0.01)))["BP4"]
+    assert "capped_from" not in strong.inputs
+
+
+def test_pp3_strong_is_not_capped():
+    r = by_code(ctx(ABSENT, insilico=insilico("PP3_Strong", score=0.995)))["PP3"]
+    assert (r.strength, r.points) == ("Strong", 4) and "capped_from" not in r.inputs
 
 
 def test_pp3_not_evaluable_without_a_score():

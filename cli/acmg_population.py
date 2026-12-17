@@ -100,7 +100,8 @@ def _flag(value: str, line: int, col: str = "bs2_early_onset") -> bool | None:
 def read_gene_file(path: str | Path) -> dict[str, GeneParams]:
     """A tab-separated file with a header naming `gene` and any of bs1_af,
     prevalence, allelic_contribution, genetic_contribution, penetrance,
-    ba1_af, bs2_early_onset, lof_mechanism, source. One row per gene."""
+    ba1_af, bs2_early_onset, lof_mechanism, reduced_penetrance, source. One
+    row per gene."""
     out: dict[str, GeneParams] = {}
     with open(path, newline="") as fh:
         reader = csv.DictReader(
@@ -108,7 +109,14 @@ def read_gene_file(path: str | Path) -> dict[str, GeneParams]:
         )
         if not reader.fieldnames or "gene" not in reader.fieldnames:
             raise GeneFileError(f"{path}: the header must name a `gene` column")
-        known = {"gene", *_FLOAT_COLS, "bs2_early_onset", "lof_mechanism", "source"}
+        known = {
+            "gene",
+            *_FLOAT_COLS,
+            "bs2_early_onset",
+            "lof_mechanism",
+            "reduced_penetrance",
+            "source",
+        }
         unknown = [c for c in reader.fieldnames if c not in known]
         if unknown:
             raise GeneFileError(f"{path}: unknown column(s) {', '.join(unknown)}")
@@ -124,6 +132,9 @@ def read_gene_file(path: str | Path) -> dict[str, GeneParams]:
                 **vals,
                 bs2_early_onset=_flag(row.get("bs2_early_onset", ""), n),
                 lof_mechanism=_flag(row.get("lof_mechanism", ""), n, "lof_mechanism"),
+                reduced_penetrance=_flag(
+                    row.get("reduced_penetrance", ""), n, "reduced_penetrance"
+                ),
                 source=(row.get("source") or "").strip() or None,
             )
             bs1, _ = bs1_threshold(p)

@@ -31,6 +31,7 @@ What a rule reads (AcmgContext):
 A preparer batches a lookup over every variant of a run before the rules
 run (a rule sees one variant): `@preparer("segregation")` on a function
 `(run, keys) -> {key: value}` puts the value at ctx.extra["segregation"].
+A preparer that also takes a `settings` keyword gets the run's AcmgSettings.
 
 Stability: fields are added to AcmgContext, AcmgSettings, AcmgRun and
 CriterionRecord, never renamed or removed. A new rule is a new module in
@@ -82,6 +83,9 @@ class GeneParams:
     # LoF is (true) or is not (false) a disease mechanism of the gene: a
     # CSpec or the user's own assertion, read by PVS1 (cli/acmg_pvs1.py)
     lof_mechanism: bool | None = None
+    # the disease shows reduced penetrance: PP1 counts affected carriers'
+    # meioses only (Jarvik 2016), read by cli/acmg_family.py
+    reduced_penetrance: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -254,12 +258,22 @@ def record(
     )
 
 
-def prepare(run: AcmgRun | None, keys: Sequence[Key]) -> dict[Key, dict]:
-    """{key: {preparer name: value}} from every registered preparer."""
+def prepare(
+    run: AcmgRun | None,
+    keys: Sequence[Key],
+    settings: AcmgSettings | None = None,
+) -> dict[Key, dict]:
+    """{key: {preparer name: value}} from every registered preparer; one
+    with a `settings` parameter gets `settings`."""
+    import inspect
+
     load_rules()
     out: dict[Key, dict] = {k: {} for k in keys}
     for name, fn in PREPARERS.items():
-        for k, v in (fn(run, keys) or {}).items():
+        kw = {}
+        if "settings" in inspect.signature(fn).parameters:
+            kw["settings"] = settings
+        for k, v in (fn(run, keys, **kw) or {}).items():
             if k in out:
                 out[k][name] = v
     return out

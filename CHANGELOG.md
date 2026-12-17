@@ -8,6 +8,31 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Gene-file column `reduced_penetrance`: PP1 counts affected carriers'
+  meioses only (Jarvik and Browning 2016 affected-only counting) and reads
+  each sibship again with `db segregate` tolerating unaffected carriers
+  (`inputs.sibships[].hits_rp`). Unaffected relatives are not informative.
+  BS4 never counts an unaffected carrier against the variant (it reads
+  affected relatives only, with or without the flag). Without the column
+  PP1 is unchanged.
+- `db evidence --acmg-pvs1-exclude-expert-panel` (off by default) leaves
+  ClinVar records reviewed by an expert panel or a practice guideline out
+  of PVS1's >= 2 ClinVar LoF mechanism count and its critical-region
+  proxy. The benchmark sets it with
+  `VCFCLICK_ACMG_PVS1_EXCLUDE_EXPERT_PANEL=1`; `VCFCLICK_ACMG_PVS1_CRITICAL_MIN`
+  sets the critical-region count for an evaluation run.
+- `db segregate --format json` candidates gain `n_informative_affected`
+  (the affected children among the informative meioses).
+- `predictor_scores.score_rule` ({source: `mane` | `max`}) for alleles a
+  file scores more than once; added to an existing store by the usual
+  `ALTER TABLE ADD COLUMN`. `annotations load-predictor` reports how many
+  duplicate alleles kept the MANE Select row and how many of those differ
+  from the highest score.
+- docs/ACMG.md "Decisions" records the choices of 2026-12-17 (PM2 at
+  BS1/10 until M9, `lof_mechanism` false as `not_met`, the one-sided M6
+  calibration check, AlphaMissense recorded as CC BY 4.0, the bundle strip
+  failing closed).
+
 - `db evidence --acmg` evaluates PVS1 with the Abou Tayoun 2018 decision
   tree (leaves NF1-NF6, SS1-SS10, IC1-IC3) on the MANE Select transcript,
   else the transcript bcftools csq reported, and stores the evidence path
@@ -263,6 +288,19 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   NULL), and a read-only lookup sees them as NULL without writing the file.
 
 ### Changed
+
+- BP4 is applied at Strong (-4) at most. A Very Strong benign band (REVEL
+  <= 0.003) gives BP4_Strong; the record keeps `inputs.band` and names the
+  cap in `inputs.capped_from` and its reason, so one predictor alone cannot
+  classify a variant B. PP3 is unchanged.
+- `annotations load-predictor`: an allele the file scores on several
+  transcripts (AlphaMissense `transcript_id`, REVEL `Ensembl_transcriptid`)
+  keeps the score of its MANE Select row when the store holds MANE Select
+  transcripts (`load-transcripts`), else the highest score as before.
+- Evidence schema 1.5: `acmg.settings` gains `pvs1_exclude_expert_panel`
+  and `pvs1_critical_min_clinvar`.
+- docs/BENCHMARK.md headlines PVS1 with expert-panel ClinVar records
+  excluded (the leak-free run), next to the route on and closed.
 
 - `db push` keeps only open keys in the bundle's `variants.info_extra`
   (an allowlist, `OPEN_INFO` in `ingest/routing.py`: caller site

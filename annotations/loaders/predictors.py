@@ -36,6 +36,16 @@ regions are read; otherwise the whole file is scanned and filtered.
 Chromosome names are stored `chr`-prefixed (storage.contigs.canonical_chrom),
 whichever spelling the file uses.
 
+Duplicate alleles: a file can score one allele on several rows (overlapping
+genes, one row per transcript). When its rows name a transcript
+(AlphaMissense `transcript_id`, REVEL `Ensembl_transcriptid`, several ids
+joined with ';') and the store holds MANE Select transcripts
+(`load-transcripts`), the score of a row on a MANE Select transcript is kept
+(compared without the version; the highest of several such rows). Otherwise
+the highest score is kept, as before. `score_rule` records `mane` or `max`
+per source for every allele scored more than once; an allele scored once
+has no entry. Load the transcripts first: a load without them uses `max`.
+
 The store is GRCh38. A file that names GRCh37 / hg19 (its name, a `##reference`
 line, CADD's `## CADD GRCh37-v...` line, a GRCh37 chr1 length in a VCF
 `##contig` line) or a REVEL file with no `grch38_pos` column is refused unless
@@ -115,6 +125,7 @@ class Layout:
     ref: tuple[str, ...]
     alt: tuple[str, ...]
     score: tuple[str, ...]
+    transcript: tuple[str, ...] = ()  # optional: the row's transcript id(s)
 
 
 _CHROM = ("chrom", "chr", "chromosome", "hg38_chr")
@@ -124,10 +135,20 @@ _ALT = ("alt", "alternative")
 
 LAYOUTS: dict[str, Layout] = {
     "alphamissense": Layout(
-        _CHROM, _POS, _REF, _ALT, ("am_pathogenicity", "AlphaMissense_score")
+        _CHROM,
+        _POS,
+        _REF,
+        _ALT,
+        ("am_pathogenicity", "AlphaMissense_score"),
+        ("transcript_id",),
     ),
     "revel": Layout(
-        _CHROM, ("grch38_pos", *_POS), _REF, _ALT, ("REVEL", "REVEL_score")
+        _CHROM,
+        ("grch38_pos", *_POS),
+        _REF,
+        _ALT,
+        ("REVEL", "REVEL_score"),
+        ("Ensembl_transcriptid",),
     ),
     "bayesdel": Layout(
         _CHROM,
@@ -245,6 +266,10 @@ def read_shape(path: Path, source: str) -> FileShape:
                 if _norm(want) in names:
                     cols[field_name] = names.index(_norm(want))
                     break
+        for want in lay.transcript:
+            if _norm(want) in names:
+                cols["transcript"] = names.index(_norm(want))
+                break
         missing = [f for f in ("chrom", "pos", "ref", "alt", "score") if f not in cols]
         if missing:
             wanted = ", ".join("/".join(getattr(lay, f)) for f in missing)
@@ -485,10 +510,12 @@ def _select_sql(source: str, shape: FileShape, raw: str) -> str:
         score, detail = _spliceai_sql(f"c{c['score']}")
     else:
         score, detail = _score_sql(f"c{c['score']}"), "CAST(NULL AS VARCHAR)"
+    tx = f"c{c['transcript']}" if "transcript" in c else "CAST(NULL AS VARCHAR)"
     return (
         f"SELECT {chrom} AS chrom, TRY_CAST(c{c['pos']} AS UINTEGER) AS pos, "
         f"c{c['ref']} AS ref, c{c['alt']} AS alt, {score} AS score, "
-        f"{detail} AS detail FROM {raw} WHERE c{c['chrom']} NOT LIKE '#%'"
+        f"{detail} AS detail, {tx} AS tx FROM {raw} "
+        f"WHERE c{c['chrom']} NOT LIKE '#%'"
     )
 
 
@@ -602,7 +629,10 @@ def load(
 ) -> dict:
     """Load `source`'s scores into predictor_scores. Returns stats: rows read,
     alleles stored, duplicates collapsed, seconds, release, sha256, the
-    store's size before and after. Raises ValueError for a file that looks
+    store's size before and after, the MANE Select transcripts read
+    (`mane_transcripts`), the alleles scored more than once by rule
+    (`duplicate_rule`) and those whose MANE score differs from the maximum
+    (`mane_changed`). Raises ValueError for a file that looks
     like GRCh37 (grch37_reason) unless `assume_grch38`."""
     from annotations.db import _store_path
     from annotations.sources import file_sha256, record_source
@@ -672,24 +702,21 @@ def load(
                     "AND EXISTS (SELECT 1 FROM _predictor_regions r WHERE "
                     "r.chrom = s.chrom AND s.pos BETWEEN r.start_pos AND r.end_pos)"
                 )
+            has_tx = "transcript" in shape.cols
+            mane_ids = _mane_ids(conn) if has_tx else 0
             try:
                 conn.execute(
-                    "CREATE TEMP TABLE _predictor_raw AS SELECT * FROM "
-                    f"({select}) s WHERE s.pos IS NOT NULL AND s.score IS NOT NULL "
-                    f"{region_filter}"
+                    "CREATE TEMP TABLE _predictor_new AS "
+                    + _collapse_sql(
+                        f"SELECT * FROM ({select}) s WHERE s.pos IS NOT NULL "
+                        f"AND s.score IS NOT NULL {region_filter}",
+                        mane_ids > 0,
+                    )
                 )
             finally:
                 if pipe is not None:
                     pipe.close()
-            rows_read = conn.execute("SELECT count(*) FROM _predictor_raw").fetchone()[
-                0
-            ]
-            conn.execute(
-                "CREATE TEMP TABLE _predictor_new AS SELECT chrom, pos, ref, alt, "
-                "max(score) AS score, arg_max(detail, score) AS detail "
-                "FROM _predictor_raw GROUP BY chrom, pos, ref, alt"
-            )
-            conn.execute("DROP TABLE _predictor_raw")
+            rows_read, rules = _rule_counts(conn, mane_ids)
             stored = conn.execute("SELECT count(*) FROM _predictor_new").fetchone()[0]
             if not stored:
                 # nothing to load: the source's values loaded before stay
@@ -718,7 +745,84 @@ def load(
         "regions": len(merged) if merged is not None else None,
         "store_bytes_before": size_before,
         "store_bytes_after": size_after,
+        **rules,
     }
+
+
+def _mane_ids(conn) -> int:
+    """Fill _predictor_mane_ids with the store's MANE Select transcript ids,
+    unversioned; return how many (0 without a transcripts table)."""
+    conn.execute("CREATE TEMP TABLE _predictor_mane_ids (id VARCHAR)")
+    has_table = conn.execute(
+        "SELECT 1 FROM information_schema.tables WHERE table_name = 'transcripts'"
+    ).fetchone()
+    if has_table is None:
+        return 0
+    conn.execute(
+        "INSERT INTO _predictor_mane_ids SELECT DISTINCT "
+        "split_part(transcript_id, '.', 1) FROM transcripts WHERE is_canonical"
+    )
+    return conn.execute("SELECT count(*) FROM _predictor_mane_ids").fetchone()[0]
+
+
+def _collapse_sql(rows: str, mane: bool) -> str:
+    """One row per allele from the file rows `rows` (chrom, pos, ref, alt,
+    score, detail, tx), in one streaming GROUP BY: the MANE Select row's
+    score (the highest of several) when `mane`, else the highest; `n` file
+    rows; `rule` NULL for an allele scored once, else 'mane' or 'max'.
+    A row's transcript cell is split on ';' and each id joined, unversioned,
+    with _predictor_mane_ids; `i = 1` marks one line per file row."""
+    if not mane:
+        return (
+            "SELECT chrom, pos, ref, alt, max(score) AS score, "
+            "arg_max(detail, score) AS detail, count(*) AS n, "
+            "CASE WHEN count(*) > 1 THEN 'max' END AS rule, "
+            "CAST(NULL AS DOUBLE) AS max_score "
+            f"FROM ({rows}) GROUP BY chrom, pos, ref, alt"
+        )
+    ids = "string_split(coalesce(r.tx, ''), ';')"
+    split = (
+        f"SELECT r.chrom, r.pos, r.ref, r.alt, r.score, r.detail, "
+        f"unnest({ids}) AS t, generate_subscripts({ids}, 1) AS i FROM ({rows}) r"
+    )
+    marked = (
+        "SELECT u.*, m.id IS NOT NULL AS mane FROM "
+        f"({split}) u LEFT JOIN _predictor_mane_ids m "
+        "ON m.id = split_part(trim(u.t), '.', 1)"
+    )
+    return (
+        "SELECT chrom, pos, ref, alt, "
+        "coalesce(max(score) FILTER (WHERE mane), max(score)) AS score, "
+        "arg_max(detail, score) AS detail, "
+        "count(*) FILTER (WHERE i = 1) AS n, "
+        "CASE WHEN count(*) FILTER (WHERE i = 1) > 1 THEN CASE WHEN bool_or(mane) "
+        "THEN 'mane' ELSE 'max' END END AS rule, max(score) AS max_score "
+        f"FROM ({marked}) GROUP BY chrom, pos, ref, alt"
+    )
+
+
+def _rule_counts(conn, mane_ids: int) -> tuple[int, dict]:
+    """(file rows read, the counts the load reports) from _predictor_new."""
+    rows, mane, mx, changed = conn.execute(
+        "SELECT coalesce(sum(n), 0), count(*) FILTER (WHERE rule = 'mane'), "
+        "count(*) FILTER (WHERE rule = 'max'), "
+        "count(*) FILTER (WHERE rule = 'mane' AND score <> max_score) "
+        "FROM _predictor_new"
+    ).fetchone()
+    conn.execute("DROP TABLE IF EXISTS _predictor_mane_ids")
+    return int(rows), {
+        "mane_transcripts": mane_ids,
+        "duplicate_rule": {"mane": mane, "max": mx},
+        "mane_changed": changed,
+    }
+
+
+def _rule_merge(source: str, base: str) -> str:
+    """`base` (a score_rule map without `source`) plus the new row's rule."""
+    return (
+        f"CASE WHEN n.rule IS NULL THEN {base} ELSE map_concat({base}, "
+        f"MAP {{'{source}': n.rule}}) END"
+    )
 
 
 def _release_map(rel: str | None) -> str:
@@ -757,7 +861,8 @@ def _upsert(conn, source: str, col: str, rel: str | None, append: bool) -> None:
         detail_set = ", spliceai_detail = NULL" if source == "spliceai" else ""
         conn.execute(
             f"UPDATE predictor_scores SET {col} = NULL{detail_set}, "
-            f"source_release = {without} WHERE {col} IS NOT NULL"
+            f"source_release = {without}, "
+            f"score_rule = {_without(source, 'score_rule')} WHERE {col} IS NOT NULL"
         )
         conn.execute(
             "DELETE FROM predictor_scores WHERE "
@@ -767,7 +872,8 @@ def _upsert(conn, source: str, col: str, rel: str | None, append: bool) -> None:
         f"UPDATE predictor_scores p SET {col} = n.score"
         + (", spliceai_detail = n.detail" if source == "spliceai" else "")
         + f", source_release = map_concat({_without(source, 'p.source_release')}, "
-        f"{_entry(source, rel)}) "
+        f"{_entry(source, rel)}), "
+        f"score_rule = {_rule_merge(source, _without(source, 'p.score_rule'))} "
         "FROM _predictor_new n WHERE p.chrom = n.chrom AND p.pos = n.pos "
         "AND p.ref = n.ref AND p.alt = n.alt"
     )
@@ -799,9 +905,11 @@ def _insert_new(conn, source: str, col: str, rel: str | None) -> None:
     conn.execute(
         "INSERT INTO predictor_scores (chrom, pos, ref, alt, "
         + ", ".join(SCORE_COLUMNS)
-        + ", spliceai_detail, source_release) SELECT n.chrom, n.pos, n.ref, n.alt, "
+        + ", spliceai_detail, source_release, score_rule) SELECT n.chrom, n.pos, "
+        "n.ref, n.alt, "
         + ", ".join(values[c] for c in SCORE_COLUMNS)
-        + f", {detail}, {_entry(source, rel)} FROM _predictor_new n "
+        + f", {detail}, {_entry(source, rel)}, CASE WHEN n.rule IS NOT NULL THEN "
+        f"MAP {{'{source}': n.rule}} END FROM _predictor_new n "
         "ORDER BY n.chrom, n.pos"
     )
 
@@ -827,6 +935,12 @@ def _rebuild(conn, source: str, col: str, rel: str | None, append: bool) -> None
         f"{_entry(source, rel)}) WHEN p.{col} IS NOT NULL THEN {kept} "
         "ELSE p.source_release END"
     )
+    rule_base = _without(source, "p.score_rule")
+    rule_kept = "p.score_rule" if append else rule_base
+    score_rules = (
+        f"CASE WHEN n.score IS NOT NULL THEN {_rule_merge(source, rule_base)} "
+        f"WHEN p.{col} IS NOT NULL THEN {rule_kept} ELSE p.score_rule END"
+    )
     names = ", ".join(SCORE_COLUMNS)
     ddl = _table_ddl()["predictor_scores"].replace(
         "predictor_scores", "predictor_scores_rebuild", 1
@@ -835,12 +949,13 @@ def _rebuild(conn, source: str, col: str, rel: str | None, append: bool) -> None
     conn.execute(ddl)
     conn.execute(
         f"INSERT INTO predictor_scores_rebuild (chrom, pos, ref, alt, {names}, "
-        "spliceai_detail, source_release) "
+        "spliceai_detail, source_release, score_rule) "
         "SELECT * FROM (SELECT coalesce(p.chrom, n.chrom) AS chrom, "
         "coalesce(p.pos, n.pos) AS pos, coalesce(p.ref, n.ref) AS ref, "
         "coalesce(p.alt, n.alt) AS alt, "
         + ", ".join(f"{e} AS {c}" for e, c in zip(cols, SCORE_COLUMNS))
-        + f", {detail} AS spliceai_detail, {releases} AS source_release "
+        + f", {detail} AS spliceai_detail, {releases} AS source_release, "
+        f"{score_rules} AS score_rule "
         "FROM predictor_scores p FULL OUTER JOIN _predictor_new n "
         "ON p.chrom = n.chrom AND p.pos = n.pos AND p.ref = n.ref AND p.alt = n.alt"
         ") WHERE "
