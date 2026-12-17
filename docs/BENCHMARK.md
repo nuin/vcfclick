@@ -860,11 +860,15 @@ categories below; nothing was changed after it, and held-out ran once. A
 
 Held-out misses (273):
 
-- 127 not met where the curators applied PVS1: the variant is not a null
-  variant on the MANE Select transcript (leaf `NULL0`): missense,
-  synonymous or non-canonical intronic variants whose PVS1 rests on RNA
-  evidence (BRCA1, DYSF, ATM, GAA, APC and others). The tree reads DNA
-  only.
+- 127 not met where the curators applied PVS1 (leaf `NULL0`: not a null
+  variant on the MANE Select transcript). By their bcftools csq terms on
+  any transcript: 75 splice-region (non-canonical splice sites), 18
+  missense, 20 intronic, 5 synonymous (BRCA1, DYSF, ATM, GAA, APC and
+  others); 4 stop-lost (GCK, PAX6) and 1 frameshift through the stop codon
+  (TP53), which the tree does not count as null; 3 canonical splice sites of
+  a 5' non-coding exon (TP53 exon 1, PAX6 exon 3), which the tree reads as
+  leaving the CDS intact; 1 chrM stop gain that vcfclick does not see
+  because it translates with the standard code.
 - 31 `not_evaluable`: a +/-1,2 variant at the exon holding the start codon.
 - 19 `not_evaluable`: exon deletions (structural variants, out of scope).
 - 10 `not_evaluable`: mitochondrial transcripts whose stop codon is

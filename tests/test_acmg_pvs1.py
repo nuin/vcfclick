@@ -79,6 +79,21 @@ def test_clinvar_and_gnomad_rows_drive_the_escape_branch(strand, tmp_path):
     assert (r["leaf"], r["met"]) == ("NF4", NOT_MET)
 
 
+def test_a_case_without_clinvar_runs_as_not_loaded(tmp_path):
+    import json
+
+    from benchmark.pvs1_oracle import run_case
+
+    g = gene_a("+")
+    path = write_case(tmp_path / "nf5", g, g.nonsense(140), case_id="nf5")
+    case = json.loads(path.read_text())
+    assert run_case(case, path.parent)["leaf"] == "NF5"
+    del case["gene_facts"]["clinvar_plp"]
+    r = run_case(case, path.parent)
+    assert (r["leaf"], r["met"]) == (None, NOT_EVALUABLE)
+    assert "clinvar_variants" in r["missing_input"]
+
+
 @pytest.mark.parametrize("strand", STRANDS)
 def test_without_fasta_the_fasta_nodes_are_not_evaluable(strand, tmp_path):
     g = gene_a(strand)

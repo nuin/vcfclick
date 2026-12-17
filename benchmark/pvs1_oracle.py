@@ -22,7 +22,8 @@ A case file is JSON:
 A manifest {"cases": [...]} runs every case, its `files` relative to the
 manifest. The GFF3 goes through `annotations load-transcripts`' loader;
 ClinVar rows get the INFO/MC of a nonsense (SNV) or frameshift (indel) when
-`lof` is true, of a missense otherwise. Inputs the engine has no use for
+`lof` is true, of a missense otherwise. A case without the `clinvar_plp`
+(or `gnomad_lof`) key runs as with that table not loaded. Inputs the engine has no use for
 (`critical_regions`, `relevant_transcripts`) are listed under `ignored`.
 """
 
@@ -52,16 +53,19 @@ def _fill_store(gff: Path, facts: dict, gene: str) -> None:
     load(gff, replace=True)
     conn = get_connection()
     try:
-        # A case's ClinVar and gnomAD are loaded even when its lists are
-        # empty: one row on a contig no case uses marks each table loaded.
-        conn.execute(
-            f"INSERT INTO clinvar_variants (chrom, pos, ref, alt, clin_sig) "
-            f"VALUES ('{_SENTINEL}', 1, 'A', 'G', 'Benign')"
-        )
-        conn.execute(
-            f"INSERT INTO gnomad_af (chrom, pos, ref, alt, af) "
-            f"VALUES ('{_SENTINEL}', 1, 'A', 'G', 0.5)"
-        )
+        # A case that gives `clinvar_plp` or `gnomad_lof`, even as an empty
+        # list, has that table loaded: one row on a contig no case uses marks
+        # it. A case without the key leaves the table empty (not loaded).
+        if "clinvar_plp" in facts:
+            conn.execute(
+                f"INSERT INTO clinvar_variants (chrom, pos, ref, alt, clin_sig) "
+                f"VALUES ('{_SENTINEL}', 1, 'A', 'G', 'Benign')"
+            )
+        if "gnomad_lof" in facts:
+            conn.execute(
+                f"INSERT INTO gnomad_af (chrom, pos, ref, alt, af) "
+                f"VALUES ('{_SENTINEL}', 1, 'A', 'G', 0.5)"
+            )
         if facts.get("clingen_hi_score") is not None:
             conn.execute(
                 "INSERT INTO gene_dosage (gene_symbol, hi_score) VALUES (?, ?)",
