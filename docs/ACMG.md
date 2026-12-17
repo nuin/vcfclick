@@ -242,7 +242,7 @@ user files: a repeat mask (`annotations load-repeats`) and a domain BED
 |---|---|---|---|
 | PS1 | a ClinVar SNV with 2 stars or more, P or LP, no conflict, at the same MANE Select codon makes the same amino acid change with another nucleotide | Strong for a Pathogenic comparator, Moderate for Likely pathogenic | Richards 2015 Table 3; Walker 2023 AJHG 110:1046 (SpliceAI) |
 | PM5 | such a ClinVar SNV makes a different missense change at the codon, and PS1 is not met | Moderate for Pathogenic, Supporting for Likely pathogenic | Richards 2015 Table 3 |
-| PM4 | `stop_lost`; or an in-frame insertion or deletion outside every loaded repeat region | Moderate | Richards 2015 Table 3 |
+| PM4 | `stop_lost`; or an in-frame insertion or deletion outside every loaded repeat region; not with PVS1 met | Moderate | Richards 2015 Table 3; Abou Tayoun 2018 |
 | BP3 | an in-frame insertion or deletion inside a repeat region and outside every loaded domain and CSpec hotspot | Supporting | Richards 2015 Table 3 |
 | PM1 | a missense variant in a CSpec hotspot or a region of the domain BED | Moderate, or the CSpec's | Richards 2015 Table 3; cap: Pejaver 2022 |
 | PP2 | a missense variant in a gene a CSpec enables PP2 for | Supporting, or the CSpec's | Richards 2015 Table 3 |
@@ -589,8 +589,11 @@ Recorded 2026-12-17:
   PS1 to Moderate and PM5 to Supporting; PM5 is not added when PS1 is met
   at the same residue; an in-frame indel without a repeat mask is
   `not_evaluable` for PM4 and BP3; PS1 and PM5 translate from `--fasta`
-  instead of reading `hgvsp`, which bcftools csq does not write. These are
-  vcfclick's readings, open to change by a CSpec.
+  instead of reading `hgvsp`, which bcftools csq does not write; PM4 is
+  not combined with PVS1 (Abou Tayoun 2018). The Likely pathogenic
+  strengths follow the wording of 61 (PS1_Moderate) and 71
+  (PM5_Supporting) of the 122 released ClinGen CSpecs read on 2026-12-17.
+  These are vcfclick's readings, open to change by a CSpec.
 
 ## Adding a criterion
 

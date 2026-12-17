@@ -69,11 +69,14 @@ RICHARDS = "Richards 2015 Genet Med 17:405 Table 3"
 SRC_PS1 = (
     f"{RICHARDS} (PS1 and its splicing caveat); Walker 2023 AJHG 110:1046 "
     "(ClinGen SVI splicing: SpliceAI >= 0.2 predicts a splice impact); "
-    "Moderate for a Likely pathogenic comparator as ClinGen VCEP CSpecs write it"
+    "PS1_Moderate for a Likely pathogenic comparator: vcfclick's reading of the "
+    "61 of 122 released ClinGen CSpecs (cspec.genome.network, 2026-12-17) "
+    "that write it"
 )
 SRC_PM5 = (
-    f"{RICHARDS} (PM5); PM5_Supporting for a Likely pathogenic comparator as "
-    "ClinGen VCEP CSpecs write it"
+    f"{RICHARDS} (PM5); PM5_Supporting for a Likely pathogenic comparator: "
+    "vcfclick's reading of the 71 of 122 released ClinGen CSpecs "
+    "(cspec.genome.network, 2026-12-17) that write it"
 )
 SRC_PM4 = (
     f"{RICHARDS} (PM4); not combined with PVS1: Abou Tayoun 2018 Hum Mutat 39:1517"
@@ -657,6 +660,10 @@ def pm5(ctx: AcmgContext):
     if off is not None:
         return off
     v = codon_view(ctx)
+    if v.missing == SPLICE_PS1:
+        # PM5 is about a residue: a position outside the CDS has none
+        return record(ctx, "PM5", NOT_MET, inputs=v.inputs, rule=RULE_PM5,
+                      reason="outside the CDS: no residue")  # fmt: skip
     if v.missing:
         return record(ctx, "PM5", NOT_EVALUABLE, inputs=v.inputs, missing=v.missing,
                       rule=RULE_PM5, reason=v.reason)  # fmt: skip

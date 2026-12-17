@@ -431,6 +431,20 @@ ADD COLUMN`, existing rows NULL); a read-only lookup (`read_connection`) sees a
 missing table as an empty temporary table and a missing column as NULL,
 through a temporary view on that connection, and never writes the file.
 
+### UCSC repeat tables and the domain BED
+
+`annotations load-repeats` reads your own UCSC `simpleRepeat` or `rmsk`
+table. The two UCSC pages disagree. The hg38 `database/README.txt` says
+"All the files and tables in this directory are freely usable for any
+purpose". The Genome Browser conditions page
+(genome.ucsc.edu/conditions.html) says "Data on the Genome Browser is meant
+for research purposes only" and that some tracks carry their own
+restrictions. vcfclick follows the narrower page: nothing is downloaded,
+the source is recorded as `LicenseRef-UCSC-research-use` with
+redistribution `no`, and a BED is recorded as `LicenseRef-user-supplied`.
+The domain BED of `annotations load-domains` is your own file, recorded the
+same way.
+
 ### Predictor scores
 
 Read on 2026-12-14. AlphaMissense: [Zenodo 10813168](https://zenodo.org/records/10813168)

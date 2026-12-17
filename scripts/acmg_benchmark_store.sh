@@ -11,6 +11,11 @@
 #   scripts/acmg_benchmark_store.sh load-pvs1 WORK GFF3 CLINVAR_VCF SUMMARY \
 #       DOSAGE_TSV CONSTRAINT_TSV   (PVS1 tables, local files)
 #   scripts/acmg_benchmark_store.sh run-pvs1 TRUTH_DIR WORK SPLIT GFF3 FASTA
+#   scripts/acmg_benchmark_store.sh load-repeats WORK SIMPLEREPEAT  (the PM4 /
+#       BP3 repeat mask: your own UCSC hg38 simpleRepeat.txt.gz, from
+#       hgdownload.soe.ucsc.edu/goldenPath/hg38/database/; research use)
+#       (VCFCLICK_ACMG_PROTEIN_EXCLUDE_EXPERT_PANEL=1 on run-pvs1: the
+#       leak-free PS1 / PM5 run)
 #       (VCFCLICK_ACMG_PVS1_EXCLUDE_EXPERT_PANEL=1: the leak-free PVS1 run;
 #       VCFCLICK_ACMG_PVS1_CLINVAR_MECHANISM=0: the ClinVar route closed)
 #
@@ -174,6 +179,11 @@ load_pvs1() {
   "${VCFCLICK[@]}" annotations load-constraint --file "$constraint"
 }
 
+# The repeat mask of PM4 and BP3 (M9b).
+load_repeats() {
+  VCFCLICK_ANNOTATIONS_DB=$1/store.duckdb "${VCFCLICK[@]}" annotations load-repeats --file "$2"
+}
+
 # The run with the consequence step and PVS1's FASTA.
 run_pvs1() {
   local truth=$1 work=$2 split=$3 gff=$4 fasta=$5
@@ -196,5 +206,6 @@ case "$cmd" in
   run) [ $# -eq 3 ] || usage; run "$1" "$(abs "$2")" "$3" ;;
   load-pvs1) [ $# -eq 6 ] || usage; load_pvs1 "$(abs "$1")" "$2" "$3" "$4" "$5" "$6" ;;
   run-pvs1) [ $# -eq 5 ] || usage; run_pvs1 "$1" "$(abs "$2")" "$3" "$4" "$5" ;;
+  load-repeats) [ $# -eq 2 ] || usage; load_repeats "$(abs "$1")" "$2" ;;
   *) usage ;;
 esac

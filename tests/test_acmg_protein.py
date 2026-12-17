@@ -213,7 +213,7 @@ def test_indel_and_noncoding_are_not_met(tmp_path, isolated_annotation_db):
     # an intron or UTR position waits for the splicing PS1 of Walker 2023
     r = _records(_key(g.intronic(1, "donor", 5)), fasta=fa)
     assert r["PS1"].met == NOT_EVALUABLE and "Walker 2023" in r["PS1"].missing_input
-    assert r["PM5"].met == NOT_EVALUABLE
+    assert r["PM5"].met == NOT_MET
     utr = (CONTIG, g.c(0) - 5, "C", "T")
     assert _records(utr, fasta=fa)["PS1"].met == NOT_EVALUABLE
     outside = (CONTIG, 10, "A", "T")
