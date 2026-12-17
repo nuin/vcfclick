@@ -176,9 +176,27 @@ def _as_dict(r: CriterionRecord) -> dict:
     }
 
 
+def splice_cuts(ctx: AcmgContext) -> tuple[float, float, str | None]:
+    """(PP3 cut-off, BP4 cut-off, where from): a gene's CSpec SpliceAI
+    cut-offs (settings.inputs["cspec_splice"], filled by cli/acmg_cspec.py),
+    else Walker 2023's 0.2 and 0.1."""
+    hook = ctx.settings.inputs.get("cspec_splice") or {}
+    if not ctx.settings.inputs.get("acmg_generic"):
+        for g in ctx.genes:
+            c = hook.get(str(g).upper())
+            if c:
+                return (
+                    float(c.get("pp3", SPLICEAI_PP3)),
+                    float(c.get("bp4", SPLICEAI_BP4)),
+                    c.get("source"),
+                )
+    return SPLICEAI_PP3, SPLICEAI_BP4, None
+
+
 def splice_route(ctx: AcmgContext, code: str) -> CriterionRecord:
     """PP3 or BP4 from SpliceAI alone (Walker 2023), at Supporting."""
     hit = spliceai(ctx)
+    pp3_cut, bp4_cut, cut_source = splice_cuts(ctx)
     if hit is None:
         rec = record(
             ctx,
@@ -192,22 +210,26 @@ def splice_route(ctx: AcmgContext, code: str) -> CriterionRecord:
     else:
         s = hit["score"]
         if code == "PP3":
-            ok, cut = s >= SPLICEAI_PP3, f">= {SPLICEAI_PP3}"
+            ok, cut = s >= pp3_cut, f">= {pp3_cut:g}"
         else:
-            ok, cut = s <= SPLICEAI_BP4, f"<= {SPLICEAI_BP4}"
+            ok, cut = s <= bp4_cut, f"<= {bp4_cut:g}"
+        inputs = {
+            "route": "splice",
+            "spliceai": s,
+            "spliceai_origin": hit["origin"],
+            "spliceai_release": hit["release"],
+        }
+        if cut_source:
+            inputs["spliceai_cutoff_from"] = cut_source
         rec = record(
             ctx,
             code,
             MET if ok else NOT_MET,
             SUPPORTING if ok else None,
-            inputs={
-                "route": "splice",
-                "spliceai": s,
-                "spliceai_origin": hit["origin"],
-                "spliceai_release": hit["release"],
-            },
+            inputs=inputs,
             rule=SPLICE_RULE,
-            reason=f"SpliceAI {s:g}{'' if ok else ' not'} {cut}",
+            reason=f"SpliceAI {s:g}{'' if ok else ' not'} {cut}"
+            + (f" ({cut_source})" if cut_source else ""),
         )
     return dataclasses.replace(rec, source=SRC_SPLICE)
 
@@ -286,7 +308,8 @@ def route_bp4(ctx: AcmgContext, missense: CriterionRecord) -> CriterionRecord:
             NOT_MET,
             inputs={**missense.inputs, **extra, "withdrawn_from": missense.strength},
             rule=rule,
-            reason=f"{missense.reason}; withdrawn: SpliceAI {s:g} > {SPLICEAI_BP4}, "
+            reason=f"{missense.reason}; withdrawn: SpliceAI {s:g} > "
+            f"{splice_cuts(ctx)[1]:g}, "
             "splicing impact not excluded (Walker 2023)",
         )
         return dataclasses.replace(rec, source=f"{rec.source}; {SRC_SPLICE}")
@@ -422,7 +445,8 @@ def bp7(ctx: AcmgContext):
             rule=BP7_RULE,
             reason="the variant's location or consequence is unknown",
         )
-    ok = hit["score"] <= SPLICEAI_BP4
+    bp4_cut = splice_cuts(ctx)[1]
+    ok = hit["score"] <= bp4_cut
     return record(
         ctx,
         "BP7",
@@ -431,7 +455,7 @@ def bp7(ctx: AcmgContext):
         inputs=inputs,
         rule=BP7_RULE,
         reason=f"{inputs['location']}, SpliceAI {hit['score']:g}"
-        f"{'' if ok else ' not'} <= {SPLICEAI_BP4}",
+        f"{'' if ok else ' not'} <= {bp4_cut:g}",
     )
 
 

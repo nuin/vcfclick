@@ -27,6 +27,7 @@ What a rule reads (AcmgContext):
   run       AcmgRun: the trio of the run (None in the ACMG benchmark)
   extra     {preparer name: value}: what a registered preparer computed for
             this variant (see `preparer`)
+  mondo     the disease's MONDO id when the caller knows it
 
 A preparer batches a lookup over every variant of a run before the rules
 run (a rule sees one variant): `@preparer("segregation")` on a function
@@ -59,6 +60,7 @@ RULE_MODULES: list[str] = [
     "cli.acmg_splice",
     "cli.acmg_protein",
     "cli.acmg_user_evidence",
+    "cli.acmg_cspec",
 ]
 
 # The banner every --acmg output carries (table and JSON).
@@ -89,6 +91,11 @@ class GeneParams:
     # the disease shows reduced penetrance: PP1 counts affected carriers'
     # meioses only (Jarvik 2016), read by cli/acmg_family.py
     reduced_penetrance: bool | None = None
+    # PM2's own threshold (a CSpec value; 0 means absent only), else BS1's
+    # threshold / PM2_FOLD; and the gnomAD allele count PM2 still accepts
+    # (a CSpec's "one allele allowed")
+    pm2_af: float | None = None
+    pm2_max_ac: int | None = None
 
 
 @dataclass(frozen=True)
@@ -128,6 +135,9 @@ class AcmgContext:
     moi: str | None = None
     run: AcmgRun | None = None
     extra: Mapping[str, Any] = field(default_factory=dict)
+    # the disease's MONDO id when the caller knows it (the benchmark's truth
+    # record): picks the CSpec of a gene several specifications name
+    mondo: str | None = None
 
 
 @dataclass(frozen=True)

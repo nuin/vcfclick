@@ -70,6 +70,9 @@ LICENCES: dict[str, SourceLicence] = {
     "repeats": SourceLicence("LicenseRef-UCSC-research-use", "no"),
     # PM1 domains: the user's own BED
     "domains": SourceLicence("LicenseRef-user-supplied", "no"),
+    # ClinGen CSpec registry: "all curated content is CC0 1.0", attribution
+    # requested (clinicalgenome.org/docs/terms-of-use)
+    "cspec": SourceLicence("CC0-1.0", "attribution"),
 }
 
 # A file the user made (a repeat BED): never copied.

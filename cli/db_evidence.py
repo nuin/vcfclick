@@ -135,6 +135,14 @@ from cli.xchrom import BUILD_CHOICES
     "--acmg.",
 )
 @click.option(
+    "--acmg-generic",
+    is_flag=True,
+    help="Apply the generic ACMG/AMP rules only: ignore the ClinGen VCEP "
+    "specifications (CSpec) of `annotations load-cspec`. Without it a "
+    "variant in a gene with one specification gets that panel's thresholds, "
+    "strengths and switched-off criteria (docs/ACMG.md). With --acmg.",
+)
+@click.option(
     "--evidence-file",
     type=click.Path(exists=True, dir_okay=False),
     default=None,
@@ -176,6 +184,7 @@ def db_evidence(
     acmg_segregation_file: str | None,
     fasta: str | None,
     acmg_pvs1_exclude_expert_panel: bool,
+    acmg_generic: bool,
     evidence_file: str | None,
     acmg_phenotype_assessment: str | None,
     out_format: str,
@@ -200,13 +209,14 @@ def db_evidence(
         or acmg_segregation_file
         or fasta
         or acmg_pvs1_exclude_expert_panel
+        or acmg_generic
         or evidence_file
         or acmg_phenotype_assessment
     ) and not acmg:
         raise click.UsageError(
             "--acmg-gene-file, --acmg-allow-pp5-bp6, --acmg-phenotype-fit, "
             "--acmg-segregation-file, --fasta and "
-            "--acmg-pvs1-exclude-expert-panel, --evidence-file and "
+            "--acmg-pvs1-exclude-expert-panel, --acmg-generic, --evidence-file and "
             "--acmg-phenotype-assessment need --acmg"
         )
     if acmg_predictor is not None:
@@ -244,6 +254,7 @@ def db_evidence(
                 predictor=predictor,
                 evidence_file=evidence_file,
                 phenotype_assessment=acmg_phenotype_assessment,
+                acmg_generic=acmg_generic,
             )
         except FastaError as err:
             raise click.BadParameter(str(err), param_hint="--fasta") from None

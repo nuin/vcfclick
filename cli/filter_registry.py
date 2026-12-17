@@ -227,6 +227,9 @@ NEVER_PRESET: dict[str, str] = {
     + " (one case's asserted PS3/BS3/PS4/PP4 evidence read from a user file)",
     "acmg_phenotype_assessment": _ATTEST
     + " (names one patient's phenotype assessment, for PP4 against PS2/PM6)",
+    # `db evidence --acmg` ClinGen VCEP specifications (M9d)
+    "acmg_generic": _EVIDENCE
+    + " (it switches the ClinGen CSpec rules off; a choice of rule set)",
 }
 
 

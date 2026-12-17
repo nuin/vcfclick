@@ -39,11 +39,13 @@ def load_settings(
     predictor: str = "alphamissense",
     evidence_file: str | None = None,
     phenotype_assessment: str | None = None,
+    acmg_generic: bool = False,
 ) -> AcmgSettings:
     """Settings of a run: the BA1 exception list (module constant plus the
     store's acmg_ba1_exceptions), the user's gene file, the phenotype fit of
     the de novo criteria, the external segregation counts and the reference
-    FASTA of PVS1 (raises annotations.fasta.FastaError when unindexed)."""
+    FASTA of PVS1 (raises annotations.fasta.FastaError when unindexed), and
+    the store's ClinGen CSpec tables unless `acmg_generic` (cli/acmg_cspec.py)."""
     from annotations.acmg_ba1 import exception_map
     from annotations.db import read_connection
 
@@ -88,6 +90,14 @@ def load_settings(
         inputs["evidence_file"] = str(evidence_file)
     if phenotype_assessment:
         inputs["phenotype_assessment"] = phenotype_assessment
+    if acmg_generic:
+        inputs["acmg_generic"] = True
+    else:
+        from cli.acmg_cspec import load_index
+
+        index = load_index()
+        if index is not None:
+            inputs["cspec_index"] = index
     return AcmgSettings(
         allow_pp5_bp6=allow_pp5_bp6,
         gene_params=params,
@@ -100,6 +110,7 @@ def settings_summary(settings: AcmgSettings) -> dict:
     from annotations.acmg_ba1 import LIST_VERSION
 
     from cli import acmg_population as pop
+    from cli.acmg_cspec import settings_block
     from cli.acmg_splice import SPLICEAI_BP4, SPLICEAI_PP3
     from cli.pvs1_tree import CRITICAL_MIN_CLINVAR
 
@@ -142,6 +153,10 @@ def settings_summary(settings: AcmgSettings) -> dict:
             len(v) for v in (settings.inputs.get("user_evidence") or {}).values()
         ),
         "phenotype_assessment": settings.inputs.get("phenotype_assessment"),
+        # ClinGen VCEP specifications (cli/acmg_cspec.py): off with
+        # --acmg-generic; null when the store has none loaded
+        "acmg_generic": bool(settings.inputs.get("acmg_generic", False)),
+        "cspec": settings_block(settings),
     }
 
 
@@ -151,11 +166,22 @@ M9B_CRITERIA = ("PS1", "PM5", "PM4", "BP3", "PM1", "PP2", "BP1")
 
 def classify(ctx: AcmgContext) -> dict:
     """{criteria: [record dicts], points, class, override, met, source,
-    acmg2015} for one variant. settings.inputs["skip_criteria"] (the
-    benchmark's baseline switch) leaves those criteria out before the caps."""
+    acmg2015} for one variant, and `cspec` (the ClinGen specification
+    applied, or null) when the store has CSpec tables. settings.inputs
+    ["skip_criteria"] (the benchmark's baseline switch) leaves those criteria
+    out before the CSpec adjustments and the caps."""
+    from cli.acmg_cspec import classify_with
+
     skip = set(ctx.settings.inputs.get("skip_criteria") or ())
-    records = apply_caps([r for r in evaluate(ctx) if r.code not in skip])
-    return {"criteria": [r.to_dict() for r in records], **combine(records)}
+    records, spec = classify_with(
+        ctx, lambda c: [r for r in evaluate(c) if r.code not in skip]
+    )
+    records = apply_caps(records)
+    out = {"criteria": [r.to_dict() for r in records], **combine(records)}
+    if ctx.settings.inputs.get("cspec_index") is not None:
+        # the specification applied to this variant (schema 1.7), or why none
+        out["cspec"] = spec
+    return out
 
 
 def _class_counts(results: Sequence[dict]) -> dict:
@@ -354,6 +380,7 @@ def benchmark_predictions(
             settings=settings,
             moi=rec.get("moi"),
             extra=extra.get(key, {}),
+            mondo=rec.get("mondo"),
         )
         result = classify(ctx)
         crit = {
@@ -433,7 +460,10 @@ def benchmark_classifier(inp) -> dict:
     VCFCLICK_ACMG_PROTEIN_EXCLUDE_EXPERT_PANEL=1 leaves the same records out
     of the PS1 / PM5 comparators. VCFCLICK_ACMG_SKIP_CRITERIA (comma-separated
     codes, or `m9b` for PS1, PM5, PM4, BP3, PM1, PP2 and BP1) leaves criteria
-    out of the run: the baseline of docs/BENCHMARK.md's "without" figures."""
+    out of the run: the baseline of docs/BENCHMARK.md's "without" figures.
+    VCFCLICK_ACMG_GENERIC=1 ignores the store's ClinGen CSpec tables
+    (--acmg-generic); the spec of a record is picked by its gene, MONDO id
+    and mode of inheritance, never its expert panel."""
     import dataclasses
     import os
 
@@ -453,6 +483,7 @@ def benchmark_classifier(inp) -> dict:
         gene_file=gene_file,
         fasta=str(fasta) if fasta else None,
         predictor=predictor,
+        acmg_generic=_flag("VCFCLICK_ACMG_GENERIC"),
     )
     route = os.environ.get("VCFCLICK_ACMG_PVS1_CLINVAR_MECHANISM", "1")
     if route not in ("0", "1"):
@@ -485,6 +516,15 @@ def benchmark_classifier(inp) -> dict:
     if extra:
         settings = dataclasses.replace(settings, inputs={**settings.inputs, **extra})
     return benchmark_predictions(inp.records, settings, predictor, db=inp.db)
+
+
+def _flag(name: str) -> bool:
+    import os
+
+    value = os.environ.get(name, "0")
+    if value not in ("0", "1"):
+        raise ValueError(f"{name}={value!r}: 0 or 1")
+    return value == "1"
 
 
 def skip_criteria(text: str) -> list[str]:

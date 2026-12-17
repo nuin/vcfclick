@@ -44,7 +44,7 @@ def test_acmg_records_points_class_and_banner(
     monkeypatch.setenv("VCFCLICK_ANNOTATIONS_DB", str(seeded))
     build(vcfclick_home, backend, tmp_path, "evidence_sibship.ped")
     doc = _doc(vcfclick_home, backend)
-    assert doc["schema_version"] == "1.6"
+    assert doc["schema_version"] == "1.7"
     block = doc["acmg"]
     assert "RESEARCH PREVIEW" in block["banner"]
     assert sum(block["counts"].values()) == len(doc["variants"]) > 0

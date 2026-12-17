@@ -569,7 +569,7 @@ def test_db_evidence_carries_the_protein_criteria(
         "--acmg", "--fasta", str(fa), "--format", "json",
     )  # fmt: skip
     doc = json.loads(r.stdout)
-    assert doc["schema_version"] == "1.6"
+    assert doc["schema_version"] == "1.7"
     assert doc["acmg"]["settings"]["protein_exclude_expert_panel"] is False
     recs = {c["code"]: c for c in doc["variants"][0]["acmg"]["criteria"]}
     assert set(NEW_CODES) <= set(recs)

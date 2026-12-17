@@ -619,6 +619,77 @@ def annotations_load_domains(path: str) -> None:
     click.echo(f"\nloaded   {s['rows']:,} domain regions into the annotation store")
 
 
+@annotations.command(name="load-cspec")
+@click.option(
+    "--dir",
+    "snapshot",
+    type=click.Path(exists=True, file_okay=False),
+    default=None,
+    help="A saved CSpec snapshot: api_svis.json and svi/GNxxx.json (as "
+    "--save writes). Without it the registry is fetched.",
+)
+@click.option(
+    "--save",
+    type=click.Path(file_okay=False),
+    default=None,
+    help="Where to keep the fetched snapshot (default: a temporary "
+    "directory, removed after the load). Not with --dir.",
+)
+@click.option(
+    "--curated",
+    type=click.Path(exists=True, dir_okay=False),
+    default=None,
+    help="A curation file to use instead of the one shipped "
+    "(annotations/cspec_curated.json).",
+)
+def annotations_load_cspec(
+    snapshot: str | None, save: str | None, curated: str | None
+) -> None:
+    """Load ClinGen VCEP specifications (CSpec) into cspec_specs and
+    cspec_rules.
+
+    Every Released specification of the CSpec registry
+    (cspec.genome.network) is loaded: which criteria each panel uses and at
+    which strengths, from the registry's own fields, and the hand-read
+    thresholds of the shipped curation file (AF cut-offs, predictor bands,
+    PM1 residues, PP2 / BP1), each checked against the text it was read
+    from. `db evidence --acmg` then applies a gene's specification;
+    --acmg-generic ignores them. CC0 1.0, attribution requested. Replaces
+    the specifications loaded before. See docs/ACMG.md.
+    """
+    import tempfile
+
+    from annotations.cspec import ATTRIBUTION, CSpecError, fetch_snapshot, load
+
+    if snapshot and save:
+        raise click.UsageError("--save is for a fetched snapshot; not with --dir")
+    try:
+        if snapshot:
+            counts = load(Path(snapshot), Path(curated) if curated else None)
+        elif save:
+            counts = load(
+                fetch_snapshot(Path(save)), Path(curated) if curated else None
+            )
+        else:
+            with tempfile.TemporaryDirectory() as tmp:
+                counts = load(
+                    fetch_snapshot(Path(tmp)), Path(curated) if curated else None
+                )
+    except (CSpecError, OSError) as e:
+        raise click.ClickException(str(e)) from None
+    click.echo(
+        f"\nloaded   {counts['specs']:,} specifications ({counts['vceps']} expert "
+        f"panels, {counts['genes']} genes): {counts['structured']:,} structured "
+        f"rows, {counts['reviewed']} reviewed thresholds"
+    )
+    if counts["stale"]:
+        click.echo(
+            f"stale    {counts['stale']} curated thresholds: their specification "
+            "text changed; they are kept as 'auto' and not applied"
+        )
+    click.echo(f"source   {ATTRIBUTION} (CC0 1.0)")
+
+
 @annotations.command(name="load-predictor")
 @click.option(
     "--source",

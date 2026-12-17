@@ -530,7 +530,7 @@ def test_db_evidence_reads_the_evidence_file(
     for name in ("clinic-1", "clinic-2"):
         r = run_cli(vcfclick_home, backend, *base, "--acmg-phenotype-assessment", name)
         doc = json.loads(r.stdout)
-        assert doc["schema_version"] == "1.6"
+        assert doc["schema_version"] == "1.7"
         s = doc["acmg"]["settings"]
         assert (s["evidence_file"], s["user_evidence_rows"]) == (str(ev), 5)
         # the chrM row matches no variant of the run: listed and warned
