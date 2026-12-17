@@ -241,7 +241,7 @@ user files: a repeat mask (`annotations load-repeats`) and a domain BED
 | Code | Met when | Strength | Source |
 |---|---|---|---|
 | PS1 | a ClinVar SNV with 2 stars or more, P or LP, no conflict, at the same MANE Select codon makes the same amino acid change with another nucleotide | Strong for a Pathogenic comparator, Moderate for Likely pathogenic | Richards 2015 Table 3; Walker 2023 AJHG 110:1046 (SpliceAI) |
-| PM5 | such a ClinVar SNV makes a different missense change at the codon, and PS1 is not met | Moderate for Pathogenic, Supporting for Likely pathogenic | Richards 2015 Table 3 |
+| PM5 | such a ClinVar SNV makes a different missense change at the codon, and PS1 is not met (a CSpec that switches PS1 off lets PM5 count beside a same-change comparator) | Moderate for Pathogenic, Supporting for Likely pathogenic | Richards 2015 Table 3; Walker 2023 (SpliceAI) |
 | PM4 | `stop_lost`; or an in-frame insertion or deletion outside every loaded repeat region; not with PVS1 met | Moderate | Richards 2015 Table 3; Abou Tayoun 2018 |
 | BP3 | an in-frame insertion or deletion inside a repeat region and outside every loaded domain and CSpec hotspot | Supporting | Richards 2015 Table 3 |
 | PM1 | a missense variant in a CSpec hotspot or a region of the domain BED | Moderate, or the CSpec's | Richards 2015 Table 3; cap: Pejaver 2022 |
@@ -271,7 +271,8 @@ every transcript is `not_met`.
 
 Splicing (the PS1 caveat of Richards 2015). With SpliceAI scores loaded
 (`annotations load-predictor --source spliceai`), a variant scoring 0.2 or
-more is not PS1 (`not_met`: the change may act on splicing), and a
+more is not PS1 and not PM5 (`not_met`: the change may act on splicing;
+Richards 2015 Table 3 gives both codes the same caveat), and a
 comparator scoring 0.2 or more is left out of PS1 and PM5
 (`inputs.excluded_comparators`). 0.2 is the lowest SpliceAI score Walker
 2023 gives splice evidence. Without SpliceAI scores the record says
@@ -284,10 +285,18 @@ The benchmark's leak check (`VCFCLICK_ACMG_PROTEIN_EXCLUDE_EXPERT_PANEL=1`,
 practice-guideline records out of the comparators: the ERepo truth set is
 those curations.
 
-PM4 and BP3 read `CSQ_CANONICAL`, else `CSQ_WORST`: `inframe_insertion`,
+PM4, BP3, PM1, PP2 and BP1 read the consequence on the canonical (MANE)
+transcript: `CSQ_CANONICAL`, else `CSQ_WORST` only when its feature is the
+MANE Select transcript at the position. A term found only on another
+transcript makes the record `not_evaluable` (`missing_input`: "a
+consequence on the canonical (MANE) transcript"; `inputs.worst_term` and
+`inputs.worst_transcript` name it). `inframe_insertion`,
 `inframe_deletion`, and `protein_altering_variant` with a length change
-divisible by 3 are in-frame. A deletion covers its deleted bases, an
-insertion the two bases around it. An in-frame indel without a loaded mask
+divisible by 3 are in-frame. A deletion is in a repeat or domain when one
+of its deleted bases is. An insertion is in one when the base after the
+insertion point is: VCF input is left-aligned, so a repeat expansion is
+anchored on the base before the repeat, and an insertion anchored on a
+repeat's last base lies after it. An in-frame indel without a loaded mask
 is `not_evaluable` for both. `stop_lost` is PM4 with or without a mask.
 BP3 says `inputs.function_check: "not checked"` when neither a domain BED
 nor a CSpec hotspot was available to rule out a functional region.
@@ -296,7 +305,9 @@ nor a CSpec hotspot was available to rule out a functional region.
 (Tandem Repeats Finder, every row kept), UCSC `rmsk.txt.gz` (RepeatMasker,
 only `Simple_repeat`, `Low_complexity` and `Satellite` rows: an
 interspersed SINE or LINE is not a repetitive region in this sense), or a
-BED. UCSC data are for research use (genome.ucsc.edu/conditions.html):
+BED. A file is read as `rmsk` only when column 10 is a strand (`+` or
+`-`), so a BED12 with numeric contig names (`1`, `2`) stays a BED;
+`load-domains` reads BED rows only. UCSC data are for research use (genome.ucsc.edu/conditions.html):
 nothing is downloaded, and the source is recorded with redistribution
 `no` ([SOURCES.md](SOURCES.md)).
 

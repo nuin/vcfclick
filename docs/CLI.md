@@ -1727,8 +1727,10 @@ silico predictor's calibrated band), each `met`,
 `not_met` or `not_evaluable` with its source table, release and licence.
 Without `--acmg` no ACMG criterion is decided. With `--acmg` it adds ACMG
 criterion records (BA1, BS1, PM2, BS2, PP3, BP4, the family criteria PS2,
-PM6, PM3, PP1 and BS4, PVS1 with its decision path (`--fasta` for the
-nodes that read the reference); PP5 and BP6 behind `--acmg-allow-pp5-bp6`), the
+PM6, PM3, PP1 and BS4, PVS1 with its decision path, the protein criteria
+PS1, PM5, PM4, BP3, PM1, PP2 and BP1 (`--fasta` for the PVS1 nodes that
+read the reference and for PS1 and PM5, which translate both amino acid
+changes from it); PP5 and BP6 behind `--acmg-allow-pp5-bp6`), the
 Tavtigian point sum and class and the ACMG
 2015 table as a cross-check, under a research-preview banner. Read-only.
 See [EVIDENCE.md](EVIDENCE.md) and [ACMG.md](ACMG.md).
@@ -1791,9 +1793,10 @@ Options:
                                   alphamissense]
   --acmg                          Add ACMG criteria records (BA1, BS1, PM2,
                                   BS2, PP3, BP4, PP5, BP6, PS2, PM6, PM3, PP1,
-                                  BS4, PVS1), the Tavtigian point sum and
-                                  class, and the ACMG 2015 table as a cross-
-                                  check (docs/ACMG.md). Research preview, not
+                                  BS4, PVS1, PS1, PM5, PM4, BP3, PM1, PP2,
+                                  BP1), the Tavtigian point sum and class, and
+                                  the ACMG 2015 table as a cross-check
+                                  (docs/ACMG.md). Research preview, not
                                   clinical.
   --acmg-gene-file FILE           Tab-separated per-gene ACMG parameters:
                                   gene, bs1_af (a CSpec or maximum credible
@@ -1814,12 +1817,13 @@ Options:
                                   informative_meioses, affected_noncarriers,
                                   source (docs/ACMG.md). With --acmg.
   --fasta FILE                    Indexed reference FASTA (.fai; .gzi when
-                                  bgzipped) for PVS1: the new stop codon of a
+                                  bgzipped) for PVS1 (the new stop codon of a
                                   frameshift or a skipped exon, the in-frame
-                                  Met of a start-lost variant, and stop gains
-                                  without a consequence entry. Without it
-                                  those PVS1 nodes are not_evaluable. With
-                                  --acmg.
+                                  Met of a start-lost variant, stop gains
+                                  without a consequence entry) and for PS1 and
+                                  PM5 (both amino acid changes are translated
+                                  from it). Without it those PVS1 nodes, PS1
+                                  and PM5 are not_evaluable. With --acmg.
   --acmg-pvs1-exclude-expert-panel
                                   Leave ClinVar records reviewed by an expert
                                   panel or a practice guideline out of PVS1's
@@ -3283,7 +3287,9 @@ Optional: the repeat mask of PM4 and BP3 (`repeat_regions`). An in-frame
 indel inside a loaded repeat is not PM4 and may be BP3; without a mask
 both are `not_evaluable` for an in-frame indel. Reads your own UCSC
 `simpleRepeat.txt.gz` (every row), UCSC `rmsk.txt.gz` (the `Simple_repeat`,
-`Low_complexity` and `Satellite` rows only) or a BED. UCSC data are for
+`Low_complexity` and `Satellite` rows only) or a BED. A file is read as
+`rmsk` only when its column 10 is a strand, so a BED12 with numeric contig
+names stays a BED. UCSC data are for
 research use, so nothing is downloaded and the source is recorded with
 redistribution `no`. See [ACMG.md](ACMG.md#protein-criteria).
 

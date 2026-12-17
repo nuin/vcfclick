@@ -68,7 +68,7 @@ from cli.xchrom import BUILD_CHOICES
     "--acmg",
     is_flag=True,
     help="Add ACMG criteria records (BA1, BS1, PM2, BS2, PP3, BP4, PP5, BP6, "
-    "PS2, PM6, PM3, PP1, BS4, PVS1), "
+    "PS2, PM6, PM3, PP1, BS4, PVS1, PS1, PM5, PM4, BP3, PM1, PP2, BP1), "
     "the Tavtigian point sum and class, and the ACMG 2015 table as a "
     "cross-check (docs/ACMG.md). Research preview, not clinical.",
 )
@@ -109,10 +109,11 @@ from cli.xchrom import BUILD_CHOICES
     "fasta",
     type=click.Path(exists=True, dir_okay=False),
     default=None,
-    help="Indexed reference FASTA (.fai; .gzi when bgzipped) for PVS1: the "
+    help="Indexed reference FASTA (.fai; .gzi when bgzipped) for PVS1 (the "
     "new stop codon of a frameshift or a skipped exon, the in-frame Met of a "
-    "start-lost variant, and stop gains without a consequence entry. Without "
-    "it those PVS1 nodes are not_evaluable. With --acmg.",
+    "start-lost variant, stop gains without a consequence entry) and for PS1 "
+    "and PM5 (both amino acid changes are translated from it). Without it "
+    "those PVS1 nodes, PS1 and PM5 are not_evaluable. With --acmg.",
 )
 @click.option(
     "--acmg-pvs1-exclude-expert-panel",

@@ -70,6 +70,105 @@
     "Very Strong -> Strong": 165,
     "Very Strong -> Very Strong": 498
    }
+  },
+  "protein": {
+   "criteria": {
+    "PS1": {
+     "truth_met": 82,
+     "truth_not_met": 696,
+     "tp": 14,
+     "fp": 14,
+     "fn": 68,
+     "tn": 682,
+     "not_evaluable": 134,
+     "no_call": 0,
+     "predicted_met_unscored": 12,
+     "precision": 0.5,
+     "recall": 0.1707
+    },
+    "PM5": {
+     "truth_met": 296,
+     "truth_not_met": 895,
+     "tp": 249,
+     "fp": 200,
+     "fn": 47,
+     "tn": 695,
+     "not_evaluable": 15,
+     "no_call": 0,
+     "predicted_met_unscored": 124,
+     "precision": 0.5546,
+     "recall": 0.8412
+    },
+    "PM4": {
+     "truth_met": 69,
+     "truth_not_met": 474,
+     "tp": 63,
+     "fp": 0,
+     "fn": 6,
+     "tn": 474,
+     "not_evaluable": 25,
+     "no_call": 0,
+     "predicted_met_unscored": 6,
+     "precision": 1.0,
+     "recall": 0.913
+    },
+    "BP3": {
+     "truth_met": 11,
+     "truth_not_met": 353,
+     "tp": 10,
+     "fp": 0,
+     "fn": 1,
+     "tn": 353,
+     "not_evaluable": 16,
+     "no_call": 0,
+     "predicted_met_unscored": 0,
+     "precision": 1.0,
+     "recall": 0.9091
+    }
+   },
+   "strength": {
+    "PS1": {
+     "both_met": 14,
+     "exact": 14,
+     "agreement": 1.0,
+     "confusion": {
+      "Moderate -> Moderate": 5,
+      "Strong -> Strong": 9
+     }
+    },
+    "PM5": {
+     "both_met": 249,
+     "exact": 186,
+     "agreement": 0.747,
+     "confusion": {
+      "Moderate -> Moderate": 116,
+      "Moderate -> Supporting": 12,
+      "Strong -> Moderate": 25,
+      "Strong -> Supporting": 2,
+      "Supporting -> Moderate": 24,
+      "Supporting -> Supporting": 70
+     }
+    },
+    "PM4": {
+     "both_met": 63,
+     "exact": 39,
+     "agreement": 0.619,
+     "confusion": {
+      "Moderate -> Moderate": 39,
+      "Strong -> Moderate": 2,
+      "Supporting -> Moderate": 22
+     }
+    },
+    "BP3": {
+     "both_met": 10,
+     "exact": 10,
+     "agreement": 1.0,
+     "confusion": {
+      "Supporting -> Supporting": 10
+     }
+    }
+   },
+   "class3_agreement": 0.5231
   }
  },
  "heldout": {
@@ -145,6 +244,107 @@
     "Very Strong -> Strong": 208,
     "Very Strong -> Very Strong": 1459
    }
+  },
+  "protein": {
+   "criteria": {
+    "PS1": {
+     "truth_met": 153,
+     "truth_not_met": 3257,
+     "tp": 47,
+     "fp": 23,
+     "fn": 106,
+     "tn": 3234,
+     "not_evaluable": 576,
+     "no_call": 0,
+     "predicted_met_unscored": 50,
+     "precision": 0.6714,
+     "recall": 0.3072
+    },
+    "PM5": {
+     "truth_met": 1143,
+     "truth_not_met": 3437,
+     "tp": 675,
+     "fp": 418,
+     "fn": 468,
+     "tn": 3019,
+     "not_evaluable": 54,
+     "no_call": 0,
+     "predicted_met_unscored": 476,
+     "precision": 0.6176,
+     "recall": 0.5906
+    },
+    "PM4": {
+     "truth_met": 193,
+     "truth_not_met": 2824,
+     "tp": 135,
+     "fp": 37,
+     "fn": 58,
+     "tn": 2787,
+     "not_evaluable": 204,
+     "no_call": 0,
+     "predicted_met_unscored": 41,
+     "precision": 0.7849,
+     "recall": 0.6995
+    },
+    "BP3": {
+     "truth_met": 12,
+     "truth_not_met": 2281,
+     "tp": 10,
+     "fp": 0,
+     "fn": 2,
+     "tn": 2281,
+     "not_evaluable": 173,
+     "no_call": 0,
+     "predicted_met_unscored": 2,
+     "precision": 1.0,
+     "recall": 0.8333
+    }
+   },
+   "strength": {
+    "PS1": {
+     "both_met": 47,
+     "exact": 42,
+     "agreement": 0.8936,
+     "confusion": {
+      "Moderate -> Moderate": 18,
+      "Moderate -> Strong": 1,
+      "Strong -> Moderate": 4,
+      "Strong -> Strong": 24
+     }
+    },
+    "PM5": {
+     "both_met": 675,
+     "exact": 464,
+     "agreement": 0.6874,
+     "confusion": {
+      "Moderate -> Moderate": 300,
+      "Moderate -> Supporting": 66,
+      "Strong -> Moderate": 52,
+      "Strong -> Supporting": 5,
+      "Supporting -> Moderate": 88,
+      "Supporting -> Supporting": 164
+     }
+    },
+    "PM4": {
+     "both_met": 135,
+     "exact": 96,
+     "agreement": 0.7111,
+     "confusion": {
+      "Moderate -> Moderate": 96,
+      "Strong -> Moderate": 4,
+      "Supporting -> Moderate": 35
+     }
+    },
+    "BP3": {
+     "both_met": 10,
+     "exact": 10,
+     "agreement": 1.0,
+     "confusion": {
+      "Supporting -> Supporting": 10
+     }
+    }
+   },
+   "class3_agreement": 0.5208
   }
  },
  "heldout_clinvar_route_off": {
@@ -220,6 +420,107 @@
     "Very Strong -> Strong": 152,
     "Very Strong -> Very Strong": 909
    }
+  },
+  "protein": {
+   "criteria": {
+    "PS1": {
+     "truth_met": 153,
+     "truth_not_met": 3257,
+     "tp": 47,
+     "fp": 23,
+     "fn": 106,
+     "tn": 3234,
+     "not_evaluable": 576,
+     "no_call": 0,
+     "predicted_met_unscored": 50,
+     "precision": 0.6714,
+     "recall": 0.3072
+    },
+    "PM5": {
+     "truth_met": 1143,
+     "truth_not_met": 3437,
+     "tp": 675,
+     "fp": 418,
+     "fn": 468,
+     "tn": 3019,
+     "not_evaluable": 54,
+     "no_call": 0,
+     "predicted_met_unscored": 476,
+     "precision": 0.6176,
+     "recall": 0.5906
+    },
+    "PM4": {
+     "truth_met": 193,
+     "truth_not_met": 2824,
+     "tp": 135,
+     "fp": 37,
+     "fn": 58,
+     "tn": 2787,
+     "not_evaluable": 204,
+     "no_call": 0,
+     "predicted_met_unscored": 41,
+     "precision": 0.7849,
+     "recall": 0.6995
+    },
+    "BP3": {
+     "truth_met": 12,
+     "truth_not_met": 2281,
+     "tp": 10,
+     "fp": 0,
+     "fn": 2,
+     "tn": 2281,
+     "not_evaluable": 173,
+     "no_call": 0,
+     "predicted_met_unscored": 2,
+     "precision": 1.0,
+     "recall": 0.8333
+    }
+   },
+   "strength": {
+    "PS1": {
+     "both_met": 47,
+     "exact": 42,
+     "agreement": 0.8936,
+     "confusion": {
+      "Moderate -> Moderate": 18,
+      "Moderate -> Strong": 1,
+      "Strong -> Moderate": 4,
+      "Strong -> Strong": 24
+     }
+    },
+    "PM5": {
+     "both_met": 675,
+     "exact": 464,
+     "agreement": 0.6874,
+     "confusion": {
+      "Moderate -> Moderate": 300,
+      "Moderate -> Supporting": 66,
+      "Strong -> Moderate": 52,
+      "Strong -> Supporting": 5,
+      "Supporting -> Moderate": 88,
+      "Supporting -> Supporting": 164
+     }
+    },
+    "PM4": {
+     "both_met": 135,
+     "exact": 96,
+     "agreement": 0.7111,
+     "confusion": {
+      "Moderate -> Moderate": 96,
+      "Strong -> Moderate": 4,
+      "Supporting -> Moderate": 35
+     }
+    },
+    "BP3": {
+     "both_met": 10,
+     "exact": 10,
+     "agreement": 1.0,
+     "confusion": {
+      "Supporting -> Supporting": 10
+     }
+    }
+   },
+   "class3_agreement": 0.4685
   }
  },
  "heldout_expert_panel_excluded": {
@@ -298,6 +599,467 @@
     "Very Strong -> Supporting": 1,
     "Very Strong -> Very Strong": 1452
    }
+  },
+  "protein": {
+   "criteria": {
+    "PS1": {
+     "truth_met": 153,
+     "truth_not_met": 3257,
+     "tp": 47,
+     "fp": 23,
+     "fn": 106,
+     "tn": 3234,
+     "not_evaluable": 576,
+     "no_call": 0,
+     "predicted_met_unscored": 50,
+     "precision": 0.6714,
+     "recall": 0.3072
+    },
+    "PM5": {
+     "truth_met": 1143,
+     "truth_not_met": 3437,
+     "tp": 675,
+     "fp": 418,
+     "fn": 468,
+     "tn": 3019,
+     "not_evaluable": 54,
+     "no_call": 0,
+     "predicted_met_unscored": 476,
+     "precision": 0.6176,
+     "recall": 0.5906
+    },
+    "PM4": {
+     "truth_met": 193,
+     "truth_not_met": 2824,
+     "tp": 135,
+     "fp": 37,
+     "fn": 58,
+     "tn": 2787,
+     "not_evaluable": 204,
+     "no_call": 0,
+     "predicted_met_unscored": 41,
+     "precision": 0.7849,
+     "recall": 0.6995
+    },
+    "BP3": {
+     "truth_met": 12,
+     "truth_not_met": 2281,
+     "tp": 10,
+     "fp": 0,
+     "fn": 2,
+     "tn": 2281,
+     "not_evaluable": 173,
+     "no_call": 0,
+     "predicted_met_unscored": 2,
+     "precision": 1.0,
+     "recall": 0.8333
+    }
+   },
+   "strength": {
+    "PS1": {
+     "both_met": 47,
+     "exact": 42,
+     "agreement": 0.8936,
+     "confusion": {
+      "Moderate -> Moderate": 18,
+      "Moderate -> Strong": 1,
+      "Strong -> Moderate": 4,
+      "Strong -> Strong": 24
+     }
+    },
+    "PM5": {
+     "both_met": 675,
+     "exact": 464,
+     "agreement": 0.6874,
+     "confusion": {
+      "Moderate -> Moderate": 300,
+      "Moderate -> Supporting": 66,
+      "Strong -> Moderate": 52,
+      "Strong -> Supporting": 5,
+      "Supporting -> Moderate": 88,
+      "Supporting -> Supporting": 164
+     }
+    },
+    "PM4": {
+     "both_met": 135,
+     "exact": 96,
+     "agreement": 0.7111,
+     "confusion": {
+      "Moderate -> Moderate": 96,
+      "Strong -> Moderate": 4,
+      "Supporting -> Moderate": 35
+     }
+    },
+    "BP3": {
+     "both_met": 10,
+     "exact": 10,
+     "agreement": 1.0,
+     "confusion": {
+      "Supporting -> Supporting": 10
+     }
+    }
+   },
+   "class3_agreement": 0.5201
   }
+ },
+ "dev_leak_free": {
+  "PVS1": {
+   "truth_met": 915,
+   "truth_not_met": 452,
+   "tp": 826,
+   "fp": 9,
+   "fn": 89,
+   "tn": 443,
+   "not_evaluable": 26,
+   "no_call": 0,
+   "predicted_met_unscored": 4,
+   "precision": 0.9892,
+   "recall": 0.9027
+  },
+  "by_date": {
+   "before_2023_11": {
+    "truth_met": 177,
+    "truth_not_met": 255,
+    "tp": 170,
+    "fp": 0,
+    "fn": 7,
+    "tn": 255,
+    "not_evaluable": 9,
+    "no_call": 0,
+    "predicted_met_unscored": 0,
+    "precision": 1.0,
+    "recall": 0.9605
+   },
+   "after_2023_11": {
+    "truth_met": 738,
+    "truth_not_met": 197,
+    "tp": 656,
+    "fp": 9,
+    "fn": 82,
+    "tn": 188,
+    "not_evaluable": 17,
+    "no_call": 0,
+    "predicted_met_unscored": 4,
+    "precision": 0.9865,
+    "recall": 0.8889
+   },
+   "unknown": {
+    "truth_met": 0,
+    "truth_not_met": 0,
+    "tp": 0,
+    "fp": 0,
+    "fn": 0,
+    "tn": 0,
+    "not_evaluable": 0,
+    "no_call": 0,
+    "predicted_met_unscored": 0,
+    "precision": null,
+    "recall": null
+   }
+  },
+  "strength": {
+   "both_met": 826,
+   "exact": 604,
+   "agreement": 0.7312,
+   "confusion": {
+    "Moderate -> Moderate": 21,
+    "Moderate -> Strong": 15,
+    "Moderate -> Supporting": 1,
+    "Moderate -> Very Strong": 3,
+    "Strong -> Moderate": 17,
+    "Strong -> Strong": 85,
+    "Strong -> Very Strong": 7,
+    "Supporting -> Moderate": 2,
+    "Very Strong -> Moderate": 24,
+    "Very Strong -> Strong": 152,
+    "Very Strong -> Supporting": 1,
+    "Very Strong -> Very Strong": 498
+   }
+  },
+  "protein": {
+   "criteria": {
+    "PS1": {
+     "truth_met": 82,
+     "truth_not_met": 696,
+     "tp": 0,
+     "fp": 4,
+     "fn": 82,
+     "tn": 692,
+     "not_evaluable": 134,
+     "no_call": 0,
+     "predicted_met_unscored": 5,
+     "precision": 0.0,
+     "recall": 0.0
+    },
+    "PM5": {
+     "truth_met": 296,
+     "truth_not_met": 895,
+     "tp": 33,
+     "fp": 55,
+     "fn": 263,
+     "tn": 840,
+     "not_evaluable": 15,
+     "no_call": 0,
+     "predicted_met_unscored": 41,
+     "precision": 0.375,
+     "recall": 0.1115
+    },
+    "PM4": {
+     "truth_met": 69,
+     "truth_not_met": 474,
+     "tp": 63,
+     "fp": 0,
+     "fn": 6,
+     "tn": 474,
+     "not_evaluable": 25,
+     "no_call": 0,
+     "predicted_met_unscored": 6,
+     "precision": 1.0,
+     "recall": 0.913
+    },
+    "BP3": {
+     "truth_met": 11,
+     "truth_not_met": 353,
+     "tp": 10,
+     "fp": 0,
+     "fn": 1,
+     "tn": 353,
+     "not_evaluable": 16,
+     "no_call": 0,
+     "predicted_met_unscored": 0,
+     "precision": 1.0,
+     "recall": 0.9091
+    }
+   },
+   "strength": {
+    "PS1": {
+     "both_met": 0,
+     "exact": 0,
+     "agreement": null,
+     "confusion": {}
+    },
+    "PM5": {
+     "both_met": 33,
+     "exact": 9,
+     "agreement": 0.2727,
+     "confusion": {
+      "Moderate -> Moderate": 2,
+      "Moderate -> Supporting": 12,
+      "Strong -> Moderate": 2,
+      "Strong -> Supporting": 10,
+      "Supporting -> Supporting": 7
+     }
+    },
+    "PM4": {
+     "both_met": 63,
+     "exact": 39,
+     "agreement": 0.619,
+     "confusion": {
+      "Moderate -> Moderate": 39,
+      "Strong -> Moderate": 2,
+      "Supporting -> Moderate": 22
+     }
+    },
+    "BP3": {
+     "both_met": 10,
+     "exact": 10,
+     "agreement": 1.0,
+     "confusion": {
+      "Supporting -> Supporting": 10
+     }
+    }
+   },
+   "class3_agreement": 0.4896
+  }
+ },
+ "heldout_leak_free": {
+  "PVS1": {
+   "truth_met": 2276,
+   "truth_not_met": 2189,
+   "tp": 2063,
+   "fp": 45,
+   "fn": 213,
+   "tn": 2144,
+   "not_evaluable": 126,
+   "no_call": 0,
+   "predicted_met_unscored": 29,
+   "precision": 0.9787,
+   "recall": 0.9064
+  },
+  "by_date": {
+   "before_2023_11": {
+    "truth_met": 889,
+    "truth_not_met": 463,
+    "tp": 862,
+    "fp": 6,
+    "fn": 27,
+    "tn": 457,
+    "not_evaluable": 26,
+    "no_call": 0,
+    "predicted_met_unscored": 10,
+    "precision": 0.9931,
+    "recall": 0.9696
+   },
+   "after_2023_11": {
+    "truth_met": 1387,
+    "truth_not_met": 1726,
+    "tp": 1201,
+    "fp": 39,
+    "fn": 186,
+    "tn": 1687,
+    "not_evaluable": 100,
+    "no_call": 0,
+    "predicted_met_unscored": 19,
+    "precision": 0.9685,
+    "recall": 0.8659
+   },
+   "unknown": {
+    "truth_met": 0,
+    "truth_not_met": 0,
+    "tp": 0,
+    "fp": 0,
+    "fn": 0,
+    "tn": 0,
+    "not_evaluable": 0,
+    "no_call": 0,
+    "predicted_met_unscored": 0,
+    "precision": null,
+    "recall": null
+   }
+  },
+  "strength": {
+   "both_met": 2063,
+   "exact": 1671,
+   "agreement": 0.81,
+   "confusion": {
+    "Moderate -> Moderate": 45,
+    "Moderate -> Strong": 42,
+    "Moderate -> Supporting": 1,
+    "Moderate -> Very Strong": 14,
+    "Strong -> Moderate": 46,
+    "Strong -> Strong": 170,
+    "Strong -> Supporting": 6,
+    "Strong -> Very Strong": 34,
+    "Supporting -> Moderate": 2,
+    "Supporting -> Supporting": 4,
+    "Supporting -> Very Strong": 4,
+    "Very Strong -> Moderate": 68,
+    "Very Strong -> Strong": 174,
+    "Very Strong -> Supporting": 1,
+    "Very Strong -> Very Strong": 1452
+   }
+  },
+  "protein": {
+   "criteria": {
+    "PS1": {
+     "truth_met": 153,
+     "truth_not_met": 3257,
+     "tp": 4,
+     "fp": 5,
+     "fn": 149,
+     "tn": 3252,
+     "not_evaluable": 576,
+     "no_call": 0,
+     "predicted_met_unscored": 25,
+     "precision": 0.4444,
+     "recall": 0.0261
+    },
+    "PM5": {
+     "truth_met": 1143,
+     "truth_not_met": 3437,
+     "tp": 127,
+     "fp": 161,
+     "fn": 1016,
+     "tn": 3276,
+     "not_evaluable": 54,
+     "no_call": 0,
+     "predicted_met_unscored": 205,
+     "precision": 0.441,
+     "recall": 0.1111
+    },
+    "PM4": {
+     "truth_met": 193,
+     "truth_not_met": 2824,
+     "tp": 135,
+     "fp": 37,
+     "fn": 58,
+     "tn": 2787,
+     "not_evaluable": 204,
+     "no_call": 0,
+     "predicted_met_unscored": 41,
+     "precision": 0.7849,
+     "recall": 0.6995
+    },
+    "BP3": {
+     "truth_met": 12,
+     "truth_not_met": 2281,
+     "tp": 10,
+     "fp": 0,
+     "fn": 2,
+     "tn": 2281,
+     "not_evaluable": 173,
+     "no_call": 0,
+     "predicted_met_unscored": 2,
+     "precision": 1.0,
+     "recall": 0.8333
+    }
+   },
+   "strength": {
+    "PS1": {
+     "both_met": 4,
+     "exact": 3,
+     "agreement": 0.75,
+     "confusion": {
+      "Moderate -> Moderate": 2,
+      "Strong -> Moderate": 1,
+      "Strong -> Strong": 1
+     }
+    },
+    "PM5": {
+     "both_met": 127,
+     "exact": 45,
+     "agreement": 0.3543,
+     "confusion": {
+      "Moderate -> Moderate": 28,
+      "Moderate -> Supporting": 67,
+      "Strong -> Moderate": 5,
+      "Strong -> Supporting": 8,
+      "Supporting -> Moderate": 2,
+      "Supporting -> Supporting": 17
+     }
+    },
+    "PM4": {
+     "both_met": 135,
+     "exact": 96,
+     "agreement": 0.7111,
+     "confusion": {
+      "Moderate -> Moderate": 96,
+      "Strong -> Moderate": 4,
+      "Supporting -> Moderate": 35
+     }
+    },
+    "BP3": {
+     "both_met": 10,
+     "exact": 10,
+     "agreement": 1.0,
+     "confusion": {
+      "Supporting -> Supporting": 10
+     }
+    }
+   },
+   "class3_agreement": 0.5015
+  }
+ },
+ "dev_without_m9b": {
+  "class3_agreement": 0.4792
+ },
+ "heldout_without_m9b": {
+  "class3_agreement": 0.4876
+ },
+ "dev_leak_free_without_m9b": {
+  "class3_agreement": 0.4792
+ },
+ "heldout_leak_free_without_m9b": {
+  "class3_agreement": 0.4869
  }
 }

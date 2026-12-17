@@ -24,6 +24,21 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   `protein_domains`.
 - `VCFCLICK_ACMG_PROTEIN_EXCLUDE_EXPERT_PANEL=1` leaves ClinVar
   expert-panel records out of the benchmark's PS1 / PM5 comparators.
+- `VCFCLICK_ACMG_SKIP_CRITERIA` (codes, or `m9b`) leaves criteria out of a
+  `benchmark-acmg` run (`settings.skip_criteria` in predictions.json): the
+  baseline of the "without" agreement figures in docs/BENCHMARK.md. The
+  real-data golden test now pins the PS1 / PM5 / PM4 / BP3 blocks and the
+  ERepo 3-class agreement as well as PVS1.
+- Protein-criteria review fixes: PM5 counts beside a same-change
+  comparator when a CSpec switches PS1 off; PM5, like PS1, is not met at
+  SpliceAI >= 0.2 (the Richards 2015 caveat of both codes); PM4, BP3, PM1,
+  PP2 and BP1 read a consequence term only on the MANE transcript
+  (`not_evaluable` when the term is on another transcript only); an
+  insertion anchored on a repeat's last base is outside the repeat; a
+  BED12 with numeric contigs is no longer read as RepeatMasker, and
+  `load-domains` reads BED rows only. Held-out PM4: 37 false positives
+  (38 before). The held-out PVS1 figures are labelled post-fix in
+  docs/BENCHMARK.md: the in-frame fix followed the held-out error list.
 
 - Gene-file column `reduced_penetrance`: PP1 counts affected carriers'
   meioses only (Jarvik and Browning 2016 affected-only counting) and reads
