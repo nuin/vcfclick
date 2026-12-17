@@ -687,6 +687,110 @@ def test_hpo_only_benchmark(built, tmp_path):
     assert "Human Phenotype Ontology" in r.stderr
 
 
+def _hpo_only(store, tmp_path, *args):
+    out = tmp_path / "-".join(a.strip("-") for a in args)
+    r = CliRunner().invoke(
+        cli,
+        [
+            "benchmark-rank", "hpo-only", "--cases", str(SYN / "cases.jsonl"),
+            "--store", str(store), "-o", str(out), *args,
+        ],
+    )  # fmt: skip
+    assert r.exit_code == 0, r.output
+    res = {
+        d["case_id"]: d
+        for d in map(json.loads, (out / "results.jsonl").read_text().splitlines())
+    }
+    return res, json.loads((out / "summary.json").read_text())
+
+
+def test_hpo_only_summary_counts_and_splits(built, tmp_path):
+    """Leave-out on: case 1 and 2 lose their rows and resnik puts the causal
+    gene second, lr first; case 3 is first for both; case 4's gene has no
+    gene_disease row. Off: every found gene is first."""
+    res, doc = _hpo_only(built, tmp_path, "--split", "all")
+    s = doc["summary"]["all"]
+    assert s["resnik"] == {
+        "cases": 4, "missed": 1, "top1": 1, "top1_pct": 25.0,
+        "top5": 3, "top5_pct": 75.0, "top10": 3, "top10_pct": 75.0,
+    }  # fmt: skip
+    assert (s["lr"]["top1"], s["lr"]["top1_pct"]) == (3, 75.0)
+    assert res["SYN_case_1"]["ranks"]["resnik"] == 2
+    res, doc = _hpo_only(built, tmp_path, "--split", "all", "--no-leave-out")
+    assert doc["leave_out"] is False
+    assert all(r["left_out_rows"] == 0 for r in res.values())
+    assert doc["summary"]["all"]["resnik"]["top1"] == 3
+    assert "disease_rows_left" not in doc["summary"]
+    res, doc = _hpo_only(built, tmp_path, "--split", "held_out")
+    assert sorted(res) == ["SYN_case_2", "SYN_case_3"] and doc["cases"] == 2
+    assert doc["summary"]["all"]["lr"]["top1_pct"] == 100.0
+    res, doc = _hpo_only(built, tmp_path)  # default: train
+    assert sorted(res) == ["SYN_case_1", "SYN_case_4"]
+    assert doc["summary"]["all"]["resnik"]["top1_pct"] == 0.0
+
+
+def test_stats_counts_each_cutoff_inclusively():
+    from benchmark.rank.hpo_only import _stats
+
+    rows = [{"ranks": {"m": x}} for x in (1, 5, 6, 10, 11, None)]
+    assert _stats(rows, ["m"])["m"] == {
+        "cases": 6, "missed": 1, "top1": 1, "top1_pct": 16.67,
+        "top5": 2, "top5_pct": 33.33, "top10": 4, "top10_pct": 66.67,
+    }  # fmt: skip
+    assert _stats([], ["m"])["m"]["top1_pct"] is None
+
+
+@pytest.mark.parametrize(
+    "reference,want",
+    [
+        ("PMID:1", True),
+        ("OMIM:1;PMID:2", True),  # an OMIM token anywhere
+        (" omim:1", True),
+        ("PMID:2; PMID:1", True),  # not only the first token
+        ("PMID:10", False),  # whole tokens, no prefix match
+        ("ORPHA:1;PMID:2", False),
+        (None, False),
+        ("", False),
+    ],
+)
+def test_is_left_out(reference, want):
+    from benchmark.rank.hpo_only import is_left_out
+
+    assert is_left_out(reference, "PMID:1") is want
+
+
+def test_world_reduced_view_equals_a_world_built_without_the_rows():
+    """World.reduced_view (what the benchmark runs), with a non-default
+    cohort, scores every method as a World built from the reduced rows.
+    A pair that removes nothing returns the full view itself."""
+    from benchmark.rank.hpo_only import World, is_left_out, score_genes
+
+    onto, rows, genes, rnd = _random_world(11)
+    world = World(onto, rows, genes, cohort=10)
+    diseases = sorted({r[0] for r in rows})
+    checked = noop = 0
+    for x in diseases:
+        for pmid in ("PMID:1", "PMID:2", "PMID:999"):
+            view, removed = world.reduced_view(x, pmid)
+            gone = [r for r in rows if r[0] == x and is_left_out(r[4], pmid)]
+            assert removed == len(gone)
+            if not gone:
+                assert view is world.full
+                noop += 1
+                continue
+            reduced = [r for r in rows if not (r[0] == x and is_left_out(r[4], pmid))]
+            ref = World(onto, reduced, genes, cohort=10)
+            terms = rnd.sample(onto.ids[2:], k=3)
+            got = score_genes(world, view, terms)
+            want = score_genes(ref, ref.full, terms)
+            for m in got:
+                np.testing.assert_allclose(got[m][0], want[m][0], atol=1e-9)
+                if got[m][1] is not None:
+                    np.testing.assert_allclose(got[m][1], want[m][1], atol=1e-9)
+            checked += 1
+    assert checked >= 10 and noop >= 10
+
+
 def test_pessimistic_rank_and_tiebreak():
     s = np.array([3.0, 5.0, 5.0, 1.0])
     assert ps.pessimistic_rank(s, 1) == 2  # tied with gene 2: the worse place
