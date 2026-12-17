@@ -188,9 +188,11 @@ def cap_pp3_pm1(records: list) -> list:
 
 def apply_caps(records) -> list:
     """Every cap on combined criteria, in order: the Walker 2023 PVS1 /
-    splice PP3 rule, then PP3 + PM1 (Pejaver 2022). Idempotent: capped
-    records pass a second time unchanged."""
-    return cap_pp3_pm1(cap_pvs1_splice_pp3(list(records)))
+    splice PP3 rule, PP3 + PM1 (Pejaver 2022), then PM4 beside PVS1 (Abou
+    Tayoun 2018). Idempotent: capped records pass a second time unchanged."""
+    from cli.acmg_protein import pvs1_pm4
+
+    return pvs1_pm4(cap_pp3_pm1(cap_pvs1_splice_pp3(list(records))))
 
 
 def _counts(records: Iterable[_Record]) -> Counter:

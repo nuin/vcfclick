@@ -231,7 +231,9 @@ the PVS1 record to each `acmg.criteria` list. 1.5 added
 `inputs.capped_from`, PP1's reduced-penetrance inputs, the
 `n_informative_affected` of each segregate hit). 1.6 added the BP7 record,
 `predictor`, `spliceai_pp3` and `spliceai_bp4` to `acmg.settings`, and the
-PP3 / BP4 route inputs of docs/ACMG.md ("Splice criteria"). `db trio --format json` is
+PP3 / BP4 route inputs of docs/ACMG.md ("Splice criteria"), the PS1,
+PM5, PM4, BP3, PM1, PP2 and BP1 records, `protein_exclude_expert_panel`
+to `acmg.settings`, and a capped PM1's `inputs.capped_from`. `db trio --format json` is
 unchanged by this command; `tests/test_evidence_drift.py` maps every trio
 field the collectors read to one code (`cli/evidence.py`
 `TRIO_FIELD_CODES`).

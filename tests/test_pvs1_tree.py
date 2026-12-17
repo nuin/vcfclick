@@ -617,3 +617,26 @@ def test_every_leaf_is_covered():
     for strand in STRANDS:
         reached = {LEAF_CASES[leaf](strand).leaf for leaf in LEAF_CASES}
         assert reached == set(LEAVES), strand
+
+
+def _insertion(g: Gene, after: int, seq: str):
+    """Insert `seq` (transcript orientation) after coding offset `after`."""
+    from cli.pvs1_tree import Var, revcomp
+
+    if g.strand == "+":
+        p = g.c(after)
+        return Var(g.contig, p, g.base(p), g.base(p) + seq)
+    p = g.c(after + 1)
+    return Var(g.contig, p, g.base(p), g.base(p) + revcomp(seq))
+
+
+@pytest.mark.parametrize("strand", ["+", "-"])
+def test_in_frame_indels_are_no_null_variant(strand):
+    """An in-frame deletion or insertion moves the reference stop by its
+    length / 3 codons; that stop is not premature."""
+    g = Gene(A_CODING, strand=strand)
+    check(run(g, g.deletion(330, 3)), "NULL0", NOT_MET)
+    check(run(g, g.deletion(330, 6)), "NULL0", NOT_MET)
+    check(run(g, _insertion(g, 332, "GAA")), "NULL0", NOT_MET)
+    res = run(g, _insertion(g, 332, "TAA"))
+    assert res.variant_type == "nonsense", res.path

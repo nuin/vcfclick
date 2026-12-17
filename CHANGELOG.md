@@ -28,6 +28,37 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 - The `vcfclick-acmg` benchmark classifier passes each allele's missense
   status from the consequence-step rows to the INSILICO items, so a
   non-missense allele gets no missense band.
+- `db evidence --acmg` evaluates the protein criteria (`cli/acmg_protein.py`,
+  docs/ACMG.md "Protein criteria"): PS1 and PM5 compare the variant's
+  amino acid change, translated from `--fasta` on the MANE Select codon,
+  with the >= 2-star P/LP ClinVar SNVs of the same M2 codon key (Strong /
+  Moderate for a Pathogenic comparator, Moderate / Supporting for a Likely
+  pathogenic one; SpliceAI >= 0.2 checked when loaded); PM4 (stop_lost, or
+  an in-frame indel outside the repeat mask) and BP3 (an in-frame indel in
+  a repeat, outside a domain); PM1 from a CSpec hotspot or the user's
+  domain BED only, with PP3 plus PM1 capped at 4 points; PP2 and BP1 off
+  unless a CSpec enables them. Evidence schema 1.6.
+- `annotations load-repeats` (UCSC simpleRepeat or RepeatMasker table, or
+  a BED; research use, redistribution `no`) and `annotations load-domains`
+  (the user's domain BED) fill the new tables `repeat_regions` and
+  `protein_domains`.
+- `VCFCLICK_ACMG_PROTEIN_EXCLUDE_EXPERT_PANEL=1` leaves ClinVar
+  expert-panel records out of the benchmark's PS1 / PM5 comparators.
+- `VCFCLICK_ACMG_SKIP_CRITERIA` (codes, or `m9b`) leaves criteria out of a
+  `benchmark-acmg` run (`settings.skip_criteria` in predictions.json): the
+  baseline of the "without" agreement figures in docs/BENCHMARK.md. The
+  real-data golden test now pins the PS1 / PM5 / PM4 / BP3 blocks and the
+  ERepo 3-class agreement as well as PVS1.
+- Protein-criteria review fixes: PM5 counts beside a same-change
+  comparator when a CSpec switches PS1 off; PM5, like PS1, is not met at
+  SpliceAI >= 0.2 (the Richards 2015 caveat of both codes); PM4, BP3, PM1,
+  PP2 and BP1 read a consequence term only on the MANE transcript
+  (`not_evaluable` when the term is on another transcript only); an
+  insertion anchored on a repeat's last base is outside the repeat; a
+  BED12 with numeric contigs is no longer read as RepeatMasker, and
+  `load-domains` reads BED rows only. Held-out PM4: 37 false positives
+  (38 before). The held-out PVS1 figures are labelled post-fix in
+  docs/BENCHMARK.md: the in-frame fix followed the held-out error list.
 
 - Gene-file column `reduced_penetrance`: PP1 counts affected carriers'
   meioses only (Jarvik and Browning 2016 affected-only counting) and reads
@@ -286,6 +317,11 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   source is loaded again. See `docs/SOURCES.md`.
 
 ### Fixed
+
+- PVS1 no longer types an in-frame deletion or insertion as nonsense: the
+  reference stop moves by length / 3 codons. Held-out PVS1 false positives
+  70 -> 45, dev 15 -> 9 (docs/BENCHMARK.md tables rerun). PM4 is not
+  combined with a met PVS1 (Abou Tayoun 2018).
 
 - `annotations load-clinvar --keep-existing` skips alleles already stored
   instead of failing on the primary key.

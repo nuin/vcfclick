@@ -9,7 +9,7 @@ table; `vcfclick annotations sources` lists them ([CLI.md](CLI.md#annotations-so
 
 | Column | Type | Meaning |
 |---|---|---|
-| `source` | VARCHAR, key | The loader: `clinvar`, `gnomad`, `gnomad_coverage`, `gencode_genes`, `gencode_transcripts`, `hgnc_aliases`, `hpo`, `hpo_ontology`; for gene-disease, one per file: `hpoa`, `hpo_genes_to_disease`, `gencc`, `clingen_validity`, `orphanet_genes`, `orphanet_phenotypes`, `mondo_sssom`; `clingen_dosage`, `gnomad_constraint`; predictors: `alphamissense`, `revel`, `bayesdel`, `cadd`, `spliceai` |
+| `source` | VARCHAR, key | The loader: `clinvar`, `gnomad`, `gnomad_coverage`, `gencode_genes`, `gencode_transcripts`, `hgnc_aliases`, `hpo`, `hpo_ontology`; for gene-disease, one per file: `hpoa`, `hpo_genes_to_disease`, `gencc`, `clingen_validity`, `orphanet_genes`, `orphanet_phenotypes`, `mondo_sssom`; `clingen_dosage`, `gnomad_constraint`; predictors: `alphamissense`, `revel`, `bayesdel`, `cadd`, `spliceai`; `repeats`, `domains` |
 | `release` | VARCHAR | The source's release, read as the table below says. NULL when the file names none. |
 | `license_spdx` | VARCHAR | An [SPDX](https://spdx.org/licenses/) id, or `LicenseRef-...` for a licence SPDX does not list |
 | `redistribution` | VARCHAR | `allowed`, `attribution` or `no` (below) |
@@ -64,6 +64,8 @@ annotation store today: `db push` bundles hold only cohort tables (`variants`,
 | BayesDel (`bayesdel`) | `LicenseRef-BayesDel-unverified-non-commercial` | `no` | a dbNSFP version or a `BayesDel_YYMMDD` date in the file name | `annotations load-predictor --source bayesdel --file <tsv>` |
 | CADD (`cadd`) | `LicenseRef-CADD-non-commercial` | `no` | the `## CADD GRCh38-v1.7` header line | `annotations load-predictor --source cadd --file <tsv.gz>` |
 | SpliceAI (`spliceai`) | `LicenseRef-SpliceAI-academic-non-commercial` | `no` | `SpliceAIv1.3` in the header | `annotations load-predictor --source spliceai --file <vcf.gz>` |
+| Repeat mask (`repeats`) | `LicenseRef-UCSC-research-use` for a UCSC `simpleRepeat` or `rmsk` table, `LicenseRef-user-supplied` for a BED | `no` | NULL | `annotations load-repeats --file <file>`, your own copy; nothing is fetched |
+| Domain BED (`domains`) | `LicenseRef-user-supplied` | `no` | NULL | `annotations load-domains --file <bed>`, your own file |
 
 ### ClinVar
 
@@ -428,6 +430,20 @@ table and adds any declared column an existing table lacks (`ALTER TABLE ...
 ADD COLUMN`, existing rows NULL); a read-only lookup (`read_connection`) sees a
 missing table as an empty temporary table and a missing column as NULL,
 through a temporary view on that connection, and never writes the file.
+
+### UCSC repeat tables and the domain BED
+
+`annotations load-repeats` reads your own UCSC `simpleRepeat` or `rmsk`
+table. The two UCSC pages disagree. The hg38 `database/README.txt` says
+"All the files and tables in this directory are freely usable for any
+purpose". The Genome Browser conditions page
+(genome.ucsc.edu/conditions.html) says "Data on the Genome Browser is meant
+for research purposes only" and that some tracks carry their own
+restrictions. vcfclick follows the narrower page: nothing is downloaded,
+the source is recorded as `LicenseRef-UCSC-research-use` with
+redistribution `no`, and a BED is recorded as `LicenseRef-user-supplied`.
+The domain BED of `annotations load-domains` is your own file, recorded the
+same way.
 
 ### Predictor scores
 

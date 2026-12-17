@@ -6,7 +6,7 @@ class (P, LP, VUS, LB, B), with the ACMG 2015 combining table beside it.
 
 **Research preview, not for clinical use.** Every table and JSON document
 carries this banner. vcfclick evaluates only the criteria listed below; the
-others (PS1, PS3, PS4, PM1, PM4, PM5, PP4) are absent, so the class
+others (PS3, PS4, PP4) are absent, so the class
 is not a variant classification.
 
 ```bash
@@ -94,7 +94,8 @@ maximal strength is committed to), with one cap: BP4 is applied at Strong
 reach Benign (<= -7) alone, and one predictor must not classify a variant
 B. That record keeps `inputs.band: "BP4_Very Strong"`, sets
 `inputs.capped_from: "Very Strong"` and names the cap in its reason. PP3
-is not capped. PP3 plus PM1 is capped at 4 points (below).
+is not capped. PP3 plus PM1 is capped at 4 points (below, and [Protein
+criteria](#protein-criteria)).
 
 ### Splice criteria
 
@@ -299,6 +300,107 @@ chr1:5000000:A:G	2	4	0	PMID 12345
 
 A row with meioses and no `families` counts one family. External meioses
 multiply N by 1/2 each; an external affected non-carrier meets BS4.
+
+### Protein criteria
+
+PS1, PM5, PM4, BP3, PM1, PP2 and BP1 (`cli/acmg_protein.py`) read the MANE
+Select transcript (`annotations load-transcripts`), ClinVar
+(`annotations load-clinvar`), the consequence items, and two optional
+user files: a repeat mask (`annotations load-repeats`) and a domain BED
+(`annotations load-domains`).
+
+| Code | Met when | Strength | Source |
+|---|---|---|---|
+| PS1 | a ClinVar SNV with 2 stars or more, P or LP, no conflict, at the same MANE Select codon makes the same amino acid change with another nucleotide | Strong for a Pathogenic comparator, Moderate for Likely pathogenic | Richards 2015 Table 3; Walker 2023 AJHG 110:1046 (SpliceAI) |
+| PM5 | such a ClinVar SNV makes a different missense change at the codon, and PS1 is not met (a CSpec that switches PS1 off lets PM5 count beside a same-change comparator) | Moderate for Pathogenic, Supporting for Likely pathogenic | Richards 2015 Table 3; Walker 2023 (SpliceAI) |
+| PM4 | `stop_lost`; or an in-frame insertion or deletion outside every loaded repeat region; not with PVS1 met | Moderate | Richards 2015 Table 3; Abou Tayoun 2018 |
+| BP3 | an in-frame insertion or deletion inside a repeat region and outside every loaded domain and CSpec hotspot | Supporting | Richards 2015 Table 3 |
+| PM1 | a missense variant in a CSpec hotspot or a region of the domain BED | Moderate, or the CSpec's | Richards 2015 Table 3; cap: Pejaver 2022 |
+| PP2 | a missense variant in a gene a CSpec enables PP2 for | Supporting, or the CSpec's | Richards 2015 Table 3 |
+| BP1 | a missense variant in a gene a CSpec enables BP1 for | Supporting, or the CSpec's | Richards 2015 Table 3 |
+
+PS1 and PM5 use the M2 codon key: ClinVar stores `<transcript>:<codon>`
+for each SNV in one phase-consistent MANE Select CDS, and the rule
+computes the same key for the variant. The variant itself is never its own
+comparator. ClinVar stores no amino acid and bcftools csq writes no HGVS,
+so both sides are translated from the reference: PS1 and PM5 need
+`--fasta`. A VEP or SnpEff `hgvsp` on the MANE transcript is compared with
+the translation (`inputs.hgvsp_check`: agrees, disagrees, unreadable or
+absent); the translation decides. Each record lists its comparators
+(variant, ClinVar id, significance, stars, protein change, SpliceAI).
+
+`not_evaluable` for PS1 and PM5: no transcripts; no MANE Select transcript
+at a coding position; two MANE Select CDS at the position (ClinVar keeps no
+key there); a CDS whose phases disagree with its lengths; no ClinVar; a
+ClinVar loaded before the transcripts (no codon keys: load ClinVar again);
+no `--fasta`; a REF that disagrees with the FASTA; an MNV (the key covers
+SNVs); an intron or UTR position of a protein-coding transcript (the
+splicing PS1 of Walker 2023 compares SpliceAI predictions of both variants
+and is not implemented). An indel, a synonymous or a nonsense change, a
+change of the initiation codon (PVS1 reads it), or a position outside
+every transcript is `not_met`.
+
+Splicing (the PS1 caveat of Richards 2015). With SpliceAI scores loaded
+(`annotations load-predictor --source spliceai`), a variant scoring 0.2 or
+more is not PS1 and not PM5 (`not_met`: the change may act on splicing;
+Richards 2015 Table 3 gives both codes the same caveat), and a
+comparator scoring 0.2 or more is left out of PS1 and PM5
+(`inputs.excluded_comparators`). 0.2 is the lowest SpliceAI score Walker
+2023 gives splice evidence. Without SpliceAI scores the record says
+`splice_check: "not checked: no SpliceAI scores loaded"`. The precomputed
+SpliceAI files need an Illumina BaseSpace login, so the tests use
+synthetic rows only.
+
+The benchmark's leak check (`VCFCLICK_ACMG_PROTEIN_EXCLUDE_EXPERT_PANEL=1`,
+`settings.protein_exclude_expert_panel`) leaves ClinVar expert-panel and
+practice-guideline records out of the comparators: the ERepo truth set is
+those curations.
+
+PM4, BP3, PM1, PP2 and BP1 read the consequence on the canonical (MANE)
+transcript: `CSQ_CANONICAL`, else `CSQ_WORST` only when its feature is the
+MANE Select transcript at the position. A term found only on another
+transcript makes the record `not_evaluable` (`missing_input`: "a
+consequence on the canonical (MANE) transcript"; `inputs.worst_term` and
+`inputs.worst_transcript` name it). `inframe_insertion`,
+`inframe_deletion`, and `protein_altering_variant` with a length change
+divisible by 3 are in-frame. A deletion is in a repeat or domain when one
+of its deleted bases is. An insertion is in one when the base after the
+insertion point is: VCF input is left-aligned, so a repeat expansion is
+anchored on the base before the repeat, and an insertion anchored on a
+repeat's last base lies after it. An in-frame indel without a loaded mask
+is `not_evaluable` for both. `stop_lost` is PM4 with or without a mask.
+BP3 says `inputs.function_check: "not checked"` when neither a domain BED
+nor a CSpec hotspot was available to rule out a functional region.
+
+`annotations load-repeats --file` reads your own UCSC `simpleRepeat.txt.gz`
+(Tandem Repeats Finder, every row kept), UCSC `rmsk.txt.gz` (RepeatMasker,
+only `Simple_repeat`, `Low_complexity` and `Satellite` rows: an
+interspersed SINE or LINE is not a repetitive region in this sense), or a
+BED. A file is read as `rmsk` only when column 10 is a strand (`+` or
+`-`), so a BED12 with numeric contig names (`1`, `2`) stays a BED;
+`load-domains` reads BED rows only. UCSC data are for research use (genome.ucsc.edu/conditions.html):
+nothing is downloaded, and the source is recorded with redistribution
+`no` ([SOURCES.md](SOURCES.md)).
+
+PM1 comes only from a CSpec hotspot or the user's domain BED, never from a
+domain database: the BED is the user's assertion that each region is a
+hotspot or a critical, well-established domain without benign variation.
+Without either PM1 is `not_evaluable`. PP3 plus PM1 is capped at 4 points
+(Pejaver 2022): PM1 drops to the strongest strength that fits beside PP3,
+or to `not_met` beside PP3 Strong, with `inputs.capped_from` and the cap
+named in its reason. PP3 is never lowered.
+
+PP2 and BP1 are gene-level evidence and stay `not_evaluable` ("a CSpec rule
+enabling PP2 for the gene") unless a CSpec enables them.
+
+The CSpec hook. `settings.inputs["cspec_protein"]` maps an upper-case gene
+symbol to `{"source", "pm1_residues": [[first, last], ...],
+"pm1_strength", "pp2", "pp2_strength", "bp1", "bp1_strength", "off"}`.
+Residues are 1-based on the MANE Select transcript. `off` lists the codes
+the VCEP does not use for the gene (PS1, PM5, PM4, BP3, PM1): their records
+are `not_met` and name the CSpec. `settings.inputs["acmg_generic"]`
+true ignores the hook. The CSpec loader fills it; no command line option
+reads it yet.
 
 ### PVS1
 
@@ -542,7 +644,10 @@ hit PP1 lists; 1.6 added the BP7 record, `predictor`, `spliceai_pp3` and
 `spliceai_bp4` to `settings`, `inputs.route`, `inputs.missense_status`,
 `inputs.splice_route` / `inputs.missense_route`, `inputs.protein_change` and `inputs.withdrawn_from`
 to PP3 and BP4, `inputs.withdrawn_by` to a PP3 the PVS1 rule withdrew and
-`inputs.capped_from` to a PP3 or PM1 lowered by the PP3 + PM1 cap. Without `--acmg` neither key is written.
+`inputs.capped_from` to a PP3 or PM1 lowered by the PP3 + PM1 cap. 1.6 also added the PS1, PM5, PM4, BP3, PM1, PP2 and BP1
+records, `inputs.subsumed_by` to a PM4 beside PVS1 and
+`protein_exclude_expert_panel` to `settings`. Without `--acmg` neither
+key is written.
 
 ## Decisions
 
@@ -566,6 +671,15 @@ Recorded 2026-12-17:
   leave expert-panel ClinVar records out of its counts; the critical-region
   proxy stays at one ClinVar variant. Each is described above, in
   [PREDICTORS.md](PREDICTORS.md) and in [BENCHMARK.md](BENCHMARK.md#pvs1).
+- Protein criteria (M9b): a Likely pathogenic ClinVar comparator lowers
+  PS1 to Moderate and PM5 to Supporting; PM5 is not added when PS1 is met
+  at the same residue; an in-frame indel without a repeat mask is
+  `not_evaluable` for PM4 and BP3; PS1 and PM5 translate from `--fasta`
+  instead of reading `hgvsp`, which bcftools csq does not write; PM4 is
+  not combined with PVS1 (Abou Tayoun 2018). The Likely pathogenic
+  strengths follow the wording of 61 (PS1_Moderate) and 71
+  (PM5_Supporting) of the 122 released ClinGen CSpecs read on 2026-12-17.
+  These are vcfclick's readings, open to change by a CSpec.
 
 ## Adding a criterion
 

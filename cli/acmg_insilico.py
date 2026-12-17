@@ -9,7 +9,8 @@ AlphaMissense). The band's strength is applied as calibrated (Pejaver 2022:
 Tavtigian 2020 (Supporting 1, Moderate 2, Strong 4, Very Strong 8). This
 band is the missense route; cli/acmg_splice.py merges it with the SpliceAI
 route (Walker 2023) into the one PP3 and one BP4 record. The caps on PP3
-(PVS1 on a splice leaf, PP3 + PM1) are in cli/acmg_points.apply_caps.
+(PVS1 on a splice leaf, PP3 + PM1) are in cli/acmg_points.apply_caps;
+this module does not cap PP3.
 
 One exception: BP4 is capped at Strong (-4 points). REVEL's Very Strong
 benign band (<= 0.003, Pejaver 2022) would give -8, which alone reaches
