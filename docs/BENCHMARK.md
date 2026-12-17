@@ -835,8 +835,15 @@ LB or VUS. Most BA1 and BS1 misses are VCEP gene-specific thresholds below
 the generic ones (dev: 121 of 204 BA1 misses have a benign statistic
 between 0.1% and 5%); they need the CSpec rules of M9. Classification
 agreement is 0.3134 on ERepo records (VUS share 0.2994): PVS1 (not_evaluable on this store, which holds no transcripts; see PVS1 below), PS1, PS3,
-PM1, PM4, PM5, PP4 and BP7 are not evaluated yet; the family criteria are
-scored on the synthetic pedigrees only.
+PM1, PM4, PM5 and PP4 are not evaluated yet; the family criteria are
+scored on the synthetic pedigrees only. BP7 (M9a) is `not_evaluable` on
+every record: the store holds no SpliceAI scores and no transcripts.
+
+Splice criteria (M9a), dev, against the PVS1 store with the bcftools csq
+step: BP7 is `not_met` on 455 records (not synonymous or intronic at or
+beyond +7/-21) and `not_evaluable` on 238 (no SpliceAI score); PP3 and BP4
+counts and the class agreement equal the M8 run's, since no SpliceAI file
+is loaded (one PP3 moves from `not_met` to `not_evaluable`).
 
 Dev (3,550 ERepo records, same store): BA1 precision 0.9902 (101 / 102),
 PM2 recall 0.9582 (0.9612 on or after 2023-11-01, 0.9489 before); 0
