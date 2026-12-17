@@ -131,6 +131,16 @@ def _load_all(tmp_path: Path) -> dict[str, Path]:
         with mock.patch.object(predictors, "PINNED_SHA256", _sha(path)):
             predictors.load(source, path, append=True)
         files[source] = path
+    # the PM4 / BP3 repeat mask and the PM1 domain BED (M9b)
+    from annotations.loaders import regions
+
+    rep = tmp_path / "simpleRepeat.txt"
+    rep.write_text("585\tchr1\t10000\t10468\ttrf\n")
+    regions.load_repeats(rep)
+    dom = tmp_path / "domains.bed"
+    dom.write_text("chr1\t1\t10\tkinase\n")
+    regions.load_domains(dom)
+    files |= {"repeats": rep, "domains": dom}
     return files | {
         "gnomad_coverage": cov,
         "gencode_genes": gff,

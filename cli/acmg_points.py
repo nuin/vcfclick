@@ -96,9 +96,11 @@ def points_class(total: float) -> str:
 
 
 def cap_pp3_pm1(records: list) -> list:
-    """Hook for the ClinGen cap on PP3 plus PM1 (4 points together, Pejaver
-    2022). PM1 arrives in M9; until then this returns `records` unchanged."""
-    return records
+    """The ClinGen cap on PP3 plus PM1 (4 points together, Pejaver 2022):
+    cli/acmg_protein.py, where PM1 lives."""
+    from cli.acmg_protein import cap_pp3_pm1 as cap
+
+    return cap(records)
 
 
 def apply_caps(records) -> list:

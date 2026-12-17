@@ -563,6 +563,62 @@ def annotations_load_constraint(path: str) -> None:
     )
 
 
+@annotations.command(name="load-repeats")
+@click.option(
+    "--file",
+    "path",
+    type=click.Path(exists=True, dir_okay=False),
+    required=True,
+    help="Your own UCSC simpleRepeat.txt(.gz) or rmsk.txt(.gz) table dump, or a "
+    "BED (chrom, start, end[, name]). Not downloaded: UCSC data are for "
+    "research use.",
+)
+def annotations_load_repeats(path: str) -> None:
+    """Load the repeat mask of PM4 and BP3 into repeat_regions.
+
+    An in-frame indel inside a loaded repeat is not PM4 and may be BP3.
+    RepeatMasker rows are kept for the tandem classes only (Simple_repeat,
+    Low_complexity, Satellite). Recorded with redistribution 'no'. Replaces
+    any mask loaded before. See docs/ACMG.md and docs/SOURCES.md.
+    """
+    from annotations.loaders.regions import load_repeats
+
+    try:
+        s = load_repeats(Path(path))
+    except ValueError as e:
+        raise click.ClickException(str(e)) from None
+    dropped = f", {s['dropped']:,} interspersed rows dropped" if s["dropped"] else ""
+    click.echo(
+        f"\nloaded   {s['rows']:,} repeat regions ({s['layout']}{dropped}) into "
+        "the annotation store"
+    )
+
+
+@annotations.command(name="load-domains")
+@click.option(
+    "--file",
+    "path",
+    type=click.Path(exists=True, dir_okay=False),
+    required=True,
+    help="A BED of critical, well-established functional domains or "
+    "hotspots (chrom, start, end[, name]), GRCh38, genomic coordinates.",
+)
+def annotations_load_domains(path: str) -> None:
+    """Load your domain BED into protein_domains for PM1.
+
+    A missense variant inside a loaded region meets PM1 (Moderate). The BED
+    is your assertion that each region is a hotspot or a critical domain
+    without benign variation (Richards 2015). Replaces any BED loaded before.
+    """
+    from annotations.loaders.regions import load_domains
+
+    try:
+        s = load_domains(Path(path))
+    except ValueError as e:
+        raise click.ClickException(str(e)) from None
+    click.echo(f"\nloaded   {s['rows']:,} domain regions into the annotation store")
+
+
 @annotations.command(name="load-predictor")
 @click.option(
     "--source",

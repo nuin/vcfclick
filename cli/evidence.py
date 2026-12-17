@@ -26,7 +26,7 @@ from typing import Any
 
 # The evidence document's own version. A key added to the document or to an
 # item is a minor bump; a key removed, renamed or retyped is a major bump.
-SCHEMA_VERSION = "1.5"
+SCHEMA_VERSION = "1.6"
 
 MET = "met"
 NOT_MET = "not_met"

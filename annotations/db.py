@@ -297,6 +297,28 @@ CREATE TABLE IF NOT EXISTS predictor_scores (
                                            -- scored the allele more than once
 );
 
+-- Optional (`vcfclick annotations load-repeats`): the repeat mask of PM4 and
+-- BP3, from the user's own UCSC simpleRepeat or RepeatMasker file or a BED.
+-- RepeatMasker rows are kept only for the tandem classes (Simple_repeat,
+-- Low_complexity, Satellite); interspersed repeats are dropped at load.
+-- UCSC data are for research use (docs/SOURCES.md): redistribution 'no'.
+CREATE TABLE IF NOT EXISTS repeat_regions (
+    chrom        VARCHAR NOT NULL,   -- as the file spells it
+    start_pos    UINTEGER NOT NULL,  -- 1-based, inclusive
+    end_pos      UINTEGER NOT NULL,  -- 1-based, inclusive
+    repeat_class VARCHAR,            -- simple_repeat (TRF), a RepeatMasker class, or the BED name
+    source       VARCHAR NOT NULL    -- simplerepeat | rmsk | bed
+);
+
+-- Optional (`vcfclick annotations load-domains`): the user's own BED of
+-- critical, well-established functional domains for PM1.
+CREATE TABLE IF NOT EXISTS protein_domains (
+    chrom        VARCHAR NOT NULL,   -- as the file spells it
+    start_pos    UINTEGER NOT NULL,  -- 1-based, inclusive
+    end_pos      UINTEGER NOT NULL,  -- 1-based, inclusive
+    name         VARCHAR             -- the BED name column, else NULL
+);
+
 -- A column added to an existing table above goes LAST in its CREATE TABLE:
 -- get_connection adds it to an older store with ALTER TABLE ADD COLUMN, which
 -- appends, and some loaders insert by position.

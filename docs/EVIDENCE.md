@@ -181,7 +181,7 @@ The table output prints these lines after the items; JSON carries them in
 
 ```json
 {
-  "schema_version": "1.5",
+  "schema_version": "1.6",
   "proband": "CHILD",
   "trio": {"ingest_id": "g1", "father": "FATHER", "mother": "MOTHER", "siblings": ["SIB"]},
   "gates": {"min_gq": 20, "min_dp": 10, "min_ab": 0.25, "max_ab": 0.75, "max_af": 0.01, "af_gate": "applied"},
@@ -229,7 +229,9 @@ the PVS1 record to each `acmg.criteria` list. 1.5 added
 `pvs1_exclude_expert_panel` and `pvs1_critical_min_clinvar` to
 `acmg.settings` and the record keys of docs/ACMG.md ("JSON": a capped BP4's
 `inputs.capped_from`, PP1's reduced-penetrance inputs, the
-`n_informative_affected` of each segregate hit). `db trio --format json` is
+`n_informative_affected` of each segregate hit). 1.6 added the PS1, PM5,
+PM4, BP3, PM1, PP2 and BP1 records to each `acmg.criteria` list, and a
+capped PM1's `inputs.capped_from`. `db trio --format json` is
 unchanged by this command; `tests/test_evidence_drift.py` maps every trio
 field the collectors read to one code (`cli/evidence.py`
 `TRIO_FIELD_CODES`).

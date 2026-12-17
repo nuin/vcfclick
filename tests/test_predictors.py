@@ -676,7 +676,7 @@ def test_evidence_reads_store_then_cohort(
         raise AssertionError(v)
 
     d = doc()
-    assert d["schema_version"] == "1.5" and d["predictor"] == "alphamissense"
+    assert d["schema_version"] == "1.6" and d["predictor"] == "alphamissense"
     mis = items(d, "chr1:1000:A:G")
     p, b = mis["INSILICO_PATHOGENIC"], mis["INSILICO_BENIGN"]
     assert (p["met"], b["met"]) == ("met", "not_met")
