@@ -74,6 +74,9 @@ MET_SEARCH_CODONS = 100
 MECHANISM_MIN_CLINVAR = 2
 CRITICAL_MIN_CLINVAR = 1
 CLINVAR_MIN_STARS = 2
+# ClinVar review statuses the expert-panel exclusion drops (the VCF's
+# CLNREVSTAT spelling, matched with spaces or underscores)
+EXPERT_REVIEW_STATUSES = ("reviewed_by_expert_panel", "practice_guideline")
 HI_LOF_SCORES = (3, 30)
 
 STOPS = frozenset(("TAA", "TAG", "TGA"))
@@ -169,6 +172,7 @@ class ClinVarHit:
     stars: int | None
     conflict: bool | None
     mc: str | None
+    review_status: str | None = None  # CLNREVSTAT, e.g. reviewed_by_expert_panel
 
     @property
     def names(self) -> set[str]:
@@ -183,6 +187,13 @@ class ClinVarHit:
             and (self.stars or 0) >= CLINVAR_MIN_STARS
             and not self.conflict
         )
+
+    @property
+    def expert_reviewed(self) -> bool:
+        """Reviewed by an expert panel or a practice guideline (3 or 4
+        stars): the curations a ClinGen benchmark truth set comes from."""
+        status = (self.review_status or "").lower().replace(" ", "_")
+        return any(w in status for w in EXPERT_REVIEW_STATUSES)
 
 
 @dataclass(frozen=True)
@@ -211,6 +222,11 @@ class GeneFacts:
     # False: the ClinVar LoF count does not establish the mechanism (the
     # benchmark's ablation of that route; HI and the gene file still do)
     clinvar_mechanism: bool = True
+    # ClinVar hits left out of every count (expert panel / practice
+    # guideline excluded by the run's setting); recorded in the path
+    clinvar_excluded: int = 0
+    # the critical-region proxy needs this many ClinVar hits
+    critical_min: int = CRITICAL_MIN_CLINVAR
 
 
 @dataclass(frozen=True)
@@ -495,6 +511,8 @@ def mechanism(facts: GeneFacts, v: Var, path: _Path, vtype) -> None:
         basis.append("clinvar_count")
     if not facts.clinvar_mechanism:
         inputs["clinvar_route"] = "off"
+    if facts.clinvar_excluded:
+        inputs["clinvar_expert_excluded"] = facts.clinvar_excluded
     if why:
         path.add("mechanism", q, "yes: " + "; ".join(why), basis=basis, **inputs)
         return
@@ -619,13 +637,19 @@ def _escape_subtree(
         if inframe
         else "ClinVar >=2-star P/LP truncating variants downstream"
     )
-    critical = len(hits) >= CRITICAL_MIN_CLINVAR
+    critical = len(hits) >= facts.critical_min
+    extra = {}
+    if facts.critical_min != CRITICAL_MIN_CLINVAR:
+        extra["min_count"] = facts.critical_min
+    if facts.clinvar_excluded:
+        extra["clinvar_expert_excluded"] = facts.clinvar_excluded
     path.add(
         "critical",
         "Is the truncated or altered region critical to protein function?",
         "yes" if critical else "no",
         proxy=what,
         count=len(hits),
+        **extra,
         examples=[f"{h.chrom}:{h.pos}:{h.ref}:{h.alt}" for h in hits[:5]],
     )
     if critical:

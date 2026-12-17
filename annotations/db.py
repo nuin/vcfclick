@@ -275,8 +275,11 @@ CREATE TABLE IF NOT EXISTS gene_constraint (
 -- Optional (`vcfclick annotations load-predictor --source ...`): in silico
 -- predictor scores, one row per allele, one column per source. A load fills
 -- its own column and leaves the others alone (annotations/loaders/predictors.py).
--- Where a file scores an allele twice (overlapping genes), the highest score
--- is kept. REVEL, BayesDel, CADD and SpliceAI are non-commercial: their
+-- Where a file scores an allele twice (overlapping genes), the score of the
+-- row on a MANE Select transcript is kept when the file names transcripts
+-- and the store holds MANE Select transcripts, else the highest score;
+-- score_rule says which ('mane' or 'max') per source for such an allele.
+-- REVEL, BayesDel, CADD and SpliceAI are non-commercial: their
 -- annotation_sources rows say redistribution 'no'. docs/PREDICTORS.md.
 CREATE TABLE IF NOT EXISTS predictor_scores (
     chrom           VARCHAR NOT NULL,  -- 'chr17' style, whatever the file used
@@ -289,7 +292,9 @@ CREATE TABLE IF NOT EXISTS predictor_scores (
     cadd_phred      DOUBLE,            -- CADD PHRED-scaled score
     spliceai_max    DOUBLE,            -- max of DS_AG, DS_AL, DS_DG, DS_DL over genes
     spliceai_detail VARCHAR,           -- the SpliceAI INFO value of that row
-    source_release  MAP(VARCHAR, VARCHAR) -- {source: release} of each filled column
+    source_release  MAP(VARCHAR, VARCHAR), -- {source: release} of each filled column
+    score_rule      MAP(VARCHAR, VARCHAR)  -- {source: mane | max} where the file
+                                           -- scored the allele more than once
 );
 
 -- A column added to an existing table above goes LAST in its CREATE TABLE:

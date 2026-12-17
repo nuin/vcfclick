@@ -680,9 +680,17 @@ def annotations_load_predictor(
     click.echo(
         f"\nloaded   {s['alleles']:,} {source} scores{where} "
         f"({s['rows_read']:,} rows read, {s['duplicates']:,} duplicates "
-        f"collapsed to the highest; release {s['release'] or 'unknown'}; "
+        f"collapsed; release {s['release'] or 'unknown'}; "
         f"{s['seconds']}s; store {grown:+,.0f} MB) into predictor_scores"
     )
+    rule = s.get("duplicate_rule") or {}
+    if rule.get("mane") or rule.get("max"):
+        click.echo(
+            f"         alleles scored more than once: {rule.get('mane', 0):,} kept "
+            f"the MANE Select row ({s['mane_changed']:,} differ from the highest), "
+            f"{rule.get('max', 0):,} the highest ({s['mane_transcripts']:,} MANE "
+            "Select transcripts in the store)"
+        )
 
 
 @annotations.command(name="sources")

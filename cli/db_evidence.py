@@ -78,7 +78,7 @@ from cli.xchrom import BUILD_CHOICES
     default=None,
     help="Tab-separated per-gene ACMG parameters: gene, bs1_af (a CSpec or "
     "maximum credible AF), Whiffin inputs, ba1_af, bs2_early_onset, "
-    "lof_mechanism (docs/ACMG.md). With --acmg.",
+    "lof_mechanism, reduced_penetrance (docs/ACMG.md). With --acmg.",
 )
 @click.option(
     "--acmg-allow-pp5-bp6",
@@ -115,6 +115,15 @@ from cli.xchrom import BUILD_CHOICES
     "it those PVS1 nodes are not_evaluable. With --acmg.",
 )
 @click.option(
+    "--acmg-pvs1-exclude-expert-panel",
+    is_flag=True,
+    help="Leave ClinVar records reviewed by an expert panel or a practice "
+    "guideline out of PVS1's ClinVar counts (the >= 2 LoF variants of the "
+    "mechanism, the critical-region proxy, the IC2 upstream check). For a "
+    "benchmark against ClinGen curations, which those records are. With "
+    "--acmg.",
+)
+@click.option(
     "--format",
     "out_format",
     type=click.Choice(["json", "table"]),
@@ -136,6 +145,7 @@ def db_evidence(
     acmg_phenotype_fit: str | None,
     acmg_segregation_file: str | None,
     fasta: str | None,
+    acmg_pvs1_exclude_expert_panel: bool,
     out_format: str,
 ) -> None:
     """Evidence items for every `db trio` candidate of a proband (or one
@@ -157,10 +167,12 @@ def db_evidence(
         or acmg_phenotype_fit
         or acmg_segregation_file
         or fasta
+        or acmg_pvs1_exclude_expert_panel
     ) and not acmg:
         raise click.UsageError(
             "--acmg-gene-file, --acmg-allow-pp5-bp6, --acmg-phenotype-fit, "
-            "--acmg-segregation-file and --fasta need --acmg"
+            "--acmg-segregation-file, --fasta and "
+            "--acmg-pvs1-exclude-expert-panel need --acmg"
         )
     if not db_path(name).exists():
         raise click.ClickException(f"db {name!r} does not exist.")
@@ -179,6 +191,7 @@ def db_evidence(
                 phenotype_fit=acmg_phenotype_fit,
                 segregation_file=acmg_segregation_file,
                 fasta=fasta,
+                pvs1_exclude_expert_panel=acmg_pvs1_exclude_expert_panel,
             )
         except FastaError as err:
             raise click.BadParameter(str(err), param_hint="--fasta") from None

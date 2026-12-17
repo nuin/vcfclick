@@ -180,6 +180,10 @@ class Judgement:
     carrier_parent: str | None  # sample id of the one parent that carries
     carrier_parent_hom_alt: bool = False
     x_mode: str | None = None  # xlinked only: recessive | denovo
+    # the affected children alone among the informative meioses (Jarvik
+    # 2016 affected-only counting, for reduced penetrance); None for de novo
+    # and X-linked
+    n_informative_affected: int | None = None
 
 
 def _p_dominant(k: int) -> float:
@@ -274,17 +278,19 @@ def judge(
     resolved_unaffected = [s for s, v in uverdicts.items() if v == SATISFIED]
     n_inf: int | None
     p: float | None
+    n_aff: int | None
     if model == "denovo":
-        n_inf, p = None, None
+        n_inf, p, n_aff = None, None, None
     elif model == "dominant":
         k = _independent(policy, resolved_affected + resolved_unaffected)
+        n_aff = _independent(policy, resolved_affected)
         if carrier_hom_alt:
-            k = 0  # a hom-alt carrier parent transmits to every child: uninformative
+            k = n_aff = 0  # a hom-alt carrier parent transmits to every child
         n_inf, p = k, _p_dominant(k)
     else:
         a = _independent(policy, resolved_affected)
         u = _independent(policy, resolved_unaffected)
-        n_inf, p = a + u, _p_recessive(a, u)
+        n_inf, p, n_aff = a + u, _p_recessive(a, u), a
 
     mosaic = False
     if model == "denovo":
@@ -311,6 +317,7 @@ def judge(
         parental_mosaic_suspect=mosaic,
         carrier_parent=carrier_parent,
         carrier_parent_hom_alt=carrier_hom_alt,
+        n_informative_affected=n_aff,
     )
 
 

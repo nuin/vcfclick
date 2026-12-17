@@ -115,6 +115,9 @@ PM3_VUS_MAX = 0.5
 JARVIK_SINGLE = ((1 / 32, STRONG), (1 / 16, MODERATE), (1 / 8, SUPPORTING))
 JARVIK_MULTI = ((1 / 16, STRONG), (1 / 8, MODERATE), (1 / 4, SUPPORTING))
 SEGREGATE_MET = ("consistent", "consistent_inferred")
+# a gene file's reduced_penetrance: an unaffected carrier is expected, so a
+# sibship with one still cosegregates (status reduced_penetrance)
+SEGREGATE_MET_RP = (*SEGREGATE_MET, "reduced_penetrance")
 
 
 def svi_strength(points: float) -> str | None:
@@ -420,8 +423,12 @@ def _sibships(graph, family_id: str | None) -> list[tuple[str, str]]:
     return sorted(pairs)
 
 
-def _segregate(pair: tuple[str, str], family_id: str | None) -> dict:
-    """{"index": {key: [hits]}, "truncated", "error"} of one sibship."""
+def _segregate(
+    pair: tuple[str, str], family_id: str | None, tolerant: bool = False
+) -> dict:
+    """{"index": {key: [hits]}, "truncated", "error"} of one sibship.
+    `tolerant`: unaffected carriers do not drop a site (its status is then
+    reduced_penetrance), for genes with reduced penetrance."""
     import click
 
     from cli.evidence_analysis import segregation_index
@@ -434,6 +441,7 @@ def _segregate(pair: tuple[str, str], family_id: str | None) -> dict:
             mother=pair[1],
             category="dominant,recessive",
             allow_unresolved=True,
+            tolerate_unaffected_carriers=tolerant,
             limit=MAX_API_LIMIT,
         )
     except click.ClickException as e:
@@ -454,11 +462,17 @@ def _state(call, nocall: bool, gates: dict) -> str:
     return "noncarrier"
 
 
+def _any_reduced_penetrance(settings) -> bool:
+    params = getattr(settings, "gene_params", None) or {}
+    return any(p.reduced_penetrance for p in params.values())
+
+
 @preparer("family")
-def prepare_family(run: AcmgRun | None, keys: Sequence[Key]) -> dict:
+def prepare_family(run: AcmgRun | None, keys: Sequence[Key], settings=None) -> dict:
     """Per key: the pedigree phenotypes of the trio, every blood relative's
     phenotype and call, and the `db segregate` hits of each sibship of the
-    proband's family."""
+    proband's family. When the gene file flags a gene reduced_penetrance,
+    each sibship is also read tolerating unaffected carriers (`hits_rp`)."""
     if run is None or run.ingest_id is None or run.proband is None or not keys:
         return {}
     from cli.evidence_analysis import member_calls
@@ -496,13 +510,23 @@ def prepare_family(run: AcmgRun | None, keys: Sequence[Key]) -> dict:
         sess, run.ingest_id, sorted({run.proband, *typed}), list(keys)
     )
     sibs = []
+    tolerant = _any_reduced_penetrance(settings)
     if person is not None:
         own = graph.parents_of(run.proband)
         for pair in _sibships(graph, family_id):
-            sibs.append(
-                {"father": pair[0], "mother": pair[1], "has_proband": pair == own}
-                | _segregate(pair, family_id)
-            )
+            sib = {
+                "father": pair[0],
+                "mother": pair[1],
+                "has_proband": pair == own,
+            } | _segregate(pair, family_id)
+            if tolerant:
+                rp = _segregate(pair, family_id, tolerant=True)
+                sib |= {
+                    "index_rp": rp["index"],
+                    "truncated_rp": rp["truncated"],
+                    "error_rp": rp["error"],
+                }
+            sibs.append(sib)
     base = {
         "family_id": family_id,
         "affection": {
@@ -558,6 +582,15 @@ def prepare_family(run: AcmgRun | None, keys: Sequence[Key]) -> dict:
                     "truncated": s["truncated"],
                     "hits": s["index"].get(k, []),
                 }
+                | (
+                    {
+                        "hits_rp": s["index_rp"].get(k, []),
+                        "truncated_rp": s["truncated_rp"],
+                        "error_rp": s["error_rp"],
+                    }
+                    if "index_rp" in s
+                    else {}
+                )
                 for s in sibs
             ],
         }
@@ -1023,7 +1056,10 @@ PP1_RULE = (
     "carrier parent does not carry it. Without a mode of inheritance (the "
     "caller's, or one dominant or recessive mode in GENE_MOI) the weaker of "
     "the dominant and recessive readings counts. Off the autosomes the "
-    "cohort counts no meiosis (external counts only); chrY is not read"
+    "cohort counts no meiosis (external counts only); chrY is not read. A "
+    "gene-file reduced_penetrance gene counts affected carriers' meioses "
+    "only (Jarvik 2016): unaffected relatives, carriers or not, are not "
+    "informative"
 )
 BS4_RULE = (
     "an affected blood relative of the proband with a carrier parent who "
@@ -1032,8 +1068,15 @@ BS4_RULE = (
     "mother; chrY is not read) has a stored hom-ref call (GQ and DP at the "
     "trio gates) at a variant the proband carries, or the "
     "external file counts an affected non-carrier; Strong. A phenocopy "
-    "(a common or heterogeneous disease) can mimic it (Jarvik 2016)"
+    "(a common or heterogeneous disease) can mimic it (Jarvik 2016). An "
+    "unaffected carrier is never counted against the variant (expected "
+    "under reduced penetrance)"
 )
+
+
+def reduced_penetrance(ctx: AcmgContext) -> bool:
+    """A gene of the variant is flagged reduced_penetrance in the gene file."""
+    return any(p.reduced_penetrance for p in ctx.settings.listed(ctx.genes))
 
 
 def _external(ctx: AcmgContext) -> dict | None:
@@ -1092,12 +1135,25 @@ def _unsupported(ctx: AcmgContext, code: str, rule: str, inputs: dict):
     )
 
 
-def _best_hit(hits: Sequence[dict], model: str) -> dict | None:
+def _best_hit(
+    hits: Sequence[dict], model: str, affected_only: bool = False
+) -> dict | None:
     """The consistent hit of `model` with the most cosegregation evidence,
     whatever order the listing gives: the smallest p_random, then the most
     informative meioses (a variant in several recessive pairs has one hit
-    per pair)."""
-    ok = [h for h in hits if h["model"] == model and h["status"] in SEGREGATE_MET]
+    per pair). `affected_only` (reduced penetrance): a reduced_penetrance
+    status counts too, and the hits are ranked by affected meioses; a hit
+    without that count (a comphet pair) is skipped."""
+    statuses = SEGREGATE_MET_RP if affected_only else SEGREGATE_MET
+    ok = [h for h in hits if h["model"] == model and h["status"] in statuses]
+    if affected_only:
+        ok = [h for h in ok if h.get("n_informative_affected") is not None]
+        if not ok:
+            return None
+        return max(
+            ok,
+            key=lambda h: (h["n_informative_affected"], str(h["status"])),
+        )
     if not ok:
         return None
     return min(
@@ -1110,14 +1166,30 @@ def _best_hit(hits: Sequence[dict], model: str) -> dict | None:
     )
 
 
-def _cosegregation(fam: dict, models: Sequence[str]) -> dict:
-    """{model: {"n", "sibships", "meioses"}} from the sibship hits."""
+def _cosegregation(
+    fam: dict, models: Sequence[str], affected_only: bool = False
+) -> dict:
+    """{model: {"n", "sibships", "meioses"}} from the sibship hits.
+    `affected_only` (Jarvik 2016, reduced penetrance): only affected
+    carriers' meioses count, 1/2 each (dominant) or 1/4 each (recessive),
+    read from the tolerant listing (`hits_rp`)."""
     out = {}
     for model in models:
         n, used, meioses = 1.0, [], 0
         for s in fam.get("sibships") or []:
-            hit = _best_hit(s["hits"], model)
+            hits = s.get("hits_rp", s["hits"]) if affected_only else s["hits"]
+            hit = _best_hit(hits, model, affected_only)
             if hit is None:
+                continue
+            if affected_only:
+                a = hit["n_informative_affected"]
+                m = max(a - (1 if s["has_proband"] else 0), 0)
+                n *= (0.5 if model == "dominant" else 0.25) ** m
+                meioses += m
+                used.append(
+                    f"{s['father']}x{s['mother']}: {hit['status']}, "
+                    f"{a} affected meioses"
+                )
                 continue
             k = hit.get("n_informative_meioses") or 0
             if model == "dominant":
@@ -1143,14 +1215,20 @@ def pp1(ctx: AcmgContext):
     fam = ctx.extra.get("family") or {}
     ext = _external(ctx)
     non, _ = _affected_noncarriers(fam)
+    rp = reduced_penetrance(ctx)
+    keys = ("father", "mother", "has_proband", "error", "hits")
     inputs: dict = {
         "affected_noncarriers": non,
         "external": ext,
         "sibships": [
-            {k: s[k] for k in ("father", "mother", "has_proband", "error", "hits")}
+            {k: s[k] for k in keys}
+            | ({"hits_rp": s["hits_rp"]} if rp and "hits_rp" in s else {})
             for s in fam.get("sibships") or []
         ],
     }
+    if rp:
+        inputs["reduced_penetrance"] = True
+        inputs["counting"] = "affected carriers only (Jarvik 2016)"
     if fam.get("proband_state") != "carrier":
         return record(
             ctx,
@@ -1188,7 +1266,17 @@ def pp1(ctx: AcmgContext):
             reason="no relative of the proband has genotypes",
         )
     models, moi_from = gene_moi(ctx)
-    coseg = _cosegregation(fam, models or ("dominant", "recessive"))
+    if rp and any("hits_rp" not in s for s in sibs):
+        return record(
+            ctx,
+            code,
+            NOT_EVALUABLE,
+            inputs=inputs,
+            missing="the tolerant segregate listing (reduced penetrance)",
+            rule=PP1_RULE,
+            reason="the run did not read the sibships tolerating unaffected carriers",
+        )
+    coseg = _cosegregation(fam, models or ("dominant", "recessive"), rp)
     ext_m = ext["informative_meioses"] if ext else 0
     ext_f = ext["families"] if ext else 0
     # Without a mode of inheritance both readings are computed and the
@@ -1226,7 +1314,8 @@ def pp1(ctx: AcmgContext):
         )
     # a sibship segregate refuses (one child, no affected child) adds no
     # meiosis; one whose listing was cut may hide the variant
-    if any(s["truncated"] and not s["hits"] for s in sibs):
+    cut, listed_hits = ("truncated_rp", "hits_rp") if rp else ("truncated", "hits")
+    if any(s.get(cut) and not s.get(listed_hits) for s in sibs):
         return record(
             ctx,
             code,
@@ -1281,6 +1370,10 @@ def bs4(ctx: AcmgContext):
         "proband_state": fam.get("proband_state"),
         "region": fam.get("region", AUTO),
     }
+    if reduced_penetrance(ctx):
+        # BS4 reads affected relatives only; an unaffected carrier, expected
+        # under reduced penetrance, is never counted against the variant
+        inputs["reduced_penetrance"] = True
     if fam.get("proband_state") != "carrier":
         return record(
             ctx,

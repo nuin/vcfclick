@@ -11,6 +11,8 @@
 #   scripts/acmg_benchmark_store.sh load-pvs1 WORK GFF3 CLINVAR_VCF SUMMARY \
 #       DOSAGE_TSV CONSTRAINT_TSV   (PVS1 tables, local files)
 #   scripts/acmg_benchmark_store.sh run-pvs1 TRUTH_DIR WORK SPLIT GFF3 FASTA
+#       (VCFCLICK_ACMG_PVS1_EXCLUDE_EXPERT_PANEL=1: the leak-free PVS1 run;
+#       VCFCLICK_ACMG_PVS1_CLINVAR_MECHANISM=0: the ClinVar route closed)
 #
 # TRUTH_DIR is the output of `benchmark-acmg truth` (truth version
 # 7ec24a0f7d61 for the documented run). WORK holds every file this script
@@ -40,7 +42,7 @@ GNOMAD=https://storage.googleapis.com/gcp-public-data--gnomad/release
 KEEP='^INFO/AF,INFO/AF_grpmax,INFO/AC,INFO/AN,INFO/nhomalt,INFO/fafmax_faf95_max'
 VCFCLICK=(uv run --quiet vcfclick)
 
-usage() { sed -n '5,13p' "$0" >&2; exit 2; }
+usage() { sed -n '5,15p' "$0" >&2; exit 2; }
 
 # Keep the header and the rows of a gnomAD coverage summary (locus chrN:pos
 # in column 1, sorted) whose position falls in a region of REG.
@@ -126,6 +128,10 @@ fetch() {
     | bgzip -dc | covfilter "$reg" | bgzip > gnomad.genomes.r3.0.1.coverage.truth.tsv.bgz
 }
 
+# The predictors are loaded before any transcripts, so an allele a file
+# scores twice keeps the highest score (score_rule `max`). For the MANE
+# Select rule, load the transcripts first; reloading full predictor columns
+# into a full store spills more than 20 GB (docs/PREDICTORS.md).
 load() {
   local work=$1 revel=$2
   export VCFCLICK_ANNOTATIONS_DB=$work/store.duckdb

@@ -33,7 +33,12 @@ def segregate_api(
     max_unaffected_carriers: int = 0,
     limit: int = 200,
     build: str = "auto",
+    tolerate_unaffected_carriers: bool = False,
 ) -> dict:
+    """The `db segregate` document. `tolerate_unaffected_carriers` (the
+    ACMG PP1 reading of a reduced-penetrance gene) lists a site whatever
+    number of unaffected children carry it, without the command's check
+    that some unaffected filter stays in force."""
     from cli import segregation as seg
     from cli.family_checks import trio_af_gate
     from cli.filter_registry import DEFAULT_MAX_AF
@@ -71,8 +76,13 @@ def segregate_api(
         graph, family=family, father=father, mother=mother
     )
     sibships = [seg.with_ingest(s, ingest_id) for s in sibships]
-    for sib in sibships:
-        seg.check_unaffected_carriers(sib, max_unaffected_carriers)
+    if tolerate_unaffected_carriers:
+        max_unaffected_carriers = max(
+            [len(sib.unaffected) for sib in sibships] + [max_unaffected_carriers, 1]
+        )
+    else:
+        for sib in sibships:
+            seg.check_unaffected_carriers(sib, max_unaffected_carriers)
     threshold = DEFAULT_MAX_AF if max_af is None else max_af
     af_gate, af_message = trio_af_gate(
         sess, ingest_id, threshold, explicit=max_af is not None

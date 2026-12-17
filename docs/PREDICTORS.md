@@ -29,6 +29,9 @@ CC BY-NC-SA 4.0 file still circulates). Reports that show a pinned
 AlphaMissense score print "AlphaMissense predictions (Cheng et al. 2023,
 Science 381:eadg7492), CC BY 4.0"; an unverified one says the licence is
 not verified. The pin fixes the bytes, not the licence text inside them.
+vcfclick records the pinned file as CC BY 4.0, per the Zenodo record,
+although its header says CC BY-NC-SA 4.0 (a decision of 2026-12-17,
+[ACMG.md](ACMG.md#decisions)).
 
 REVEL, BayesDel, CADD and SpliceAI are free for non-commercial use only.
 vcfclick never downloads them. A load prints a notice, the
@@ -73,10 +76,26 @@ vcfclick annotations load-predictor --source spliceai --file spliceai.snv.vcf.gz
   `--assume-grch38` loads such a file and takes its positions as GRCh38.
   A BayesDel extract whose `pos` column holds hg19 positions has no marker
   to check; take dbNSFP's `pos(1-based)` (GRCh38), not `hg19_pos(1-based)`.
-- A file that scores an allele twice keeps the highest score. AlphaMissense
-  lists 603,296 alleles more than once (663,287 extra rows), 69,049 of them
-  with different scores; REVEL lists one row per transcript (4,101,696
-  extra rows). The load reports how many rows were collapsed.
+- A file that scores an allele more than once (one row per transcript)
+  keeps the score of the row on the MANE Select transcript, when the file
+  names transcripts (AlphaMissense `transcript_id`, REVEL
+  `Ensembl_transcriptid`, several ids joined with `;`) and the store holds
+  MANE Select transcripts (`annotations load-transcripts`). Ids compare
+  without their version; of several MANE rows the highest score is kept.
+  Otherwise, and for files without transcript ids, the highest score is
+  kept. `score_rule` maps each source to `mane` or `max` for such an
+  allele; an allele scored once has no entry. Load the transcripts first: a
+  predictor loaded before them keeps the highest score until it is
+  reloaded. The load prints how many alleles took each rule and how many
+  MANE scores differ from the highest.
+- On the full files with the GENCODE v45 MANE Select set (19,204
+  transcripts), 2026-12-17:
+
+  | File | Alleles scored more than once | MANE Select row | Of those, differ from the highest | Highest (no MANE row) |
+  |---|---|---|---|---|
+  | AlphaMissense hg38 | 603,296 (663,287 extra rows) | 417,833 | 25,643 | 185,463 |
+  | REVEL v1.3 | 3,967,090 (4,101,696 extra rows) | 3,150,726 | 997,613 | 816,364 |
+
 - dbNSFP-style cells holding one value per transcript (`0.31;.;0.12`) keep
   the highest number. `NaN` and infinite values are skipped, in the loader
   and in the reader of cohort INFO / CSQ fields.
@@ -100,6 +119,20 @@ Measured on an Apple M3 Max (16 cores), starting from an empty store:
 |---|---|---|---|---|---|
 | AlphaMissense hg38, full | 71,697,556 | 71,034,269 | 49 to 62 s | 3.0 GB | 382 MB |
 | REVEL v1.3, full, after AlphaMissense (table rewritten) | 81,590,735 | 77,489,039 | 93 s | 3.4 GB | 1.0 GB (577 MB live, 377 MB free blocks the next write reuses) |
+| AlphaMissense, MANE rule, store with transcripts only (2026-12-17) | 71,697,556 | 71,034,269 | 51 s | 3.1 GB | +384 MB |
+| REVEL, MANE rule, after it (table rewritten) | 81,590,735 | 77,489,039 | 76 s | 3.9 GB | +643 MB |
+
+The MANE rule runs inside the same streaming GROUP BY (each row's
+transcript ids joined with the MANE set), so it adds no pass over the
+file.
+
+Reloading a full source into a store that already holds full AlphaMissense
+and REVEL columns (about 79 million rows) rewrites the table through a
+full outer join and spilled more than 20 GB of temporary files before a
+disk guard stopped it, on this branch and on the code before it
+(2026-12-17). To apply the MANE rule to such a store, load the predictors
+into a new store that holds the transcripts, or keep that much free disk
+for the temporary directory.
 
 ## Reading at query time
 

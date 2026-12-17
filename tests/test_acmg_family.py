@@ -6,6 +6,7 @@ boundaries, the segregation file, and vcfclick on the synthetic pedigrees
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -16,6 +17,7 @@ from cli.acmg_criteria import (
     AcmgContext,
     AcmgRun,
     AcmgSettings,
+    GeneParams,
     evaluate,
     load_rules,
 )
@@ -681,6 +683,138 @@ def test_bs4_through_db_evidence_on_chrx_and_chrm(backend, vcfclick_home, tmp_pa
     pp1 = recs["PP1"]
     assert (pp1["met"], pp1["strength"]) == ("met", "Moderate"), pp1
     assert pp1["inputs"]["external_meioses"] == 3 and pp1["inputs"]["families"] == 2
+
+
+# ───────────────────────────── reduced penetrance ─────────────────────────────
+
+RP = {"GENEA": GeneParams("GENEA", reduced_penetrance=True)}
+
+
+def rp_sib(father, mother, has_proband, affected, status="reduced_penetrance"):
+    s = sib(father, mother, has_proband, affected + 3)
+    s["hits_rp"] = [
+        {"model": "dominant", "status": status, "n_informative_meioses": affected + 3,
+         "p_random": 0.5 ** (affected + 3), "n_informative_affected": affected}
+    ]  # fmt: skip
+    s["hits"] = []  # the strict listing dropped it: an unaffected carrier
+    return s
+
+
+def rp_ctx(sibships, flagged=True, relatives=CARRIERS):
+    c = ctx(fam=family(relatives=relatives, sibships=sibships))
+    settings = AcmgSettings(gene_params=RP if flagged else {})
+    return replace(c, genes=("GENEA",), settings=settings)
+
+
+def test_pp1_reduced_penetrance_counts_affected_carriers_only():
+    """Jarvik 2016: with reduced penetrance only affected carriers' meioses
+    are informative; an unaffected carrier no longer voids the family and
+    unaffected relatives add nothing. 4 affected, the proband left out: 3
+    meioses, N = 1/8, Supporting."""
+    r = rec(rp_ctx([rp_sib("II2", "II1", True, 4)]), "PP1")
+    assert (r.met, r.strength) == ("met", "Supporting"), r.reason
+    assert r.inputs["cohort_meioses"] == 3 and r.inputs["n"] == 1 / 8
+    assert r.inputs["reduced_penetrance"] is True
+    assert "affected meioses" in r.reason
+    # 3 affected: 2 meioses, N = 1/4: not met (6 meioses in all would be
+    # Moderate when unaffected non-carriers counted)
+    r = rec(rp_ctx([rp_sib("II2", "II1", True, 3)]), "PP1")
+    assert (r.met, r.inputs["n"]) == ("not_met", 0.25)
+
+
+def test_pp1_without_the_flag_keeps_full_penetrance():
+    r = rec(rp_ctx([rp_sib("II2", "II1", True, 4)], flagged=False), "PP1")
+    assert r.met == "not_met" and "reduced_penetrance" not in r.inputs
+    assert "hits_rp" not in r.inputs["sibships"][0]
+    # a consistent sibship still counts every informative meiosis
+    r = rec(rp_ctx([sib("II2", "II1", True, 5)], flagged=False), "PP1")
+    assert (r.met, r.strength) == ("met", "Moderate")
+
+
+def test_pp1_reduced_penetrance_needs_the_tolerant_listing():
+    r = rec(rp_ctx([sib("II2", "II1", True, 5)]), "PP1")
+    assert r.met == "not_evaluable" and "tolerant" in r.missing_input
+
+
+def test_bs4_reduced_penetrance_ignores_unaffected_carriers():
+    rel = [*CARRIERS, ("III3", "unaffected", "carrier")]
+    for flagged in (True, False):
+        r = rec(rp_ctx([rp_sib("II2", "II1", True, 4)], flagged, rel), "BS4")
+        assert r.met == "not_met"
+        assert r.inputs.get("reduced_penetrance", False) is flagged
+    rel = [*CARRIERS, ("II3", "affected", "noncarrier")]
+    r = rec(rp_ctx([rp_sib("II2", "II1", True, 4)], True, rel), "BS4")
+    assert (r.met, r.points) == ("met", -4)
+    assert rec(rp_ctx([rp_sib("II2", "II1", True, 4)], True, rel), "PP1").met == (
+        "not_met"
+    )
+
+
+RP_VCF = """##fileformat=VCFv4.2
+##contig=<ID=chr1,length=248956422>
+##FORMAT=<ID=GT,Number=1,Type=String,Description="GT">
+##FORMAT=<ID=AD,Number=R,Type=Integer,Description="AD">
+##FORMAT=<ID=DP,Number=1,Type=Integer,Description="DP">
+##FORMAT=<ID=GQ,Number=1,Type=Integer,Description="GQ">
+#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tDAD\tMOM\tKID\tS1\tS2\tS3\tU1
+chr1\t5000000\t.\tA\tG\t50\tPASS\t.\tGT:AD:DP:GQ\t0/1:15,15:30:60\t0/0:30,0:30:60\t0/1:15,15:30:60\t0/1:15,15:30:60\t0/1:15,15:30:60\t0/1:15,15:30:60\t0/1:15,15:30:60
+"""
+RP_PED = (
+    "F\tDAD\t0\t0\t1\t2\nF\tMOM\t0\t0\t2\t1\nF\tKID\tDAD\tMOM\t2\t2\n"
+    "F\tS1\tDAD\tMOM\t1\t2\nF\tS2\tDAD\tMOM\t2\t2\nF\tS3\tDAD\tMOM\t1\t2\n"
+    "F\tU1\tDAD\tMOM\t2\t1\n"
+)
+
+
+@pytest.mark.parametrize("backend", ("chdb", "duckdb"))
+def test_reduced_penetrance_through_db_evidence(
+    backend, vcfclick_home, tmp_path, isolated_annotation_db
+):
+    """An affected father, four affected carrier children and one unaffected
+    carrier: `db segregate` drops the site at full penetrance, so PP1 is not
+    met; with reduced_penetrance in the gene file the tolerant listing gives
+    3 affected meioses past the proband, PP1 Supporting."""
+    from annotations.db import get_connection
+    from tests.conftest import bgzip_vcf, run_cli
+
+    conn = get_connection()
+    conn.execute(
+        "INSERT INTO refseq_genes VALUES "
+        "('GENERP', 'chr1', 4990000, 5010000, '+', 'id', 'protein_coding')"
+    )
+    conn.close()
+    src = tmp_path / "rp.vcf"
+    src.write_text(RP_VCF)
+    vcf = bgzip_vcf(src, tmp_path / "rp.vcf.gz")
+    ped = tmp_path / "rp.ped"
+    ped.write_text(RP_PED)
+    run_cli(vcfclick_home, backend, "db", "create", "rp")
+    run_cli(
+        vcfclick_home, backend, "db", "ingest", "rp", str(vcf),
+        "--serial", "--keep-reference",
+    )  # fmt: skip
+    run_cli(vcfclick_home, backend, "db", "ped", "rp", str(ped))
+    genes = tmp_path / "genes.tsv"
+    got = {}
+    for flag in ("no", "yes"):
+        genes.write_text(f"gene\treduced_penetrance\nGENERP\t{flag}\n")
+        r = run_cli(
+            vcfclick_home, backend, "db", "evidence", "rp", "--proband", "KID",
+            "--variant", "chr1:5000000:A:G", "--acmg", "--format", "json",
+            "--acmg-gene-file", str(genes),
+        )  # fmt: skip
+        var = json.loads(r.stdout)["variants"][0]
+        assert "GENERP" in var["genes"]
+        got[flag] = {c["code"]: c for c in var["acmg"]["criteria"]}
+    assert got["no"]["PP1"]["met"] == "not_met", got["no"]["PP1"]
+    pp1 = got["yes"]["PP1"]
+    assert (pp1["met"], pp1["strength"]) == ("met", "Supporting"), pp1["inputs"]
+    assert pp1["inputs"]["cohort_meioses"] == 3
+    assert pp1["inputs"]["sibships"][0]["hits_rp"][0]["status"] == (
+        "reduced_penetrance"
+    )
+    for flag in ("no", "yes"):
+        assert got[flag]["BS4"]["met"] == "not_met", got[flag]["BS4"]
 
 
 # ───────────────────────────── segregation file ─────────────────────────────

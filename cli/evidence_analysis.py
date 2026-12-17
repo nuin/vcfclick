@@ -672,6 +672,7 @@ def segregation_index(seg: dict) -> dict[Key, list[dict]]:
                     "p_random": cand.get("p_random"),
                     "n_affected_carrying": cand.get("n_affected_carrying"),
                     "n_unaffected_carrying": cand.get("n_unaffected_carrying"),
+                    "n_informative_affected": cand.get("n_informative_affected"),
                 }
             )
         for entry in obj.get("genes") or []:

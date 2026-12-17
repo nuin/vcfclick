@@ -497,6 +497,39 @@ def test_missing_clinvar_on_the_critical_node_is_not_evaluable(strand):
     assert (res.met, res.missing) == (NOT_EVALUABLE, "clinvar_variants")
 
 
+@pytest.mark.parametrize("strand", STRANDS)
+def test_critical_region_threshold_is_a_setting(strand):
+    """One downstream truncating hit makes the region critical at the
+    default (>= 1); with critical_min=2 it does not."""
+    g = gene_a(strand)
+    clin = (cv(g, g.nonsense(160)),)
+    check(run(g, g.nonsense(140), f=facts(clinvar=clin)), "NF3", MET, STRONG)
+    res = run(g, g.nonsense(140), f=facts(clinvar=clin, critical_min=2))
+    check(res, "NF5", MET, STRONG)
+    node = next(n for n in res.path if n["node"] == "critical")
+    assert node["inputs"]["count"] == 1 and node["inputs"]["min_count"] == 2
+    two = (*clin, cv(g, g.nonsense(170)))
+    check(
+        run(g, g.nonsense(140), f=facts(clinvar=two, critical_min=2)),
+        "NF3",
+        MET,
+        STRONG,
+    )
+
+
+def test_expert_reviewed_reads_both_spellings():
+    def hit(status):
+        return ClinVarHit(CONTIG, 1, "A", "T", "Pathogenic", 3, False, None, status)
+
+    assert hit("reviewed_by_expert_panel").expert_reviewed
+    assert hit("reviewed by expert panel").expert_reviewed
+    assert hit("practice_guideline").expert_reviewed
+    assert not hit(
+        "criteria_provided,_multiple_submitters,_no_conflicts"
+    ).expert_reviewed
+    assert not hit(None).expert_reviewed
+
+
 def _mis(g, codon):
     return cv(g, g.missense(codon), mc="SO:0001583|missense_variant")
 

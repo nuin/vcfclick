@@ -74,7 +74,7 @@ fails a gnomAD FILTER gives no benign frequency evidence (BA1, BS1, BS2
 | PM2 | absent from gnomAD at a site of median depth >= 20 (`gnomad_coverage`), or pathogenic statistic <= BS1 threshold / 10 | Supporting | ClinGen SVI Recommendation for Absence/Rarity Criterion PM2, Version 1.0 (2020-09-04); threshold fold 10 is vcfclick's |
 | BS2 | gnomAD `nhomalt` >= 2, PASS, in a gene whose `bs2_early_onset` is true. `not_evaluable` when the gene file does not say | Strong | Richards 2015; Ghosh 2018 |
 | PP3 | the primary predictor's band is PP3 (`--predictor`, [PREDICTORS.md](PREDICTORS.md)) | the band's | Pejaver 2022 AJHG 109:2163; Bergquist 2025 Genet Med 27:101402 |
-| BP4 | the band is BP4 | the band's | as PP3 |
+| BP4 | the band is BP4 | the band's, at most Strong | as PP3 |
 | PP5 | ClinVar P/LP, 2 stars or more, no conflict. Only with `--acmg-allow-pp5-bp6`, else `not_evaluable` | Supporting | Richards 2015; SVI advises against: Biesecker 2018 Genet Med 20:1687 |
 | BP6 | ClinVar B/LB, as PP5 | Supporting | as PP5 |
 
@@ -87,9 +87,13 @@ is the maximum of. `tests/test_acmg_population.py` checks about 200,000
 combinations of frequencies, AC, FILTER, AN, coverage and thresholds.
 
 PP3 and BP4 apply the band's strength as calibrated (Pejaver 2022: a tool's
-maximal strength is committed to), REVEL <= 0.003 as BP4 Very Strong (-8).
-The ClinGen cap on PP3 plus PM1 (4 points) waits for PM1 (M9);
-`cap_pp3_pm1` in `cli/acmg_points.py` is the hook.
+maximal strength is committed to), with one cap: BP4 is applied at Strong
+(-4) at most. REVEL <= 0.003 is a Very Strong benign band; at -8 it would
+reach Benign (<= -7) alone, and one predictor must not classify a variant
+B. That record keeps `inputs.band: "BP4_Very Strong"`, sets
+`inputs.capped_from: "Very Strong"` and names the cap in its reason. PP3
+is not capped. The ClinGen cap on PP3 plus PM1 (4 points) waits for PM1
+(M9); `cap_pp3_pm1` in `cli/acmg_points.py` is the hook.
 
 ### Family criteria
 
@@ -176,8 +180,18 @@ genotyped blood relative:
   inflate the evidence. A variant in several recessive pairs takes the
   pair with the smallest `p_random`, whatever the listing order.
 - Unaffected non-carriers count as informative meioses, as `db segregate`
-  counts them. That assumes full penetrance; under reduced penetrance PP1
-  overstates.
+  counts them. That assumes full penetrance.
+- Reduced penetrance: a gene with `reduced_penetrance` true in the gene
+  file is read with affected-only counting (Jarvik and Browning 2016): only
+  affected carriers' meioses are informative, 1/2 each (dominant) or 1/4
+  each (recessive), the proband's left out. Unaffected relatives, carriers
+  or not, add nothing. Each sibship is read a second time with
+  `db segregate` tolerating unaffected carriers (`inputs.sibships[].hits_rp`;
+  status `reduced_penetrance` counts), so an unaffected carrier sibling no
+  longer drops the family. Comphet pairs carry no affected count and are
+  not read under the flag. `inputs.reduced_penetrance` is true and
+  `inputs.counting` names the rule. Without the column, or with it false,
+  PP1 is as above.
 - The SEGREGATION item keeps one best hit of the proband's sibship, so the
   rule calls `db segregate` again for every sibship.
 - X-linked segregation is not read: only the dominant and recessive models,
@@ -201,6 +215,10 @@ genotyped blood relative:
   relative. Ingest with `--keep-reference` to store 0/0; an absent row or a
   no-call makes BS4 `not_evaluable`. A phenocopy can mimic BS4 in a common
   or heterogeneous disease (Jarvik 2016).
+- BS4 reads affected relatives only. An unaffected carrier is never
+  counted against the variant, with or without `reduced_penetrance`: under
+  reduced penetrance it is expected. A gene with the flag sets
+  `inputs.reduced_penetrance` on the BS4 record.
 
 `--acmg-segregation-file` adds counts from families outside the cohort:
 
@@ -263,7 +281,14 @@ LoF mechanism comes before the tree. Any one of these is enough:
   own assertion);
 - at least 2 ClinVar P/LP variants, 2 stars or more, no conflict, with a
   nonsense, frameshift or canonical splice INFO/MC, in the transcript's
-  span. The variant itself is not counted.
+  span. The variant itself is not counted. With
+  `--acmg-pvs1-exclude-expert-panel` (off by default), records reviewed by
+  an expert panel or a practice guideline (3 and 4 stars) are left out of
+  this count, of the critical-region proxy and of the IC2 upstream check
+  below (every ClinVar read of the tree); the path's `mechanism` and
+  `critical` nodes record how many
+  (`clinvar_expert_excluded`). It is the benchmark's leak-free setting: the
+  ClinGen truth set is those curations.
 
 Without any of them PVS1 is `not_evaluable` (leaf `MECH?`), never applied at
 a lower strength. `lof_mechanism` false makes it `not_met` (leaf `MECH0`):
@@ -318,7 +343,11 @@ How each question is answered:
   "critical to protein function", and the ClinGen SVI tree asks the
   curator to specify the regions; vcfclick has no region input, so an
   experimentally defined domain with no ClinVar variant in it is not seen,
-  and such a variant falls to the percent-removed leaf.
+  and such a variant falls to the percent-removed leaf. One qualifying
+  variant is enough. Two was evaluated on the dev split only (2026-12-17)
+  and lowered met/not-met agreement (0.9276 to 0.9254 with the ClinVar
+  route on; 0.9166 to 0.9122 with expert panels excluded), so it was not
+  adopted ([BENCHMARK.md](BENCHMARK.md#pvs1)).
 - LoF frequent in the exon: a frameshift (or, with the FASTA, a stop gain)
   in the exon whose gnomAD benign statistic (`faf95_grpmax`, else
   `af_grpmax`, else `af`) is at or above the gene's BS1 threshold, PASS
@@ -395,6 +424,7 @@ lets BA1 call one of these benign.
 | `ba1_af` | a gene-specific BA1 threshold; refused when below the gene's BS1 threshold |
 | `bs2_early_onset` | true when full penetrance is expected at an early age (BS2) |
 | `lof_mechanism` | true: LoF is a disease mechanism of the gene (PVS1 may apply); false: it is not (PVS1 `not_met`) |
+| `reduced_penetrance` | true: PP1 counts affected carriers' meioses only (Jarvik 2016); empty or false: full penetrance |
 | `source` | where the values come from, echoed in each record's `inputs` |
 
 ```text
@@ -428,12 +458,40 @@ With `--acmg` each variant record gains `acmg`:
 
 and the document gains `acmg` with `banner`, `settings` (thresholds, gene
 file, exception list version), `counts` per class and `disagree_with_2015`.
-Schema 1.4 ([EVIDENCE.md](EVIDENCE.md)); 1.3 added `phenotype_fit`,
+Schema 1.5 ([EVIDENCE.md](EVIDENCE.md)); 1.3 added `phenotype_fit`,
 `segregation_file` and `external_segregation_variants` to `settings`; 1.4
 added `fasta` and `pvs1_clinvar_mechanism` (true except in the
 benchmark's ablation run) to `settings` and the PVS1 record (with `inputs.leaf`,
-`inputs.transcript`, `inputs.transcript_source` and `inputs.path`). Without
-`--acmg` neither key is written.
+`inputs.transcript`, `inputs.transcript_source` and `inputs.path`); 1.5
+added `pvs1_exclude_expert_panel` and `pvs1_critical_min_clinvar` to
+`settings`, `inputs.capped_from` to a capped BP4 record,
+`inputs.reduced_penetrance`, `inputs.counting` and
+`inputs.sibships[].hits_rp` to PP1 (and `inputs.reduced_penetrance` to
+BS4) for a flagged gene, and `n_informative_affected` to each segregate
+hit PP1 lists. Without `--acmg` neither key is written.
+
+## Decisions
+
+Recorded 2026-12-17:
+
+- PM2 stays at the BS1 threshold / 10 until the gene rules of M9 give
+  per-gene thresholds.
+- `lof_mechanism` false gives PVS1 `not_met` (leaf `MECH0`), not
+  `not_evaluable`: the gene file is an assertion that LoF is not the
+  mechanism.
+- The M6 predictor calibration check is accepted as the one-sided check
+  Pejaver 2022 and Bergquist 2025 use: each band's likelihood ratio must
+  reach its strength's lower bound.
+- AlphaMissense is recorded as CC BY 4.0, per Zenodo record 10813168,
+  although the file's own header still says CC BY-NC-SA 4.0
+  ([PREDICTORS.md](PREDICTORS.md#sources-and-licences)).
+- A `db push` bundle keeps failing closed: SIFT and PolyPhen scores and any
+  annotation key without a declared licence are stripped.
+- BP4 is capped at Strong; PP1 reads a gene-file `reduced_penetrance`;
+  duplicate predictor alleles keep the MANE Select row's score; PVS1 can
+  leave expert-panel ClinVar records out of its counts; the critical-region
+  proxy stays at one ClinVar variant. Each is described above, in
+  [PREDICTORS.md](PREDICTORS.md) and in [BENCHMARK.md](BENCHMARK.md#pvs1).
 
 ## Adding a criterion
 

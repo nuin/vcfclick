@@ -24,6 +24,7 @@ from cli.acmg_criteria import AcmgContext, criterion, preparer, record
 from cli.acmg_points import PATHOGENIC
 from cli.evidence import MET, NOT_EVALUABLE, NOT_MET
 from cli.pvs1_tree import (
+    CRITICAL_MIN_CLINVAR,
     NULL_TERMS,
     ClinVarHit,
     GeneFacts,
@@ -129,7 +130,7 @@ def prepare_pvs1(run, keys) -> dict:
             ]
             for g, c, *rest in conn.execute(
                 "SELECT q.gene, q.chrom, c.pos, c.ref, c.alt, c.clin_sig, c.stars, "
-                "c.conflict, c.mc FROM (SELECT unnest(?::VARCHAR[]) AS gene, "
+                "c.conflict, c.mc, c.review_status FROM (SELECT unnest(?::VARCHAR[]) AS gene, "
                 "unnest(?::VARCHAR[]) AS name, unnest(?::BIGINT[]) AS lo, "
                 "unnest(?::BIGINT[]) AS hi, unnest(?::VARCHAR[]) AS chrom) q "
                 "JOIN clinvar_variants c ON c.chrom = q.name AND c.pos BETWEEN "
@@ -227,8 +228,12 @@ def _facts(ctx: AcmgContext, ext: dict, m) -> GeneFacts:
     params = ctx.settings.gene_params.get(gene.upper())
     clin = ext["clinvar"].get(gene)
     lo, hi = m.span
+    excluded = 0
     if clin is not None:
         clin = tuple(h for h in clin if lo <= h.pos <= hi)
+        if ctx.settings.inputs.get("pvs1_exclude_expert_panel"):
+            kept = tuple(h for h in clin if not h.expert_reviewed)
+            excluded, clin = len(clin) - len(kept), kept
     return GeneFacts(
         gene=gene,
         hi_score=ext["dosage"].get(gene),
@@ -239,6 +244,10 @@ def _facts(ctx: AcmgContext, ext: dict, m) -> GeneFacts:
         gnomad=ext["gnomad"],
         lof_af=bs1_threshold(params)[0],
         clinvar_mechanism=ctx.settings.inputs.get("pvs1_clinvar_mechanism", True),
+        clinvar_excluded=excluded,
+        critical_min=int(
+            ctx.settings.inputs.get("pvs1_critical_min_clinvar", CRITICAL_MIN_CLINVAR)
+        ),
     )
 
 

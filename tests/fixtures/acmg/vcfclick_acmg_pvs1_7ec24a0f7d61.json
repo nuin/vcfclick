@@ -221,5 +221,83 @@
     "Very Strong -> Very Strong": 909
    }
   }
+ },
+ "heldout_expert_panel_excluded": {
+  "PVS1": {
+   "truth_met": 2276,
+   "truth_not_met": 2189,
+   "tp": 2063,
+   "fp": 70,
+   "fn": 213,
+   "tn": 2119,
+   "not_evaluable": 126,
+   "no_call": 0,
+   "predicted_met_unscored": 148,
+   "precision": 0.9672,
+   "recall": 0.9064
+  },
+  "by_date": {
+   "before_2023_11": {
+    "truth_met": 889,
+    "truth_not_met": 463,
+    "tp": 862,
+    "fp": 10,
+    "fn": 27,
+    "tn": 453,
+    "not_evaluable": 26,
+    "no_call": 0,
+    "predicted_met_unscored": 54,
+    "precision": 0.9885,
+    "recall": 0.9696
+   },
+   "after_2023_11": {
+    "truth_met": 1387,
+    "truth_not_met": 1726,
+    "tp": 1201,
+    "fp": 60,
+    "fn": 186,
+    "tn": 1666,
+    "not_evaluable": 100,
+    "no_call": 0,
+    "predicted_met_unscored": 94,
+    "precision": 0.9524,
+    "recall": 0.8659
+   },
+   "unknown": {
+    "truth_met": 0,
+    "truth_not_met": 0,
+    "tp": 0,
+    "fp": 0,
+    "fn": 0,
+    "tn": 0,
+    "not_evaluable": 0,
+    "no_call": 0,
+    "predicted_met_unscored": 0,
+    "precision": null,
+    "recall": null
+   }
+  },
+  "strength": {
+   "both_met": 2063,
+   "exact": 1671,
+   "agreement": 0.81,
+   "confusion": {
+    "Moderate -> Moderate": 45,
+    "Moderate -> Strong": 42,
+    "Moderate -> Supporting": 1,
+    "Moderate -> Very Strong": 14,
+    "Strong -> Moderate": 46,
+    "Strong -> Strong": 170,
+    "Strong -> Supporting": 6,
+    "Strong -> Very Strong": 34,
+    "Supporting -> Moderate": 2,
+    "Supporting -> Supporting": 4,
+    "Supporting -> Very Strong": 4,
+    "Very Strong -> Moderate": 68,
+    "Very Strong -> Strong": 174,
+    "Very Strong -> Supporting": 1,
+    "Very Strong -> Very Strong": 1452
+   }
+  }
  }
 }
