@@ -119,10 +119,16 @@ def settings_summary(settings: AcmgSettings) -> dict:
     }
 
 
+# The M9b criteria: VCFCLICK_ACMG_SKIP_CRITERIA=m9b names them all.
+M9B_CRITERIA = ("PS1", "PM5", "PM4", "BP3", "PM1", "PP2", "BP1")
+
+
 def classify(ctx: AcmgContext) -> dict:
     """{criteria: [record dicts], points, class, override, met, source,
-    acmg2015} for one variant."""
-    records = apply_caps(evaluate(ctx))
+    acmg2015} for one variant. settings.inputs["skip_criteria"] (the
+    benchmark's baseline switch) leaves those criteria out before the caps."""
+    skip = set(ctx.settings.inputs.get("skip_criteria") or ())
+    records = apply_caps([r for r in evaluate(ctx) if r.code not in skip])
     return {"criteria": [r.to_dict() for r in records], **combine(records)}
 
 
@@ -349,7 +355,15 @@ def benchmark_predictions(
         "schema": PREDICTIONS_SCHEMA,
         "classifier": "vcfclick-acmg",
         "banner": BANNER,
-        "settings": settings_summary(settings),
+        "settings": {
+            **settings_summary(settings),
+            # only in a baseline run (VCFCLICK_ACMG_SKIP_CRITERIA)
+            **(
+                {"skip_criteria": list(settings.inputs["skip_criteria"])}
+                if settings.inputs.get("skip_criteria")
+                else {}
+            ),
+        },
         "predictions": preds,
     }
 
@@ -366,7 +380,9 @@ def benchmark_classifier(inp) -> dict:
     run: the truth set is those curations). VCFCLICK_ACMG_PVS1_CRITICAL_MIN
     sets how many ClinVar hits make a region critical.
     VCFCLICK_ACMG_PROTEIN_EXCLUDE_EXPERT_PANEL=1 leaves the same records out
-    of the PS1 / PM5 comparators."""
+    of the PS1 / PM5 comparators. VCFCLICK_ACMG_SKIP_CRITERIA (comma-separated
+    codes, or `m9b` for PS1, PM5, PM4, BP3, PM1, PP2 and BP1) leaves criteria
+    out of the run: the baseline of docs/BENCHMARK.md's "without" figures."""
     import dataclasses
     import os
 
@@ -402,6 +418,28 @@ def benchmark_classifier(inp) -> dict:
                 f"VCFCLICK_ACMG_PVS1_CRITICAL_MIN={critical!r}: a positive integer"
             )
         extra["pvs1_critical_min_clinvar"] = int(critical)
+    skip = skip_criteria(os.environ.get("VCFCLICK_ACMG_SKIP_CRITERIA", ""))
+    if skip:
+        extra["skip_criteria"] = skip
     if extra:
         settings = dataclasses.replace(settings, inputs={**settings.inputs, **extra})
     return benchmark_predictions(inp.records, settings, db=inp.db)
+
+
+def skip_criteria(text: str) -> list[str]:
+    """The codes of VCFCLICK_ACMG_SKIP_CRITERIA: comma-separated registered
+    codes, `m9b` for M9B_CRITERIA. Raises ValueError on an unknown code."""
+    from cli.acmg_criteria import load_rules
+
+    known = set(load_rules())
+    out: list[str] = []
+    for part in (p.strip() for p in text.split(",")):
+        if not part:
+            continue
+        codes = M9B_CRITERIA if part.lower() == "m9b" else (part.upper(),)
+        for code in codes:
+            if code not in known:
+                raise ValueError(f"VCFCLICK_ACMG_SKIP_CRITERIA: unknown criterion {part!r}")
+            if code not in out:
+                out.append(code)
+    return out

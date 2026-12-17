@@ -57,9 +57,11 @@ def _int(text: str) -> int | None:
 
 
 def _layout(cells: list[str]) -> str:
+    # rmsk column 10 is the strand; a BED12 has the integer blockCount there
     if len(cells) >= 12 and _int(cells[0]) is not None and _int(cells[1]) is not None:
         if _int(cells[6]) is not None and _int(cells[7]) is not None:
-            return "rmsk"
+            if cells[9] in ("+", "-"):
+                return "rmsk"
     if len(cells) >= 4 and _int(cells[0]) is not None and _int(cells[1]) is None:
         if _int(cells[2]) is not None and _int(cells[3]) is not None:
             return "simplerepeat"
@@ -106,7 +108,7 @@ def read_domains(path: Path) -> list[tuple]:
     """(chrom, start, end, name) rows of a BED."""
     rows = []
     for n, cells in _lines(path):
-        if len(cells) < 3 or _layout(cells) != "bed":
+        if len(cells) < 3 or _int(cells[1]) is None or _int(cells[2]) is None:
             raise ValueError(f"{path.name} line {n}: not a BED row")
         name = cells[3].strip() or None if len(cells) > 3 else None
         rows.append((*_interval(path, n, *cells[0:3]), name))

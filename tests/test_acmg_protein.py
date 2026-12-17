@@ -9,6 +9,7 @@ chDB session is opened."""
 from __future__ import annotations
 
 import gzip
+import shutil
 
 import pytest
 from click.testing import CliRunner
@@ -577,3 +578,226 @@ def test_db_evidence_carries_the_protein_criteria(
     # no consequence entries in this ingest: the term-reading rules say so
     assert recs["PM4"]["missing_input"] == "consequences"
     assert recs["PP2"]["met"] == NOT_EVALUABLE
+
+
+# ───────────────────────────── review fixes (PR #113) ─────────────────────────────
+
+
+def _set_conflict(cid: str):
+    from annotations.db import get_connection
+
+    conn = get_connection()
+    try:
+        conn.execute(
+            "UPDATE clinvar_variants SET conflict = true WHERE clinvar_id = ?", [cid]
+        )
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize("sig", ["Pathogenic", "Likely_pathogenic"])
+def test_pm5_counts_when_the_cspec_switches_ps1_off(
+    sig, tmp_path, isolated_annotation_db
+):
+    """A same-change comparator does not block PM5 when PS1 is off."""
+    g = _gene("+")
+    query = _at(g, 2, "C")  # GAC Asp
+    fa = _store(
+        tmp_path,
+        g,
+        [
+            (_at(g, 2, "T"), sig, TWO_STARS, "same"),  # GAT Asp
+            (_at(g, 1, "T"), sig, TWO_STARS, "other"),  # GTA Val
+        ],
+    )
+    r = _records(_key(query), fasta=fa)
+    assert r["PS1"].met == MET and r["PM5"].met == NOT_MET
+    off = _hook(off=["PS1"])
+    r = _records(_key(query), fasta=fa, inputs=off)
+    assert r["PS1"].met == NOT_MET and "does not use PS1" in r["PS1"].reason
+    want = (MODERATE, 2) if sig == "Pathogenic" else (SUPPORTING, 1)
+    assert (r["PM5"].met, r["PM5"].strength, r["PM5"].points) == (MET, *want)
+    assert [c["clinvar_id"] for c in r["PM5"].inputs["comparators"]] == ["other"]
+
+
+def test_conflicting_and_mixed_significance_comparators(
+    tmp_path, isolated_annotation_db
+):
+    g = _gene("+")
+    query = _at(g, 2, "C")
+    fa = _store(
+        tmp_path,
+        g,
+        [
+            (_at(g, 2, "T"), "Pathogenic", TWO_STARS, "conflict"),
+            (_at(g, 1, "T"), "Pathogenic/Likely_pathogenic", TWO_STARS, "mixed"),
+        ],
+    )
+    _set_conflict("conflict")  # 2 stars and P: only the conflict clause drops it
+    r = _records(_key(query), fasta=fa)
+    assert r["PS1"].met == NOT_MET and r["PS1"].inputs["comparators"] == []
+    # Pathogenic/Likely_pathogenic counts at the Likely pathogenic strength
+    assert (r["PM5"].met, r["PM5"].strength) == (MET, SUPPORTING)
+    assert [c["clinvar_id"] for c in r["PM5"].inputs["comparators"]] == ["mixed"]
+
+
+def test_spliceai_on_the_variant_blocks_pm5(tmp_path, isolated_annotation_db):
+    """Richards 2015 Table 3 gives PM5 the splicing caveat of PS1."""
+    g = _gene("+")
+    query = _at(g, 0, "C")  # CAA Gln
+    fa = _store(tmp_path, g, [(_at(g, 1, "T"), "Pathogenic", TWO_STARS, "7")])
+    _spliceai([(_key(query), 0.6)])
+    r = _records(_key(query), fasta=fa)
+    assert r["PM5"].met == NOT_MET and "may act on splicing" in r["PM5"].reason
+    assert "Richards 2015" in r["PM5"].source and "Walker 2023" in r["PM5"].source
+
+
+@pytest.mark.parametrize(("score", "blocked"), [(0.2, True), (0.19, False)])
+def test_spliceai_threshold_is_inclusive(
+    score, blocked, tmp_path, isolated_annotation_db
+):
+    g = _gene("+")
+    query, other = _at(g, 2, "C"), _at(g, 2, "T")
+    fa = _store(tmp_path, g, [(other, "Pathogenic", TWO_STARS, "1")])
+    _spliceai([(_key(query), score)])
+    r = _records(_key(query), fasta=fa)
+    assert (r["PS1"].met == NOT_MET) is blocked
+    assert r["PS1"].inputs["spliceai"] == pytest.approx(score)
+
+
+@pytest.mark.parametrize(("score", "used"), [(0.2, False), (0.19, True)])
+def test_comparator_spliceai_threshold_is_inclusive(
+    score, used, tmp_path, isolated_annotation_db
+):
+    g = _gene("+")
+    query, other = _at(g, 2, "C"), _at(g, 2, "T")
+    fa = _store(tmp_path, g, [(other, "Pathogenic", TWO_STARS, "1")])
+    _spliceai([(_key(other), score)])
+    r = _records(_key(query), fasta=fa)
+    assert (r["PS1"].met == MET) is used
+    assert bool(r["PS1"].inputs["excluded_comparators"]) is not used
+
+
+def test_an_insertion_after_a_repeat_is_outside_it(tmp_path, isolated_annotation_db):
+    """Left-aligned input puts an expansion on the base before the repeat
+    (1002 for a repeat of 1003..1010); an insertion anchored on the
+    repeat's last base (1010) lies after it."""
+    codes = ["PM4", "BP3"]
+    bed = tmp_path / "rep.bed"
+    bed.write_text("chr1\t1002\t1010\tAAG_repeat\n")
+    _load("repeats", bed)
+    after = ("chr1", 1010, "A", "AGGT")
+    r = _records(after, items=_csq("inframe_insertion"), codes=codes)
+    assert (r["PM4"].met, r["BP3"].met) == (MET, NOT_MET)
+    inside = ("chr1", 1009, "A", "AGGT")
+    r = _records(inside, items=_csq("inframe_insertion"), codes=codes)
+    assert (r["PM4"].met, r["BP3"].met) == (NOT_MET, MET)
+
+
+def test_the_worst_term_counts_only_on_the_mane_transcript(
+    tmp_path, isolated_annotation_db
+):
+    g = _gene("+")
+    _store(tmp_path, g, [])
+    key = _key(g.deletion(3 * CODON, 3))
+    bed = tmp_path / "rep.bed"
+    bed.write_text(f"{CONTIG}\t1\t2\n")
+    _load("repeats", bed)
+    minor = {"CSQ_WORST": {"value": {"feature": "ENST_MINOR.1",
+                                     "term": "inframe_deletion"}}}  # fmt: skip
+    r = _records(key, items=minor, codes=["PM4", "BP3", "PM1"])
+    assert all(x.met == NOT_EVALUABLE for x in r.values())
+    assert "canonical" in r["PM4"].missing_input
+    assert r["PM4"].inputs["worst_transcript"] == "ENST_MINOR.1"
+    mane = {"CSQ_WORST": {"value": {"feature": g.tx, "term": "inframe_deletion"}}}
+    r = _records(key, items=mane, codes=["PM4"])
+    assert (r["PM4"].met, r["PM4"].inputs["csq_item"]) == (MET, "CSQ_WORST")
+
+
+@pytest.mark.parametrize("strand", STRANDS)
+def test_cspec_strengths_are_applied(strand, tmp_path, isolated_annotation_db):
+    g = _gene(strand)
+    _store(tmp_path, g, [])
+    key = _key(_at(g, 0, "C"))
+    items = _csq("missense_variant")
+    hot = _hook(pm1_residues=[[CODON + 1, CODON + 1]], pm1_strength=STRONG)
+    r = _records(key, items=items, inputs=hot, codes=["PM1"])
+    assert (r["PM1"].met, r["PM1"].strength, r["PM1"].points) == (MET, STRONG, 4)
+    hook = _hook(pp2=True, pp2_strength=MODERATE, bp1=True, bp1_strength=STRONG)
+    r = _records(key, items=items, inputs=hook, codes=["PP2", "BP1"])
+    assert (r["PP2"].strength, r["PP2"].points) == (MODERATE, 2)
+    assert (r["BP1"].strength, r["BP1"].points) == (STRONG, -4)
+
+
+def _with(rec, **kw):
+    import dataclasses
+
+    return dataclasses.replace(rec, **kw)
+
+
+def test_cap_and_pvs1_pm4_edge_branches():
+    from cli.acmg_points import apply_caps
+
+    very = _rec("PP3", "Very Strong")
+    out = apply_caps([very, _rec("PM1", MODERATE)])
+    assert out[1].met == NOT_MET and out[1].points == 0
+    assert out[0] == very
+    pp3_off = _with(_rec("PP3", MODERATE), met=NOT_MET, strength=None, points=0)
+    kept = [pp3_off, _rec("PM1", STRONG)]
+    assert apply_caps(kept) == kept
+    for state in (NOT_MET, NOT_EVALUABLE):
+        miss = "x" if state == NOT_EVALUABLE else None
+        pvs1 = _with(_rec("PVS1", STRONG), met=state, strength=None, points=0,
+                     missing_input=miss)  # fmt: skip
+        recs = [pvs1, _rec("PM4", MODERATE)]
+        assert apply_caps(recs) == recs
+
+
+def test_bed12_with_numeric_contigs_is_a_bed(tmp_path, isolated_annotation_db):
+    from annotations.loaders.regions import read_domains, read_repeats
+
+    bed12 = tmp_path / "d.bed"
+    bed12.write_text("1\t990\t1100\tkinase\t0\t+\t990\t1100\t0\t1\t110,\t0,\n")
+    assert read_domains(bed12) == [("1", 991, 1100, "kinase")]
+    rows, layout, _ = read_repeats(bed12)
+    assert layout == "bed" and rows[0][:3] == ("1", 991, 1100)
+    _load("domains", bed12)
+
+
+@pytest.mark.skipif(shutil.which("bcftools") is None, reason="bcftools not on PATH")
+@pytest.mark.parametrize("backend", ("chdb", "duckdb"))
+def test_db_evidence_reaches_pm4_through_the_consequence_step(
+    backend, vcfclick_home, tmp_path, monkeypatch
+):
+    """`db ingest --csq-gff --fasta` writes the bcftools csq entries; PM4
+    reads their in-frame term on the MANE transcript."""
+    import json
+
+    from tests.conftest import run_cli
+    from tests.test_acmg_pvs1 import _cohort
+
+    monkeypatch.setenv("VCFCLICK_ANNOTATIONS_DB", str(tmp_path / "ann.duckdb"))
+    g = _gene("+")
+    fa = _store(tmp_path, g, [])
+    rep = tmp_path / "rep.bed"
+    rep.write_text(f"{CONTIG}\t1\t2\n")  # a mask that misses the gene
+    _load("repeats", rep)
+    dl = g.deletion(3 * CODON, 3)
+    vcf = _cohort(tmp_path, g, [dl])
+    run_cli(vcfclick_home, backend, "db", "create", "t")
+    run_cli(vcfclick_home, backend, "db", "ingest", "t", str(vcf), "--serial",
+            "--csq-gff", str(tmp_path / "g.gff3"), "--fasta", str(fa))  # fmt: skip
+    ped = tmp_path / "t.ped"
+    ped.write_text("f\tCHILD\tFATHER\tMOTHER\t1\t2\nf\tFATHER\t0\t0\t1\t1\n"
+                   "f\tMOTHER\t0\t0\t2\t1\n")  # fmt: skip
+    run_cli(vcfclick_home, backend, "db", "ped", "t", str(ped))
+    r = run_cli(
+        vcfclick_home, backend, "db", "evidence", "t", "--proband", "CHILD",
+        "--variant", f"{CONTIG}:{dl.pos}:{dl.ref}:{dl.alt}",
+        "--acmg", "--fasta", str(fa), "--format", "json",
+    )  # fmt: skip
+    doc = json.loads(r.stdout)
+    recs = {c["code"]: c for c in doc["variants"][0]["acmg"]["criteria"]}
+    assert (recs["PM4"]["met"], recs["PM4"]["strength"]) == (MET, MODERATE)
+    assert recs["PM4"]["inputs"]["term"] == "inframe_deletion"
+    assert recs["BP3"]["met"] == NOT_MET

@@ -7,7 +7,9 @@ band of the run's one primary predictor (annotations/predictors.py, Pejaver
 AlphaMissense). The band's strength is applied as calibrated (Pejaver 2022:
 "the maximal strength of a tool must be committed to"); points follow
 Tavtigian 2020 (Supporting 1, Moderate 2, Strong 4, Very Strong 8). The
-ClinGen cap on PP3 plus PM1 waits for PM1 (M9): cli/acmg_points.cap_pp3_pm1.
+ClinGen cap on PP3 plus PM1 (at most 4 points) is applied after evaluation
+by cli/acmg_protein.cap_pp3_pm1, through cli/acmg_points.apply_caps; this
+module does not cap PP3.
 
 One exception: BP4 is capped at Strong (-4 points). REVEL's Very Strong
 benign band (<= 0.003, Pejaver 2022) would give -8, which alone reaches

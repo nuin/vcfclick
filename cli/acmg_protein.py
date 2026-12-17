@@ -16,15 +16,22 @@ A VEP or SnpEff hgvsp on the MANE transcript is recorded as a cross-check.
        not used; without them the record says the check was not done.
   PM5  a different missense change at the codon. Moderate for a Pathogenic
        comparator, Supporting for a Likely pathogenic one. Not met when PS1
-       is met: one residue is counted once.
+       is met: one residue is counted once. Richards 2015 gives PM5 the
+       splicing caveat of PS1, so a variant scoring SpliceAI >= 0.2 is not
+       PM5 either.
 
-PM4 / BP3 read the in-frame consequence terms (CSQ_CANONICAL, else
-CSQ_WORST) and the repeat mask (`annotations load-repeats`):
+PM4, BP3, PM1, PP2 and BP1 read the consequence term on the canonical
+(MANE) transcript: CSQ_CANONICAL, else CSQ_WORST only when its feature is
+the MANE Select transcript at the position. A term from another transcript
+is never used. PM4 / BP3 also read the repeat mask (`annotations
+load-repeats`):
 
   PM4  stop_lost; or an in-frame indel outside every loaded repeat region.
   BP3  an in-frame indel inside a repeat region and outside every loaded
        domain and CSpec hotspot.
 
+An insertion is inside a region when the base after the insertion point
+is: a left-aligned repeat expansion sits on the base before the repeat.
 An in-frame indel without a loaded mask is not_evaluable for both.
 
 PM1 comes only from a CSpec hotspot (residues on the MANE Select
@@ -74,7 +81,8 @@ SRC_PS1 = (
     "that write it"
 )
 SRC_PM5 = (
-    f"{RICHARDS} (PM5); PM5_Supporting for a Likely pathogenic comparator: "
+    f"{RICHARDS} (PM5 and its splicing caveat); Walker 2023 AJHG 110:1046 "
+    "(SpliceAI >= 0.2 predicts a splice impact); PM5_Supporting for a Likely pathogenic comparator: "
     "vcfclick's reading of the 71 of 122 released ClinGen CSpecs "
     "(cspec.genome.network, 2026-12-17) that write it"
 )
@@ -131,6 +139,18 @@ def _span(key) -> tuple[str, int, int]:
     if len(ref) > len(alt):
         return chrom, pos + len(alt), pos + len(ref) - 1
     return chrom, pos, pos + 1
+
+
+def _region_span(key) -> tuple[str, int, int]:
+    """The bases a repeat or domain must hold: `_span`, except that an
+    insertion needs only the base after its insertion point. VCF input is
+    left-aligned, so an expansion of a repeat is anchored on the base
+    before the repeat, and an insertion anchored on a region's last base
+    lies outside it."""
+    chrom, pos, ref, alt = key
+    if len(alt) > len(ref):
+        return chrom, int(pos) + 1, int(pos) + 1
+    return _span(key)
 
 
 def _sound(m) -> bool:
@@ -289,15 +309,16 @@ def prepare_protein(run, keys) -> dict:
                 s = found.get("spliceai")
                 if s is not None:
                     splice[k2] = s.score
+        regions = {k: _region_span(k) for k in keys}
         repeats = (
             _overlaps(
-                conn, "repeat_regions", "t.start_pos, t.end_pos, t.repeat_class", spans
+                conn, "repeat_regions", "t.start_pos, t.end_pos, t.repeat_class", regions
             )
             if loaded["repeat_regions"]
             else {}
         )
         domains = (
-            _overlaps(conn, "protein_domains", "t.start_pos, t.end_pos, t.name", spans)
+            _overlaps(conn, "protein_domains", "t.start_pos, t.end_pos, t.name", regions)
             if loaded["protein_domains"]
             else {}
         )
@@ -327,15 +348,44 @@ def prepare_protein(run, keys) -> dict:
 # ───────────────────────────── shared readers ─────────────────────────────
 
 
+def _mane_ids(ctx: AcmgContext) -> set[str]:
+    ext = ctx.extra.get("protein") or {}
+    return {
+        m.transcript_id.split(".")[0]
+        for m in ext.get("coding") or ()
+        if m.is_mane_select
+    }
+
+
 def _csq(ctx: AcmgContext) -> dict | None:
     """The consequence item value the protein rules read: the canonical
-    (MANE) entry, else the worst one."""
-    for code in ("CSQ_CANONICAL", "CSQ_WORST"):
-        item = ctx.items.get(code) or {}
-        v = item.get("value")
-        if isinstance(v, dict) and v.get("term"):
-            return {**v, "item": code}
+    (MANE) entry, else the worst one when it is on the MANE Select
+    transcript at the position. A term on another transcript is not read."""
+    canonical = (ctx.items.get("CSQ_CANONICAL") or {}).get("value")
+    if isinstance(canonical, dict) and canonical.get("term"):
+        return {**canonical, "item": "CSQ_CANONICAL"}
+    worst = (ctx.items.get("CSQ_WORST") or {}).get("value")
+    if isinstance(worst, dict) and worst.get("term"):
+        feature = (worst.get("feature") or "").split(".")[0]
+        if feature and feature in _mane_ids(ctx):
+            return {**worst, "item": "CSQ_WORST"}
     return None
+
+
+def _no_csq(ctx: AcmgContext, code: str, rule: str, inputs=None):
+    """The not_evaluable record when `_csq` finds no term: no consequence
+    entry at all, or one on another transcript only."""
+    worst = (ctx.items.get("CSQ_WORST") or {}).get("value")
+    if isinstance(worst, dict) and worst.get("term"):
+        return record(
+            ctx, code, NOT_EVALUABLE, inputs={**(inputs or {}),
+            "worst_term": worst.get("term"), "worst_transcript": worst.get("feature")},
+            missing="a consequence on the canonical (MANE) transcript", rule=rule,
+            reason=f"{worst.get('term')} on {worst.get('feature')}, not on the "
+            "canonical transcript",
+        )  # fmt: skip
+    return record(ctx, code, NOT_EVALUABLE, inputs=inputs, missing="consequences",
+                  rule=rule, reason="no consequence entry")  # fmt: skip
 
 
 def _inframe(key, term: str | None) -> bool:
@@ -623,7 +673,8 @@ RULE_PS1 = (
 )
 RULE_PM5 = (
     "a different missense change than a ClinVar >= 2-star P/LP SNV at the MANE "
-    "Select codon; Moderate for P, Supporting for LP; not when PS1 is met"
+    "Select codon; Moderate for P, Supporting for LP; not when PS1 is met; "
+    "not with SpliceAI >= 0.2 on the variant"
 )
 
 
@@ -671,8 +722,11 @@ def pm5(ctx: AcmgContext):
         return record(
             ctx, "PM5", NOT_MET, inputs=v.inputs, rule=RULE_PM5, reason=v.reason
         )
-    inputs = {**v.inputs, "comparators": v.other}
-    if v.same and not v.query_splice_impact:
+    inputs = {**v.inputs, "comparators": v.other, "splice_check": v.splice_check}
+    if v.query_splice_impact:
+        return record(ctx, "PM5", NOT_MET, inputs=inputs, rule=RULE_PM5,
+                      reason=f"{v.reason}: {v.splice_check}")  # fmt: skip
+    if v.same and cspec_off(ctx, "PS1", RULE_PS1) is None:
         return record(ctx, "PM5", NOT_MET, inputs=inputs, rule=RULE_PM5,
                       reason=f"{v.reason}: PS1 is met at this residue")  # fmt: skip
     if not v.other:
@@ -689,7 +743,7 @@ def pm5(ctx: AcmgContext):
 
 RULE_PM4 = (
     "stop_lost, or an in-frame insertion/deletion (CSQ_CANONICAL, else "
-    "CSQ_WORST) outside every loaded repeat region"
+    "CSQ_WORST on the MANE Select transcript) outside every loaded repeat region"
 )
 RULE_BP3 = (
     "an in-frame insertion/deletion inside a loaded repeat region and outside "
@@ -701,8 +755,7 @@ def _length_view(ctx: AcmgContext, code: str, rule: str):
     """(term, csq, ext) or a finished record."""
     csq = _csq(ctx)
     if csq is None:
-        return record(ctx, code, NOT_EVALUABLE, missing="consequences",
-                      rule=rule, reason="no consequence entry")  # fmt: skip
+        return _no_csq(ctx, code, rule)
     return csq["term"], csq, ctx.extra.get("protein") or {}
 
 
@@ -814,8 +867,7 @@ def pm1(ctx: AcmgContext):
         return off
     csq = _csq(ctx)
     if csq is None:
-        return record(ctx, "PM1", NOT_EVALUABLE, missing="consequences",
-                      rule=RULE_PM1, reason="no consequence entry")  # fmt: skip
+        return _no_csq(ctx, "PM1", RULE_PM1)
     ext = ctx.extra.get("protein") or {}
     inputs = {"term": csq["term"], "transcript": csq.get("feature")}
     if csq["term"] not in MISSENSE_TERMS:
@@ -864,8 +916,7 @@ def _gene_switch(ctx: AcmgContext, code: str, rule: str, what: str):
     csq = _csq(ctx)
     inputs = {"gene": gene, "cspec_source": r.get("source")}
     if csq is None:
-        return record(ctx, code, NOT_EVALUABLE, inputs=inputs, missing="consequences",
-                      rule=rule, reason="no consequence entry")  # fmt: skip
+        return _no_csq(ctx, code, rule, inputs)
     inputs["term"] = csq["term"]
     if csq["term"] not in MISSENSE_TERMS:
         return record(ctx, code, NOT_MET, inputs=inputs, rule=rule,
