@@ -841,9 +841,11 @@ transcripts and no SpliceAI scores) BP7 (M9a) is `not_evaluable` on every
 record.
 
 Splice criteria (M9a), dev, against the PVS1 store with the bcftools csq
-step: BP7 is `not_met` on 457 records (not synonymous or intronic at or
-beyond +7/-21, or a protein change) and `not_evaluable` on 236 (no
-SpliceAI score). No SpliceAI file is loaded, so PP3 and BP4 TP, FP, FN, TN
+step: BP7 is `not_met` on 461 records (not synonymous or intronic at or
+beyond +7/-21, or a protein change) and `not_evaluable` on 232 (no
+SpliceAI score). BP7 reads the transcript of the record's own gene and
+counts a synonymous term listed after `splice_region_variant`; before
+that change the split was 457 / 236. No SpliceAI file is loaded, so PP3 and BP4 TP, FP, FN, TN
 and the class agreement (0.3318 on ERepo records) equal the M8 run's. BP4
 on 63 protein-changing records moves from `not_evaluable` to `not_met`;
 one PP3 moves from `not_met` to `not_evaluable`.
