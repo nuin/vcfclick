@@ -3396,7 +3396,9 @@ and the hand-read thresholds of `annotations/cspec_curated.json` (AF
 cut-offs, predictor bands, SpliceAI cut-offs, PM1 residues, PP2 / BP1),
 each checked against the text it was read from. `db evidence --acmg` then
 applies the specification of a variant's gene; `--acmg-generic` ignores
-them. CC0 1.0, attribution requested. See
+them. A snapshot whose text no longer matches a curated entry is refused
+and the store is left as it was; `--allow-stale` loads it, those entries
+as `auto` (not applied). CC0 1.0, attribution requested. See
 [ACMG.md](ACMG.md#clingen-vcep-specifications-cspec).
 
 ```bash
@@ -3427,6 +3429,10 @@ Options:
                     directory, removed after the load). Not with --dir.
   --curated FILE    A curation file to use instead of the one shipped
                     (annotations/cspec_curated.json).
+  --allow-stale     Load even when curated thresholds no longer match their
+                    specification's text; they are kept as 'auto' and not
+                    applied. Without it such a load is refused and the store
+                    is unchanged.
   --help            Show this message and exit.
 ```
 

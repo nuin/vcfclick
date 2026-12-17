@@ -1079,11 +1079,34 @@ Run on 2026-12-17 at commit a120d63, open-only: AlphaMissense is the
 primary predictor, and REVEL, BayesDel, CADD and SpliceAI are NULL in a
 copy of the M9b store. Leak-free flags on
 (`VCFCLICK_ACMG_PVS1_EXCLUDE_EXPERT_PANEL=1`,
-`VCFCLICK_ACMG_PROTEIN_EXCLUDE_EXPERT_PANEL=1`). CSpec snapshot of
-2026-12-17 (131 Released specifications, 655 reviewed thresholds). The
+`VCFCLICK_ACMG_PROTEIN_EXCLUDE_EXPERT_PANEL=1`). CSpec snapshot accessed
+2026-12-17 (`api_svis.json` sha256 `28e20daf36fec2cb27e38c6ba21a1d1ff3f42b7412458377eaf269200f122b4c`;
+131 Released specifications, 655 reviewed thresholds, 0 stale). The
 classifier picks a record's specification from its gene, MONDO id and
 mode of inheritance, never its expert panel. Developed on dev; held-out
 was run once, both arms, after the code was frozen.
+
+Recipe (`scripts/acmg_benchmark_store.sh`): `load-pvs1` and
+`load-repeats` build the M9b store; `open-store M9B_STORE WORK SNAPSHOT`
+copies it, sets the REVEL, BayesDel, CADD and SpliceAI columns NULL,
+removes their source rows and runs `annotations load-cspec --dir
+SNAPSHOT`; `run-cspec TRUTH_DIR WORK SPLIT GFF3 FASTA cspec|generic` runs
+one arm with the leak-free flags. Each run's `predictions.json` records
+the store's predictor columns (`settings.predictor_columns`, rows with a
+score): AlphaMissense 71,034,269, REVEL, BayesDel, CADD and SpliceAI 0.
+
+Rerun after the review fixes (PM2 read after the spec's changes before
+BS1 Supporting; the PM1 residue from the spec gene's transcript; the
+stale-curation gate), on a store rebuilt with the recipe: dev first, both
+arms, identical to the a120d63 predictions record by record; then
+held-out a second time, both arms, through the golden test. Every figure
+below is unchanged. `test_vcfclick_acmg_reproduces_the_documented_cspec_run`
+(tests/test_benchmark_acmg.py; private data: `VCFCLICK_ACMG_TRUTH_DIR`,
+`VCFCLICK_ACMG_CSPEC_STORE`, `VCFCLICK_ACMG_PVS1_GFF`,
+`VCFCLICK_ACMG_PVS1_FASTA`) pins them in
+`tests/fixtures/acmg/vcfclick_acmg_cspec_7ec24a0f7d61.json`, and
+`test_benchmark_doc_prints_the_pinned_cspec_run` checks this section
+against that file.
 
 ERepo 3-class agreement (P/LP, VUS, LB/B, from points):
 

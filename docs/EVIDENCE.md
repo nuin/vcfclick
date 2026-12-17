@@ -173,6 +173,10 @@ item read, and `attribution` the notice each asks for:
   with the release; REVEL, BayesDel, CADD and SpliceAI: a line saying
   the scores shown are for non-commercial use only
   ([PREDICTORS.md](PREDICTORS.md)).
+- ClinGen CSpec (`cspec`), with `--acmg` when a specification was applied
+  to any variant: "ClinGen CSpec registry (cspec.genome.network),
+  Clinical Genome Resource, www.clinicalgenome.org, accessed DATE, CC0
+  1.0." ([ACMG.md](ACMG.md#clingen-vcep-specifications-cspec)).
 
 The table output prints these lines after the items; JSON carries them in
 `attribution`, so stdout stays one JSON document.

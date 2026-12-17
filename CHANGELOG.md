@@ -15,8 +15,12 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   `annotations/cspec_curated.json` (BA1 / BS1 / PM2 cut-offs, PP3 / BP4
   predictor bands, SpliceAI cut-offs, PM1 residues, PP2 / BP1), each with
   its quote and the sha256 of the text it was read from; an entry whose
-  text changed loads as `auto` and drives nothing. `--dir` loads a saved
-  snapshot, `--save` keeps a fetched one.
+  text changed loads as `auto` and drives nothing, and such a snapshot is
+  refused (the store unchanged) unless `--allow-stale`. `--dir` loads a
+  saved snapshot, `--save` keeps a fetched one. An evidence document in
+  which a spec was applied lists the `cspec` source and its attribution
+  line; benchmark predictions record `predictor_columns` (rows with a
+  score per predictor column of the store).
 - `db evidence --acmg` applies the specification of a variant's gene
   (docs/ACMG.md "ClinGen VCEP specifications"): spec cut-offs for BA1,
   BS1 (with BS1 Supporting) and PM2 (its own cut-off and allowed allele

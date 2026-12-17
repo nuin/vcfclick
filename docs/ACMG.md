@@ -400,7 +400,9 @@ enabling PP2 for the gene") unless a CSpec enables them.
 The CSpec hook. `settings.inputs["cspec_protein"]` maps an upper-case gene
 symbol to `{"source", "pm1_residues": [[first, last], ...],
 "pm1_strength", "pp2", "pp2_strength", "bp1", "bp1_strength", "off"}`.
-Residues are 1-based on the MANE Select transcript. `off` lists the codes
+Residues are 1-based on the MANE Select transcript of that gene; the
+variant's residue is the one of its first coding base (the lowest CDS
+offset, on either strand). `off` lists the codes
 the VCEP does not use for the gene (PS1, PM5, PM4, BP3, PM1): their records
 are `not_met` and name the CSpec. `settings.inputs["acmg_generic"]`
 true ignores the hook. The CSpec loader fills it; no command line option
@@ -676,7 +678,10 @@ it, or a new spec version loads the entry as `auto`. Entries were read for
 the specifications of the 42 expert panels with at least 30 held-out ERepo
 variants (BENCHMARK.md); 122 specifications have at least one. The loader
 refuses a file whose thresholds cross (BA1 below BS1, BS1 Supporting not
-below BS1, PM2 not below BS1).
+below BS1, PM2 not below BS1). It also refuses a snapshot against which
+any curated entry would load as `auto` (it names the first five), and the
+store keeps the specifications loaded before; `--allow-stale` loads them
+anyway, the stale entries as `auto`.
 
 `db evidence --acmg` applies one specification to a variant:
 
@@ -700,8 +705,8 @@ below BS1, PM2 not below BS1).
    - A spec's BA1 / BS1 cut-off is a filtering allele frequency: met on
      another statistic (gnomAD gives no FAF95 for a variant seen once or
      twice) is withdrawn.
-   - BS1 Supporting from the spec's Supporting band (not beside a met
-     PM2), and the spec's BS1 strength (Very Strong for the Hearing Loss
+   - BS1 Supporting from the spec's Supporting band (not beside PM2 met
+     after the spec's own changes to it), and the spec's BS1 strength (Very Strong for the Hearing Loss
      recessive genes).
    - PP3 / BP4 bands of the spec replace the calibrated band only when the
      band is for the run's primary predictor (`--acmg-predictor`); a spec
@@ -716,8 +721,17 @@ below BS1, PM2 not below BS1).
      `action`, `from`), the spec in its `source` and the reason. The caps
      run after these changes.
 4. PP4 at the spec's strength when the spec lists one and the evidence
-   file asserts PP4 for the variant. No spec's PS4 proband scale is
+   file asserts PP4 for the variant. A criterion that arrives
+   `not_evaluable` keeps its `missing_input` under a spec that uses it;
+   under a spec that does not use it, or a spec that switches the
+   missense route off, it becomes `not_met` and `inputs.cspec.from` says
+   `not_evaluable`. No spec's PS4 proband scale is
    curated yet; PS4 keeps Richards 2015.
+
+When a spec was applied to any variant, the evidence document lists the
+`cspec` source (release: the snapshot's access date) and its attribution
+line: "ClinGen CSpec registry (cspec.genome.network), Clinical Genome
+Resource, www.clinicalgenome.org, accessed DATE, CC0 1.0."
 
 `--acmg-generic` (`VCFCLICK_ACMG_GENERIC=1` in the benchmark) applies the
 generic rules only. Known limits: generic BA1 / BS1 compare with `>`,
