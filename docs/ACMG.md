@@ -315,7 +315,8 @@ How each question is answered:
   frameshift MC downstream of the first altered codon; for in-frame
   skipping, a P/LP missense, in-frame or truncating variant inside the
   skipped exon's CDS. The variant itself is not counted. The paper says
-  "critical to protein function" and names no data source; an
+  "critical to protein function", and the ClinGen SVI tree asks the
+  curator to specify the regions; vcfclick has no region input, so an
   experimentally defined domain with no ClinVar variant in it is not seen,
   and such a variant falls to the percent-removed leaf.
 - LoF frequent in the exon: a frameshift (or, with the FASTA, a stop gain)
@@ -324,8 +325,8 @@ How each question is answered:
   rows only. Only the rows the store holds are read: a store loaded for a
   few regions can miss them (`inputs.path[...].inputs.gnomad_rows_in_exon`).
 - Relevant transcript: the MANE Select transcript, as above. Figure 1 asks
-  whether the exon is present in biologically relevant transcripts and
-  names no source for that set. vcfclick reads presence in the MANE Select
+  whether the exon is present in biologically relevant transcripts, and
+  the ClinGen SVI tree asks the curator to designate them. vcfclick reads presence in the MANE Select
   transcript as "relevant": an exon of MANE Select absent from some other
   transcript still counts as relevant (NF1, not NF2), and no tissue
   expression is read. A curator who knows a second transcript is the
@@ -429,7 +430,8 @@ and the document gains `acmg` with `banner`, `settings` (thresholds, gene
 file, exception list version), `counts` per class and `disagree_with_2015`.
 Schema 1.4 ([EVIDENCE.md](EVIDENCE.md)); 1.3 added `phenotype_fit`,
 `segregation_file` and `external_segregation_variants` to `settings`; 1.4
-added `fasta` to `settings` and the PVS1 record (with `inputs.leaf`,
+added `fasta` and `pvs1_clinvar_mechanism` (true except in the
+benchmark's ablation run) to `settings` and the PVS1 record (with `inputs.leaf`,
 `inputs.transcript`, `inputs.transcript_source` and `inputs.path`). Without
 `--acmg` neither key is written.
 

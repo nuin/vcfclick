@@ -714,8 +714,13 @@ def test_cli_vcfclick_acmg_pvs1_reads_the_csq_step_and_the_fasta(
     fs = [p for p in pvs1 if p["variant_type"] == "frameshift"]
     assert len(fs) == 2  # the GENEB frameshifts, typed from the FASTA
     assert all(p["mechanism_basis"] == ["clinvar_count"] for p in fs), fs
-    assert all(p["leaf"].startswith("NF") for p in fs), fs
-    assert sorted(p["criteria"]["PVS1"] for p in doc["predictions"]).count("met") == 2
+    met = [p for p in doc["predictions"] if p["criteria"]["PVS1"] == "met"]
+    assert len(met) == 2
+    assert {
+        (p["pvs1"]["leaf"], p["strengths"]["PVS1"], p["pvs1"]["transcript"])
+        for p in met
+    } == {("NF3", "Strong", "ENST00000000002.1")}, [p["pvs1"] for p in met]
+    # NF3: the ClinVar nonsense at 1300 lies downstream (critical region)
 
     monkeypatch.setenv("VCFCLICK_ACMG_PVS1_CLINVAR_MECHANISM", "0")
     doc, report = run("off")

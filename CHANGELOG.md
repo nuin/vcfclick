@@ -22,7 +22,8 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   matches `17` and `chr17` alike; a contig with no transcripts, or one the
   FASTA lacks, makes that variant `not_evaluable` without stopping the
   run. IC1 reads only the gene's own MANE transcripts.
-  Evidence schema 1.4: `acmg.settings.fasta` and the PVS1 record.
+  Evidence schema 1.4: `acmg.settings.fasta`,
+  `acmg.settings.pvs1_clinvar_mechanism` and the PVS1 record.
 - `annotations/transcripts.py`: `transcript_models` and
   `positions_on_transcripts` give, in one batched join, each transcript's
   exons and CDS and a position's signed intronic distance, exon number and
