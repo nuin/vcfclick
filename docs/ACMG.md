@@ -388,9 +388,11 @@ PM1 comes only from a CSpec hotspot or the user's domain BED, never from a
 domain database: the BED is the user's assertion that each region is a
 hotspot or a critical, well-established domain without benign variation.
 Without either PM1 is `not_evaluable`. PP3 plus PM1 is capped at 4 points
-(Pejaver 2022): PM1 drops to the strongest strength that fits beside PP3,
-or to `not_met` beside PP3 Strong, with `inputs.capped_from` and the cap
-named in its reason. PP3 is never lowered.
+(Pejaver 2022, [Caps](#caps)): beside PP3 up to Strong, PM1 drops to the
+strongest strength that fits, or to `not_met` beside PP3 Strong, with
+`inputs.capped_from` and the cap named in its reason. A PP3 above Strong
+(none of the calibrated bands gives one) is lowered too, so the pair never
+passes 4 points.
 
 PP2 and BP1 are gene-level evidence and stay `not_evaluable` ("a CSpec rule
 enabling PP2 for the gene") unless a CSpec enables them.

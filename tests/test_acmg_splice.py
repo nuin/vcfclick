@@ -103,7 +103,8 @@ def by_code(c) -> dict[str, CriterionRecord]:
 
 def test_bp7_is_registered_after_the_earlier_rules():
     rules = list(load_rules())
-    assert rules[-1] == "BP7"
+    assert rules.index("BP7") > rules.index("PVS1")
+    assert rules.index("BP7") < rules.index("PS1")  # cli.acmg_protein follows
     assert "Walker 2023" in load_rules()["BP7"].source
 
 

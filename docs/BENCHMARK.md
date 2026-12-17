@@ -834,11 +834,13 @@ BA1 false positives are RUNX1 indels the Myeloid Malignancy VCEP curated
 LB or VUS. Most BA1 and BS1 misses are VCEP gene-specific thresholds below
 the generic ones (dev: 121 of 204 BA1 misses have a benign statistic
 between 0.1% and 5%); they need the CSpec rules of M9. Classification
-agreement is 0.3134 on ERepo records (VUS share 0.2994): PVS1 (not_evaluable on this store, which holds no transcripts; see PVS1 below), PS1, PS3,
-PM1, PM4, PM5 and PP4 are not evaluated yet; the family criteria are
-scored on the synthetic pedigrees only. On this store (the M7 store, no
-transcripts and no SpliceAI scores) BP7 (M9a) is `not_evaluable` on every
-record.
+agreement is 0.3134 on ERepo records (VUS share 0.2994): PVS1 (not_evaluable on this store, which holds no transcripts; see PVS1 below), PS1,
+PM1, PM4 and PM5 are not evaluated yet; the family criteria are
+scored on the synthetic pedigrees only. PS3, BS3, PS4 and PP4 come only from
+a user's `--evidence-file` ([ACMG.md](ACMG.md#user-asserted-evidence-ps3-bs3-ps4-pp4));
+the benchmark has none, so they are `not_evaluable` and score 0 points. On
+this store (the M7 store, no transcripts and no SpliceAI scores) BP7 (M9a)
+is `not_evaluable` on every record.
 
 Splice criteria (M9a), dev, against the PVS1 store with the bcftools csq
 step: BP7 is `not_met` on 461 records (not synonymous or intronic at or
@@ -849,11 +851,6 @@ that change the split was 457 / 236. No SpliceAI file is loaded, so PP3 and BP4 
 and the class agreement (0.3318 on ERepo records) equal the M8 run's. BP4
 on 63 protein-changing records moves from `not_evaluable` to `not_met`;
 one PP3 moves from `not_met` to `not_evaluable`.
-agreement is 0.3134 on ERepo records (VUS share 0.2994): PVS1 (not_evaluable on this store, which holds no transcripts; see PVS1 below), PS1,
-PM1, PM4, PM5 and BP7 are not evaluated yet; the family criteria are
-scored on the synthetic pedigrees only. PS3, BS3, PS4 and PP4 come only from
-a user's `--evidence-file` ([ACMG.md](ACMG.md#user-asserted-evidence-ps3-bs3-ps4-pp4));
-the benchmark has none, so they are `not_evaluable` and score 0 points.
 
 Dev (3,550 ERepo records, same store): BA1 precision 0.9902 (101 / 102),
 PM2 recall 0.9582 (0.9612 on or after 2023-11-01, 0.9489 before); 0
