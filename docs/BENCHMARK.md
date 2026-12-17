@@ -1072,3 +1072,91 @@ PVS1 fix: in-frame deletions were typed nonsense (leaf NF3) because the
 shifted reference stop was compared with the reference protein length.
 The fix lowers PVS1 false positives on dev from 15 to 9 and on held-out
 from 70 to 45; the PVS1 tables above are the runs after it.
+
+#### ClinGen CSpec (M9d)
+
+Run on 2026-12-17 at commit a120d63, open-only: AlphaMissense is the
+primary predictor, and REVEL, BayesDel, CADD and SpliceAI are NULL in a
+copy of the M9b store. Leak-free flags on
+(`VCFCLICK_ACMG_PVS1_EXCLUDE_EXPERT_PANEL=1`,
+`VCFCLICK_ACMG_PROTEIN_EXCLUDE_EXPERT_PANEL=1`). CSpec snapshot of
+2026-12-17 (131 Released specifications, 655 reviewed thresholds). The
+classifier picks a record's specification from its gene, MONDO id and
+mode of inheritance, never its expert panel. Developed on dev; held-out
+was run once, both arms, after the code was frozen.
+
+ERepo 3-class agreement (P/LP, VUS, LB/B, from points):
+
+| | Held-out (n 10,609) | Dev (n 3,550) |
+|---|---|---|
+| CSpec | 0.5531 | 0.5366 |
+| `--acmg-generic` | 0.5015 | 0.4896 |
+
+The target was 0.80; it is not met. Expert B/LB records at 6 points or
+more, held-out: 1 with CSpec, 2 generic (target 0). PM2 and BS1 never
+fire together on either split.
+
+Per expert panel, held-out, every panel with at least 30 held-out
+variants (42). Five drop; each drop blocks a merge until it is resolved:
+
+| VCEP | n | CSpec | generic | delta |
+|---|---:|---:|---:|---:|
+| Myeloid Malignancy VCEP | 1680 | 0.6476 | 0.5476 | +0.1000 |
+| Phenylketonuria VCEP | 820 | 0.4463 | 0.4378 | +0.0085 |
+| Monogenic Diabetes VCEP | 751 | 0.3782 | 0.3728 | +0.0053 |
+| Severe Combined Immunodeficiency Disease VCEP | 476 | 0.6345 | 0.5399 | +0.0945 |
+| Lysosomal Diseases VCEP | 412 | 0.5777 | 0.5704 | +0.0073 |
+| Glaucoma VCEP | 409 | 0.6381 | 0.6333 | +0.0049 |
+| Platelet Disorders VCEP | 401 | 0.5686 | 0.5312 | +0.0374 |
+| RASopathy VCEP | 380 | 0.5211 | 0.3868 | +0.1342 |
+| Cerebral Creatine Deficiency Syndromes VCEP | 368 | 0.6087 | 0.5163 | +0.0924 |
+| Malignant Hyperthermia Susceptibility VCEP | 341 | 0.6598 | 0.6598 | +0.0000 |
+| Rett and Angelman-like Disorders VCEP | 333 | 0.6216 | 0.3904 | +0.2312 |
+| CDH1 VCEP | 329 | 0.6170 | 0.6261 | -0.0091 **drop** |
+| Limb Girdle Muscular Dystrophy VCEP | 324 | 0.5062 | 0.4691 | +0.0370 |
+| ACADVL VCEP | 304 | 0.6513 | 0.6184 | +0.0329 |
+| PTEN VCEP | 235 | 0.4809 | 0.5277 | -0.0468 **drop** |
+| Mitochondrial Diseases VCEP | 230 | 0.5739 | 0.5739 | +0.0000 |
+| Cardiomyopathy VCEP | 211 | 0.6540 | 0.4929 | +0.1611 |
+| Hearing Loss VCEP | 192 | 0.4479 | 0.4115 | +0.0365 |
+| Hereditary Breast, Ovarian and Pancreatic Cancer VCEP | 190 | 0.6368 | 0.6263 | +0.0105 |
+| TP53 VCEP | 189 | 0.4603 | 0.4921 | -0.0317 **drop** |
+| ABCA4 VCEP | 183 | 0.5137 | 0.5027 | +0.0109 |
+| Coagulation Factor Deficiency VCEP | 181 | 0.3536 | 0.3149 | +0.0387 |
+| X-linked Inherited Retinal Disease VCEP | 178 | 0.4888 | 0.4270 | +0.0618 |
+| InSiGHT Hereditary Colorectal Cancer/Polyposis VCEP | 138 | 0.5000 | 0.4493 | +0.0507 |
+| Leber Congenital Amaurosis/early onset Retinal Dystrophy VCEP | 137 | 0.6058 | 0.5839 | +0.0219 |
+| FBN1 VCEP | 114 | 0.2895 | 0.4912 | -0.2018 **drop** |
+| Urea Cycle Disorders VCEP | 110 | 0.7091 | 0.6818 | +0.0273 |
+| ENIGMA BRCA1 and BRCA2 VCEP | 109 | 0.3119 | 0.2752 | +0.0367 |
+| Thrombosis VCEP | 105 | 0.5619 | 0.4952 | +0.0667 |
+| Antibody Deficiencies VCEP | 102 | 0.5392 | 0.4804 | +0.0588 |
+| Congenital Myopathies VCEP | 101 | 0.4653 | 0.3861 | +0.0792 |
+| Galactosemia VCEP | 82 | 0.5122 | 0.5122 | +0.0000 |
+| Leukodystrophy and Leukoencephalopathy VCEP | 78 | 0.7692 | 0.4231 | +0.3462 |
+| Ocular Anterior Segment Disorder VCEP | 63 | 0.5238 | 0.3968 | +0.1270 |
+| Hereditary Hemorrhagic Telangiectasia VCEP | 60 | 0.4667 | 0.4500 | +0.0167 |
+| Epilepsy Sodium Channel VCEP | 52 | 0.3654 | 0.2308 | +0.1346 |
+| Brain Malformations VCEP | 43 | 0.4186 | 0.2791 | +0.1395 |
+| Hemoglobinopathy VCEP | 42 | 0.5238 | 0.4762 | +0.0476 |
+| Peroxisomal Disorders VCEP | 42 | 0.5000 | 0.3333 | +0.1667 |
+| VHL VCEP | 39 | 0.4872 | 0.4359 | +0.0513 |
+| Potassium Channel Arrhythmia VCEP | 37 | 0.5946 | 0.6216 | -0.0270 **drop** |
+| Neurofibromatosis and Schwannomatosis VCEP | 34 | 0.4706 | 0.3824 | +0.0882 |
+
+What the drops are (from the saved predictions; nothing was rerun):
+
+- FBN1 (24 broken, 1 fixed), PTEN (41 / 30), TP53 (13 / 7), KCNQ1 (2 /
+  1): the specification lists PP3 at Supporting (TP53: up to Moderate),
+  so AlphaMissense's calibrated PP3_Strong drops to Supporting; FBN1,
+  PTEN and KCNQ1 list PM5 only at Moderate, so a Likely pathogenic
+  comparator's PM5_Supporting becomes `not_met`. The P/LP records then
+  fall to VUS.
+- CDH1 (21 / 18): the spec applies BP4 to splicing only, so the missense
+  BP4 goes; its PM2 cut-off (1 in 100,000) removes PM2 from LB records.
+
+These follow the specifications as written. Specifications written before
+Pejaver 2022 list PP3 at Supporting only, with REVEL cut-offs; with no
+REVEL in an open-only run their bands never apply, and the cap is all
+that remains. How a met strength below every listed one should be
+treated (`not_met`, or raised to the lowest listed) is open.

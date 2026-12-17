@@ -14,7 +14,7 @@ Which JSON outputs are stable for scripts, and the few Python functions usable a
 - **Family / trio analysis** — [`db ped`](#db-ped) · [`db families`](#db-families) · [`db trio`](#db-trio) · [`db segregate`](#db-segregate) · [`db qc`](#db-qc) · [`db relatedness`](#db-relatedness)
 - **Filter presets** — [`preset list`](#preset-list) · [`preset show`](#preset-show) · [`preset save`](#preset-save) · [`preset set` / `unset` / `edit` / `rename` / `rm`](#preset-set-unset-edit-rename-rm) · [`preset export` / `import`](#preset-export-import) · [`preset validate`](#preset-validate) · [`preset path`](#preset-path)
 - **Benchmarking** — [`benchmark`](#benchmark) · [`benchmark-cohort`](#benchmark-cohort) · [`benchmark-rank`](#benchmark-rank) · [`benchmark-acmg`](#benchmark-acmg)
-- **Annotations** — [`annotations load`](#annotations-load) · [`annotations load-clinvar`](#annotations-load-clinvar) · [`annotations load-transcripts`](#annotations-load-transcripts) · [`annotations load-gnomad`](#annotations-load-gnomad) · [`annotations load-coverage`](#annotations-load-coverage) · [`annotations load-hgnc`](#annotations-load-hgnc) · [`annotations load-hpo`](#annotations-load-hpo) · [`annotations load-hpo-ontology`](#annotations-load-hpo-ontology) · [`annotations load-gene-disease`](#annotations-load-gene-disease) · [`annotations load-mondo-xref`](#annotations-load-mondo-xref) · [`annotations load-dosage`](#annotations-load-dosage) · [`annotations load-constraint`](#annotations-load-constraint) · [`annotations load-predictor`](#annotations-load-predictor) · [`annotations load-repeats`](#annotations-load-repeats) · [`annotations load-domains`](#annotations-load-domains) · [`annotations hpo-genes`](#annotations-hpo-genes) · [`annotations sources`](#annotations-sources)
+- **Annotations** — [`annotations load`](#annotations-load) · [`annotations load-clinvar`](#annotations-load-clinvar) · [`annotations load-transcripts`](#annotations-load-transcripts) · [`annotations load-gnomad`](#annotations-load-gnomad) · [`annotations load-coverage`](#annotations-load-coverage) · [`annotations load-hgnc`](#annotations-load-hgnc) · [`annotations load-hpo`](#annotations-load-hpo) · [`annotations load-hpo-ontology`](#annotations-load-hpo-ontology) · [`annotations load-gene-disease`](#annotations-load-gene-disease) · [`annotations load-mondo-xref`](#annotations-load-mondo-xref) · [`annotations load-dosage`](#annotations-load-dosage) · [`annotations load-constraint`](#annotations-load-constraint) · [`annotations load-predictor`](#annotations-load-predictor) · [`annotations load-repeats`](#annotations-load-repeats) · [`annotations load-domains`](#annotations-load-domains) · [`annotations load-cspec`](#annotations-load-cspec) · [`annotations hpo-genes`](#annotations-hpo-genes) · [`annotations sources`](#annotations-sources)
 - **Export & sharing** — [`db export`](#db-export) · [`db dump`](#db-dump) · [`db ingest-parquet`](#db-ingest-parquet) · [`db push`](#db-push) · [`db pull`](#db-pull)
 - **Interactive UIs** — [`tui`](#tui) · [`web`](#web)
 
@@ -1730,7 +1730,9 @@ criterion records (BA1, BS1, PM2, BS2, PP3, BP4, the family criteria PS2,
 PM6, PM3, PP1 and BS4, PVS1 with its decision path, the protein criteria
 PS1, PM5, PM4, BP3, PM1, PP2 and BP1 (`--fasta` for the PVS1 nodes that
 read the reference and for PS1 and PM5, which translate both amino acid
-changes from it); PP5 and BP6 behind `--acmg-allow-pp5-bp6`), the
+changes from it); PP5 and BP6 behind `--acmg-allow-pp5-bp6`), with the
+ClinGen VCEP specification of the variant's gene when `annotations
+load-cspec` loaded them (`--acmg-generic` ignores them), the
 Tavtigian point sum and class and the ACMG
 2015 table as a cross-check, under a research-preview banner. Read-only.
 See [EVIDENCE.md](EVIDENCE.md) and [ACMG.md](ACMG.md).
@@ -1748,6 +1750,7 @@ vcfclick db evidence fam1 --proband CHILD --acmg --fasta GRCh38.fa.gz
 vcfclick db evidence fam1 --proband CHILD --acmg --fasta GRCh38.fa.gz --acmg-pvs1-exclude-expert-panel
 vcfclick db evidence fam1 --proband CHILD --acmg --acmg-predictor revel
 vcfclick db evidence fam1 --proband CHILD --acmg --evidence-file evidence.tsv --acmg-phenotype-fit consistent --acmg-phenotype-assessment clinic-1
+vcfclick db evidence fam1 --proband CHILD --acmg --acmg-generic
 ```
 
 The candidates are those `db trio --proband CHILD` lists with the default
@@ -1801,11 +1804,11 @@ Options:
                                   alphamissense]
   --acmg                          Add ACMG criteria records (BA1, BS1, PM2,
                                   BS2, PP3, BP4, PP5, BP6, PS2, PM6, PM3, PP1,
-                                  BS4, PVS1, PS1, PM5, PM4, BP3, PM1, PP2,
-                                  BP1), the Tavtigian point sum and class, and
-                                  the ACMG 2015 table as a cross-check
-                                  (docs/ACMG.md). Research preview, not
-                                  clinical.
+                                  BS4, PVS1, BP7, PS1, PM5, PM4, BP3, PM1,
+                                  PP2, BP1, PS3, BS3, PS4, PP4), the Tavtigian
+                                  point sum and class, and the ACMG 2015 table
+                                  as a cross-check (docs/ACMG.md). Research
+                                  preview, not clinical.
   --acmg-predictor [alphamissense|revel|bayesdel|cadd]
                                   The one primary predictor of PP3 and BP4
                                   (default alphamissense): Pejaver 2022 /
@@ -1847,6 +1850,13 @@ Options:
                                   IC2 upstream check). For a benchmark against
                                   ClinGen curations, which those records are.
                                   With --acmg.
+  --acmg-generic                  Apply the generic ACMG/AMP rules only:
+                                  ignore the ClinGen VCEP specifications
+                                  (CSpec) of `annotations load-cspec`. Without
+                                  it a variant in a gene with one
+                                  specification gets that panel's thresholds,
+                                  strengths and switched-off criteria
+                                  (docs/ACMG.md). With --acmg.
   --evidence-file FILE            Tab-separated user-asserted evidence for
                                   PS3, BS3, PS4 and PP4: variant, criterion,
                                   pmids, assessor, date, and odds_path
@@ -3373,6 +3383,51 @@ Options:
                hotspots (chrom, start, end[, name]), GRCh38, genomic
                coordinates.  [required]
   --help       Show this message and exit.
+```
+
+</details>
+
+### annotations load-cspec
+
+Optional: the ClinGen VCEP specifications of the CSpec registry
+(cspec.genome.network) into `cspec_specs` and `cspec_rules`: which criteria
+each expert panel uses and at which strengths, from the registry's fields,
+and the hand-read thresholds of `annotations/cspec_curated.json` (AF
+cut-offs, predictor bands, SpliceAI cut-offs, PM1 residues, PP2 / BP1),
+each checked against the text it was read from. `db evidence --acmg` then
+applies the specification of a variant's gene; `--acmg-generic` ignores
+them. CC0 1.0, attribution requested. See
+[ACMG.md](ACMG.md#clingen-vcep-specifications-cspec).
+
+```bash
+vcfclick annotations load-cspec
+vcfclick annotations load-cspec --save cspec-2026-12-17
+vcfclick annotations load-cspec --dir cspec-2026-12-17
+```
+
+<details><summary>options</summary>
+
+```
+Usage: vcfclick annotations load-cspec [OPTIONS]
+
+  Load ClinGen VCEP specifications (CSpec) into cspec_specs and cspec_rules.
+
+  Every Released specification of the CSpec registry (cspec.genome.network) is
+  loaded: which criteria each panel uses and at which strengths, from the
+  registry's own fields, and the hand-read thresholds of the shipped curation
+  file (AF cut-offs, predictor bands, PM1 residues, PP2 / BP1), each checked
+  against the text it was read from. `db evidence --acmg` then applies a
+  gene's specification; --acmg-generic ignores them. CC0 1.0, attribution
+  requested. Replaces the specifications loaded before. See docs/ACMG.md.
+
+Options:
+  --dir DIRECTORY   A saved CSpec snapshot: api_svis.json and svi/GNxxx.json
+                    (as --save writes). Without it the registry is fetched.
+  --save DIRECTORY  Where to keep the fetched snapshot (default: a temporary
+                    directory, removed after the load). Not with --dir.
+  --curated FILE    A curation file to use instead of the one shipped
+                    (annotations/cspec_curated.json).
+  --help            Show this message and exit.
 ```
 
 </details>

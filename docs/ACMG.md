@@ -649,6 +649,83 @@ printed (PMC10806742) and checks each cut. The paper has no gene-count bands:
 its scale is diagnostic yield, and locus heterogeneity enters only through
 yield (the Bardet-Biedl example).
 
+### ClinGen VCEP specifications (CSpec)
+
+`vcfclick annotations load-cspec` loads the ClinGen CSpec registry
+(cspec.genome.network): every Released specification into `cspec_specs`,
+and one `cspec_rules` row per specification, gene, criterion and strength
+band. ClinGen's curated content is CC0 1.0; the attribution
+("Clinical Genome Resource, www.clinicalgenome.org") and the access date
+are stored. `--dir` loads a saved snapshot (`api_svis.json` and
+`svi/GNxxx.json`); without it the registry is fetched, and `--save DIR`
+keeps the snapshot.
+
+Two kinds of row:
+
+| `curation_status` | From | Drives |
+|---|---|---|
+| `structured` | the registry's own applicability and strength fields | which criteria the spec uses and at which strengths |
+| `reviewed` | `annotations/cspec_curated.json`, read by hand | AF cut-offs, predictor bands, SpliceAI cut-offs, PM1 residues, PP2 / BP1 |
+| `auto` | a curated entry whose specification text changed since it was read | nothing |
+
+The registry gives thresholds only as free text, so the curated file holds
+each one with the spec and version it was read from, the strength row, a
+quote that must occur in that row's text, the sha256 of the text, and the
+registry URL. A newer snapshot with a changed text, a quote no longer in
+it, or a new spec version loads the entry as `auto`. Entries were read for
+the specifications of the 42 expert panels with at least 30 held-out ERepo
+variants (BENCHMARK.md); 122 specifications have at least one. The loader
+refuses a file whose thresholds cross (BA1 below BS1, BS1 Supporting not
+below BS1, PM2 not below BS1).
+
+`db evidence --acmg` applies one specification to a variant:
+
+1. **Selection.** The specifications naming the variant's gene, narrowed
+   to the disease's MONDO id when the caller knows it (the benchmark's
+   truth records do); then a specification written for another mode of
+   inheritance than the variant's is dropped. When the variant's
+   inheritance is unknown and the gene's specifications differ in it
+   (ACTA1, RYR1, VWF), or when specifications of more than one expert
+   panel remain (RYR1: Malignant Hyperthermia and Congenital Myopathies),
+   none is applied and the record says why. Of the rest the latest approved
+   is used. The expert panel of a variant is never read.
+2. **Before the rules.** The spec's BA1, BS1 and PM2 cut-offs become the
+   gene's parameters (a gene in `--acmg-gene-file` keeps the user's
+   values, all of them). PM2 uses its own cut-off (0 for "absent") and an
+   allowed gnomAD allele count ("one allele allowed"), never beside a
+   filtering AF above BS1's cut-off. PM1 residues and PP2 / BP1 go to the
+   protein rules; per-gene SpliceAI cut-offs replace 0.2 / 0.1 in the
+   splice route and in BP7.
+3. **After the rules.**
+   - A spec's BA1 / BS1 cut-off is a filtering allele frequency: met on
+     another statistic (gnomAD gives no FAF95 for a variant seen once or
+     twice) is withdrawn.
+   - BS1 Supporting from the spec's Supporting band (not beside a met
+     PM2), and the spec's BS1 strength (Very Strong for the Hearing Loss
+     recessive genes).
+   - PP3 / BP4 bands of the spec replace the calibrated band only when the
+     band is for the run's primary predictor (`--acmg-predictor`); a spec
+     that does not apply PP3 or BP4 to missense variants makes the missense
+     route `not_met`.
+   - A criterion the spec does not use is `not_met`. A met strength the
+     spec does not list drops to the strongest listed strength below it,
+     or to `not_met` when none is below; PM2 takes the spec's one listed
+     strength. PVS1's tree is unchanged: its strength is capped to the
+     strengths the spec lists.
+   - Every changed record gets `inputs.cspec` (`spec_id`, `version`,
+     `action`, `from`), the spec in its `source` and the reason. The caps
+     run after these changes.
+4. PP4 at the spec's strength when the spec lists one and the evidence
+   file asserts PP4 for the variant. No spec's PS4 proband scale is
+   curated yet; PS4 keeps Richards 2015.
+
+`--acmg-generic` (`VCFCLICK_ACMG_GENERIC=1` in the benchmark) applies the
+generic rules only. Known limits: generic BA1 / BS1 compare with `>`,
+several specs with `>=`; specs written for gnomAD v2 thresholds are
+applied to gnomAD v4.1 filtering AFs; predictor bands for REVEL, CADD or
+BayesDel drive nothing in a run whose primary predictor is AlphaMissense
+(only GN104 CYP1B1 and GN159 DDX41 give AlphaMissense bands).
+
 ### BA1 exception list
 
 Table `acmg_ba1_exceptions` of the annotation store holds the nine variants
@@ -717,7 +794,7 @@ With `--acmg` each variant record gains `acmg`:
 
 and the document gains `acmg` with `banner`, `settings` (thresholds, gene
 file, exception list version), `counts` per class and `disagree_with_2015`.
-Schema 1.6 ([EVIDENCE.md](EVIDENCE.md)); 1.3 added `phenotype_fit`,
+Schema 1.7 ([EVIDENCE.md](EVIDENCE.md)); 1.3 added `phenotype_fit`,
 `segregation_file` and `external_segregation_variants` to `settings`; 1.4
 added `fasta` and `pvs1_clinvar_mechanism` (true except in the
 benchmark's ablation run) to `settings` and the PVS1 record (with `inputs.leaf`,
@@ -735,15 +812,18 @@ to PP3 and BP4, `inputs.withdrawn_by` to a PP3 the PVS1 rule withdrew and
 records, `inputs.subsumed_by` to a PM4 beside PVS1 and
 `protein_exclude_expert_panel` to `settings`; 1.6 also added
 `evidence_file`, `user_evidence_rows` and `phenotype_assessment` to
-`settings` and the PS3, BS3, PS4 and PP4 records. Without `--acmg`
-neither key is written.
+`settings` and the PS3, BS3, PS4 and PP4 records. 1.7 added
+`acmg_generic` and `cspec` (the loaded specifications, or null) to
+`settings`, `acmg.cspec` to each variant when specifications are loaded
+(the spec applied, or `spec_id` null and the reason), and `inputs.cspec`
+to a record a spec changed. Without `--acmg` neither key is written.
 
 ## Decisions
 
 Recorded 2026-12-17:
 
-- PM2 stays at the BS1 threshold / 10 until the gene rules of M9 give
-  per-gene thresholds.
+- PM2 stays at the BS1 threshold / 10 unless a CSpec gives the gene's
+  own PM2 cut-off.
 - `lof_mechanism` false gives PVS1 `not_met` (leaf `MECH0`), not
   `not_evaluable`: the gene file is an assertion that LoF is not the
   mechanism.

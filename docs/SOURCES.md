@@ -66,6 +66,7 @@ annotation store today: `db push` bundles hold only cohort tables (`variants`,
 | SpliceAI (`spliceai`) | `LicenseRef-SpliceAI-academic-non-commercial` | `no` | `SpliceAIv1.3` in the header | `annotations load-predictor --source spliceai --file <vcf.gz>` |
 | Repeat mask (`repeats`) | `LicenseRef-UCSC-research-use` for a UCSC `simpleRepeat` or `rmsk` table, `LicenseRef-user-supplied` for a BED | `no` | NULL | `annotations load-repeats --file <file>`, your own copy; nothing is fetched |
 | Domain BED (`domains`) | `LicenseRef-user-supplied` | `no` | NULL | `annotations load-domains --file <bed>`, your own file |
+| ClinGen CSpec (`cspec`) | `CC0-1.0` | `attribution` | the snapshot's access date | `annotations load-cspec` fetches the Released specifications from cspec.genome.network, or `--dir` a saved snapshot |
 
 ### ClinVar
 
@@ -403,6 +404,18 @@ gene, HGVS, ClinVar variation ID and ClinGen allele ID: facts cited from
 the paper, shipped in `annotations/acmg_ba1.py` and written by every writer
 connection to the store. No loader and no `annotation_sources` row. See
 [ACMG.md](ACMG.md#ba1-exception-list).
+
+## ClinGen CSpec
+
+Tables `cspec_specs` and `cspec_rules`: the Released ClinGen Variant Curation
+Expert Panel specifications of the CSpec registry
+(https://cspec.genome.network/cspec/, JSON API `/cspec/api/svis` and
+`/cspec/SequenceVariantInterpretation/id/GNxxx`). ClinGen curated content
+is CC0 1.0 (clinicalgenome.org/docs/terms-of-use); attribution requested,
+"Clinical Genome Resource, www.clinicalgenome.org", with the access date.
+The hand-read thresholds ship in `annotations/cspec_curated.json` (CC0 1.0
+too), each entry with its specification, version, quote and registry URL.
+See [ACMG.md](ACMG.md#clingen-vcep-specifications-cspec).
 
 ## Rank benchmark inputs
 

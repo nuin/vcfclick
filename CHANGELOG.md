@@ -8,6 +8,26 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `annotations load-cspec` loads the Released ClinGen VCEP specifications
+  of the CSpec registry (cspec.genome.network; CC0 1.0) into `cspec_specs`
+  and `cspec_rules`: applicability and strengths from the registry's
+  fields, and 655 hand-read thresholds of 122 specifications from
+  `annotations/cspec_curated.json` (BA1 / BS1 / PM2 cut-offs, PP3 / BP4
+  predictor bands, SpliceAI cut-offs, PM1 residues, PP2 / BP1), each with
+  its quote and the sha256 of the text it was read from; an entry whose
+  text changed loads as `auto` and drives nothing. `--dir` loads a saved
+  snapshot, `--save` keeps a fetched one.
+- `db evidence --acmg` applies the specification of a variant's gene
+  (docs/ACMG.md "ClinGen VCEP specifications"): spec cut-offs for BA1,
+  BS1 (with BS1 Supporting) and PM2 (its own cut-off and allowed allele
+  count), the strengths the spec lists for every criterion (PVS1
+  included), criteria it does not use set `not_met`, PM1 residues, PP2 /
+  BP1, per-gene SpliceAI cut-offs, predictor bands for the run's primary
+  predictor, and PP4 at the spec's strength. `--acmg-generic` (benchmark:
+  `VCFCLICK_ACMG_GENERIC=1`) applies the generic rules only. Evidence
+  schema 1.7 adds `acmg.cspec`, `inputs.cspec`, and `acmg_generic` /
+  `cspec` in `acmg.settings`.
+
 - `db evidence --acmg-predictor alphamissense|revel|bayesdel|cadd`
   (default alphamissense) names the one primary predictor of PP3 and BP4;
   it sets `--predictor` and a different `--predictor` is refused. The

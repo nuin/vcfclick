@@ -181,7 +181,7 @@ The table output prints these lines after the items; JSON carries them in
 
 ```json
 {
-  "schema_version": "1.6",
+  "schema_version": "1.7",
   "proband": "CHILD",
   "trio": {"ingest_id": "g1", "father": "FATHER", "mother": "MOTHER", "siblings": ["SIB"]},
   "gates": {"min_gq": 20, "min_dp": 10, "min_ab": 0.25, "max_ab": 0.75, "max_af": 0.01, "af_gate": "applied"},
@@ -236,7 +236,11 @@ PM5, PM4, BP3, PM1, PP2 and BP1 records, `protein_exclude_expert_panel`
 to `acmg.settings`, a capped PM1's `inputs.capped_from`, `evidence_file`,
 `user_evidence_rows` and `phenotype_assessment` to `acmg.settings`,
 `acmg.unmatched_evidence` (with `--evidence-file`) and the user-asserted
-PS3, BS3, PS4 and PP4 records. `db trio --format json` is
+PS3, BS3, PS4 and PP4 records. 1.7 added `acmg_generic` and `cspec` to
+`acmg.settings`, `acmg.cspec` to each variant record when ClinGen
+specifications are loaded, and `inputs.cspec` to a criterion record a
+specification changed (docs/ACMG.md "ClinGen VCEP specifications").
+`db trio --format json` is
 unchanged by this command; `tests/test_evidence_drift.py` maps every trio
 field the collectors read to one code (`cli/evidence.py`
 `TRIO_FIELD_CODES`).
