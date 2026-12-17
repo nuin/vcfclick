@@ -301,6 +301,13 @@ def score(truth: dict, records: list[dict], predictions: dict, *, split: str) ->
             k: cats[k] for k in ("agree", "frequency", "non_frequency", "mixed")
         }
     known = {r["record_id"] for r in records}
+    # Where truth and prediction both say met, strength agreement; only for
+    # criteria some prediction gave a strength for, and the key only then.
+    strengths = {
+        code: strength_agreement(erepo, by_id, code)
+        for code in SCORED_CRITERIA
+        if any(code in p.get("strengths", {}) for p in by_id.values())
+    }
     return {
         "schema": REPORT_SCHEMA,
         "truth_version": truth["truth_version"],
@@ -328,13 +335,7 @@ def score(truth: dict, records: list[dict], predictions: dict, *, split: str) ->
             s: score_criteria(recs, by_id) for s, recs in by_date.items()
         },
         "criteria_disagreements": disagreements,
-        # Met / not-met agreement and, where both say met, strength agreement;
-        # only for criteria some prediction gave a strength for.
-        "strength_agreement": {
-            code: strength_agreement(erepo, by_id, code)
-            for code in SCORED_CRITERIA
-            if any(code in p.get("strengths", {}) for p in by_id.values())
-        },
+        **({"strength_agreement": strengths} if strengths else {}),
         "co_fires": co_fires(records, by_id),
         "classification": {
             "all": score_classification(records, by_id),

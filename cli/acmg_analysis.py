@@ -301,6 +301,14 @@ def benchmark_predictions(
                     "leaf": pvs1["inputs"].get("leaf"),
                     "transcript": pvs1["inputs"].get("transcript"),
                     "variant_type": pvs1["inputs"].get("variant_type"),
+                    "mechanism": next(
+                        (
+                            n["answer"]
+                            for n in pvs1["inputs"].get("path") or ()
+                            if n.get("node") == "mechanism"
+                        ),
+                        None,
+                    ),
                     "missing_input": pvs1["missing_input"],
                     "reason": pvs1["reason"],
                 },

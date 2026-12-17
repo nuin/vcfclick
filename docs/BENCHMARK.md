@@ -776,8 +776,12 @@ held-out, 0.1833 overall (ERepo 0.2994, ClinVar 0.0088). Against `all-vus`
 `--classifier vcfclick-acmg` runs vcfclick's ACMG engine
 ([ACMG.md](ACMG.md)): BA1, BS1, PM2, BS2, PP3 and BP4 from the annotation
 store `VCFCLICK_ANNOTATIONS_DB` names, Tavtigian points and class. It needs
-no ingest (no `--csq-gff`); PP5 and BP6 stay off, as ClinVar is part of the
-truth. `VCFCLICK_ACMG_GENE_FILE` names a gene file; none was used below, so
+no ingest (no `--csq-gff`) except for PVS1, which reads the consequence
+step's transcript and the run's `--fasta` ([PVS1](#pvs1) below); PP5 and
+BP6 stay off, as ClinVar is part of the truth. The report's
+`strength_agreement` gives, per criterion, how often the strength matches
+where truth and prediction are both met (an ERepo code without a suffix
+carries its default strength). `VCFCLICK_ACMG_GENE_FILE` names a gene file; none was used below, so
 every gene gets the generic thresholds (BA1 5%, BS1 1%, PM2 0.1%).
 
 Run of 2026-12-15 on truth `7ec24a0f7d61`. Store: gnomAD v4.1 exomes and
@@ -829,10 +833,65 @@ BA1 false positives are RUNX1 indels the Myeloid Malignancy VCEP curated
 LB or VUS. Most BA1 and BS1 misses are VCEP gene-specific thresholds below
 the generic ones (dev: 121 of 204 BA1 misses have a benign statistic
 between 0.1% and 5%); they need the CSpec rules of M9. Classification
-agreement is 0.3134 on ERepo records (VUS share 0.2994): PVS1, PS1, PS3,
+agreement is 0.3134 on ERepo records (VUS share 0.2994): PVS1 (not_evaluable on this store, which holds no transcripts; see PVS1 below), PS1, PS3,
 PM1, PM4, PM5, PP4 and BP7 are not evaluated yet; the family criteria are
 scored on the synthetic pedigrees only.
 
 Dev (3,550 ERepo records, same store): BA1 precision 0.9902 (101 / 102),
 PM2 recall 0.9582 (0.9612 on or after 2023-11-01, 0.9489 before); 0
 co-fires. With exome coverage only, dev PM2 recall was 0.9476.
+
+#### PVS1
+
+Run of 2026-12-16 on truth `7ec24a0f7d61`, DuckDB backend. Store: the one
+above plus GENCODE v45 transcripts, ClinVar 2026-12-08 with
+`variant_summary.txt.gz`, ClinGen dosage (2026-12-14) and gnomAD v4.1.2
+constraint (`scripts/acmg_benchmark_store.sh load-pvs1`). The run has the
+consequence step and the FASTA (`run-pvs1`: `--csq-gff` GENCODE v45,
+`--fasta` the GENCODE GRCh38 primary assembly). Dev was read for the miss
+categories below; nothing was changed after it, and held-out ran once. A
+`not_evaluable` PVS1 counts as not met.
+
+| PVS1, ERepo records | Truth met | Truth not met | TP | FP | FN | TN | Not evaluable | Met/not-met agreement | Exact strength (both met) |
+|---|---|---|---|---|---|---|---|---|---|
+| Held-out | 2,276 | 2,189 | 2,073 | 70 | 203 | 2,119 | 117 | 0.9389 | 0.8186 (1,697 / 2,073) |
+| Held-out, approved on or after 2023-11-01 | 1,387 | 1,726 | 1,206 | 60 | 181 | 1,666 | 96 | 0.9226 | |
+| Dev | 915 | 452 | 831 | 15 | 84 | 437 | 26 | 0.9276 | 0.7437 (618 / 831) |
+
+Held-out misses (273):
+
+- 127 not met where the curators applied PVS1: the variant is not a null
+  variant on the MANE Select transcript (leaf `NULL0`): missense,
+  synonymous or non-canonical intronic variants whose PVS1 rests on RNA
+  evidence (BRCA1, DYSF, ATM, GAA, APC and others). The tree reads DNA
+  only.
+- 31 `not_evaluable`: a +/-1,2 variant at the exon holding the start codon.
+- 19 `not_evaluable`: exon deletions (structural variants, out of scope).
+- 10 `not_evaluable`: mitochondrial transcripts whose stop codon is
+  completed by polyadenylation, so the CDS is not a multiple of 3; 5 more on
+  chrM have no MANE Select transcript.
+- 5 `not_evaluable`: no LoF mechanism (no HI 3/30, fewer than 2 ClinVar LoF).
+- 3 REF mismatch against the FASTA; 3 NMD or exon-frequency leaves (NF2,
+  NF4, SS2) where the curators applied PVS1.
+- 70 met where the curators did not: NF3 32 (the ClinVar critical-region
+  proxy finds truncating variants downstream; PTEN, MYH7), NF1 19, splice
+  leaves 11, NF6 4, IC2/IC3 4.
+
+Strength: 376 of the 2,073 both-met records differ, mostly Very Strong in
+the truth against Strong from NF3/SS7/SS3 (gene specifications such as GCK,
+APC, RAG1, CYP1B1, MECP2 that keep Very Strong when NMD is escaped) and
+Strong in the truth against SS1 Very Strong (CDH1). They are CSpec rules
+for M9.
+
+ClinVar route: 728 of the 2,143 held-out met calls pass the mechanism gate
+only through the ClinVar count (713 agree with the truth, 15 do not). The
+ClinVar store holds the VCEP submissions the truth set comes from; the
+variant itself is never counted, but other curated variants of the gene
+are. With that route closed the agreement would be 0.7825.
+
+The gnomAD exon-frequency node reads only the gnomAD rows of the store,
+which here hold the truth variants' regions (+/-5 bp), so it rarely finds a
+frequent LoF variant elsewhere in the exon.
+
+ERepo classification agreement, with PVS1 in the sum: held-out 0.3390
+(0.3134 before), dev 0.3318 (0.3073).

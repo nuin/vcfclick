@@ -296,7 +296,7 @@ def _write_report(truth, records, predictions, split, out: Path, csq_summary) ->
             for s, d in dis.items()
         )
     )
-    for code, s in report["strength_agreement"].items():
+    for code, s in report.get("strength_agreement", {}).items():
         click.echo(
             f"{code} strength: {s['exact']} / {s['both_met']} exact where both met "
             f"({s['agreement']})"
