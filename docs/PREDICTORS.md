@@ -126,6 +126,14 @@ The MANE rule runs inside the same streaming GROUP BY (each row's
 transcript ids joined with the MANE set), so it adds no pass over the
 file.
 
+Reloading a full source into a store that already holds full AlphaMissense
+and REVEL columns (about 79 million rows) rewrites the table through a
+full outer join and spilled more than 20 GB of temporary files before a
+disk guard stopped it, on this branch and on the code before it
+(2026-12-17). To apply the MANE rule to such a store, load the predictors
+into a new store that holds the transcripts, or keep that much free disk
+for the temporary directory.
+
 ## Reading at query time
 
 `db evidence` reads, per variant and per source:

@@ -130,7 +130,8 @@ fetch() {
 
 # The predictors are loaded before any transcripts, so an allele a file
 # scores twice keeps the highest score (score_rule `max`). For the MANE
-# Select rule, rerun both load-predictor lines after load-pvs1.
+# Select rule, load the transcripts first; reloading full predictor columns
+# into a full store spills more than 20 GB (docs/PREDICTORS.md).
 load() {
   local work=$1 revel=$2
   export VCFCLICK_ANNOTATIONS_DB=$work/store.duckdb
