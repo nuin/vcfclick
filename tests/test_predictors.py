@@ -753,8 +753,11 @@ def test_evidence_reads_store_then_cohort(
     # meets PP3 by the splice route
     d = doc("--acmg", "--variant", "chr1:2000:C:T")
     c = crit(d, "chr1:2000:C:T")
-    assert c["PP3"]["met"] == c["BP4"]["met"] == c["BP7"]["met"] == "not_evaluable"
+    assert c["PP3"]["met"] == c["BP7"]["met"] == "not_evaluable"
     assert "SpliceAI" in c["PP3"]["missing_input"]
+    # a stop gain changes the protein: no BP4 from splicing
+    assert c["BP4"]["met"] == "not_met"
+    assert c["BP4"]["inputs"]["protein_change"] == "stop_gained"
     sp = tmp_path / "spliceai_scores.raw.snv.hg38.vcf"
     sp.write_text(
         "##fileformat=VCFv4.2\n"

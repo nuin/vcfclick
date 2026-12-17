@@ -276,6 +276,46 @@ def test_bp7_not_for_missense_or_high_spliceai():
     assert r["BP7"].met == "not_met" and r["BP4"].met == "not_met"
 
 
+@pytest.mark.parametrize(
+    "term",
+    ["stop_gained", "frameshift_variant", "inframe_deletion", "splice_donor_variant"],
+)
+def test_splice_bp4_not_for_a_protein_change(term):
+    """SpliceAI <= 0.1 says nothing against a stop gain or a frameshift."""
+    item = insilico(None, missense=False, spliceai=0.0)
+    items = {"INSILICO_PATHOGENIC": item, "CSQ_CANONICAL": csq(term)}
+    r = by_code(ctx(pos=2050, items=items, models=[PLUS]))
+    assert r["BP4"].met == "not_met" and r["BP4"].inputs["protein_change"] == term
+    assert r["BP7"].met == "not_met"
+    # PP3 from splicing still applies to them (the PVS1 rule is a cap)
+    item = insilico(None, missense=False, spliceai=0.5)
+    items["INSILICO_PATHOGENIC"] = item
+    assert by_code(ctx(pos=2050, items=items, models=[PLUS]))["PP3"].met == "met"
+
+
+def test_bp7_intronic_here_but_missense_elsewhere():
+    item = insilico(None, missense=False, spliceai=0.01)
+    items = {"INSILICO_PATHOGENIC": item, "CSQ_WORST": csq("missense_variant", "ENSTX")}
+    r = by_code(ctx(pos=1500, items=items, models=[PLUS]))["BP7"]
+    assert r.met == "not_met" and r.inputs["term"] == "missense_variant"
+
+
+@pytest.mark.parametrize(
+    "pos, met",
+    [
+        (2099, "not_met"),  # first base of exon 2 (2000-2099) on the minus strand
+        (2098, "met"),
+        (2003, "met"),
+        (2002, "not_met"),  # last 3 bases
+        (2000, "not_met"),
+    ],
+)
+def test_bp7_synonymous_exon_edges_on_the_minus_strand(pos, met):
+    item = insilico(None, missense=False, spliceai=0.05)
+    items = {"INSILICO_PATHOGENIC": item, "CSQ_CANONICAL": csq("synonymous_variant")}
+    assert by_code(ctx(pos=pos, items=items, models=[MINUS]))["BP7"].met == met
+
+
 def test_bp7_needs_transcripts():
     item = insilico(None, missense=False, spliceai=0.01)
     r = by_code(ctx(pos=1500, items={"INSILICO_PATHOGENIC": item}))["BP7"]

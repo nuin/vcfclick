@@ -19,7 +19,9 @@ predictor's calibrated band, missense only) with the splice route:
        keeps the missense band). A variant that is not missense uses the
        splice route only: SpliceAI >= 0.2 is PP3_Supporting.
   BP4  for a variant that is not missense, SpliceAI <= 0.1 is
-       BP4_Supporting. For a missense variant (or one of unknown status)
+       BP4_Supporting, unless a consequence term changes the protein (stop
+       gain, frameshift, in-frame, start / stop loss, +/-1,2 splice):
+       then BP4 is not met. For a missense variant (or one of unknown status)
        the missense band decides, and a SpliceAI score above 0.1 withdraws
        it: splicing impact is not excluded. Without a SpliceAI score the
        missense band stands, so a run without SpliceAI keeps its missense
@@ -72,6 +74,35 @@ SPLICE_RULE = (
 )
 _MISSENSE = ("missense_variant", "missense")
 _SYNONYMOUS = ("synonymous_variant", "synonymous")
+# SO terms that change the protein (or hit a +/-1,2 splice site): splicing
+# evidence alone cannot argue against them, so BP4 from SpliceAI and BP7
+# do not apply (Walker 2023 calibrated SpliceAI without +/-1,2 variants;
+# protein impact is judged separately)
+PROTEIN_CHANGE = frozenset(
+    {
+        "transcript_ablation",
+        "splice_acceptor_variant",
+        "splice_donor_variant",
+        "stop_gained",
+        "frameshift_variant",
+        "stop_lost",
+        "start_lost",
+        "initiator_codon_variant",
+        "inframe_insertion",
+        "inframe_deletion",
+        "missense_variant",
+        "protein_altering_variant",
+        "coding_sequence_variant",
+        "feature_elongation",
+        "feature_truncation",
+        *_MISSENSE,
+    }
+)
+
+
+def _protein_change(ctx: AcmgContext) -> str | None:
+    """The first consequence term that changes the protein, else None."""
+    return next((t for t in _terms(ctx) if t in PROTEIN_CHANGE), None)
 
 
 def spliceai(ctx: AcmgContext) -> dict | None:
@@ -217,6 +248,26 @@ def route_bp4(ctx: AcmgContext, missense: CriterionRecord) -> CriterionRecord:
     status = missense_status(ctx)
     rule = _rule(missense, "BP4")
     if status is False:
+        term = _protein_change(ctx)
+        if term is not None:
+            return dataclasses.replace(
+                record(
+                    ctx,
+                    "BP4",
+                    NOT_MET,
+                    inputs={
+                        "route": "splice",
+                        "spliceai": splice.inputs.get("spliceai"),
+                        "protein_change": term,
+                        "missense_status": False,
+                        "missense_route": _as_dict(missense),
+                    },
+                    rule=rule,
+                    reason=f"{term}: the protein changes, so no splice prediction "
+                    "argues against pathogenicity (Walker 2023)",
+                ),
+                source=SRC_SPLICE,
+            )
         return _with(
             splice, rule, missense_status=False, missense_route=_as_dict(missense)
         )
@@ -227,7 +278,7 @@ def route_bp4(ctx: AcmgContext, missense: CriterionRecord) -> CriterionRecord:
     }
     if missense.met == MET and splice.met == NOT_MET:
         s = splice.inputs["spliceai"]
-        return record(
+        rec = record(
             ctx,
             "BP4",
             NOT_MET,
@@ -236,6 +287,7 @@ def route_bp4(ctx: AcmgContext, missense: CriterionRecord) -> CriterionRecord:
             reason=f"{missense.reason}; withdrawn: SpliceAI {s:g} > {SPLICEAI_BP4}, "
             "splicing impact not excluded (Walker 2023)",
         )
+        return dataclasses.replace(rec, source=f"{rec.source}; {SRC_SPLICE}")
     return _with(missense, rule, **extra)
 
 
@@ -273,6 +325,11 @@ def bp7_location(ctx: AcmgContext) -> tuple[str, str | None, dict]:
     if a is not None and b is not None and a[0] == b[0]:
         donor, acceptor = min(a[1], b[1]), min(a[2], b[2])
         inputs |= {"location": "intronic", "donor": donor, "acceptor": acceptor}
+        term = _protein_change(ctx)
+        if term is not None:
+            # intronic here, protein-changing on another transcript
+            inputs["term"] = term
+            return NOT_MET, None, inputs
         ok = donor >= BP7_DONOR_MIN and acceptor >= BP7_ACCEPTOR_MIN
         return (MET if ok else NOT_MET), None, inputs
     i, j = m.exon_index(lo), m.exon_index(hi)
@@ -305,13 +362,13 @@ def bp7(ctx: AcmgContext):
     met, missing, inputs = bp7_location(ctx)
     if met == NOT_MET:
         where = inputs.get("location", "?")
-        if where == "intronic":
+        if "term" in inputs:
+            where = inputs["term"]
+        elif where == "intronic":
             where = f"intronic +{inputs['donor']}/-{inputs['acceptor']}"
         elif where == "synonymous":
             where = f"synonymous {inputs['from_exon_start']} from exon start, "
             where += f"{inputs['to_exon_end']} from its end"
-        elif "term" in inputs:
-            where = inputs["term"]
         return record(
             ctx, "BP7", NOT_MET, inputs=inputs, rule=BP7_RULE, reason=f"{where}: "
             "outside the regions BP7 allows",

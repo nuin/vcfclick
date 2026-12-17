@@ -75,7 +75,7 @@ fails a gnomAD FILTER gives no benign frequency evidence (BA1, BS1, BS2
 | PM2 | absent from gnomAD at a site of median depth >= 20 (`gnomad_coverage`), or pathogenic statistic <= BS1 threshold / 10 | Supporting | ClinGen SVI Recommendation for Absence/Rarity Criterion PM2, Version 1.0 (2020-09-04); threshold fold 10 is vcfclick's |
 | BS2 | gnomAD `nhomalt` >= 2, PASS, in a gene whose `bs2_early_onset` is true. `not_evaluable` when the gene file does not say | Strong | Richards 2015; Ghosh 2018 |
 | PP3 | missense: the primary predictor's band is PP3 (`--acmg-predictor`, [PREDICTORS.md](PREDICTORS.md)); or SpliceAI >= 0.2 (see [Splice criteria](#splice-criteria)) | the band's; splice Supporting | Pejaver 2022 AJHG 109:2163; Bergquist 2025 Genet Med 27:101402; Walker 2023 AJHG 110:1046 |
-| BP4 | missense: the band is BP4 and SpliceAI is not above 0.1; not missense: SpliceAI <= 0.1 | the band's, at most Strong; splice Supporting | as PP3 |
+| BP4 | missense: the band is BP4 and SpliceAI is not above 0.1; not missense and no protein change: SpliceAI <= 0.1 | the band's, at most Strong; splice Supporting | as PP3 |
 | BP7 | synonymous (not the first base or last 3 bases of an exon) or intronic at or beyond +7/-21, and SpliceAI <= 0.1 | Supporting | Richards 2015; Walker 2023 |
 | PP5 | ClinVar P/LP, 2 stars or more, no conflict. Only with `--acmg-allow-pp5-bp6`, else `not_evaluable` | Supporting | Richards 2015; SVI advises against: Biesecker 2018 Genet Med 20:1687 |
 | BP6 | ClinVar B/LB, as PP5 | Supporting | as PP5 |
@@ -117,13 +117,18 @@ benchmark classifier reads `VCFCLICK_ACMG_PREDICTOR`.
 | missense (or unknown) | the stronger of the band and SpliceAI >= 0.2, applied once; a tie keeps the band | the band, withdrawn when SpliceAI > 0.1 | not met |
 | synonymous | SpliceAI >= 0.2, Supporting | SpliceAI <= 0.1, Supporting | SpliceAI <= 0.1, not the first base or the last 3 bases of an exon |
 | intronic | as synonymous | as synonymous | SpliceAI <= 0.1, at or beyond +7 and -21 |
-| other (stop gain, frameshift, in-frame, UTR) | as synonymous | as synonymous | not met |
+| UTR, non-coding | as synonymous | as synonymous | not met |
+| protein change (stop gain, frameshift, in-frame, start or stop loss, +/-1,2 splice) | as synonymous | not met | not met |
 
 - Missense status comes from the INSILICO item, else the consequence
   items, else the transcript models: a variant with no coding base on any
   protein-coding transcript is not missense.
 - A missense variant without a SpliceAI score keeps its band: runs without
   SpliceAI (the ERepo benchmark) score missense PP3 and BP4 as before.
+- A protein-changing consequence term (on the canonical or the worst
+  entry) stops BP4 from SpliceAI and BP7: Walker 2023 calibrated SpliceAI
+  without +/-1,2 variants and judges protein impact separately. The
+  record names the term in `inputs.protein_change`.
 - Walker 2023 recommends BP4 before BP7 and describes the VCEPs applying
   BP7 in addition to BP4; both count (-2 together).
 - BP7 reads no conservation score. Walker 2023 cautions against it (no gain
@@ -527,7 +532,7 @@ added `pvs1_exclude_expert_panel` and `pvs1_critical_min_clinvar` to
 BS4) for a flagged gene, and `n_informative_affected` to each segregate
 hit PP1 lists; 1.6 added the BP7 record, `predictor`, `spliceai_pp3` and
 `spliceai_bp4` to `settings`, `inputs.route`, `inputs.missense_status`,
-`inputs.splice_route` / `inputs.missense_route` and `inputs.withdrawn_from`
+`inputs.splice_route` / `inputs.missense_route`, `inputs.protein_change` and `inputs.withdrawn_from`
 to PP3 and BP4, `inputs.withdrawn_by` to a PP3 the PVS1 rule withdrew and
 `inputs.capped_from` to a PP3 or PM1 lowered by the PP3 + PM1 cap. Without `--acmg` neither key is written.
 
