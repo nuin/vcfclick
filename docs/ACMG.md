@@ -284,8 +284,9 @@ LoF mechanism comes before the tree. Any one of these is enough:
   span. The variant itself is not counted. With
   `--acmg-pvs1-exclude-expert-panel` (off by default), records reviewed by
   an expert panel or a practice guideline (3 and 4 stars) are left out of
-  this count and of the critical-region proxy below; the path's
-  `mechanism` and `critical` nodes record how many
+  this count, of the critical-region proxy and of the IC2 upstream check
+  below (every ClinVar read of the tree); the path's `mechanism` and
+  `critical` nodes record how many
   (`clinvar_expert_excluded`). It is the benchmark's leak-free setting: the
   ClinGen truth set is those curations.
 

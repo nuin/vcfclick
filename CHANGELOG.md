@@ -17,8 +17,8 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   PP1 is unchanged.
 - `db evidence --acmg-pvs1-exclude-expert-panel` (off by default) leaves
   ClinVar records reviewed by an expert panel or a practice guideline out
-  of PVS1's >= 2 ClinVar LoF mechanism count and its critical-region
-  proxy. The benchmark sets it with
+  of PVS1's >= 2 ClinVar LoF mechanism count, its critical-region proxy
+  and the IC2 upstream check. The benchmark sets it with
   `VCFCLICK_ACMG_PVS1_EXCLUDE_EXPERT_PANEL=1`; `VCFCLICK_ACMG_PVS1_CRITICAL_MIN`
   sets the critical-region count for an evaluation run.
 - `db segregate --format json` candidates gain `n_informative_affected`

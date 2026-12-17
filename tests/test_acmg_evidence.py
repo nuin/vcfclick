@@ -77,6 +77,10 @@ def test_acmg_records_points_class_and_banner(
     crit = {c["code"]: c for c in _acmg(doc, "chr1:1000:A:G")["criteria"]}
     assert crit["PP5"]["met"] == "met"
     assert doc["acmg"]["settings"]["allow_pp5_bp6"] is True
+    assert doc["acmg"]["settings"]["pvs1_exclude_expert_panel"] is False
+    assert doc["acmg"]["settings"]["pvs1_critical_min_clinvar"] == 1
+    doc = _doc(vcfclick_home, backend, "--acmg-pvs1-exclude-expert-panel")
+    assert doc["acmg"]["settings"]["pvs1_exclude_expert_panel"] is True
 
     # a gene file sets BS1 and so PM2: 0.0001 / 10 is below grpmax 0.001
     genes = tmp_path / "genes.tsv"
@@ -107,5 +111,10 @@ def test_acmg_options_need_acmg(vcfclick_home, tmp_path):
     r = run_cli(
         vcfclick_home, "duckdb", "db", "evidence", "t", "--proband", "CHILD",
         "--acmg-allow-pp5-bp6", ok=False,
+    )  # fmt: skip
+    assert r.returncode != 0 and "need --acmg" in r.stderr
+    r = run_cli(
+        vcfclick_home, "duckdb", "db", "evidence", "t", "--proband", "CHILD",
+        "--acmg-pvs1-exclude-expert-panel", ok=False,
     )  # fmt: skip
     assert r.returncode != 0 and "need --acmg" in r.stderr

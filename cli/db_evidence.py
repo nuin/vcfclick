@@ -119,8 +119,9 @@ from cli.xchrom import BUILD_CHOICES
     is_flag=True,
     help="Leave ClinVar records reviewed by an expert panel or a practice "
     "guideline out of PVS1's ClinVar counts (the >= 2 LoF variants of the "
-    "mechanism and the critical-region proxy). For a benchmark against "
-    "ClinGen curations, which those records are. With --acmg.",
+    "mechanism, the critical-region proxy, the IC2 upstream check). For a "
+    "benchmark against ClinGen curations, which those records are. With "
+    "--acmg.",
 )
 @click.option(
     "--format",
