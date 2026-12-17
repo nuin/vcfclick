@@ -30,7 +30,9 @@ predictor's calibrated band, missense only) with the splice route:
        exon) or an intronic variant at or beyond +7 / -21, with SpliceAI
        <= 0.1. Applied in addition to BP4, as Walker 2023 describes the
        VCEPs doing. Conservation is not read: Walker 2023 cautions against
-       it (no gain in negative predictive value, Table S13).
+       it (no gain in negative predictive value, Table S13). The location
+       is read on the MANE Select transcript of the variant's own gene;
+       synonymous means a synonymous term and no protein-changing term.
 
 Each record names its route in `inputs.route` (missense or splice) and
 keeps the other route's state in `inputs.missense_route` or
@@ -296,17 +298,36 @@ def route_bp4(ctx: AcmgContext, missense: CriterionRecord) -> CriterionRecord:
 BP7_RULE = (
     f"synonymous (not the first {BP7_EXON_START} or last {BP7_EXON_END} bases of "
     f"an exon) or intronic at or beyond +{BP7_DONOR_MIN}/-{BP7_ACCEPTOR_MIN} on the "
-    f"MANE Select transcript, and SpliceAI <= {SPLICEAI_BP4}; no conservation "
+    f"MANE Select transcript of the variant's gene, and SpliceAI <= {SPLICEAI_BP4}; no conservation "
     "filter (Walker 2023)"
 )
 
 
-def _transcript(models):
+def _unversioned(tx: str | None) -> str:
+    return str(tx or "").split(".")[0]
+
+
+def _transcript(ctx: AcmgContext, models):
+    """(model, None) of the transcript BP7 reads, or (None, why) when more
+    than one gene is left. Models of the variant's genes (ctx.genes) only,
+    as PVS1 chooses; with two genes left, the canonical consequence entry's
+    transcript decides. Then MANE Select, MANE Plus Clinical, transcript id."""
+    genes = {g.upper() for g in ctx.genes}
+    mine = [m for m in models if m.gene_symbol.upper() in genes] or list(models)
+    left = sorted({m.gene_symbol for m in mine})
+    if len(left) > 1:
+        item = ctx.items.get("CSQ_CANONICAL") or {}
+        v = item.get("value") if isinstance(item.get("value"), dict) else {}
+        feature = _unversioned(v.get("feature"))
+        hit = [m for m in mine if feature and _unversioned(m.transcript_id) == feature]
+        if not hit:
+            return None, f"overlapping genes {', '.join(left)}"
+        mine = [m for m in mine if m.gene_symbol == hit[0].gene_symbol]
     ranked = sorted(
-        models,
+        mine,
         key=lambda m: (not m.is_mane_select, not m.is_mane_plus, m.transcript_id),
     )
-    return ranked[0] if ranked else None
+    return (ranked[0] if ranked else None), None
 
 
 def bp7_location(ctx: AcmgContext) -> tuple[str, str | None, dict]:
@@ -316,7 +337,10 @@ def bp7_location(ctx: AcmgContext) -> tuple[str, str | None, dict]:
     models = _models(ctx)
     if models is None:
         return NOT_EVALUABLE, "transcripts (vcfclick annotations load-transcripts)", {}
-    m = _transcript(models)
+    m, why = _transcript(ctx, models)
+    if why is not None:
+        missing = "the variant's gene (a canonical consequence entry)"
+        return NOT_EVALUABLE, missing, {"location": why}
     if m is None:
         return NOT_MET, None, {"location": "no protein-coding transcript"}
     lo, hi = _span(ctx)
@@ -340,8 +364,11 @@ def bp7_location(ctx: AcmgContext) -> tuple[str, str | None, dict]:
     if not terms:
         inputs["location"] = "exonic"
         return NOT_EVALUABLE, "consequence (synonymous status)", inputs
-    if terms[0] not in _SYNONYMOUS:
-        inputs |= {"location": "exonic", "term": terms[0]}
+    # synonymous on the canonical or worst entry and no term changes the
+    # protein: a splice_region_variant listed first does not hide it
+    changed = _protein_change(ctx)
+    if changed is not None or not any(t in _SYNONYMOUS for t in terms):
+        inputs |= {"location": "exonic", "term": changed or terms[0]}
         return NOT_MET, None, inputs
     s, e = m.exons[i]
     start, end = (lo - s, e - hi) if m.plus else (e - hi, lo - s)

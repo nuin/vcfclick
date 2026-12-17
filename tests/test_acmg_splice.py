@@ -176,6 +176,17 @@ def test_pp3_is_missense_or_splice_never_both():
     assert (r.met, r.inputs["route"]) == ("met", "splice")
 
 
+@pytest.mark.parametrize(
+    "score, met", [(0.1, "met"), (0.11, "not_met"), (0.15, "not_met")]
+)
+def test_missense_bp4_withdrawn_above_0_1(score, met):
+    """<= 0.1 keeps the band (inclusive), anything above withdraws it."""
+    item = insilico("BP4_Supporting", met="met", missense=True, spliceai=score)
+    r = by_code(ctx(items={"INSILICO_PATHOGENIC": item}))["BP4"]
+    assert r.met == met
+    assert ("withdrawn_from" in r.inputs) is (met == "not_met")
+
+
 def test_missense_bp4_needs_no_splice_impact():
     # band BP4, SpliceAI 0.3: withdrawn
     item = insilico("BP4_Moderate", met="met", missense=True, spliceai=0.3)
@@ -265,6 +276,111 @@ def test_bp7_synonymous_away_from_exon_edges(pos, met):
     items = {"INSILICO_PATHOGENIC": item, "CSQ_CANONICAL": csq("synonymous_variant")}
     r = by_code(ctx(pos=pos, items=items, models=[PLUS]))["BP7"]
     assert r.met == met
+
+
+@pytest.mark.parametrize(
+    "pos, model, met",
+    [
+        (1000, PLUS, "met"),  # first base of exon 1: no splice acceptor
+        (1001, PLUS, "met"),
+        (3099, PLUS, "met"),  # last base of the last exon: no splice donor
+        (3096, PLUS, "met"),
+        (1099, PLUS, "not_met"),  # last base of exon 1
+        (3000, PLUS, "not_met"),  # first base of exon 3
+        (3099, MINUS, "met"),  # first base of exon 1 on the minus strand
+        (1000, MINUS, "met"),  # last base of the last exon
+        (3000, MINUS, "not_met"),  # last base of exon 1
+    ],
+)
+def test_bp7_synonymous_first_and_last_exon_edges(pos, model, met):
+    """The first exon has no acceptor and the last no donor: their outer
+    edges are not excluded."""
+    item = insilico(None, missense=False, spliceai=0.05)
+    items = {"INSILICO_PATHOGENIC": item, "CSQ_CANONICAL": csq("synonymous_variant")}
+    assert by_code(ctx(pos=pos, items=items, models=[model]))["BP7"].met == met
+
+
+@pytest.mark.parametrize(
+    "pos, met",
+    [
+        (2001, "met"),  # second base of exon 2: splice region, BP7 still applies
+        (2002, "met"),
+        (2000, "not_met"),  # first base
+        (2097, "not_met"),  # last 3 bases
+    ],
+)
+def test_bp7_synonymous_with_splice_region_listed_first(pos, met):
+    """bcftools / VEP give 'splice_region_variant&synonymous_variant' near an
+    exon edge; the splice region term ranks first but does not hide the
+    synonymous one (Walker 2023 excludes only the first base and the last 3)."""
+    item = insilico(None, missense=False, spliceai=0.02)
+    term = "splice_region_variant&synonymous_variant"
+    items = {"INSILICO_PATHOGENIC": item, "CSQ_CANONICAL": csq(term)}
+    r = by_code(ctx(pos=pos, items=items, models=[PLUS]))["BP7"]
+    assert r.met == met, r.reason
+    if met == "met":
+        assert r.inputs["location"] == "synonymous" and r.points == -1
+
+
+def test_bp7_synonymous_with_a_protein_change_elsewhere_is_not_met():
+    item = insilico(None, missense=False, spliceai=0.02)
+    items = {
+        "INSILICO_PATHOGENIC": item,
+        "CSQ_CANONICAL": csq("synonymous_variant"),
+        "CSQ_WORST": csq("stop_gained", "ENSTX"),
+    }
+    r = by_code(ctx(pos=2050, items=items, models=[PLUS]))["BP7"]
+    assert r.met == "not_met" and r.inputs["term"] == "stop_gained"
+
+
+def test_bp7_synonymous_without_transcripts_or_consequence_is_not_evaluable():
+    item = insilico(None, missense=False, spliceai=0.02)
+    items = {"INSILICO_PATHOGENIC": item, "CSQ_CANONICAL": csq("synonymous_variant")}
+    r = by_code(ctx(pos=2050, items=items))["BP7"]
+    assert r.met == "not_evaluable" and "transcripts" in r.missing_input
+    # exonic on the transcript, but no consequence says synonymous or not
+    r = by_code(ctx(pos=2050, items={"INSILICO_PATHOGENIC": item}, models=[PLUS]))
+    assert r["BP7"].met == "not_evaluable"
+    assert r["BP7"].missing_input == "consequence (synonymous status)"
+
+
+# gene B overlaps gene A: its MANE transcript has an exon at 1400-1600,
+# inside intron 1 of gene A; ENST00 sorts before ENST01
+GENE_B = dataclasses.replace(
+    PLUS,
+    transcript_id="ENST00.1",
+    gene_symbol="GENEB",
+    exons=((1400, 1600),),
+    cds=((1, 1400, 1600, 0),),
+)
+
+
+def test_bp7_reads_the_variants_own_gene():
+    """Intronic in GENEA, exonic in an overlapping GENEB: GENEA's transcript
+    decides for a GENEA variant, whatever the transcript ids."""
+    item = insilico(None, missense=False, spliceai=0.01)
+    c = ctx(pos=1500, items={"INSILICO_PATHOGENIC": item}, models=[GENE_B, PLUS])
+    r = by_code(c)["BP7"]
+    assert (r.met, r.inputs["transcript"], r.inputs["location"]) == (
+        "met", "ENST01.1", "intronic",
+    )  # fmt: skip
+
+
+def test_bp7_two_genes_left_needs_the_canonical_entry():
+    item = insilico(None, missense=False, spliceai=0.01)
+    both = dataclasses.replace(
+        ctx(pos=1500, items={"INSILICO_PATHOGENIC": item}, models=[GENE_B, PLUS]),
+        genes=("GENEA", "GENEB"),
+    )
+    r = by_code(both)["BP7"]
+    assert r.met == "not_evaluable" and "GENEA, GENEB" in r.inputs["location"]
+    # the canonical entry is on GENEA's transcript (version dropped): intronic
+    items = {
+        "INSILICO_PATHOGENIC": item,
+        "CSQ_CANONICAL": csq("intron_variant", "ENST01"),
+    }
+    r = by_code(dataclasses.replace(both, items=items))["BP7"]
+    assert (r.met, r.inputs["transcript"]) == ("met", "ENST01.1")
 
 
 def test_bp7_not_for_missense_or_high_spliceai():

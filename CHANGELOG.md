@@ -19,6 +19,9 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   variants away from exon edges and intronic variants at or beyond +7/-21
   with SpliceAI <= 0.1. Without a SpliceAI score these routes are
   `not_evaluable`; missense records without SpliceAI are unchanged.
+  BP7 reads a transcript of the variant's own gene (`not_evaluable` when
+  overlapping genes remain and no canonical consequence entry picks one),
+  and a synonymous term after `splice_region_variant` still counts.
 - `apply_caps` withdraws a splice-route PP3 when PVS1 is met on a +/-1,2
   splice leaf (Walker 2023), and caps PP3 plus PM1 at 4 points (Pejaver
   2022), keyed on the code names. Evidence schema 1.6.

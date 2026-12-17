@@ -133,10 +133,18 @@ benchmark classifier reads `VCFCLICK_ACMG_PREDICTOR`.
   BP7 in addition to BP4; both count (-2 together).
 - BP7 reads no conservation score. Walker 2023 cautions against it (no gain
   in negative predictive value, Table S13).
-- BP7 reads the MANE Select transcript (else MANE Plus Clinical, else the
-  first by id) of the PVS1 preparer; an indel uses its whole span, and one
-  that crosses an exon boundary is `not_met`. Without transcripts BP7 is
-  `not_evaluable`.
+- BP7 reads a transcript of the variant's own gene, as PVS1 does: the MANE
+  Select transcript (else MANE Plus Clinical, else the first by id) among
+  the PVS1 preparer's models of that gene. When the models left belong to
+  more than one gene, the canonical consequence entry's transcript picks
+  the gene; without one BP7 is `not_evaluable` (`inputs.location` names
+  the genes). An indel uses its whole span, and one that crosses an exon
+  boundary is `not_met`. Without transcripts BP7 is `not_evaluable`.
+- A variant is synonymous for BP7 when a canonical or worst consequence
+  term is `synonymous_variant` and no term changes the protein. A
+  `splice_region_variant` listed first (exon bases 2 and 3, for example)
+  does not hide it. The first base of the first exon and the last 3 bases
+  of the last exon are not excluded: they have no splice site.
 - Each PP3 / BP4 record names its route (`inputs.route`: `missense` or
   `splice`) and keeps the other route's state (`inputs.splice_route` or
   `inputs.missense_route`). A withdrawn missense BP4 carries
