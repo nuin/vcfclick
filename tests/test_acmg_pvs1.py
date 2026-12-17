@@ -14,7 +14,6 @@ from pathlib import Path
 
 import pytest
 
-from cli.acmg_criteria import CriterionRecord
 from cli.evidence import MET, NOT_EVALUABLE, NOT_MET
 from tests.conftest import bgzip_vcf, run_cli
 from tests.pvs1_synth import CONTIG, Gene, write_case, write_fasta
@@ -113,23 +112,114 @@ def test_no_transcripts_loaded_is_not_evaluable(isolated_annotation_db):
     assert rec.met == NOT_EVALUABLE and "load-transcripts" in rec.missing_input
 
 
-def test_mane_first_then_the_csq_transcript(tmp_path):
-    """A null variant on a non-MANE transcript only: evaluated there, with
-    the exon absent from the MANE Select transcript (N/A)."""
-    g = gene_a("+")
-    alt = Gene(A_CODING, strand="+", markers=(100, 430), name="SYN1", tx="SYN1-202")
-    gff = g.gff3() + alt.gff3(mane=False).split("\n", 2)[2]  # drop alt's gene row
-    out = tmp_path / "alt"
-    v = g.missense(20)  # not null on either; give csq a null term on SYN1-202
-    write_case(out, g, v, case_id="alt", consequence="stop_gained")
-    (out / "genes.gff3").write_text("##gff-version 3\n" + gff)
-    case = json.loads((out / "case.json").read_text())
-    case["gene_facts"]["mane_transcript"] = "SYN1-202"  # the csq entry's transcript
-    (out / "case.json").write_text(json.dumps(case))
-    from benchmark.pvs1_oracle import run_case
+def _ext(models, *, hi=3, contig_known=True):
+    """The PVS1 preparer's output for a variant, built by hand."""
+    genes = {m.gene_symbol for m in models}
+    loaded = dict.fromkeys(
+        ("transcripts", "clinvar_variants", "gene_dosage", "gene_constraint"), True
+    )
+    return {
+        "pvs1": {
+            "loaded": {**loaded, "gnomad_af": True},
+            "models": list(models),
+            "contig_known": contig_known,
+            "dosage": dict.fromkeys(genes, hi),
+            "loeuf": dict.fromkeys(genes),
+            "clinvar": {g: () for g in genes},
+            "gnomad": (),
+        }
+    }
 
-    r = run_case(out / "case.json")
-    assert r["met"] == NOT_MET and r["transcript"] == "SYN1-201"  # MANE: not null
+
+def _ctx_run(models, v, *, feature=None, term=None, fasta=None, genes=("SYN1",)):
+    from cli.acmg_criteria import AcmgContext, AcmgSettings, evaluate
+
+    items = {}
+    if term:
+        items["CSQ_CANONICAL"] = {"value": {"feature": feature, "term": term}}
+    settings = AcmgSettings(inputs={"fasta": str(fasta)} if fasta else {})
+    ctx = AcmgContext(
+        key=v.key(), genes=genes, items=items, settings=settings, extra=_ext(models)
+    )
+    (rec,) = evaluate(ctx, codes=["PVS1"])
+    return rec
+
+
+def _without_exon(m, i: int):
+    """`m` with exon `i` (0-based, genomic order on +) removed; the exon
+    must be in frame so later phases hold."""
+    import dataclasses
+
+    exons = tuple(x for k, x in enumerate(m.exons) if k != i)
+    cds = tuple((n - (n > i + 1), s, e, ph) for n, s, e, ph in m.cds if n != i + 1)
+    return dataclasses.replace(m, exons=exons, cds=cds)
+
+
+def test_mane_first_then_the_csq_transcript(tmp_path):
+    """MANE Select SYN1-201 lacks exon 3 (90 coding bases, in frame);
+    SYN1-202 has it. A nonsense in exon 3 is intronic on MANE (NULL0), so the
+    tree runs on the csq transcript SYN1-202 with the exon absent from the
+    MANE Select transcript: NMD predicted, not relevant, NF2."""
+    g = gene_a("+")
+    fa = tmp_path / "ref.fa"
+    write_fasta(fa, g.seq)
+    mane = _without_exon(g.model(), 2)
+    full = g.model(mane=False, tx="SYN1-202")
+    v = g.nonsense(40)
+    rec = _ctx_run([mane, full], v, feature="SYN1-202", term="stop_gained", fasta=fa)
+    assert (rec.inputs["leaf"], rec.met) == ("NF2", NOT_MET), rec.reason
+    assert rec.inputs["transcript"] == "SYN1-202"
+    assert rec.inputs["transcript_source"].startswith(
+        "bcftools csq transcript; not a null variant on MANE Select SYN1-201"
+    )
+    relevant = next(n for n in rec.inputs["path"] if n["node"] == "relevant")
+    assert relevant["answer"] == "no"
+    # MANE first: a null variant on MANE never reaches the csq transcript
+    rec = _ctx_run(
+        [mane, full], g.nonsense(15), feature="SYN1-202", term="stop_gained", fasta=fa
+    )
+    assert (rec.inputs["leaf"], rec.inputs["transcript"]) == ("NF1", "SYN1-201")
+    assert rec.inputs["transcript_source"] == "MANE Select"
+
+
+def test_no_mane_select_uses_the_csq_transcript_as_relevant(tmp_path):
+    g = gene_a("-")
+    fa = tmp_path / "ref.fa"
+    write_fasta(fa, g.seq)
+    rec = _ctx_run(
+        [g.model(mane=False)], g.nonsense(15), feature="SYN1-201.3",
+        term="stop_gained", fasta=fa,
+    )  # fmt: skip
+    assert (rec.inputs["leaf"], rec.met, rec.strength) == ("NF1", MET, "Very Strong")
+    assert rec.inputs["transcript_source"] == (
+        "bcftools csq transcript (no MANE Select in the store)"
+    )
+    # without a csq entry there is no transcript to pick
+    rec = _ctx_run([g.model(mane=False)], g.nonsense(15), fasta=fa)
+    assert rec.met == NOT_EVALUABLE and "MANE Select" in rec.missing_input
+
+
+@pytest.mark.parametrize("strand", STRANDS)
+def test_ic1_reads_only_the_genes_own_mane_transcripts(strand, tmp_path):
+    """OTH, an overlapping gene with its own MANE Select transcript and a
+    different start codon, is no alternative start for SYN1: IC3, not IC1."""
+    import dataclasses
+
+    g = Gene(A_CODING, strand=strand, mets=(30,))
+    fa = tmp_path / "ref.fa"
+    write_fasta(fa, g.seq)
+    m = g.model()
+    oth = dataclasses.replace(m, transcript_id="OTH-201", gene_symbol="OTH",
+                              cds=m.cds[5:])  # fmt: skip
+    rec = _ctx_run([m, oth], g.snv(1, "C"), fasta=fa)
+    assert (rec.inputs["leaf"], rec.strength) == ("IC3", "Supporting"), rec.reason
+    alt = next(n for n in rec.inputs["path"] if n["node"] == "alternative_start")
+    assert alt["answer"] == "no"
+    # the same transcript as SYN1's own MANE Plus Clinical is an alternative
+    plus = dataclasses.replace(oth, gene_symbol="SYN1", is_mane_select=False,
+                               is_mane_plus=True)  # fmt: skip
+    rec = _ctx_run([m, plus], g.snv(1, "C"), fasta=fa)
+    assert (rec.inputs["leaf"], rec.met) == ("IC1", NOT_MET)
 
 
 def test_committed_oracle_fixture_runs(vcfclick_home):
@@ -140,34 +230,88 @@ def test_committed_oracle_fixture_runs(vcfclick_home):
     assert r.stdout.split("\t")[:4] == ["nf1_minus", "NF1", "met", "Very Strong\n"]
 
 
+# ───────────────────────────── contig names ─────────────────────────────
+
+
+@pytest.mark.parametrize("strand", STRANDS)
+def test_an_unprefixed_cohort_contig_finds_the_prefixed_transcripts(strand, tmp_path):
+    """The store holds chr17 (GENCODE); the cohort spells it 17."""
+    from benchmark.pvs1_oracle import run_case
+
+    g = gene_a(strand, contig="chr17")
+    path = write_case(tmp_path / "c", g, g.nonsense(15), case_id="c")
+    case = json.loads(path.read_text())
+    assert run_case(case, path.parent)["leaf"] == "NF1"
+    case["variant"]["chrom"] = "17"
+    r = run_case(case, path.parent)
+    assert (r["leaf"], r["met"], r["strength"]) == ("NF1", MET, "Very Strong")
+    assert r["transcript"] == g.tx
+
+
+def test_a_contig_the_store_lacks_is_not_evaluable(tmp_path):
+    from benchmark.pvs1_oracle import run_case
+
+    g = gene_a("+", contig="chr17")
+    path = write_case(tmp_path / "c", g, g.nonsense(15), case_id="c")
+    case = json.loads(path.read_text())
+    case["variant"]["chrom"] = "chr9"
+    r = run_case(case, path.parent)
+    assert (r["met"], r["missing_input"]) == (
+        NOT_EVALUABLE,
+        "transcripts on contig chr9",
+    )
+    # a contig the store holds, outside every transcript: not a null variant
+    case["variant"] = {"chrom": "17", "pos": 5, "ref": "A", "alt": "G"}
+    r = run_case(case, path.parent)
+    assert (r["leaf"], r["met"]) == ("NULL0", NOT_MET)
+
+
+def test_positions_on_transcripts_keep_the_callers_spelling(
+    isolated_annotation_db, tmp_path
+):
+    from annotations.loaders.gencode_transcripts import load
+    from annotations.transcripts import positions_on_transcripts, transcript_models
+
+    g = gene_a("+", contig="chr17")
+    gff = tmp_path / "g.gff3"
+    gff.write_text("##gff-version 3\n" + g.gff3())
+    load(gff, replace=True)
+    v = g.nonsense(15)
+    got = transcript_models([("17", v.pos, v.pos), ("chr17", v.pos, v.pos)])
+    assert [m.transcript_id for m in got[("17", v.pos, v.pos)]] == [g.tx]
+    assert got[("17", v.pos, v.pos)] == got[("chr17", v.pos, v.pos)]
+    assert got[("17", v.pos, v.pos)][0].chrom == "chr17"  # the store's spelling
+    pos = positions_on_transcripts([("17", v.pos)])
+    assert [p.transcript_id for p in pos[("17", v.pos)]] == [g.tx]
+
+
 # ───────────────────────────── FASTA reader ─────────────────────────────
 
 
-def test_fasta_reader_plain_and_bgzip(tmp_path):
-    from annotations.fasta import FastaError, IndexedFasta
-
+def _seq(n=200_000):
     import random
 
     rng = random.Random(7)
-    seq = "".join(rng.choice("ACGT") for _ in range(200_000))  # > 3 BGZF blocks
+    seq = "".join(rng.choice("ACGT") for _ in range(n))  # > 3 BGZF blocks
+    return seq[:1000] + seq[1000:2000].lower() + seq[2000:]  # soft-masked run
+
+
+SPANS = ((0, 10), (55, 130), (990, 1010), (65_000, 66_000), (199_993, 200_050))
+
+
+def test_fasta_reader_plain(tmp_path):
+    from annotations.fasta import FastaError, IndexedFasta
+
+    seq = _seq()
     plain = tmp_path / "ref.fa"
     write_fasta(plain, seq)
     fa = IndexedFasta(plain)
-    spans = ((0, 10), (55, 130), (65_000, 66_000), (len(seq) - 7, len(seq) + 50))
-    for a, b in spans:
-        assert fa.fetch("chrS", a, b) == seq[a:b]
+    for a, b in SPANS:
+        assert fa.fetch("chrS", a, b) == seq[a:b].upper()
     assert fa.contig("S") == "chrS" and fa.contig("chrQ") is None
     assert fa.length("chrS") == len(seq)
-    if not shutil.which("bgzip"):
-        pytest.skip("bgzip not on PATH")
-    gz = tmp_path / "ref.fa.gz"
-    with open(gz, "wb") as fh:
-        subprocess.run(["bgzip", "-c", "-i", "-I", f"{gz}.gzi", str(plain)],
-                       stdout=fh, check=True)  # fmt: skip
-    shutil.copy(f"{plain}.fai", f"{gz}.fai")
-    bz = IndexedFasta(gz)
-    for a, b in spans:
-        assert bz.fetch("chrS", a, b) == seq[a:b]
+    with pytest.raises(FastaError, match="chrQ"):
+        fa.fetch("chrQ", 0, 10)
     import gzip
 
     other = tmp_path / "plain.fa.gz"
@@ -175,38 +319,89 @@ def test_fasta_reader_plain_and_bgzip(tmp_path):
     shutil.copy(f"{plain}.fai", f"{other}.fai")
     with pytest.raises(FastaError, match="bgzip"):
         IndexedFasta(other)
+    nofai = tmp_path / "nofai.fa"
+    nofai.write_text(">chrS\nACGT\n")
     with pytest.raises(FastaError, match="fai"):
-        IndexedFasta(tmp_path / "ref.fa.gz.gzi")
+        IndexedFasta(nofai)
 
 
-# ───────────────────────────── PP3 cap and gene file ─────────────────────────────
+def _bgzip(src: Path, dst: Path, block: int = 65_280) -> None:
+    """BGZF blocks and the .gzi index, written with the standard library
+    (the SAM spec's BGZF section), so the reader is tested without htslib."""
+    import struct
+    import zlib
+
+    data = src.read_bytes()
+    out, index, coff = bytearray(), [], 0
+    chunks = [data[i : i + block] for i in range(0, len(data), block)] + [b""]
+    for k, chunk in enumerate(chunks):
+        z = zlib.compressobj(6, zlib.DEFLATED, -15)
+        body = z.compress(chunk) + z.flush()
+        bsize = 18 + len(body) + 8
+        blk = (
+            b"\x1f\x8b\x08\x04" + b"\0" * 4 + b"\0\xff" + struct.pack("<H", 6)
+            + b"BC" + struct.pack("<HH", 2, bsize - 1) + body
+            + struct.pack("<II", zlib.crc32(chunk), len(chunk))
+        )  # fmt: skip
+        if k and chunk:
+            index.append((coff, k * block))
+        out += blk
+        coff += len(blk)
+    dst.write_bytes(bytes(out))
+    gzi = struct.pack("<Q", len(index)) + b"".join(
+        struct.pack("<QQ", c, u) for c, u in index
+    )
+    Path(f"{dst}.gzi").write_bytes(gzi)
 
 
-def _rec(code, met, strength=None, points=0, **inputs):
-    from cli.acmg_criteria import CRITERIA, load_rules
+def test_fasta_reader_bgzf_from_the_standard_library(tmp_path):
+    from annotations.fasta import IndexedFasta
 
-    load_rules()
-    return CriterionRecord(
-        code=code, direction="pathogenic", met=met, strength=strength,
-        points=points, inputs=inputs, missing_input=None, rule="r",
-        source=CRITERIA[code].source, reason="x",
-    )  # fmt: skip
+    seq = _seq()
+    plain = tmp_path / "ref.fa"
+    write_fasta(plain, seq)
+    gz = tmp_path / "ref.fa.gz"
+    _bgzip(plain, gz)
+    shutil.copy(f"{plain}.fai", f"{gz}.fai")
+    bz = IndexedFasta(gz)
+    assert len(bz._blocks) > 3
+    for a, b in SPANS:
+        assert bz.fetch("chrS", a, b) == seq[a:b].upper()
 
 
-def test_pvs1_splice_leaf_drops_a_splice_predictor_pp3():
-    from cli.acmg_points import apply_caps, combine
+@pytest.mark.skipif(not shutil.which("bgzip"), reason="bgzip not on PATH")
+def test_fasta_reader_bgzip_tool(tmp_path):
+    from annotations.fasta import IndexedFasta
 
-    pvs1 = _rec("PVS1", MET, "Very Strong", 8, leaf="SS1")
-    pp3 = _rec("PP3", MET, "Supporting", 1, primary="spliceai")
-    capped = apply_caps([pvs1, pp3])
-    assert capped[1].met == NOT_MET and capped[1].points == 0
-    assert "Walker 2023" in capped[1].reason
-    assert combine([pvs1, pp3])["points"] == 8
-    # a missense predictor, or PVS1 on a nonsense leaf, is left alone
-    am = _rec("PP3", MET, "Supporting", 1, primary="alphamissense")
-    assert apply_caps([pvs1, am])[1].met == MET
-    nf = _rec("PVS1", MET, "Very Strong", 8, leaf="NF1")
-    assert apply_caps([nf, pp3])[1].met == MET
+    seq = _seq()
+    plain = tmp_path / "ref.fa"
+    write_fasta(plain, seq)
+    gz = tmp_path / "ref.fa.gz"
+    with open(gz, "wb") as fh:
+        subprocess.run(["bgzip", "-c", "-i", "-I", f"{gz}.gzi", str(plain)],
+                       stdout=fh, check=True)  # fmt: skip
+    shutil.copy(f"{plain}.fai", f"{gz}.fai")
+    bz = IndexedFasta(gz)
+    for a, b in SPANS:
+        assert bz.fetch("chrS", a, b) == seq[a:b].upper()
+
+
+@pytest.mark.parametrize("strand", STRANDS)
+def test_a_fasta_without_the_transcripts_contig_is_not_evaluable(strand, tmp_path):
+    """One variant whose contig the FASTA lacks gets not_evaluable; it does
+    not stop the run with a FastaError."""
+    from benchmark.pvs1_oracle import run_case
+
+    g = gene_a(strand)
+    path = write_case(tmp_path / "c", g, g.nonsense(15), case_id="c")
+    write_fasta(path.parent / "contig.fa", g.seq, "chrOther")
+    r = run_case(path)
+    assert (r["met"], r["missing_input"]) == (NOT_EVALUABLE, "FASTA contig chrS")
+    assert r["path"][-1]["node"] == "reference"
+    assert "chrS" in r["path"][-1]["inputs"]["error"]
+
+
+# ───────────────────────────── gene file ─────────────────────────────
 
 
 def test_gene_file_lof_mechanism(tmp_path):
@@ -335,3 +530,52 @@ def test_db_evidence_acmg_fasta(backend, vcfclick_home, tmp_path, monkeypatch):
         "--fasta", str(fa), ok=False,
     )  # fmt: skip
     assert r.returncode != 0 and "need --acmg" in r.stderr
+
+
+def test_db_evidence_ss1_with_a_spliceai_score_counts_pvs1_once(
+    vcfclick_home, tmp_path, monkeypatch
+):
+    """A +1 donor variant with SpliceAI 0.95 in the store: PVS1 SS1 is met
+    (8 points), and PP3, which reads the missense predictors only, is not
+    met, so the splicing evidence is counted once."""
+    from annotations.loaders.gencode_transcripts import load
+
+    backend = "duckdb"
+    store = tmp_path / "ann.duckdb"
+    monkeypatch.setenv("VCFCLICK_ANNOTATIONS_DB", str(store))
+    g = gene_a("+")
+    gff = tmp_path / "g.gff3"
+    gff.write_text("##gff-version 3\n" + g.gff3())
+    load(gff, replace=True)
+    v = g.intronic(1, "donor", 1)
+    import duckdb
+
+    conn = duckdb.connect(str(store))
+    conn.execute("INSERT INTO gene_dosage (gene_symbol, hi_score) VALUES ('SYN1', 3)")
+    conn.execute(
+        "INSERT INTO predictor_scores (chrom, pos, ref, alt, spliceai_max) "
+        "VALUES (?, ?, ?, ?, 0.95)",
+        [v.chrom, v.pos, v.ref, v.alt],
+    )
+    conn.close()
+    fa = tmp_path / "ref.fa"
+    write_fasta(fa, g.seq)
+    vcf = _cohort(tmp_path, g, [v])
+    ped = tmp_path / "t.ped"
+    ped.write_text("f\tCHILD\tFATHER\tMOTHER\t1\t2\nf\tFATHER\t0\t0\t1\t1\n"
+                   "f\tMOTHER\t0\t0\t2\t1\n")  # fmt: skip
+    run_cli(vcfclick_home, backend, "db", "create", "t")
+    run_cli(vcfclick_home, backend, "db", "ingest", "t", str(vcf), "--serial")
+    run_cli(vcfclick_home, backend, "db", "ped", "t", str(ped))
+    r = run_cli(
+        vcfclick_home, backend, "db", "evidence", "t", "--proband", "CHILD",
+        "--variant", f"{v.chrom}:{v.pos}:{v.ref}:{v.alt}", "--acmg",
+        "--fasta", str(fa), "--format", "json",
+    )  # fmt: skip
+    acmg = json.loads(r.stdout)["variants"][0]["acmg"]
+    crit = {c["code"]: c for c in acmg["criteria"]}
+    assert (crit["PVS1"]["inputs"]["leaf"], crit["PVS1"]["points"]) == ("SS1", 8)
+    assert crit["PP3"]["met"] != MET and crit["PP3"]["points"] == 0
+    assert acmg["points"] == sum(
+        c["points"] for c in acmg["criteria"] if c["met"] == MET
+    )

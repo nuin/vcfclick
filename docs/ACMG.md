@@ -317,12 +317,11 @@ How each question is answered:
   stars or more) between codon 2 and that Met (codon 100 when there is
   none) gives IC2.
 
-When PVS1 is met on a splice leaf (SS*), a PP3 from a splice predictor
-(SpliceAI, Pangolin, MaxEntScan, dbscSNV) is `not_met` with the reason:
-ClinGen SVI Splicing Subgroup, Walker 2023 Am J Hum Genet 110:1046. The cap
-runs before the records are printed and summed (`apply_caps` in
-`cli/acmg_points.py`). PP3 is from a missense predictor today, so the cap
-changes no current result.
+PVS1 and PP3 cannot count the same splicing evidence twice today: PP3
+reads only the missense predictors (AlphaMissense, REVEL, BayesDel, CADD),
+so a +/-1,2 splice variant gets no PP3. The Walker 2023 cap (Am J Hum Genet
+110:1046: no PP3 from a splice predictor when PVS1 is met on the same
+splicing evidence) arrives with a PP3 that reads SpliceAI (M9).
 
 `vcfclick benchmark-acmg pvs1-cases CASE.json ...` runs single cases (a
 GFF3, a FASTA, a variant, gene facts) through the same code with a fresh

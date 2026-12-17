@@ -208,6 +208,9 @@ class GeneFacts:
     clinvar: tuple[ClinVarHit, ...] | None = None  # in the transcript span
     gnomad: tuple[GnomadHit, ...] | None = None  # in the exon(s) of interest
     lof_af: float = 0.01  # the gene's BS1 threshold
+    # False: the ClinVar LoF count does not establish the mechanism (the
+    # benchmark's ablation of that route; HI and the gene file still do)
+    clinvar_mechanism: bool = True
 
 
 @dataclass(frozen=True)
@@ -480,17 +483,22 @@ def mechanism(facts: GeneFacts, v: Var, path: _Path, vtype) -> None:
                 f"{facts.gene}: gene file says LoF is not the mechanism",
             )
         )
-    why = []
+    why, basis = [], []
     if facts.hi_score in HI_LOF_SCORES:
         why.append(f"ClinGen HI {facts.hi_score}")
+        basis.append("clingen_hi")
     if facts.mechanism_flag:
         why.append(f"gene file ({facts.mechanism_source or 'lof_mechanism'})")
-    if len(hits) >= MECHANISM_MIN_CLINVAR:
+        basis.append("gene_file")
+    if facts.clinvar_mechanism and len(hits) >= MECHANISM_MIN_CLINVAR:
         why.append(f"{len(hits)} ClinVar >=2-star P/LP LoF variants")
+        basis.append("clinvar_count")
+    if not facts.clinvar_mechanism:
+        inputs["clinvar_route"] = "off"
     if why:
-        path.add("mechanism", q, "yes: " + "; ".join(why), **inputs)
+        path.add("mechanism", q, "yes: " + "; ".join(why), basis=basis, **inputs)
         return
-    path.add("mechanism", q, "unknown", **inputs)
+    path.add("mechanism", q, "unknown", basis=basis, **inputs)
     lacking = []
     if facts.hi_score is None:
         lacking.append("ClinGen HI 3/30 (gene_dosage)")
@@ -910,12 +918,25 @@ def _splice(tx, v, cls, facts, rel, ref, path) -> Result:
     )
 
 
-def _initiation(tx, v, facts, rel, ref, path, others) -> Result:
+def _codon_at(o, fetch: Fetch | None) -> str | None:
+    """The bases of transcript `o`'s start codon (transcript strand), or None
+    without a FASTA or when the FASTA cannot give them."""
+    if fetch is None:
+        return None
+    from annotations.fasta import FastaError
+
+    try:
+        bases = "".join(fetch(o.chrom, p - 1, p) for p in _start_codon(o))
+    except FastaError:
+        return None
+    return bases if o.plus else bases.translate(_COMP)
+
+
+def _initiation(tx, v, facts, rel, ref, path, others, fetch=None) -> Result:
     vtype = "start_lost"
     start = set(_start_codon(tx))
-    alt_starts = [
-        o.transcript_id for o in others if o.cds and not (set(_start_codon(o)) & start)
-    ]
+    alt = [o for o in others if o.cds and not (set(_start_codon(o)) & start)]
+    alt_starts = [o.transcript_id for o in alt]
     path.add(
         "alternative_start",
         "Does a different functional transcript use an alternative start codon?",
@@ -923,6 +944,7 @@ def _initiation(tx, v, facts, rel, ref, path, others) -> Result:
         proxy="another MANE Select or MANE Plus Clinical transcript of the gene "
         "whose start codon the variant does not touch",
         transcripts=alt_starts,
+        start_codons={o.transcript_id: _codon_at(o, fetch) for o in alt},
     )
     if alt_starts:
         return _leaf(
@@ -1029,7 +1051,25 @@ def evaluate(
         )
     ref = None
     if fetch is not None:
-        ref = _reference(tx, fetch)
+        from annotations.fasta import FastaError
+
+        try:
+            ref = _reference(tx, fetch)
+        except FastaError as e:
+            path.add(
+                "reference",
+                "Can the FASTA give the transcript's exon sequences?",
+                "no",
+                transcript=tx.transcript_id,
+                contig=tx.chrom,
+                error=str(e),
+            )
+            return _not_evaluable(
+                None,
+                path,
+                f"FASTA contig {tx.chrom}",
+                f"{tx.transcript_id}: the FASTA cannot give {tx.chrom}: {e}",
+            )
     try:
         cls = classify(tx, v, ref, term)
         vtype = cls["type"]
@@ -1064,6 +1104,6 @@ def evaluate(
             return _nonsense_frameshift(tx, v, cls, facts, relevance, ref, path)
         if vtype.startswith("splice_"):
             return _splice(tx, v, cls, facts, relevance, ref, path)
-        return _initiation(tx, v, facts, relevance, ref, path, other_mane)
+        return _initiation(tx, v, facts, relevance, ref, path, other_mane, fetch)
     except _Stop as stop:
         return stop.result

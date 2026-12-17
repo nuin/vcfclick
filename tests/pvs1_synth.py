@@ -36,6 +36,7 @@ class Gene:
     name: str = "SYN1"
     tx: str = "SYN1-201"
     extra_utr_exon: bool = False  # a non-coding first exon
+    contig: str = CONTIG
     seq: str = ""
     exons_tx: list[tuple[int, int]] = field(default_factory=list)  # tx order, tx coords
     locus_len: int = 0
@@ -109,14 +110,14 @@ class Gene:
         return self.seq[gpos - 1]
 
     def fetch(self, chrom: str, start0: int, end0: int) -> str:
-        assert chrom == CONTIG
+        assert chrom == self.contig
         return self.seq[start0:end0]
 
     # ── variants, given in transcript terms ──
     def snv(self, cds_offset: int, new: str) -> Var:
         p = self.c(cds_offset)
         alt = new if self.strand == "+" else revcomp(new)
-        return Var(CONTIG, p, self.base(p), alt)
+        return Var(self.contig, p, self.base(p), alt)
 
     def nonsense(self, codon: int) -> Var:
         assert self.cds_seq[3 * codon] == "G", self.cds_seq[3 * codon : 3 * codon + 3]
@@ -134,7 +135,7 @@ class Gene:
     def genomic_deletion(self, lo: int, hi: int) -> Var:
         anchor = lo - 1
         ref = self.seq[anchor - 1 : hi]
-        return Var(CONTIG, anchor, ref, ref[0])
+        return Var(self.contig, anchor, ref, ref[0])
 
     def intronic(self, exon: int, side: str, k: int, new: str = "A") -> Var:
         """+k after exon `exon` (donor) or -k before it (acceptor), 0-based
@@ -145,7 +146,7 @@ class Gene:
         alt = new if self.strand == "+" else revcomp(new)
         if alt == self.base(p):
             alt = "C" if alt != "C" else "G"
-        return Var(CONTIG, p, self.base(p), alt)
+        return Var(self.contig, p, self.base(p), alt)
 
     def exon_deletion(self, exon: int) -> Var:
         lo, hi = self.exon_span(exon)
@@ -170,7 +171,7 @@ class Gene:
         return TxModel(
             transcript_id=tx or self.tx,
             gene_symbol=self.name,
-            chrom=CONTIG,
+            chrom=self.contig,
             strand=self.strand,
             biotype="protein_coding",
             is_mane_select=mane,
@@ -184,22 +185,22 @@ class Gene:
         lo, hi = m.span
         tag = ";tag=basic,MANE_Select" if mane else ";tag=basic"
         rows = [
-            f"{CONTIG}\tSYN\tgene\t{lo}\t{hi}\t.\t{self.strand}\t.\t"
+            f"{self.contig}\tSYN\tgene\t{lo}\t{hi}\t.\t{self.strand}\t.\t"
             f"ID={self.name};gene_id={self.name};gene_name={self.name};"
             "gene_type=protein_coding",
-            f"{CONTIG}\tSYN\ttranscript\t{lo}\t{hi}\t.\t{self.strand}\t.\t"
+            f"{self.contig}\tSYN\ttranscript\t{lo}\t{hi}\t.\t{self.strand}\t.\t"
             f"ID={self.tx};Parent={self.name};transcript_id={self.tx};"
             f"gene_name={self.name};transcript_type=protein_coding{tag}",
         ]
         for n, (s, e) in enumerate(m.exons, start=1):
             rows.append(
-                f"{CONTIG}\tSYN\texon\t{s}\t{e}\t.\t{self.strand}\t.\t"
+                f"{self.contig}\tSYN\texon\t{s}\t{e}\t.\t{self.strand}\t.\t"
                 f"Parent={self.tx};transcript_id={self.tx};gene_name={self.name};"
                 f"exon_number={n}"
             )
         for n, s, e, ph in m.cds:
             rows.append(
-                f"{CONTIG}\tSYN\tCDS\t{s}\t{e}\t.\t{self.strand}\t{ph}\t"
+                f"{self.contig}\tSYN\tCDS\t{s}\t{e}\t.\t{self.strand}\t{ph}\t"
                 f"Parent={self.tx};transcript_id={self.tx};gene_name={self.name};"
                 f"exon_number={n}"
             )
@@ -207,7 +208,7 @@ class Gene:
 
     def fasta(self) -> str:
         lines = [self.seq[i : i + 60] for i in range(0, len(self.seq), 60)]
-        return f">{CONTIG}\n" + "\n".join(lines) + "\n"
+        return f">{self.contig}\n" + "\n".join(lines) + "\n"
 
 
 def write_case(
@@ -226,7 +227,7 @@ def write_case(
 
     out.mkdir(parents=True, exist_ok=True)
     (out / "genes.gff3").write_text("##gff-version 3\n" + g.gff3())
-    write_fasta(out / "contig.fa", g.seq)
+    write_fasta(out / "contig.fa", g.seq, g.contig)
     base = {
         "gene_name": g.name,
         "mane_transcript": g.tx,

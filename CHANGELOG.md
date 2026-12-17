@@ -18,8 +18,7 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   `--fasta` (indexed FASTA, plain or bgzip) gives a frameshift's or a
   skipped exon's new stop codon and a start-lost variant's next in-frame
   Met; without it those nodes are `not_evaluable`. Single- and multi-exon
-  deletions are `not_evaluable` (out of scope). PP3 from a splice
-  predictor is not applied when PVS1 is met on a splice leaf (Walker 2023).
+  deletions are `not_evaluable` (out of scope).
   Evidence schema 1.4: `acmg.settings.fasta` and the PVS1 record.
 - `annotations/transcripts.py`: `transcript_models` and
   `positions_on_transcripts` give, in one batched join, each transcript's

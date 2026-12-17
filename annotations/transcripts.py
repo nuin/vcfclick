@@ -373,12 +373,15 @@ def transcript_models(
     """{(chrom, lo, hi): [TxModel]} for every transcript overlapping each
     span: one query for the transcripts and one each for their exons and CDS,
     however many spans. With `coding_only`, transcripts without CDS rows are
-    left out. MANE Select first, then by transcript id."""
-    from annotations.db import read_connection
+    left out. MANE Select first, then by transcript id. A span's contig
+    matches every spelling of it (`chr17`, `17`; `chrM`, `MT`): the keys
+    keep the caller's spelling, the models the store's."""
+    from annotations.db import _spellings, read_connection
 
     spans = sorted({(c, int(lo), int(hi)) for c, lo, hi in spans})
     if not spans:
         return {}
+    q = [(c, name, lo, hi) for c, lo, hi in spans for name in _spellings(c)]
     own = conn is None
     conn = conn or read_connection()
     try:
@@ -386,24 +389,24 @@ def transcript_models(
             "SELECT q.chrom, q.lo, q.hi, t.transcript_id, t.gene_symbol, "
             "t.strand, t.biotype, coalesce(t.is_canonical, false), "
             "coalesce(t.is_mane_plus, false) FROM (SELECT "
-            "unnest(?::VARCHAR[]) AS chrom, unnest(?::BIGINT[]) AS lo, "
-            "unnest(?::BIGINT[]) AS hi) q JOIN transcripts t "
-            "ON t.chrom = q.chrom AND t.start_pos <= q.hi AND t.end_pos >= q.lo",
-            [
-                [c for c, _, _ in spans],
-                [lo for _, lo, _ in spans],
-                [hi for _, _, hi in spans],
-            ],
+            "unnest(?::VARCHAR[]) AS chrom, unnest(?::VARCHAR[]) AS name, "
+            "unnest(?::BIGINT[]) AS lo, unnest(?::BIGINT[]) AS hi) q "
+            "JOIN transcripts t "
+            "ON t.chrom = q.name AND t.start_pos <= q.hi AND t.end_pos >= q.lo",
+            [[x[i] for x in q] for i in range(4)],
         ).fetchall()
         models = _load_models(conn, {r[3]: r[3:] for r in tx_rows})
     finally:
         if own:
             conn.close()
     out: dict[tuple[str, int, int], list[TxModel]] = {s: [] for s in spans}
+    seen = set()
     for c, lo, hi, tid, *_ in tx_rows:
         m = models.get(tid)
-        if m is not None and (m.cds or not coding_only):
-            out[(c, int(lo), int(hi))].append(m)
+        span = (c, int(lo), int(hi))
+        if m is not None and (m.cds or not coding_only) and (span, tid) not in seen:
+            seen.add((span, tid))
+            out[span].append(m)
     for v in out.values():
         v.sort(key=lambda m: (not m.is_mane_select, m.transcript_id))
     return out

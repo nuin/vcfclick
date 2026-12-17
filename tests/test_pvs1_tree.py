@@ -341,6 +341,25 @@ def test_splice_site_of_the_start_codon_exon_is_not_evaluable(strand):
 
 
 @pytest.mark.parametrize("strand", STRANDS)
+def test_nmd_boundary_at_exactly_50_and_51_bases(strand):
+    """Exon 7 starts at coding offset 402. The stop of nonsense(117) has its
+    first base at offset 351, 51 bases upstream of the junction: NMD. A TGA
+    at offset 352, read in the +1 frame after a 1-bp deletion in exon 2, has
+    its first base 50 bases upstream (in the altered transcript, 351 of a
+    junction at 401): in the last 50, so NMD is escaped."""
+    g = gene_a(strand)
+    nmd = next(n for n in run(g, g.nonsense(117)).path if n["node"] == "nmd")
+    assert nmd["answer"] == "yes"
+    for marker, answer in ((352, "no"), (349, "yes")):
+        g = Gene(A_CODING, strand=strand, markers=(marker,))
+        res = run(g, g.deletion(40))
+        nmd = next(n for n in res.path if n["node"] == "nmd")
+        # the codon of the altered transcript: (marker - 1) / 3 + 1
+        assert nmd["inputs"]["new_stop_codon"] == (marker - 1) // 3 + 1, nmd
+        assert nmd["answer"] == answer, (marker, nmd)
+
+
+@pytest.mark.parametrize("strand", STRANDS)
 def test_splice_site_of_a_noncoding_exon_is_not_null(strand):
     g = Gene(A_CODING, strand=strand, markers=(100, 430), extra_utr_exon=True)
     check(run(g, g.intronic(0, "donor", 1)), "NULL0", NOT_MET)
@@ -355,16 +374,26 @@ def _start_variant(g):
 
 @pytest.mark.parametrize("strand", STRANDS)
 def test_ic1_alternative_start_in_another_mane_transcript(strand):
-    g = Gene(A_CODING, strand=strand, mets=(30,))
+    """SYN1-202 starts at the ATG of codon 98, the first base of exon 6
+    (coding offset 294, phase 0): its CDS is exons 6 and 7, 86 codons."""
+    res, alt = _ic1(strand)
+    check(res, "IC1", NOT_MET)
+    node = next(n for n in res.path if n["node"] == "alternative_start")
+    assert node["inputs"]["start_codons"] == {alt.transcript_id: "ATG"}
+    assert alt.cds_length == 258 and alt.cds[0][3] == 0
+
+
+def _ic1(strand):
+    g = Gene(A_CODING, strand=strand, mets=(98,))
     m = g.model()
     alt = dataclasses.replace(
         m,
         transcript_id="SYN1-202",
         is_mane_select=False,
         is_mane_plus=True,
-        cds=m.cds[2:],
+        cds=m.cds[5:],
     )
-    check(run(g, _start_variant(g), others=(alt,)), "IC1", NOT_MET)
+    return run(g, _start_variant(g), others=(alt,)), alt
 
 
 @pytest.mark.parametrize("strand", STRANDS)
@@ -468,11 +497,90 @@ def test_missing_clinvar_on_the_critical_node_is_not_evaluable(strand):
     assert (res.met, res.missing) == (NOT_EVALUABLE, "clinvar_variants")
 
 
+def _mis(g, codon):
+    return cv(g, g.missense(codon), mc="SO:0001583|missense_variant")
+
+
+def _met30(strand):
+    return Gene(A_CODING, strand=strand, mets=(30,))
+
+
+# One case per leaf: (strand) -> Result. The coverage test runs every case
+# and compares the leaves they return with LEAVES, so a leaf that stops
+# being reached, or a leaf added without a case, fails it.
+LEAF_CASES = {
+    "NF1": lambda s: run(gene_a(s), gene_a(s).nonsense(15)),
+    "NF2": lambda s: run(gene_a(s), gene_a(s).nonsense(15), rel=NOT_RELEVANT),
+    "NF3": lambda s: run(
+        gene_a(s),
+        gene_a(s).nonsense(140),
+        f=facts(clinvar=(cv(gene_a(s), gene_a(s).nonsense(160)),)),
+    ),
+    "NF4": lambda s: run(
+        gene_a(s),
+        gene_a(s).nonsense(140),
+        f=facts(gnomad=(gn(gene_a(s).deletion(500), 0.05),)),
+    ),
+    "NF5": lambda s: run(gene_a(s), gene_a(s).nonsense(140)),
+    "NF6": lambda s: run(gene_a(s), gene_a(s).nonsense(175)),
+    "SS1": lambda s: run(gene_a(s), gene_a(s).intronic(1, "donor", 1)),
+    "SS2": lambda s: run(
+        gene_a(s), gene_a(s).intronic(1, "donor", 2), rel=NOT_RELEVANT
+    ),
+    "SS3": lambda s: run(
+        gene_a(s),
+        gene_a(s).intronic(4, "acceptor", 1),
+        f=facts(clinvar=(cv(gene_a(s), gene_a(s).nonsense(160)),)),
+    ),
+    "SS4": lambda s: run(
+        gene_a(s),
+        gene_a(s).intronic(4, "acceptor", 1),
+        f=facts(gnomad=(gn(gene_a(s).deletion(250), 0.02),)),
+    ),
+    "SS5": lambda s: run(gene_a(s), gene_a(s).intronic(4, "acceptor", 1)),
+    "SS6": lambda s: run(
+        Gene(B_CODING, strand=s, markers=(661,)),
+        Gene(B_CODING, strand=s, markers=(661,)).intronic(2, "acceptor", 1),
+    ),
+    "SS7": lambda s: run(
+        gene_a(s),
+        gene_a(s).intronic(2, "donor", 1),
+        f=facts(clinvar=(_mis(gene_a(s), 40),)),
+    ),
+    "SS8": lambda s: run(
+        gene_a(s),
+        gene_a(s).intronic(2, "donor", 1),
+        f=facts(gnomad=(gn(gene_a(s).deletion(120), 0.03),)),
+    ),
+    "SS9": lambda s: run(gene_a(s), gene_a(s).intronic(2, "donor", 2)),
+    "SS10": lambda s: run(gene_a(s), gene_a(s).intronic(3, "acceptor", 2)),
+    "IC1": lambda s: _ic1(s)[0],
+    "IC2": lambda s: run(
+        _met30(s),
+        _start_variant(_met30(s)),
+        f=facts(clinvar=(_mis(_met30(s), 10),)),
+    ),
+    "IC3": lambda s: run(
+        _met30(s),
+        _start_variant(_met30(s)),
+        f=facts(clinvar=(_mis(_met30(s), 40),)),
+    ),
+    "NULL0": lambda s: run(gene_a(s), gene_a(s).missense(20)),
+    "MECH0": lambda s: run(
+        gene_a(s), gene_a(s).nonsense(15), f=facts(mechanism_flag=False)
+    ),
+}
+
+
+@pytest.mark.parametrize("strand", STRANDS)
+@pytest.mark.parametrize("leaf", sorted(LEAF_CASES))
+def test_leaf_case_reaches_its_leaf(leaf, strand):
+    check(LEAF_CASES[leaf](strand), leaf, *LEAVES[leaf])
+
+
 def test_every_leaf_is_covered():
-    """The leaves the tests above reach, against LEAVES."""
-    reached = {
-        "NF1", "NF2", "NF3", "NF4", "NF5", "NF6",
-        "SS1", "SS2", "SS3", "SS4", "SS5", "SS6", "SS7", "SS8", "SS9", "SS10",
-        "IC1", "IC2", "IC3", "NULL0", "MECH0",
-    }  # fmt: skip
-    assert reached == set(LEAVES)
+    """Every leaf of LEAVES is reached on both strands, measured by running
+    the cases: the set of returned leaves must equal LEAVES."""
+    for strand in STRANDS:
+        reached = {LEAF_CASES[leaf](strand).leaf for leaf in LEAF_CASES}
+        assert reached == set(LEAVES), strand

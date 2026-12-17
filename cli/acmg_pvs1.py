@@ -90,6 +90,10 @@ def prepare_pvs1(run, keys) -> dict:
             return {k: {"loaded": loaded} for k in keys}
         spans = {k: _span(k) for k in keys}
         models = transcript_models(spans.values(), conn)
+        contigs = {
+            str(r[0])
+            for r in conn.execute("SELECT DISTINCT chrom FROM transcripts").fetchall()
+        }
         genes = sorted({m.gene_symbol for ms in models.values() for m in ms})
         dosage, loeuf = {}, {}
         if genes and loaded["gene_dosage"]:
@@ -165,6 +169,8 @@ def prepare_pvs1(run, keys) -> dict:
         out[k] = {
             "loaded": loaded,
             "models": ms,
+            # the store has transcripts on some spelling of the key's contig
+            "contig_known": any(n in contigs for n in _spellings(k[0])),
             "dosage": {m.gene_symbol: dosage.get(m.gene_symbol) for m in ms},
             "loeuf": {m.gene_symbol: loeuf.get(m.gene_symbol) for m in ms},
             "clinvar": {
@@ -232,6 +238,7 @@ def _facts(ctx: AcmgContext, ext: dict, m) -> GeneFacts:
         clinvar=clin,
         gnomad=ext["gnomad"],
         lof_af=bs1_threshold(params)[0],
+        clinvar_mechanism=ctx.settings.inputs.get("pvs1_clinvar_mechanism", True),
     )
 
 
@@ -288,6 +295,17 @@ def pvs1(ctx: AcmgContext):
             reason="no transcript models loaded",
         )
     models = ext["models"]
+    if not models and not ext.get("contig_known", True):
+        return record(
+            ctx,
+            "PVS1",
+            NOT_EVALUABLE,
+            inputs={"leaf": None, "transcript": None},
+            missing=f"transcripts on contig {ctx.key[0]}",
+            rule=RULE,
+            reason=f"the transcript store has no transcripts on {ctx.key[0]} "
+            "under any spelling of it",
+        )
     if not models:
         return record(
             ctx,
@@ -314,7 +332,13 @@ def pvs1(ctx: AcmgContext):
     mane = tuple(m for m in models if m.is_mane_select or m.is_mane_plus)
     res = tx = how = None
     for m, chosen, rel in tries:
-        others = tuple(o for o in mane if o.transcript_id != m.transcript_id)
+        # IC1 reads the other MANE transcripts of the same gene only: an
+        # overlapping gene's start codon is no alternative start
+        others = tuple(
+            o
+            for o in mane
+            if o.transcript_id != m.transcript_id and o.gene_symbol == m.gene_symbol
+        )
         r = evaluate(
             m,
             v,

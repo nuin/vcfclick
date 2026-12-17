@@ -652,6 +652,98 @@ def test_cli_vcfclick_acmg_report_carries_the_banner(
     assert json.loads((again / "report.json").read_text()) == report
 
 
+@pytest.mark.usefixtures("needs_bcftools")
+def test_cli_vcfclick_acmg_pvs1_reads_the_csq_step_and_the_fasta(
+    vcfclick_home, tmp_path, truth_dir, monkeypatch
+):
+    """The run that produces the PVS1 numbers of docs/BENCHMARK.md, on the
+    fixture: `--csq-gff` and `--fasta` reach PVS1 (the transcript, the
+    consequence rows of the truth ingest, the reference), the predictions
+    carry the `pvs1` summary with the mechanism basis, and
+    VCFCLICK_ACMG_PVS1_CLINVAR_MECHANISM=0 closes the ClinVar route."""
+    from annotations.loaders.gencode_transcripts import load
+
+    store = tmp_path / "ann.duckdb"
+    monkeypatch.setenv("VCFCLICK_ANNOTATIONS_DB", str(store))
+    load(FIX / "genes.gff3", replace=True)
+    import duckdb
+
+    # two 2-star LoF P/LP variants in GENEB (chr22:1101-1700), away from the
+    # truth's GENEB frameshifts at 1189 and 1199: the ClinVar mechanism route
+    conn = duckdb.connect(str(store))
+    for pos, ref, alt, mc in (
+        (1300, "C", "T", "SO:0001587|nonsense"),
+        (1400, "CA", "C", "SO:0001589|frameshift_variant"),
+    ):
+        conn.execute(
+            "INSERT INTO clinvar_variants (chrom, pos, ref, alt, clin_sig, "
+            "review_status, stars, conflict, mc) VALUES ('chr22', ?, ?, ?, "
+            "'Pathogenic', 'reviewed by expert panel', 3, false, ?)",
+            [pos, ref, alt, mc],
+        )  # fmt: skip
+    conn.close()
+    backend = "duckdb"
+
+    def run(name):
+        out = tmp_path / name
+        run_cli(
+            vcfclick_home, backend, "benchmark-acmg", "run", "--truth",
+            str(truth_dir), "--classifier", "vcfclick-acmg", "--split", "all",
+            "--csq-gff", str(FIX / "genes.gff3"), "--fasta", str(FIX / "ref.fa"),
+            "--db", "acmg", "-o", str(out),
+        )  # fmt: skip
+        doc = json.loads((out / "predictions.json").read_text())
+        return doc, json.loads((out / "report.json").read_text())
+
+    doc, report = run("on")
+    assert doc["settings"]["fasta"] == str(FIX / "ref.fa")
+    assert doc["settings"]["pvs1_clinvar_mechanism"] is True
+    pvs1 = [p["pvs1"] for p in doc["predictions"]]
+    keys = {
+        "leaf", "transcript", "transcript_source", "variant_type", "mechanism",
+        "mechanism_basis", "missing_input", "reason",
+    }  # fmt: skip
+    assert all(set(p) == keys for p in pvs1)
+    on_tx = [p for p in pvs1 if p["transcript"]]
+    assert on_tx, pvs1
+    assert all(
+        p["transcript_source"] == "MANE Select"
+        or p["transcript_source"].startswith("bcftools csq transcript")
+        for p in on_tx
+    )
+    fs = [p for p in pvs1 if p["variant_type"] == "frameshift"]
+    assert len(fs) == 2  # the GENEB frameshifts, typed from the FASTA
+    assert all(p["mechanism_basis"] == ["clinvar_count"] for p in fs), fs
+    assert all(p["leaf"].startswith("NF") for p in fs), fs
+    assert sorted(p["criteria"]["PVS1"] for p in doc["predictions"]).count("met") == 2
+
+    monkeypatch.setenv("VCFCLICK_ACMG_PVS1_CLINVAR_MECHANISM", "0")
+    doc, report = run("off")
+    assert doc["settings"]["pvs1_clinvar_mechanism"] is False
+    fs = [p["pvs1"] for p in doc["predictions"]]
+    fs = [p for p in fs if p["variant_type"] == "frameshift"]
+    assert [(p["leaf"], p["mechanism_basis"]) for p in fs] == [("MECH?", [])] * 2
+    assert [p["criteria"]["PVS1"] for p in doc["predictions"]].count(
+        "not_evaluable"
+    ) == 2
+
+
+def test_truth_consequences_refuses_a_db_without_one_truth_ingest(
+    vcfclick_home, run_python
+):
+    run_cli(vcfclick_home, "duckdb", "db", "create", "empty")
+    out = run_python(
+        vcfclick_home,
+        "from cli.acmg_analysis import truth_consequences\n"
+        "try:\n"
+        "    truth_consequences('empty', [('chr1', 1, 'A', 'G')])\n"
+        "except ValueError as e:\n"
+        "    print('refused:', e)\n",
+        VCFCLICK_BACKEND="duckdb",
+    )
+    assert "refused: database empty holds 0 truth ingests" in out
+
+
 def test_cli_run_needs_exactly_one_classifier(vcfclick_home, truth_dir, tmp_path):
     r = run_cli(
         vcfclick_home, "duckdb", "benchmark-acmg", "run", "--truth", str(truth_dir),

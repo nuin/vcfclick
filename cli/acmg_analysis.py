@@ -97,6 +97,8 @@ def settings_summary(settings: AcmgSettings) -> dict:
         "segregation_file": settings.inputs.get("segregation_file"),
         "external_segregation_variants": len(settings.inputs.get("segregation") or {}),
         "fasta": settings.inputs.get("fasta"),
+        # False only in the benchmark's ablation of PVS1's ClinVar route
+        "pvs1_clinvar_mechanism": settings.inputs.get("pvs1_clinvar_mechanism", True),
     }
 
 
@@ -221,9 +223,11 @@ def store_items(
     return out
 
 
-def truth_consequences(db: str, keys: Sequence[Key]) -> dict | None:
+def truth_consequences(db: str, keys: Sequence[Key]) -> dict:
     """The consequence rows of the benchmark's truth ingest in `db` (the
-    database `benchmark-acmg run --csq-gff --fasta` filled), by key."""
+    database `benchmark-acmg run --csq-gff --fasta` filled), by key. Raises
+    ValueError unless `db` holds exactly one truth ingest: a run without its
+    consequence rows would score PVS1 without the bcftools csq transcript."""
     from cli.evidence_analysis import consequence_entries
     from cli.main import _set_db
     from storage import get_session, query_rows
@@ -238,7 +242,10 @@ def truth_consequences(db: str, keys: Sequence[Key]) -> dict | None:
         )
     ]
     if len(ids) != 1:
-        return None
+        raise ValueError(
+            f"database {db} holds {len(ids)} truth ingests ({', '.join(ids) or 'none'})"
+            "; the consequence step needs exactly one"
+        )
     return consequence_entries(sess, ids[0], list(dict.fromkeys(keys)))
 
 
@@ -283,6 +290,14 @@ def benchmark_predictions(
             if c["code"] not in ("PP5", "BP6")
         }
         pvs1 = next((c for c in result["criteria"] if c["code"] == "PVS1"), None)
+        mech = next(
+            (
+                n
+                for n in (pvs1 or {}).get("inputs", {}).get("path") or ()
+                if n.get("node") == "mechanism"
+            ),
+            None,
+        )
         preds.append(
             {
                 "record_id": rec["record_id"],
@@ -301,14 +316,13 @@ def benchmark_predictions(
                     "leaf": pvs1["inputs"].get("leaf"),
                     "transcript": pvs1["inputs"].get("transcript"),
                     "variant_type": pvs1["inputs"].get("variant_type"),
-                    "mechanism": next(
-                        (
-                            n["answer"]
-                            for n in pvs1["inputs"].get("path") or ()
-                            if n.get("node") == "mechanism"
-                        ),
-                        None,
-                    ),
+                    "transcript_source": pvs1["inputs"].get("transcript_source"),
+                    "mechanism": None if mech is None else mech["answer"],
+                    # clingen_hi, gene_file, clinvar_count: every route that
+                    # established the mechanism
+                    "mechanism_basis": None
+                    if mech is None
+                    else mech["inputs"].get("basis"),
                     "missing_input": pvs1["missing_input"],
                     "reason": pvs1["reason"],
                 },
@@ -327,7 +341,10 @@ def benchmark_classifier(inp) -> dict:
     """The `vcfclick-acmg` classifier (benchmark/acmg_classifiers.py).
     VCFCLICK_ACMG_GENE_FILE names a gene file; PP5 / BP6 stay off. The
     run's --fasta is PVS1's reference, and its consequence-step database
-    gives the bcftools csq transcript."""
+    gives the bcftools csq transcript. VCFCLICK_ACMG_PVS1_CLINVAR_MECHANISM=0
+    closes PVS1's ClinVar mechanism route (the ablation docs/BENCHMARK.md
+    reports): only ClinGen HI and the gene file establish LoF."""
+    import dataclasses
     import os
 
     gene_file = os.environ.get("VCFCLICK_ACMG_GENE_FILE") or None
@@ -337,4 +354,11 @@ def benchmark_classifier(inp) -> dict:
     settings = load_settings(
         allow_pp5_bp6=False, gene_file=gene_file, fasta=str(fasta) if fasta else None
     )
+    route = os.environ.get("VCFCLICK_ACMG_PVS1_CLINVAR_MECHANISM", "1")
+    if route not in ("0", "1"):
+        raise ValueError(f"VCFCLICK_ACMG_PVS1_CLINVAR_MECHANISM={route!r}: 0 or 1")
+    if route == "0":
+        settings = dataclasses.replace(
+            settings, inputs={**settings.inputs, "pvs1_clinvar_mechanism": False}
+        )
     return benchmark_predictions(inp.records, settings, db=inp.db)
