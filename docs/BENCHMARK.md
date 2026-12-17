@@ -849,8 +849,18 @@ above plus GENCODE v45 transcripts, ClinVar 2026-12-08 with
 constraint (`scripts/acmg_benchmark_store.sh load-pvs1`). The run has the
 consequence step and the FASTA (`run-pvs1`: `--csq-gff` GENCODE v45,
 `--fasta` the GENCODE GRCh38 primary assembly). Dev was read for the miss
-categories below; nothing was changed after it, and held-out ran once. A
-`not_evaluable` PVS1 counts as not met.
+categories below; nothing was changed after it, and held-out ran once
+before the review fixes of PR #110 (contig spellings, a FASTA without the
+contig, IC1 limited to the gene's own MANE transcripts). Dev and held-out
+were rerun after them on 2026-12-16; every record got the same PVS1 state
+and leaf. A `not_evaluable` PVS1 counts as not met.
+
+The default suite does not run this table. With `VCFCLICK_ACMG_TRUTH_DIR`,
+`VCFCLICK_ACMG_PVS1_STORE`, `VCFCLICK_ACMG_PVS1_GFF` and
+`VCFCLICK_ACMG_PVS1_FASTA` set,
+`test_vcfclick_acmg_reproduces_the_documented_pvs1_run` reruns dev,
+held-out and the held-out ClinVar-route ablation and compares their PVS1
+report blocks with `tests/fixtures/acmg/vcfclick_acmg_pvs1_7ec24a0f7d61.json`.
 
 | PVS1, ERepo records | Truth met | Truth not met | TP | FP | FN | TN | Not evaluable | Met/not-met agreement | Exact strength (both met) |
 |---|---|---|---|---|---|---|---|---|---|
@@ -888,11 +898,20 @@ APC, RAG1, CYP1B1, MECP2 that keep Very Strong when NMD is escaped) and
 Strong in the truth against SS1 Very Strong (CDH1). They are CSpec rules
 for M9.
 
-ClinVar route: 728 of the 2,143 held-out met calls pass the mechanism gate
-only through the ClinVar count (713 agree with the truth, 15 do not). The
-ClinVar store holds the VCEP submissions the truth set comes from; the
-variant itself is never counted, but other curated variants of the gene
-are. With that route closed the agreement would be 0.7825.
+ClinVar route: the ClinVar store holds the VCEP submissions the truth set
+comes from; the variant itself is never counted, but other curated
+variants of the gene are. `pvs1.mechanism_basis` in predictions.json lists
+the routes that established the mechanism (`clingen_hi`, `gene_file`,
+`clinvar_count`). `VCFCLICK_ACMG_PVS1_CLINVAR_MECHANISM=0` closes the
+ClinVar route (the run's `settings.pvs1_clinvar_mechanism` is then false):
+
+| Held-out, ClinVar route closed | TP | FP | FN | TN | Not evaluable | Met/not-met agreement | Exact strength (both met) |
+|---|---|---|---|---|---|---|---|
+| `VCFCLICK_ACMG_PVS1_CLINVAR_MECHANISM=0` | 1,360 | 55 | 916 | 2,134 | 849 | 0.7825 | 0.8022 (1,091 / 1,360) |
+
+728 of the 2,143 held-out met calls rest on the ClinVar route alone (713
+agree with the truth, 15 do not); closing it turns them `not_evaluable`
+(`MECH?`).
 
 The gnomAD exon-frequency node reads only the gnomAD rows of the store,
 which here hold the truth variants' regions (+/-5 bp), so it rarely finds a
