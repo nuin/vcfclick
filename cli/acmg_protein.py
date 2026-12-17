@@ -68,7 +68,6 @@ from cli.acmg_points import (
     STRENGTHS,
     STRONG,
     SUPPORTING,
-    strength_points,
 )
 from cli.evidence import MET, NOT_EVALUABLE, NOT_MET
 
