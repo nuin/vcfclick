@@ -283,6 +283,11 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- PVS1 no longer types an in-frame deletion or insertion as nonsense: the
+  reference stop moves by length / 3 codons. Held-out PVS1 false positives
+  70 -> 45, dev 15 -> 9 (docs/BENCHMARK.md tables rerun). PM4 is not
+  combined with a met PVS1 (Abou Tayoun 2018).
+
 - `annotations load-clinvar --keep-existing` skips alleles already stored
   instead of failing on the primary key.
 

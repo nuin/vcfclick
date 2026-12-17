@@ -872,22 +872,26 @@ users). Held-out ran once per setting on 2026-12-17:
 
 | PVS1, held-out ERepo records | TP | FP | FN | TN | Not evaluable | Met/not-met agreement | Exact strength (both met) |
 |---|---|---|---|---|---|---|---|
-| **ClinVar route on, expert panel excluded (leak-free)** | 2,063 | 70 | 213 | 2,119 | 126 | **0.9366** | 0.8100 (1,671 / 2,063) |
-| ClinVar route on (default) | 2,073 | 70 | 203 | 2,119 | 117 | 0.9389 | 0.8186 (1,697 / 2,073) |
-| ClinVar route closed (`VCFCLICK_ACMG_PVS1_CLINVAR_MECHANISM=0`) | 1,360 | 55 | 916 | 2,134 | 849 | 0.7825 | 0.8022 (1,091 / 1,360) |
+| **ClinVar route on, expert panel excluded (leak-free)** | 2,063 | 45 | 213 | 2,144 | 126 | **0.9422** | 0.8100 (1,671 / 2,063) |
+| ClinVar route on (default) | 2,073 | 45 | 203 | 2,144 | 117 | 0.9445 | 0.8186 (1,697 / 2,073) |
+| ClinVar route closed (`VCFCLICK_ACMG_PVS1_CLINVAR_MECHANISM=0`) | 1,360 | 37 | 916 | 2,152 | 842 | 0.7866 | 0.8022 (1,091 / 1,360) |
 
 Excluding the expert-panel records turns 10 held-out true positives into
-misses (9 of them `not_evaluable`) and leaves the 70 false positives.
+misses (9 of them `not_evaluable`) and leaves the 45 false positives.
+
+The tables in this section are the runs after the in-frame fix of M9b
+([Protein criteria](#protein-criteria-m9b)): before it, every in-frame
+deletion was typed nonsense, with 70 held-out and 15 dev false positives.
 
 The breakdown below is the default run (route on, nothing excluded):
 
 | PVS1, ERepo records | Truth met | Truth not met | TP | FP | FN | TN | Not evaluable | Met/not-met agreement | Exact strength (both met) |
 |---|---|---|---|---|---|---|---|---|---|
-| Held-out | 2,276 | 2,189 | 2,073 | 70 | 203 | 2,119 | 117 | 0.9389 | 0.8186 (1,697 / 2,073) |
-| Held-out, approved on or after 2023-11-01 | 1,387 | 1,726 | 1,206 | 60 | 181 | 1,666 | 96 | 0.9226 | |
-| Dev | 915 | 452 | 831 | 15 | 84 | 437 | 26 | 0.9276 | 0.7437 (618 / 831) |
+| Held-out | 2,276 | 2,189 | 2,073 | 45 | 203 | 2,144 | 117 | 0.9445 | 0.8186 (1,697 / 2,073) |
+| Held-out, approved on or after 2023-11-01 | 1,387 | 1,726 | 1,206 | 39 | 181 | 1,687 | 96 | 0.9293 | |
+| Dev | 915 | 452 | 832 | 9 | 83 | 443 | 26 | 0.9327 | 0.7428 (618 / 832) |
 
-Held-out misses (273):
+Held-out misses (248):
 
 - 127 not met where the curators applied PVS1 (leaf `NULL0`: not a null
   variant on the MANE Select transcript). By their bcftools csq terms on
@@ -907,9 +911,9 @@ Held-out misses (273):
 - 5 `not_evaluable`: no LoF mechanism (no HI 3/30, fewer than 2 ClinVar LoF).
 - 3 REF mismatch against the FASTA; 3 NMD or exon-frequency leaves (NF2,
   NF4, SS2) where the curators applied PVS1.
-- 70 met where the curators did not: NF3 32 (the ClinVar critical-region
-  proxy finds truncating variants downstream; PTEN, MYH7), NF1 19, splice
-  leaves 11, NF6 4, IC2/IC3 4.
+- 45 met where the curators did not: NF1 19, splice leaves 11, NF6 7, NF3 4 (the
+  ClinVar critical-region proxy finds truncating variants downstream),
+  IC2/IC3 4.
 
 Strength: 376 of the 2,073 both-met records differ, mostly Very Strong in
 the truth against Strong from NF3/SS7/SS3 (gene specifications such as GCK,
@@ -926,9 +930,10 @@ ClinVar route (the run's `settings.pvs1_clinvar_mechanism` is then false):
 
 | Held-out, ClinVar route closed | TP | FP | FN | TN | Not evaluable | Met/not-met agreement | Exact strength (both met) |
 |---|---|---|---|---|---|---|---|
-| `VCFCLICK_ACMG_PVS1_CLINVAR_MECHANISM=0` | 1,360 | 55 | 916 | 2,134 | 849 | 0.7825 | 0.8022 (1,091 / 1,360) |
+| `VCFCLICK_ACMG_PVS1_CLINVAR_MECHANISM=0` | 1,360 | 37 | 916 | 2,152 | 842 | 0.7866 | 0.8022 (1,091 / 1,360) |
 
-728 of the 2,143 held-out met calls rest on the ClinVar route alone (713
+Before the in-frame fix, 728 of the 2,143 held-out met calls rested on the
+ClinVar route alone (713
 agree with the truth, 15 do not); closing it turns them `not_evaluable`
 (`MECH?`).
 
@@ -952,5 +957,70 @@ The gnomAD exon-frequency node reads only the gnomAD rows of the store,
 which here hold the truth variants' regions (+/-5 bp), so it rarely finds a
 frequent LoF variant elsewhere in the exon.
 
-ERepo classification agreement, with PVS1 in the sum: held-out 0.3390
+ERepo classification agreement at M8, with PVS1 in the sum: held-out 0.3390
 (0.3134 before), dev 0.3318 (0.3073).
+
+#### Protein criteria (M9b)
+
+PS1, PM5, PM4 and BP3 ([ACMG.md](ACMG.md#protein-criteria)) on truth
+7ec24a0f7d61, the M8 store plus the UCSC hg38 `simpleRepeat` mask
+(`acmg_benchmark_store.sh load-repeats`, 1,049,715 regions), GENCODE v45
+and the GRCh38 primary assembly (`run-pvs1`). PM1, PP2 and BP1 have no
+input in this run (no domain BED, no CSpec) and stay `not_evaluable`.
+
+Headline, leak-free: the ERepo curations are ClinVar expert-panel records,
+and they are most of the PS1 / PM5 comparators. The headline run leaves
+expert-panel and practice-guideline records out of both the PVS1 counts and
+the comparators (`VCFCLICK_ACMG_PVS1_EXCLUDE_EXPERT_PANEL=1`,
+`VCFCLICK_ACMG_PROTEIN_EXCLUDE_EXPERT_PANEL=1`). Rules were developed on
+dev; held-out ran once per setting on 2026-12-17.
+
+| Held-out ERepo records | TP | FP | FN | TN | Not evaluable | Precision | Recall |
+|---|---|---|---|---|---|---|---|
+| **PS1, leak-free** | 4 | 5 | 149 | 3,252 | 576 | 0.444 | 0.026 |
+| **PM5, leak-free** | 127 | 161 | 1,016 | 3,276 | 54 | 0.441 | 0.111 |
+| PS1, default | 47 | 23 | 106 | 3,234 | 576 | 0.671 | 0.307 |
+| PM5, default | 675 | 418 | 468 | 3,019 | 54 | 0.618 | 0.591 |
+| PM4 (either) | 135 | 38 | 58 | 2,786 | 11 | 0.780 | 0.699 |
+| BP3 (either) | 10 | 0 | 2 | 2,281 | 5 | 1.000 | 0.833 |
+
+| Dev ERepo records | TP | FP | FN | TN | Not evaluable |
+|---|---|---|---|---|---|
+| PS1, leak-free / default | 0 / 14 | 4 / 14 | 82 / 68 | 692 / 682 | 134 / 134 |
+| PM5, leak-free / default | 33 / 249 | 55 / 200 | 263 / 47 | 840 / 695 | 15 / 15 |
+| PM4 | 63 | 0 | 6 | 474 | 8 |
+| BP3 | 10 | 0 | 1 | 353 | 5 |
+
+PS1 and PM5 by applied strength (held-out, met against truth met / not
+met): leak-free PM5 Moderate 35 / 40, Supporting 92 / 121, PS1 Moderate
+3 / 4, Strong 1 / 1; default PM5 Moderate 440 / 150, Supporting 235 / 268,
+PS1 Moderate 22 / 14, Strong 25 / 9.
+
+- PS1 `not_evaluable` (576 held-out) is mostly intron and UTR positions:
+  the splicing PS1 of Walker 2023 is not implemented. The dev misses were
+  splice-site variants of HNF1A, BMPR2, IDUA and RPGR.
+- PM5 false positives cluster in genes whose CSpec drops or restricts PM5
+  (LDLR, ITGB3, CDKL5 on dev): the CSpec hook's `off` list is the fix.
+- PM4 misses without a PVS1 call are CSpec strength choices (35 held-out
+  records Supporting in the truth).
+
+ERepo 3-class agreement (P/LP, VUS, LB/B, from points), with and without
+the M9b criteria's points in the same run:
+
+| | Held-out | Dev |
+|---|---|---|
+| Leak-free | 0.5015 (0.4869 without) | 0.4896 (0.4792 without) |
+| Default | 0.5208 (0.4876 without) | 0.5231 (0.4792 without) |
+
+Expert B/LB records at 6 points or more, held-out: 2 leak-free and 3
+default. Two are PVS1 Very Strong alone (RYR1 chr19:38580126 CA>C, LZTR1
+chr22:20989676 38-bp deletion); the third (default only) is MECP2
+chrX:154032241 G>A at PP3 Strong + PM5 Moderate + PM2, where the curators
+also applied PM5 and PP3 and reached LB through BS1 and BS2. On dev the
+count was 4 before PM4 stopped combining with PVS1 and the in-frame PVS1
+fix, and 0 after.
+
+PVS1 fix: in-frame deletions were typed nonsense (leaf NF3) because the
+shifted reference stop was compared with the reference protein length.
+The fix lowers PVS1 false positives on dev from 15 to 9 and on held-out
+from 70 to 45; the PVS1 tables above are the runs after it.
