@@ -849,6 +849,11 @@ that change the split was 457 / 236. No SpliceAI file is loaded, so PP3 and BP4 
 and the class agreement (0.3318 on ERepo records) equal the M8 run's. BP4
 on 63 protein-changing records moves from `not_evaluable` to `not_met`;
 one PP3 moves from `not_met` to `not_evaluable`.
+agreement is 0.3134 on ERepo records (VUS share 0.2994): PVS1 (not_evaluable on this store, which holds no transcripts; see PVS1 below), PS1,
+PM1, PM4, PM5 and BP7 are not evaluated yet; the family criteria are
+scored on the synthetic pedigrees only. PS3, BS3, PS4 and PP4 come only from
+a user's `--evidence-file` ([ACMG.md](ACMG.md#user-asserted-evidence-ps3-bs3-ps4-pp4));
+the benchmark has none, so they are `not_evaluable` and score 0 points.
 
 Dev (3,550 ERepo records, same store): BA1 precision 0.9902 (101 / 102),
 PM2 recall 0.9582 (0.9612 on or after 2023-11-01, 0.9489 before); 0

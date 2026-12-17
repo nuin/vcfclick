@@ -37,6 +37,8 @@ def load_settings(
     fasta: str | None = None,
     pvs1_exclude_expert_panel: bool = False,
     predictor: str = "alphamissense",
+    evidence_file: str | None = None,
+    phenotype_assessment: str | None = None,
 ) -> AcmgSettings:
     """Settings of a run: the BA1 exception list (module constant plus the
     store's acmg_ba1_exceptions), the user's gene file, the phenotype fit of
@@ -79,6 +81,13 @@ def load_settings(
     if predictor not in PRIMARY:
         raise ValueError(f"predictor must be one of {', '.join(PRIMARY)}")
     inputs["predictor"] = predictor
+    if evidence_file:
+        from cli.acmg_user_evidence import read_evidence_file
+
+        inputs["user_evidence"] = read_evidence_file(evidence_file)
+        inputs["evidence_file"] = str(evidence_file)
+    if phenotype_assessment:
+        inputs["phenotype_assessment"] = phenotype_assessment
     return AcmgSettings(
         allow_pp5_bp6=allow_pp5_bp6,
         gene_params=params,
@@ -127,6 +136,12 @@ def settings_summary(settings: AcmgSettings) -> dict:
         "protein_exclude_expert_panel": bool(
             settings.inputs.get("protein_exclude_expert_panel", False)
         ),
+        # user-asserted PS3 / BS3 / PS4 / PP4 (cli/acmg_user_evidence.py)
+        "evidence_file": settings.inputs.get("evidence_file"),
+        "user_evidence_rows": sum(
+            len(v) for v in (settings.inputs.get("user_evidence") or {}).values()
+        ),
+        "phenotype_assessment": settings.inputs.get("phenotype_assessment"),
     }
 
 
@@ -181,6 +196,27 @@ def add_to_document(doc: dict, settings: AcmgSettings, trio: dict | None) -> Non
         "counts": _class_counts(results),
         "disagree_with_2015": sum(1 for x in results if not x["acmg2015"]["agrees"]),
     }
+    user = settings.inputs.get("user_evidence")
+    if user is not None:
+        from cli.acmg_user_evidence import norm_key
+
+        seen = {norm_key(k) for k in keys}
+        unmatched = sorted(k for k in user if k not in seen)
+        doc["acmg"]["unmatched_evidence"] = [
+            {
+                "variant": f"{c}:{p}:{r}:{a}",
+                "lines": [e["line"] for e in user[(c, p, r, a)]],
+            }
+            for c, p, r, a in unmatched
+        ]
+        if unmatched:
+            doc["notes"].append(
+                f"--evidence-file: {len(unmatched)} variant(s) match no variant "
+                "of this run and were not used (check normalisation and the "
+                "contig name): "
+                + ", ".join(f"{c}:{p}:{r}:{a}" for c, p, r, a in unmatched[:5])
+                + (" ..." if len(unmatched) > 5 else "")
+            )
 
 
 def table_lines(doc: dict) -> list[str]:

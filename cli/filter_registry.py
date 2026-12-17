@@ -222,6 +222,11 @@ NEVER_PRESET: dict[str, str] = {
     # `db evidence --acmg` predictors and splice (M9a)
     "acmg_predictor": _EVIDENCE
     + " (the one primary predictor PP3/BP4 read; a choice of evidence source)",
+    # `db evidence --acmg` user-asserted PS3/BS3/PS4/PP4 (M9c)
+    "evidence_file": _ENVIRONMENT
+    + " (one case's asserted PS3/BS3/PS4/PP4 evidence read from a user file)",
+    "acmg_phenotype_assessment": _ATTEST
+    + " (names one patient's phenotype assessment, for PP4 against PS2/PM6)",
 }
 
 

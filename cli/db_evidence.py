@@ -68,7 +68,8 @@ from cli.xchrom import BUILD_CHOICES
     "--acmg",
     is_flag=True,
     help="Add ACMG criteria records (BA1, BS1, PM2, BS2, PP3, BP4, PP5, BP6, "
-    "PS2, PM6, PM3, PP1, BS4, PVS1, BP7, PS1, PM5, PM4, BP3, PM1, PP2, BP1), "
+    "PS2, PM6, PM3, PP1, BS4, PVS1, BP7, PS1, PM5, PM4, BP3, PM1, PP2, BP1, "
+    "PS3, BS3, PS4, PP4), "
     "the Tavtigian point sum and class, and the ACMG 2015 table as a "
     "cross-check (docs/ACMG.md). Research preview, not clinical.",
 )
@@ -134,6 +135,24 @@ from cli.xchrom import BUILD_CHOICES
     "--acmg.",
 )
 @click.option(
+    "--evidence-file",
+    type=click.Path(exists=True, dir_okay=False),
+    default=None,
+    help="Tab-separated user-asserted evidence for PS3, BS3, PS4 and PP4: "
+    "variant, criterion, pmids, assessor, date, and odds_path (PS3/BS3), "
+    "odds_ratio + ci_lower or probands + controls_with_variant (PS4), "
+    "phenotype_assessment (PP4). A row without a PMID is refused "
+    "(docs/ACMG.md). With --acmg.",
+)
+@click.option(
+    "--acmg-phenotype-assessment",
+    default=None,
+    metavar="ID",
+    help="Id of the phenotype assessment behind --acmg-phenotype-fit. A PP4 "
+    "row naming the same id is not applied when PS2 or PM6 used the fit; "
+    "without it every PP4 row counts as the same assessment. With --acmg.",
+)
+@click.option(
     "--format",
     "out_format",
     type=click.Choice(["json", "table"]),
@@ -157,6 +176,8 @@ def db_evidence(
     acmg_segregation_file: str | None,
     fasta: str | None,
     acmg_pvs1_exclude_expert_panel: bool,
+    evidence_file: str | None,
+    acmg_phenotype_assessment: str | None,
     out_format: str,
 ) -> None:
     """Evidence items for every `db trio` candidate of a proband (or one
@@ -179,11 +200,14 @@ def db_evidence(
         or acmg_segregation_file
         or fasta
         or acmg_pvs1_exclude_expert_panel
+        or evidence_file
+        or acmg_phenotype_assessment
     ) and not acmg:
         raise click.UsageError(
             "--acmg-gene-file, --acmg-allow-pp5-bp6, --acmg-phenotype-fit, "
             "--acmg-segregation-file, --fasta and "
-            "--acmg-pvs1-exclude-expert-panel need --acmg"
+            "--acmg-pvs1-exclude-expert-panel, --evidence-file and "
+            "--acmg-phenotype-assessment need --acmg"
         )
     if acmg_predictor is not None:
         if not acmg:
@@ -207,6 +231,7 @@ def db_evidence(
         from cli.acmg_analysis import load_settings
         from cli.acmg_family import SegregationFileError
         from cli.acmg_population import GeneFileError
+        from cli.acmg_user_evidence import EvidenceFileError
 
         try:
             settings = load_settings(
@@ -217,11 +242,15 @@ def db_evidence(
                 fasta=fasta,
                 pvs1_exclude_expert_panel=acmg_pvs1_exclude_expert_panel,
                 predictor=predictor,
+                evidence_file=evidence_file,
+                phenotype_assessment=acmg_phenotype_assessment,
             )
         except FastaError as err:
             raise click.BadParameter(str(err), param_hint="--fasta") from None
         except GeneFileError as err:
             raise click.BadParameter(str(err), param_hint="--acmg-gene-file") from None
+        except EvidenceFileError as err:
+            raise click.BadParameter(str(err), param_hint="--evidence-file") from None
         except SegregationFileError as err:
             raise click.BadParameter(
                 str(err), param_hint="--acmg-segregation-file"

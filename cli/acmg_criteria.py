@@ -58,6 +58,7 @@ RULE_MODULES: list[str] = [
     "cli.acmg_pvs1",
     "cli.acmg_splice",
     "cli.acmg_protein",
+    "cli.acmg_user_evidence",
 ]
 
 # The banner every --acmg output carries (table and JSON).
