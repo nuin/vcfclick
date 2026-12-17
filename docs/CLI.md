@@ -1744,6 +1744,7 @@ vcfclick db evidence fam1 --proband CHILD --acmg --acmg-gene-file genes.tsv --fo
 vcfclick db evidence fam1 --proband CHILD --acmg --acmg-phenotype-fit consistent --acmg-segregation-file seg.tsv
 vcfclick db evidence fam1 --proband CHILD --acmg --fasta GRCh38.fa.gz
 vcfclick db evidence fam1 --proband CHILD --acmg --fasta GRCh38.fa.gz --acmg-pvs1-exclude-expert-panel
+vcfclick db evidence fam1 --proband CHILD --acmg --evidence-file evidence.tsv --acmg-phenotype-fit consistent --acmg-phenotype-assessment clinic-1
 ```
 
 The candidates are those `db trio --proband CHILD` lists with the default
@@ -1752,6 +1753,11 @@ no gate option and no preset. `--variant` reports one variant, candidate or
 not. The table ends with the attribution lines of the sources read (HPO,
 Orphanet, MONDO, GenCC, ClinGen, gnomAD, ClinVar, GENCODE); JSON carries them
 in `attribution`.
+
+`--evidence-file` reads user-asserted PS3, BS3, PS4 and PP4 evidence, one
+row per observation with its PMIDs, assessor and date; a row without a PMID
+stops the command with its line number
+([ACMG.md](ACMG.md#user-asserted-evidence-ps3-bs3-ps4-pp4)).
 
 <details>
 <summary>All options</summary>
@@ -1791,10 +1797,10 @@ Options:
                                   alphamissense]
   --acmg                          Add ACMG criteria records (BA1, BS1, PM2,
                                   BS2, PP3, BP4, PP5, BP6, PS2, PM6, PM3, PP1,
-                                  BS4, PVS1), the Tavtigian point sum and
-                                  class, and the ACMG 2015 table as a cross-
-                                  check (docs/ACMG.md). Research preview, not
-                                  clinical.
+                                  BS4, PVS1, PS3, BS3, PS4, PP4), the
+                                  Tavtigian point sum and class, and the ACMG
+                                  2015 table as a cross-check (docs/ACMG.md).
+                                  Research preview, not clinical.
   --acmg-gene-file FILE           Tab-separated per-gene ACMG parameters:
                                   gene, bs1_af (a CSpec or maximum credible
                                   AF), Whiffin inputs, ba1_af,
@@ -1828,6 +1834,18 @@ Options:
                                   IC2 upstream check). For a benchmark against
                                   ClinGen curations, which those records are.
                                   With --acmg.
+  --evidence-file FILE            Tab-separated user-asserted evidence for
+                                  PS3, BS3, PS4 and PP4: variant, criterion,
+                                  pmids, assessor, date, and odds_path
+                                  (PS3/BS3), odds_ratio + ci_lower or probands
+                                  + controls_with_variant (PS4),
+                                  phenotype_assessment (PP4). A row without a
+                                  PMID is refused (docs/ACMG.md). With --acmg.
+  --acmg-phenotype-assessment ID  Id of the phenotype assessment behind
+                                  --acmg-phenotype-fit. A PP4 row naming the
+                                  same id is not applied when PS2 or PM6 used
+                                  the fit; without it every PP4 row counts as
+                                  the same assessment. With --acmg.
   --format [json|table]           [default: table]
   --help                          Show this message and exit.
 ```

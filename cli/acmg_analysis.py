@@ -36,6 +36,8 @@ def load_settings(
     segregation_file: str | None = None,
     fasta: str | None = None,
     pvs1_exclude_expert_panel: bool = False,
+    evidence_file: str | None = None,
+    phenotype_assessment: str | None = None,
 ) -> AcmgSettings:
     """Settings of a run: the BA1 exception list (module constant plus the
     store's acmg_ba1_exceptions), the user's gene file, the phenotype fit of
@@ -73,6 +75,13 @@ def load_settings(
         inputs["fasta"] = str(fasta)
     if pvs1_exclude_expert_panel:
         inputs["pvs1_exclude_expert_panel"] = True
+    if evidence_file:
+        from cli.acmg_user_evidence import read_evidence_file
+
+        inputs["user_evidence"] = read_evidence_file(evidence_file)
+        inputs["evidence_file"] = str(evidence_file)
+    if phenotype_assessment:
+        inputs["phenotype_assessment"] = phenotype_assessment
     return AcmgSettings(
         allow_pp5_bp6=allow_pp5_bp6,
         gene_params=params,
@@ -111,6 +120,12 @@ def settings_summary(settings: AcmgSettings) -> dict:
         "pvs1_critical_min_clinvar": int(
             settings.inputs.get("pvs1_critical_min_clinvar", CRITICAL_MIN_CLINVAR)
         ),
+        # user-asserted PS3 / BS3 / PS4 / PP4 (cli/acmg_user_evidence.py)
+        "evidence_file": settings.inputs.get("evidence_file"),
+        "user_evidence_rows": sum(
+            len(v) for v in (settings.inputs.get("user_evidence") or {}).values()
+        ),
+        "phenotype_assessment": settings.inputs.get("phenotype_assessment"),
     }
 
 

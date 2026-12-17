@@ -6,7 +6,7 @@ class (P, LP, VUS, LB, B), with the ACMG 2015 combining table beside it.
 
 **Research preview, not for clinical use.** Every table and JSON document
 carries this banner. vcfclick evaluates only the criteria listed below; the
-others (PS1, PS3, PS4, PM1, PM4, PM5, PP4, BP7) are absent, so the class
+others (PS1, PM1, PM4, PM5, BP7) are absent, so the class
 is not a variant classification.
 
 ```bash
@@ -17,6 +17,7 @@ vcfclick db evidence fam1 --proband CHILD --acmg --acmg-allow-pp5-bp6
 vcfclick db evidence fam1 --proband CHILD --acmg --acmg-phenotype-fit consistent
 vcfclick db evidence fam1 --proband CHILD --acmg --acmg-segregation-file seg.tsv
 vcfclick db evidence fam1 --proband CHILD --acmg --fasta GRCh38.fa.gz
+vcfclick db evidence fam1 --proband CHILD --acmg --evidence-file evidence.tsv
 ```
 
 ## Points and class
@@ -390,6 +391,75 @@ ClinVar variant, and 1 expects `not_evaluable` for an explicit
 `lof_mechanism` false. The case format lists `relevant_transcripts` and
 `critical_regions` under `ignored`.
 
+### User-asserted evidence (PS3, BS3, PS4, PP4)
+
+vcfclick holds no functional assays, case-control studies or clinical
+assessments. `--evidence-file` (`cli/acmg_user_evidence.py`) reads them
+from the user, one row per observation. Without the file all four records
+are `not_evaluable` (`missing_input`: `user evidence (--evidence-file)`);
+with it, a variant without a row of the criterion is `not_evaluable` too.
+
+```text
+variant	criterion	pmids	assessor	date	odds_path	odds_ratio	ci_lower	probands	controls_with_variant	phenotype_assessment	diagnostic_yield	note
+chr1:5000000:A:G	PS3	31892348	lab A	2026-01-02	20							MAVE
+chr1:5000000:A:G	PS4	12345,67890	lab A	2026-01-02		6.2	1.8
+chr1:5000000:A:G	PS4	23456	lab A	2026-01-02				3	0
+chr1:5000000:A:G	PP4	38103548	dr B	2026-01-02						clinic-1	50%
+```
+
+`variant`, `criterion`, `pmids`, `assessor` and `date` (YYYY-MM-DD) are
+required; the value columns may be left out of the header. `pmids` takes
+one or more PubMed ids (`PMID:` prefix allowed). The command refuses the
+file, naming the line, when a row has no PMID, no assessor, a bad date, an
+unknown criterion, a value column of another criterion, a PS3 row whose
+OddsPath is in the BS3 range (or the reverse), or repeats an earlier row.
+
+| Code | Row | Met when | Strength | Source |
+|---|---|---|---|---|
+| PS3 | `odds_path` | OddsPath > 2.1 | > 350 Very Strong, > 18.7 Strong, > 4.3 Moderate, > 2.1 Supporting | Brnich 2020 Genome Med 12:3, Table 3 (ClinGen SVI) |
+| BS3 | `odds_path` | OddsPath < 0.48 | < 0.053 Strong, < 0.23 Moderate (-2), < 0.48 Supporting; never Very Strong | as PS3 |
+| PS4 | `odds_ratio`, `ci_lower` | OR (or RR) > 5.0 and the 95% CI lower bound > 1.0 | Strong | Richards 2015 Table 3, PS4 note 1 |
+| PS4 | `probands`, `controls_with_variant` | >= 2 unrelated affected probands, 0 controls | Moderate | Richards 2015 Table 3, PS4 note 2 |
+| PP4 | `phenotype_assessment` | asserted, and not drawing on the assessment that scaled PS2/PM6 | Supporting | Richards 2015 Table 3 |
+
+The bounds are strict, as in Brnich's Table 3: 2.1 and 0.48 are
+indeterminate (`not_met`), 4.3 is Supporting, 18.7 Moderate, 350 Strong,
+0.23 Supporting, 0.053 Moderate. Several rows of one criterion: the
+strongest applies (Brnich: the best-validated assay). PS3 and BS3 rows of
+one variant at equal strength conflict and neither applies; at unequal
+strength the stronger applies (Brnich, "Stacking evidence"). Each record
+lists every row it read in `inputs.rows` (line, PMIDs, assessor, date,
+values, reading) and the line it applied in `inputs.applied_line`.
+
+PS4 has no ClinGen SVI recommendation with a generic proband-count scale;
+VCEPs set their own. Note 2 of Richards 2015 ("multiple unrelated
+patients ... and its absence in controls ... moderate") is the default.
+A CSpec scale replaces it through the hook `register_ps4_scale(fn)`:
+`fn(ctx)` returns `([(min_probands, strength), ...], source)` or None.
+
+PP4 rests on one phenotype assessment, named in the row. PS2 and PM6
+scale their points by `--acmg-phenotype-fit`, which is also a phenotype
+assessment; `--acmg-phenotype-assessment ID` names it. When PS2 or PM6 is
+met for the variant and a PP4 row names the same assessment, or the fit
+names none, PP4 is `not_met`: `inputs.blocked_by` names the de novo
+criterion and the reason says the assessment counts once. This is a
+vcfclick rule (M9 plan); Biesecker 2024 says the phenotype of one
+individual is used once for PP4. A PP4 row from another individual's
+phenotype (a published case) names another assessment and applies. A CSpec
+can specify PP4 through `register_pp4_specifier(fn)`: `fn(ctx)` returns
+`{"strength", "source", "assessment", "reason"}` or None, and the same
+exclusion applies.
+
+PP4 is Supporting whatever the row says. Biesecker 2024 (AJHG 111:24,
+doi:10.1016/j.ajhg.2023.11.009) converts a phenotype's diagnostic yield to
+points in Table 2 (19.1% is +1, 50.6% +3, 90.2% +6, 99.9% +12), sets a
+20% lower limit for PP4 (+1.0) and caps PP1 plus PP4 at +5. A row's
+`diagnostic_yield` (a fraction or a percentage) is recorded in
+`inputs.assertions[].biesecker_2024` with the Table 2 points, as context
+only; the points never enter the sum. The paper has no gene-count bands:
+its scale is diagnostic yield, and locus heterogeneity enters only through
+yield (the Bardet-Biedl example).
+
 ### BA1 exception list
 
 Table `acmg_ba1_exceptions` of the annotation store holds the nine variants
@@ -458,7 +528,7 @@ With `--acmg` each variant record gains `acmg`:
 
 and the document gains `acmg` with `banner`, `settings` (thresholds, gene
 file, exception list version), `counts` per class and `disagree_with_2015`.
-Schema 1.5 ([EVIDENCE.md](EVIDENCE.md)); 1.3 added `phenotype_fit`,
+Schema 1.6 ([EVIDENCE.md](EVIDENCE.md)); 1.3 added `phenotype_fit`,
 `segregation_file` and `external_segregation_variants` to `settings`; 1.4
 added `fasta` and `pvs1_clinvar_mechanism` (true except in the
 benchmark's ablation run) to `settings` and the PVS1 record (with `inputs.leaf`,
@@ -468,7 +538,9 @@ added `pvs1_exclude_expert_panel` and `pvs1_critical_min_clinvar` to
 `inputs.reduced_penetrance`, `inputs.counting` and
 `inputs.sibships[].hits_rp` to PP1 (and `inputs.reduced_penetrance` to
 BS4) for a flagged gene, and `n_informative_affected` to each segregate
-hit PP1 lists. Without `--acmg` neither key is written.
+hit PP1 lists; 1.6 added `evidence_file`, `user_evidence_rows` and
+`phenotype_assessment` to `settings` and the PS3, BS3, PS4 and PP4
+records. Without `--acmg` neither key is written.
 
 ## Decisions
 
