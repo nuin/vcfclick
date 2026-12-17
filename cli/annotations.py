@@ -604,7 +604,10 @@ def annotations_hpo_diseases(
     """Diseases ranked by a LIRICAL-style likelihood ratio for the patient's
     HPO terms (TERMS: comma lists, repeated, or @FILE), with the Resnik
     best-match average, the matched and unmatched terms and the disease's
-    genes. Needs `annotations build-disease-ic`. docs/PHENOTYPE.md#disease-method."""
+    genes. Needs `annotations build-disease-ic`.
+
+    \b
+    See docs/PHENOTYPE.md#5-disease-method-hpo-method-disease."""
     from annotations import phenosim as ps
 
     observed, negated, weights = hpo_query(terms, hpo_exclude, hpo_weight)

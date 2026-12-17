@@ -3588,7 +3588,9 @@ Usage: vcfclick annotations hpo-diseases [OPTIONS] TERMS...
   Diseases ranked by a LIRICAL-style likelihood ratio for the patient's HPO
   terms (TERMS: comma lists, repeated, or @FILE), with the Resnik best-match
   average, the matched and unmatched terms and the disease's genes. Needs
-  `annotations build-disease-ic`. docs/PHENOTYPE.md#disease-method.
+  `annotations build-disease-ic`.
+
+  See docs/PHENOTYPE.md#5-disease-method-hpo-method-disease.
 
 Options:
   --hpo-weight TEXT      HP:nnnnnnn=W (repeatable): multiply that term's log10
