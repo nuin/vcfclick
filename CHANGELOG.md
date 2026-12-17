@@ -8,6 +8,28 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Disease-level phenotype similarity (`annotations/phenosim.py`,
+  docs/PHENOTYPE.md section 5): information content over the diseases of
+  `disease_terms`, a frequency-weighted Resnik best-match average and a
+  LIRICAL-style likelihood ratio per disease (Robinson et al. 2020; the
+  constants of LIRICAL v2.4.2 and phenol v2.1.6), with negated terms and
+  per-term weights. `annotations build-disease-ic` stores IC and background
+  frequency in the new `disease_ic` table with a provenance row that goes
+  stale when an input is reloaded. `annotations hpo-diseases TERMS` ranks
+  diseases (LR, BMA, matched and unmatched terms, genes). `db trio
+  --hpo-method disease` scores a gene by its best disease and adds
+  `best_disease`, `matched_terms` and `unmatched_terms`; `--hpo-weight
+  HP:x=W` and `--hpo-exclude HP:x` go with it and are never preset. The
+  `ic` and `resnik` JSON is unchanged. The new commands print the HPO
+  attribution line.
+- `benchmark-rank hpo-only`: HPO-only gene ranking of the rank-benchmark
+  cases among every gene with a gene_disease row, gene-level `ic` /
+  `resnik` against disease-level `bma` / `lr`, with leave-publication-out
+  (docs/BENCHMARK.md "HPO-only ranking").
+- `benchmark/rank/phenosim_oracle.py`: loads a synthetic ontology,
+  disease_terms and gene_disease TSVs into a scratch store and prints
+  every disease's and gene's scores as JSON, for independent checks.
+
 - `annotations load-cspec` loads the Released ClinGen VCEP specifications
   of the CSpec registry (cspec.genome.network; CC0 1.0) into `cspec_specs`
   and `cspec_rules`: applicability and strengths from the registry's

@@ -14,7 +14,7 @@ Which JSON outputs are stable for scripts, and the few Python functions usable a
 - **Family / trio analysis** — [`db ped`](#db-ped) · [`db families`](#db-families) · [`db trio`](#db-trio) · [`db segregate`](#db-segregate) · [`db qc`](#db-qc) · [`db relatedness`](#db-relatedness)
 - **Filter presets** — [`preset list`](#preset-list) · [`preset show`](#preset-show) · [`preset save`](#preset-save) · [`preset set` / `unset` / `edit` / `rename` / `rm`](#preset-set-unset-edit-rename-rm) · [`preset export` / `import`](#preset-export-import) · [`preset validate`](#preset-validate) · [`preset path`](#preset-path)
 - **Benchmarking** — [`benchmark`](#benchmark) · [`benchmark-cohort`](#benchmark-cohort) · [`benchmark-rank`](#benchmark-rank) · [`benchmark-acmg`](#benchmark-acmg)
-- **Annotations** — [`annotations load`](#annotations-load) · [`annotations load-clinvar`](#annotations-load-clinvar) · [`annotations load-transcripts`](#annotations-load-transcripts) · [`annotations load-gnomad`](#annotations-load-gnomad) · [`annotations load-coverage`](#annotations-load-coverage) · [`annotations load-hgnc`](#annotations-load-hgnc) · [`annotations load-hpo`](#annotations-load-hpo) · [`annotations load-hpo-ontology`](#annotations-load-hpo-ontology) · [`annotations load-gene-disease`](#annotations-load-gene-disease) · [`annotations load-mondo-xref`](#annotations-load-mondo-xref) · [`annotations load-dosage`](#annotations-load-dosage) · [`annotations load-constraint`](#annotations-load-constraint) · [`annotations load-predictor`](#annotations-load-predictor) · [`annotations load-repeats`](#annotations-load-repeats) · [`annotations load-domains`](#annotations-load-domains) · [`annotations load-cspec`](#annotations-load-cspec) · [`annotations hpo-genes`](#annotations-hpo-genes) · [`annotations sources`](#annotations-sources)
+- **Annotations** — [`annotations load`](#annotations-load) · [`annotations load-clinvar`](#annotations-load-clinvar) · [`annotations load-transcripts`](#annotations-load-transcripts) · [`annotations load-gnomad`](#annotations-load-gnomad) · [`annotations load-coverage`](#annotations-load-coverage) · [`annotations load-hgnc`](#annotations-load-hgnc) · [`annotations load-hpo`](#annotations-load-hpo) · [`annotations load-hpo-ontology`](#annotations-load-hpo-ontology) · [`annotations load-gene-disease`](#annotations-load-gene-disease) · [`annotations load-mondo-xref`](#annotations-load-mondo-xref) · [`annotations load-dosage`](#annotations-load-dosage) · [`annotations load-constraint`](#annotations-load-constraint) · [`annotations load-predictor`](#annotations-load-predictor) · [`annotations load-repeats`](#annotations-load-repeats) · [`annotations load-domains`](#annotations-load-domains) · [`annotations load-cspec`](#annotations-load-cspec) · [`annotations hpo-genes`](#annotations-hpo-genes) · [`annotations build-disease-ic`](#annotations-build-disease-ic) · [`annotations hpo-diseases`](#annotations-hpo-diseases) · [`annotations sources`](#annotations-sources)
 - **Export & sharing** — [`db export`](#db-export) · [`db dump`](#db-dump) · [`db ingest-parquet`](#db-ingest-parquet) · [`db push`](#db-push) · [`db pull`](#db-pull)
 - **Interactive UIs** — [`tui`](#tui) · [`web`](#web)
 
@@ -1189,7 +1189,12 @@ JSON gains a top-level `phenotype` object (`terms`, `unknown_terms`,
 without `--hpo` the output is unchanged. `--hpo-method resnik` (default `ic`)
 also credits a gene annotated to a parent of a term, from the graph loaded by
 [`annotations load-hpo-ontology`](#annotations-load-hpo-ontology); the `phenotype`
-object then gains `method` and `hp_obo_release`. With
+object then gains `method` and `hp_obo_release`. `--hpo-method disease` scores
+each gene by the log10 likelihood ratio of its best disease (LIRICAL-style, from
+the disease phenotypes; needs [`annotations build-disease-ic`](#annotations-build-disease-ic)),
+adds `best_disease`, `matched_terms` and `unmatched_terms` to every candidate, and
+takes `--hpo-weight HP:x=W` and `--hpo-exclude HP:x`; see
+[PHENOTYPE.md](PHENOTYPE.md#5-disease-method-hpo-method-disease). With
 [`annotations load-hgnc`](#annotations-load-hgnc) loaded, a gene HPO and GENCODE
 spell differently (previous symbol, alias, Entrez id) takes its HPO score. See
 [PHENOTYPE.md](PHENOTYPE.md#2-phenotype-scores-in-db-trio).
@@ -1427,11 +1432,25 @@ Options:
                                   cohort's, floor 1e-6). null where a PL is
                                   missing, with a warning. --min-denovo-
                                   posterior turns it on too.
-  --hpo-method [ic|resnik]        With --hpo: ic counts a gene's exact term
+  --hpo-method [ic|resnik|disease]
+                                  With --hpo: ic counts a gene's exact term
                                   matches; resnik also credits a gene
                                   annotated to a parent of a term (best-match
                                   Resnik average, needs `annotations load-hpo-
-                                  ontology`).  [default: ic]
+                                  ontology`); disease scores the log10
+                                  likelihood ratio of the gene's best disease
+                                  (LIRICAL-style; needs `annotations build-
+                                  disease-ic`) and adds best_disease,
+                                  matched_terms and unmatched_terms.
+                                  [default: ic]
+  --hpo-weight TEXT               With --hpo-method disease: HP:nnnnnnn=W
+                                  (repeatable) multiplies that term's log10 LR
+                                  and best-match weight by W; W=0 leaves it
+                                  out.
+  --hpo-exclude TEXT              With --hpo-method disease: a term the
+                                  proband was shown NOT to have (repeatable,
+                                  comma lists, @FILE); diseases annotated to
+                                  it are penalised.
   --parentage [check|require]     Check each declared parent with KING-robust
                                   kinship and IBS0 over the trio's autosomal
                                   SNVs (PASS, cohort MAF >= 0.01): ok, fail or
@@ -2654,6 +2673,45 @@ Options:
 
 </details>
 
+#### benchmark-rank hpo-only
+
+HPO-only gene ranking: the causal gene among every gene with a gene_disease
+row, from the case's terms alone, for the gene-level `ic` / `resnik` baseline
+and the disease-level `bma` / `lr`. Leave-publication-out by default. See
+[BENCHMARK.md](BENCHMARK.md#hpo-only-ranking).
+
+```bash
+vcfclick benchmark-rank hpo-only --cases cases.jsonl \
+    --store m10/annotations.duckdb --split held_out -o out/held_out
+```
+
+<details><summary>options</summary>
+
+```
+Usage: vcfclick benchmark-rank hpo-only [OPTIONS]
+
+  Rank each case's causal gene among every gene with a gene_disease row from
+  its HPO terms only: gene-level ic and resnik (the M4 baseline) and the
+  disease-level bma and lr of `--hpo-method disease`. Pessimistic ties. Writes
+  OUT/results.jsonl and OUT/summary.json (with the store's source releases).
+  See docs/BENCHMARK.md#hpo-only-ranking.
+
+Options:
+  --cases FILE                  [required]
+  --store FILE                  Annotation store with hp.obo, gene_disease and
+                                disease_terms loaded.  [required]
+  --split [train|held_out|all]  train is the dev split; held_out runs in full
+                                (no 500-case cap).  [default: train]
+  --leave-out / --no-leave-out  Leave out the case disease's disease_terms
+                                rows that cite the case PMID or OMIM, and
+                                recompute IC, background and gene annotations.
+                                [default: leave-out]
+  -o, --out PATH                [required]
+  --help                        Show this message and exit.
+```
+
+</details>
+
 ### benchmark-acmg
 
 Score ACMG criteria against ClinGen Evidence Repository curations and ClinVar
@@ -3478,6 +3536,70 @@ Options:
                              to a parent of a term; needs `annotations load-
                              hpo-ontology`).  [default: ic]
   --help                     Show this message and exit.
+```
+
+</details>
+
+### annotations build-disease-ic
+
+Compute `disease_ic`, the per-term information content and background
+frequency over the diseases of `disease_terms`, after `load-hpo-ontology` and
+`load-gene-disease --source hpoa` (or `orphanet`). Rerun after either loader:
+the disease method refuses a table built from other inputs. See
+[PHENOTYPE.md](PHENOTYPE.md#5-disease-method-hpo-method-disease).
+
+```bash
+vcfclick annotations build-disease-ic
+```
+
+<details><summary>options</summary>
+
+```
+Usage: vcfclick annotations build-disease-ic [OPTIONS]
+
+  Compute disease_ic: for every HPO term, its information content and LIRICAL
+  background frequency over the diseases of disease_terms. Needs `load-hpo-
+  ontology` and `load-gene-disease --source hpoa` (or orphanet). Rerun after
+  either changes; `hpo-diseases` and `db trio --hpo-method disease` refuse a
+  stale table.
+
+Options:
+  --help  Show this message and exit.
+```
+
+</details>
+
+### annotations hpo-diseases
+
+Diseases ranked for a patient's terms by log10 likelihood ratio, with the
+Resnik best-match average, matched and unmatched terms and genes. Prints the
+HPO attribution line on stderr (and as `attribution` in JSON).
+
+```bash
+vcfclick annotations hpo-diseases HP:0001250,HP:0001263 \
+    --hpo-exclude HP:0000518 --hpo-weight HP:0001263=2 --format json
+```
+
+<details><summary>options</summary>
+
+```
+Usage: vcfclick annotations hpo-diseases [OPTIONS] TERMS...
+
+  Diseases ranked by a LIRICAL-style likelihood ratio for the patient's HPO
+  terms (TERMS: comma lists, repeated, or @FILE), with the Resnik best-match
+  average, the matched and unmatched terms and the disease's genes. Needs
+  `annotations build-disease-ic`. docs/PHENOTYPE.md#disease-method.
+
+Options:
+  --hpo-weight TEXT      HP:nnnnnnn=W (repeatable): multiply that term's log10
+                         LR and its best-match weight by W; W=0 leaves the
+                         term out.
+  --hpo-exclude TEXT     A term the patient was shown NOT to have (repeatable,
+                         comma lists, @FILE). A disease annotated to it is
+                         penalised.
+  --limit INTEGER RANGE  At most this many diseases.  [default: 20; x>=1]
+  --format [tsv|json]    [default: tsv]
+  --help                 Show this message and exit.
 ```
 
 </details>

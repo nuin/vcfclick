@@ -276,6 +276,136 @@ genotype likelihoods against a full exome, so use the full VCF
 (`--vcf original.vcf.gz`) when you want LIRICAL's gene-level view of the whole
 exome.
 
+## 5. Disease method (`--hpo-method disease`)
+
+The `ic` and `resnik` scores compare the query with a gene's pooled terms.
+The disease method compares it with each disease's own annotations, scores a
+likelihood ratio per disease in the manner of LIRICAL (Robinson et al. 2020,
+AJHG 107:403), and gives a gene the score of its best disease. Code:
+`annotations/phenosim.py`.
+
+```bash
+vcfclick annotations load-hpo-ontology hp.obo
+vcfclick annotations load-gene-disease --source hpoa --file phenotype.hpoa --file genes_to_disease.txt
+vcfclick annotations load-gene-disease --source orphanet          # optional: product 4 frequencies
+vcfclick annotations load-mondo-xref                              # optional: MONDO ids of GenCC/ClinGen
+vcfclick annotations build-disease-ic
+vcfclick annotations hpo-diseases HP:0001250,HP:0001263 --hpo-exclude HP:0000518
+vcfclick db trio fam1 --proband P --hpo HP:0001250,HP:0001263 --hpo-method disease \
+    --hpo-weight HP:0001263=2 --hpo-exclude HP:0000518 --format json
+```
+
+Each new command prints `This product uses the Human Phenotype Ontology
+(version X)` on stderr, X the hp.obo release; JSON output carries the same
+line as `attribution`.
+
+### Annotations
+
+- Only phenotypic abnormality terms count: `disease_terms` rows with aspect
+  `P` whose term is HP:0000118 or below it in the loaded hp.obo. Other rows
+  (an obsolete term, a term of another sub-ontology) are left out.
+- Rows of one (disease, term), from any source and reference, are merged as
+  phenol v2.1.6 `HpoDiseaseLoaderDefault` merges them: each row is a ratio
+  n/m, the merged frequency is sum(n) / sum(m).
+
+  | frequency column | n/m (cohort 5) | NOT row |
+  |---|---|---|
+  | empty | 1/1 | 0/1 |
+  | HP:0040280 Obligate | 5/5 | 0/5 |
+  | HP:0040281 Very frequent (80-99%, midpoint 0.895) | round(4.475) = 4/5 | 0/5 |
+  | HP:0040282 Frequent (30-79%, 0.545) | 3/5 | 0/5 |
+  | HP:0040283 Occasional (5-29%, 0.17) | 1/5 | 0/5 |
+  | HP:0040284 Very rare (1-4%, 0.025) | at least 1, so 1/5 | 0/5 |
+  | HP:0040285 Excluded | 0/5 | 0/5 |
+  | k/m | k/m | (m-k)/m, 0/m stays 0/m |
+  | p% | round(p x 5 / 100)/5, at least 1 when p > 0 | as observed |
+
+  The cohort of 5 is phenol's `DEFAULT_COHORT_SIZE`; rounding is half up.
+- A merged frequency above 0 is a present annotation; 0 is an absent one
+  (the disease is NOT annotated with the term).
+- N is the number of diseases with at least one such row. A disease carries
+  a term t when it has a present annotation at t or below it; f_D(t) is the
+  largest frequency of those annotations.
+
+### Information content and background
+
+- IC(t) = -ln(n(t) / N), n(t) the diseases that carry t (stored in
+  `disease_ic.ic`).
+- bg(t) = (1/N) x sum over diseases of f_D(t) (paper Eq. 9; LIRICAL v2.4.2
+  `initializeFrequencyMap`, which takes the per-disease maximum before
+  summing). Stored in `disease_ic.background`. As a denominator it is
+  floored at 1/10,000 (LIRICAL `DEFAULT_BACKGROUND_FREQUENCY`).
+
+### Likelihood ratio of an observed term q for disease D
+
+The first case that applies (LIRICAL v2.4.2
+`PhenotypeLikelihoodRatio.lrForObservedTerm`; paper Methods, "LR for
+Phenotypes"):
+
+1. q or an ancestor of q is an absent annotation of D: LR = 1/1000.
+2. D is annotated to q: LR = f / bg(q) (paper Eq. 5, 9).
+3. D is annotated below q: LR = (largest f below q) / bg(q) (Eq. 6).
+4. q is a direct child of a present annotation p: LR = max(f(p) / children(p),
+   ncop(q)) / bg(q) (Eq. 7). ncop is LIRICAL's no-common-organ probability,
+   (0.002 + (bg_raw(q) - 0.01) x (0.1 - 0.002) / (0.1 - 0.01)) x bg_raw(q).
+5. Walking up from q one is_a level at a time, the first level holding a
+   term a that D carries through its induced graph: LR = max(1/100, g_D(a) /
+   bg(a)), g_D(a) = the largest f_D(t) / 10^distance(t, a) over D's
+   annotations t below a (LIRICAL `InducedDiseaseGraph`; HP:0000118 never
+   counts). Within the level the best a wins (LIRICAL takes the first one it
+   meets).
+6. Otherwise LR = 1/100 (paper: "a heuristic small value of (1/100)").
+
+### Likelihood ratio of a negated term (`--hpo-exclude`)
+
+LIRICAL v2.4.2 `lrForExcludedTerm`; the paper states only the first line:
+
+- q is an absent annotation of D or an ancestor of one: LR = 1000.
+- bg(q) > 0.99: LR = 1.
+- D does not carry q: LR = 1 / (1 - bg(q)).
+- Otherwise LR = max(0.01, 1 - f_D(q)) / (1 - bg(q)).
+
+### Disease and gene scores
+
+- log10 LR(D) = sum over the query terms of w_q x log10 LR_q(D). `w_q` is the
+  `--hpo-weight` of the term (1 by default; 0 drops the term). There is no
+  pretest probability and no random-set p-value.
+- Resnik best-match average, symmetric and frequency-weighted: with sim(q, d)
+  the largest IC of a common ancestor,
+  BMA = 1/2 x [sum_q w_q max_d sim / sum_q w_q + sum_d f_d max_q sim / sum_d f_d],
+  d over D's present annotations. Negated terms do not enter it.
+- A gene scores the largest log10 LR over its diseases; `best_disease` is
+  that disease. Genes with the same score are ordered by log10 of the sum of
+  their diseases' LRs (with a uniform pretest probability, the gene's share
+  of the posterior). A gene with no annotated disease scores as a disease
+  with no annotations: 1/100 per observed term.
+- A gene's diseases are its `gene_disease` rows from every source; a MONDO id
+  adds the OMIM, ORPHA and DECIPHER ids `disease_xref` lists as its exact
+  matches. Symbols resolve by HGNC id, Entrez id, then previous symbol or
+  alias (`annotations load-hgnc`).
+- `matched_terms`: observed terms D carries (at the term or below) or that are
+  a direct child of one of D's annotations; `unmatched_terms`: the other
+  observed terms.
+
+### Output
+
+- `annotations hpo-diseases`: annotated diseases by log10 LR, then BMA,
+  then id, with name, genes, matched and unmatched terms.
+- `db trio --hpo-method disease`: `phenotype_score` is the gene's log10 LR,
+  `phenotype_terms` the matched terms, plus `best_disease`, `matched_terms`
+  and `unmatched_terms`. The `phenotype` object gains `method`,
+  `hp_obo_release`, `excluded_terms`, `weights`, `disease_ic`, `score` and
+  `attribution`; `hpo_release` is the hpoa release. `--hpo-min-score` (a
+  0..1 cut) is refused with this method. The `ic` and `resnik` output is
+  byte for byte what it was (`tests/test_trio_hpo_json_golden.py`).
+- `--hpo-weight` and `--hpo-exclude` are patient-specific: a preset never
+  stores them (`NEVER_PRESET` in `cli/filter_registry.py`).
+- `disease_ic` is refused when missing or stale (any of hpoa,
+  orphanet_phenotypes or hpo_ontology reloaded since): rerun
+  `annotations build-disease-ic`.
+
+Benchmark: [BENCHMARK.md](BENCHMARK.md#hpo-only-ranking).
+
 ## Limits
 
 - Exomiser and LIRICAL release often; options above are those of the versions
