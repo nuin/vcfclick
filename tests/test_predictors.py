@@ -676,7 +676,7 @@ def test_evidence_reads_store_then_cohort(
         raise AssertionError(v)
 
     d = doc()
-    assert d["schema_version"] == "1.5" and d["predictor"] == "alphamissense"
+    assert d["schema_version"] == "1.6" and d["predictor"] == "alphamissense"
     mis = items(d, "chr1:1000:A:G")
     p, b = mis["INSILICO_PATHOGENIC"], mis["INSILICO_BENIGN"]
     assert (p["met"], b["met"]) == ("met", "not_met")
@@ -725,6 +725,53 @@ def test_evidence_reads_store_then_cohort(
         assert i["missing_input"] == "consequence (missense status)"
         assert i["value"]["score"] == 35.0 and i["value"]["missense"] is None
         assert "missense status is unknown" in i["reason"]
+
+    # --acmg-predictor picks PP3 / BP4's one primary predictor (M9a)
+    def crit(d, v):
+        for r in d["variants"]:
+            if f"{r['chrom']}:{r['pos']}:{r['ref']}:{r['alt']}" == v:
+                return {c["code"]: c for c in r["acmg"]["criteria"]}
+        raise AssertionError(v)
+
+    d = doc("--acmg", "--acmg-predictor", "revel", "--variant", "chr1:1000:A:G")
+    assert d["predictor"] == "revel" and d["acmg"]["settings"]["predictor"] == "revel"
+    pp3 = crit(d, "chr1:1000:A:G")["PP3"]
+    assert (pp3["met"], pp3["strength"], pp3["inputs"]["route"]) == (
+        "met", "Strong", "missense",
+    )  # fmt: skip
+    assert pp3["inputs"]["splice_route"]["met"] == "not_evaluable"
+    d = doc("--acmg", "--variant", "chr1:1000:A:G")
+    assert d["acmg"]["settings"]["predictor"] == "alphamissense"
+    assert crit(d, "chr1:1000:A:G")["PP3"]["strength"] == "Moderate"
+    r = run_cli(
+        vcfclick_home, backend, "db", "evidence", "t", "--proband", "CHILD",
+        "--acmg", "--predictor", "cadd", "--acmg-predictor", "revel", ok=False,
+    )  # fmt: skip
+    assert r.returncode != 0 and "differ" in r.stderr
+    # the stop gain at 2000 is not missense: without SpliceAI its splice
+    # PP3 / BP4 / BP7 are not_evaluable; a synthetic SpliceAI row of 0.5
+    # meets PP3 by the splice route
+    d = doc("--acmg", "--variant", "chr1:2000:C:T")
+    c = crit(d, "chr1:2000:C:T")
+    assert c["PP3"]["met"] == c["BP4"]["met"] == c["BP7"]["met"] == "not_evaluable"
+    assert "SpliceAI" in c["PP3"]["missing_input"]
+    sp = tmp_path / "spliceai_scores.raw.snv.hg38.vcf"
+    sp.write_text(
+        "##fileformat=VCFv4.2\n"
+        '##INFO=<ID=SpliceAI,Number=.,Type=String,Description="SpliceAIv1.3 '
+        "variant annotation. Format: ALLELE|SYMBOL|DS_AG|DS_AL|DS_DG|DS_DL|DP_AG|"
+        'DP_AL|DP_DG|DP_DL">\n'
+        "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n"
+        "1\t2000\t.\tC\tT\t.\t.\tSpliceAI=T|GENEA|0.00|0.50|0.00|0.00|1|1|1|1\n"
+    )
+    load("spliceai", sp)
+    d = doc("--acmg", "--variant", "chr1:2000:C:T")
+    c = crit(d, "chr1:2000:C:T")
+    assert (c["PP3"]["met"], c["PP3"]["points"]) == ("met", 1)
+    assert c["PP3"]["inputs"]["route"] == "splice"
+    assert c["PP3"]["inputs"]["spliceai"] == 0.5
+    assert "Walker 2023" in c["PP3"]["source"]
+    assert c["BP4"]["met"] == "not_met"
 
     # the ingested VCF moved: CSQ fields cannot be read, INFO keys still are
     vcf.rename(vcf.with_name("moved.vcf.gz"))

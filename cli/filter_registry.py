@@ -219,6 +219,9 @@ NEVER_PRESET: dict[str, str] = {
     # `db evidence --acmg` PVS1 (decisions of 2026-12-17)
     "acmg_pvs1_exclude_expert_panel": _EVIDENCE
     + " (it changes which ClinVar records PVS1 counts; a benchmark setting)",
+    # `db evidence --acmg` predictors and splice (M9a)
+    "acmg_predictor": _EVIDENCE
+    + " (the one primary predictor PP3/BP4 read; a choice of evidence source)",
 }
 
 

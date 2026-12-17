@@ -36,6 +36,7 @@ def load_settings(
     segregation_file: str | None = None,
     fasta: str | None = None,
     pvs1_exclude_expert_panel: bool = False,
+    predictor: str = "alphamissense",
 ) -> AcmgSettings:
     """Settings of a run: the BA1 exception list (module constant plus the
     store's acmg_ba1_exceptions), the user's gene file, the phenotype fit of
@@ -73,6 +74,11 @@ def load_settings(
         inputs["fasta"] = str(fasta)
     if pvs1_exclude_expert_panel:
         inputs["pvs1_exclude_expert_panel"] = True
+    from annotations.predictors import PRIMARY
+
+    if predictor not in PRIMARY:
+        raise ValueError(f"predictor must be one of {', '.join(PRIMARY)}")
+    inputs["predictor"] = predictor
     return AcmgSettings(
         allow_pp5_bp6=allow_pp5_bp6,
         gene_params=params,
@@ -85,6 +91,7 @@ def settings_summary(settings: AcmgSettings) -> dict:
     from annotations.acmg_ba1 import LIST_VERSION
 
     from cli import acmg_population as pop
+    from cli.acmg_splice import SPLICEAI_BP4, SPLICEAI_PP3
     from cli.pvs1_tree import CRITICAL_MIN_CLINVAR
 
     return {
@@ -108,6 +115,10 @@ def settings_summary(settings: AcmgSettings) -> dict:
         "pvs1_exclude_expert_panel": bool(
             settings.inputs.get("pvs1_exclude_expert_panel", False)
         ),
+        # the one primary predictor of PP3 / BP4 (--acmg-predictor)
+        "predictor": settings.inputs.get("predictor", "alphamissense"),
+        "spliceai_pp3": SPLICEAI_PP3,
+        "spliceai_bp4": SPLICEAI_BP4,
         "pvs1_critical_min_clinvar": int(
             settings.inputs.get("pvs1_critical_min_clinvar", CRITICAL_MIN_CLINVAR)
         ),
@@ -208,6 +219,7 @@ def store_items(
         Builder,
         Provenance,
         Variant,
+        _is_missense,
         clinvar_item,
         consequence_items,
         coverage_item,
@@ -223,11 +235,12 @@ def store_items(
     out = {}
     for k in keys:
         v = Variant(k, candidate=False)
+        missense = _is_missense(v, entries) if entries is not None else None
         items = [
             gnomad_item(b, v, store),
             coverage_item(b, v, store),
             clinvar_item(b, v, store),
-            *insilico_items(b, v, scores.get(k, {}), predictor, None),
+            *insilico_items(b, v, scores.get(k, {}), predictor, missense),
         ]
         if entries is not None:
             items += consequence_items(b, v, entries)
@@ -359,7 +372,9 @@ def benchmark_classifier(inp) -> dict:
     VCFCLICK_ACMG_PVS1_EXCLUDE_EXPERT_PANEL=1 leaves ClinVar expert-panel and
     practice-guideline records out of PVS1's ClinVar counts (the leak-free
     run: the truth set is those curations). VCFCLICK_ACMG_PVS1_CRITICAL_MIN
-    sets how many ClinVar hits make a region critical."""
+    sets how many ClinVar hits make a region critical.
+    VCFCLICK_ACMG_PREDICTOR names the primary predictor of PP3 / BP4
+    (alphamissense, revel, bayesdel, cadd; default alphamissense)."""
     import dataclasses
     import os
 
@@ -367,8 +382,18 @@ def benchmark_classifier(inp) -> dict:
     if gene_file and not Path(gene_file).exists():
         raise FileNotFoundError(gene_file)
     fasta = getattr(inp, "fasta", None)
+    from annotations.predictors import PRIMARY
+
+    predictor = os.environ.get("VCFCLICK_ACMG_PREDICTOR") or "alphamissense"
+    if predictor not in PRIMARY:
+        raise ValueError(
+            f"VCFCLICK_ACMG_PREDICTOR={predictor!r}: one of {', '.join(PRIMARY)}"
+        )
     settings = load_settings(
-        allow_pp5_bp6=False, gene_file=gene_file, fasta=str(fasta) if fasta else None
+        allow_pp5_bp6=False,
+        gene_file=gene_file,
+        fasta=str(fasta) if fasta else None,
+        predictor=predictor,
     )
     route = os.environ.get("VCFCLICK_ACMG_PVS1_CLINVAR_MECHANISM", "1")
     if route not in ("0", "1"):
@@ -390,4 +415,4 @@ def benchmark_classifier(inp) -> dict:
         extra["pvs1_critical_min_clinvar"] = int(critical)
     if extra:
         settings = dataclasses.replace(settings, inputs={**settings.inputs, **extra})
-    return benchmark_predictions(inp.records, settings, db=inp.db)
+    return benchmark_predictions(inp.records, settings, predictor, db=inp.db)

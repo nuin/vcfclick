@@ -6,7 +6,7 @@ class (P, LP, VUS, LB, B), with the ACMG 2015 combining table beside it.
 
 **Research preview, not for clinical use.** Every table and JSON document
 carries this banner. vcfclick evaluates only the criteria listed below; the
-others (PS1, PS3, PS4, PM1, PM4, PM5, PP4, BP7) are absent, so the class
+others (PS1, PS3, PS4, PM1, PM4, PM5, PP4) are absent, so the class
 is not a variant classification.
 
 ```bash
@@ -17,6 +17,7 @@ vcfclick db evidence fam1 --proband CHILD --acmg --acmg-allow-pp5-bp6
 vcfclick db evidence fam1 --proband CHILD --acmg --acmg-phenotype-fit consistent
 vcfclick db evidence fam1 --proband CHILD --acmg --acmg-segregation-file seg.tsv
 vcfclick db evidence fam1 --proband CHILD --acmg --fasta GRCh38.fa.gz
+vcfclick db evidence fam1 --proband CHILD --acmg --acmg-predictor revel
 ```
 
 ## Points and class
@@ -73,8 +74,9 @@ fails a gnomAD FILTER gives no benign frequency evidence (BA1, BS1, BS2
 | BS1 | benign statistic > the BS1 threshold, AN >= 2,000, PASS | Strong | Richards 2015; Whiffin 2017 Genet Med 19:1151 |
 | PM2 | absent from gnomAD at a site of median depth >= 20 (`gnomad_coverage`), or pathogenic statistic <= BS1 threshold / 10 | Supporting | ClinGen SVI Recommendation for Absence/Rarity Criterion PM2, Version 1.0 (2020-09-04); threshold fold 10 is vcfclick's |
 | BS2 | gnomAD `nhomalt` >= 2, PASS, in a gene whose `bs2_early_onset` is true. `not_evaluable` when the gene file does not say | Strong | Richards 2015; Ghosh 2018 |
-| PP3 | the primary predictor's band is PP3 (`--predictor`, [PREDICTORS.md](PREDICTORS.md)) | the band's | Pejaver 2022 AJHG 109:2163; Bergquist 2025 Genet Med 27:101402 |
-| BP4 | the band is BP4 | the band's, at most Strong | as PP3 |
+| PP3 | missense: the primary predictor's band is PP3 (`--acmg-predictor`, [PREDICTORS.md](PREDICTORS.md)); or SpliceAI >= 0.2 (see [Splice criteria](#splice-criteria)) | the band's; splice Supporting | Pejaver 2022 AJHG 109:2163; Bergquist 2025 Genet Med 27:101402; Walker 2023 AJHG 110:1046 |
+| BP4 | missense: the band is BP4 and SpliceAI is not above 0.1; not missense: SpliceAI <= 0.1 | the band's, at most Strong; splice Supporting | as PP3 |
+| BP7 | synonymous (not the first base or last 3 bases of an exon) or intronic at or beyond +7/-21, and SpliceAI <= 0.1 | Supporting | Richards 2015; Walker 2023 |
 | PP5 | ClinVar P/LP, 2 stars or more, no conflict. Only with `--acmg-allow-pp5-bp6`, else `not_evaluable` | Supporting | Richards 2015; SVI advises against: Biesecker 2018 Genet Med 20:1687 |
 | BP6 | ClinVar B/LB, as PP5 | Supporting | as PP5 |
 
@@ -92,8 +94,63 @@ maximal strength is committed to), with one cap: BP4 is applied at Strong
 reach Benign (<= -7) alone, and one predictor must not classify a variant
 B. That record keeps `inputs.band: "BP4_Very Strong"`, sets
 `inputs.capped_from: "Very Strong"` and names the cap in its reason. PP3
-is not capped. The ClinGen cap on PP3 plus PM1 (4 points) waits for PM1
-(M9); `cap_pp3_pm1` in `cli/acmg_points.py` is the hook.
+is not capped. PP3 plus PM1 is capped at 4 points (below).
+
+### Splice criteria
+
+`cli/acmg_splice.py`, after Walker 2023 (ClinGen SVI Splicing Subgroup,
+Am J Hum Genet 110:1046, Figure 4; doi:10.1016/j.ajhg.2023.06.002). The
+score is SpliceAI's maximum delta score (DS_AG, DS_AL, DS_DG, DS_DL):
+`predictor_scores.spliceai_max` (`annotations load-predictor --source
+spliceai`), else a SpliceAI INFO field of the cohort. The precomputed
+SpliceAI files need a BaseSpace login and are for academic and
+not-for-profit use ([PREDICTORS.md](PREDICTORS.md)). Without a score every
+splice route is `not_evaluable`, with `missing_input` naming SpliceAI.
+
+`--acmg-predictor alphamissense|revel|bayesdel|cadd` (default
+`alphamissense`) names the one primary predictor; it sets `--predictor`,
+and a different `--predictor` on the same command line is refused. The
+benchmark classifier reads `VCFCLICK_ACMG_PREDICTOR`.
+
+| Variant | PP3 | BP4 | BP7 |
+|---|---|---|---|
+| missense (or unknown) | the stronger of the band and SpliceAI >= 0.2, applied once; a tie keeps the band | the band, withdrawn when SpliceAI > 0.1 | not met |
+| synonymous | SpliceAI >= 0.2, Supporting | SpliceAI <= 0.1, Supporting | SpliceAI <= 0.1, not the first base or the last 3 bases of an exon |
+| intronic | as synonymous | as synonymous | SpliceAI <= 0.1, at or beyond +7 and -21 |
+| other (stop gain, frameshift, in-frame, UTR) | as synonymous | as synonymous | not met |
+
+- Missense status comes from the INSILICO item, else the consequence
+  items, else the transcript models: a variant with no coding base on any
+  protein-coding transcript is not missense.
+- A missense variant without a SpliceAI score keeps its band: runs without
+  SpliceAI (the ERepo benchmark) score missense PP3 and BP4 as before.
+- Walker 2023 recommends BP4 before BP7 and describes the VCEPs applying
+  BP7 in addition to BP4; both count (-2 together).
+- BP7 reads no conservation score. Walker 2023 cautions against it (no gain
+  in negative predictive value, Table S13).
+- BP7 reads the MANE Select transcript (else MANE Plus Clinical, else the
+  first by id) of the PVS1 preparer; an indel uses its whole span, and one
+  that crosses an exon boundary is `not_met`. Without transcripts BP7 is
+  `not_evaluable`.
+- Each PP3 / BP4 record names its route (`inputs.route`: `missense` or
+  `splice`) and keeps the other route's state (`inputs.splice_route` or
+  `inputs.missense_route`). A withdrawn missense BP4 carries
+  `inputs.withdrawn_from`.
+
+### Caps
+
+`apply_caps` in `cli/acmg_points.py` runs after every rule, twice over
+without change (`db evidence` and `combine` both call it):
+
+1. Walker 2023: a splice-route PP3 is `not_met` when PVS1 is met on a
+   splice leaf (above).
+2. Pejaver 2022: PP3 plus PM1 at most 4 points. When both are met above
+   that, the pair is lowered down the strength ladder (Very Strong, Strong,
+   Moderate, Supporting, not met) to the largest sum <= 4, keeping PP3 as
+   high as that sum allows. PP3 Strong with PM1 Moderate keeps PP3 Strong
+   and drops PM1 (4); PP3 Moderate with PM1 Strong gives both Moderate
+   (4). Each lowered record carries `inputs.capped_from`. The cap reads the
+   codes only, so it applies to whatever rule registers PM1.
 
 ### Family criteria
 
@@ -372,11 +429,11 @@ How each question is answered:
   stars or more) between codon 2 and that Met (codon 100 when there is
   none) gives IC2.
 
-PVS1 and PP3 cannot count the same splicing evidence twice today: PP3
-reads only the missense predictors (AlphaMissense, REVEL, BayesDel, CADD),
-so a +/-1,2 splice variant gets no PP3. The Walker 2023 cap (Am J Hum Genet
-110:1046: no PP3 from a splice predictor when PVS1 is met on the same
-splicing evidence) arrives with a PP3 that reads SpliceAI (M9).
+PVS1 and PP3 do not count the same splicing evidence twice: a PP3 met by
+the splice route is withdrawn when PVS1 is met on a +/-1,2 splice leaf
+(SS1..SS10), after Walker 2023 (Am J Hum Genet 110:1046). The withdrawn
+record is `not_met` with `inputs.withdrawn_by` (for example `"PVS1 SS1"`).
+A PP3 met by the missense band is kept.
 
 `vcfclick benchmark-acmg pvs1-cases CASE.json ...` runs single cases (a
 GFF3, a FASTA, a variant, gene facts) through the same code with a fresh
@@ -458,7 +515,7 @@ With `--acmg` each variant record gains `acmg`:
 
 and the document gains `acmg` with `banner`, `settings` (thresholds, gene
 file, exception list version), `counts` per class and `disagree_with_2015`.
-Schema 1.5 ([EVIDENCE.md](EVIDENCE.md)); 1.3 added `phenotype_fit`,
+Schema 1.6 ([EVIDENCE.md](EVIDENCE.md)); 1.3 added `phenotype_fit`,
 `segregation_file` and `external_segregation_variants` to `settings`; 1.4
 added `fasta` and `pvs1_clinvar_mechanism` (true except in the
 benchmark's ablation run) to `settings` and the PVS1 record (with `inputs.leaf`,
@@ -468,7 +525,11 @@ added `pvs1_exclude_expert_panel` and `pvs1_critical_min_clinvar` to
 `inputs.reduced_penetrance`, `inputs.counting` and
 `inputs.sibships[].hits_rp` to PP1 (and `inputs.reduced_penetrance` to
 BS4) for a flagged gene, and `n_informative_affected` to each segregate
-hit PP1 lists. Without `--acmg` neither key is written.
+hit PP1 lists; 1.6 added the BP7 record, `predictor`, `spliceai_pp3` and
+`spliceai_bp4` to `settings`, `inputs.route`, `inputs.missense_status`,
+`inputs.splice_route` / `inputs.missense_route` and `inputs.withdrawn_from`
+to PP3 and BP4, `inputs.withdrawn_by` to a PP3 the PVS1 rule withdrew and
+`inputs.capped_from` to a PP3 or PM1 lowered by the PP3 + PM1 cap. Without `--acmg` neither key is written.
 
 ## Decisions
 

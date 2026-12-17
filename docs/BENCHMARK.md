@@ -781,7 +781,8 @@ step's transcript and the run's `--fasta` ([PVS1](#pvs1) below); PP5 and
 BP6 stay off, as ClinVar is part of the truth. The report's
 `strength_agreement` gives, per criterion, how often the strength matches
 where truth and prediction are both met (an ERepo code without a suffix
-carries its default strength). `VCFCLICK_ACMG_GENE_FILE` names a gene file; none was used below, so
+carries its default strength). `VCFCLICK_ACMG_PREDICTOR` names the primary
+predictor of PP3 / BP4 (default `alphamissense`). `VCFCLICK_ACMG_GENE_FILE` names a gene file; none was used below, so
 every gene gets the generic thresholds (BA1 5%, BS1 1%, PM2 0.1%).
 
 Run of 2026-12-15 on truth `7ec24a0f7d61`. Store: gnomAD v4.1 exomes and

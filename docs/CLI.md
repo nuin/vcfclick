@@ -1744,6 +1744,7 @@ vcfclick db evidence fam1 --proband CHILD --acmg --acmg-gene-file genes.tsv --fo
 vcfclick db evidence fam1 --proband CHILD --acmg --acmg-phenotype-fit consistent --acmg-segregation-file seg.tsv
 vcfclick db evidence fam1 --proband CHILD --acmg --fasta GRCh38.fa.gz
 vcfclick db evidence fam1 --proband CHILD --acmg --fasta GRCh38.fa.gz --acmg-pvs1-exclude-expert-panel
+vcfclick db evidence fam1 --proband CHILD --acmg --acmg-predictor revel
 ```
 
 The candidates are those `db trio --proband CHILD` lists with the default
@@ -1791,10 +1792,17 @@ Options:
                                   alphamissense]
   --acmg                          Add ACMG criteria records (BA1, BS1, PM2,
                                   BS2, PP3, BP4, PP5, BP6, PS2, PM6, PM3, PP1,
-                                  BS4, PVS1), the Tavtigian point sum and
+                                  BS4, PVS1, BP7), the Tavtigian point sum and
                                   class, and the ACMG 2015 table as a cross-
                                   check (docs/ACMG.md). Research preview, not
                                   clinical.
+  --acmg-predictor [alphamissense|revel|bayesdel|cadd]
+                                  The one primary predictor of PP3 and BP4
+                                  (default alphamissense): Pejaver 2022 /
+                                  Bergquist 2025 bands, missense only. It sets
+                                  --predictor; a different --predictor is
+                                  refused. SpliceAI is read beside it for the
+                                  splice criteria (Walker 2023). With --acmg.
   --acmg-gene-file FILE           Tab-separated per-gene ACMG parameters:
                                   gene, bs1_af (a CSpec or maximum credible
                                   AF), Whiffin inputs, ba1_af,

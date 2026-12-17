@@ -8,6 +8,24 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `db evidence --acmg-predictor alphamissense|revel|bayesdel|cadd`
+  (default alphamissense) names the one primary predictor of PP3 and BP4;
+  it sets `--predictor` and a different `--predictor` is refused. The
+  benchmark classifier reads `VCFCLICK_ACMG_PREDICTOR`.
+- Splice criteria after Walker 2023 (Am J Hum Genet 110:1046): PP3 from
+  SpliceAI >= 0.2 and BP4 from SpliceAI <= 0.1 for variants that are not
+  missense; PP3 takes the missense band or SpliceAI, never both; a missense
+  BP4 is withdrawn when SpliceAI is above 0.1; new BP7 for synonymous
+  variants away from exon edges and intronic variants at or beyond +7/-21
+  with SpliceAI <= 0.1. Without a SpliceAI score these routes are
+  `not_evaluable`; missense records without SpliceAI are unchanged.
+- `apply_caps` withdraws a splice-route PP3 when PVS1 is met on a +/-1,2
+  splice leaf (Walker 2023), and caps PP3 plus PM1 at 4 points (Pejaver
+  2022), keyed on the code names. Evidence schema 1.6.
+- The `vcfclick-acmg` benchmark classifier passes each allele's missense
+  status from the consequence-step rows to the INSILICO items, so a
+  non-missense allele gets no missense band.
+
 - Gene-file column `reduced_penetrance`: PP1 counts affected carriers'
   meioses only (Jarvik and Browning 2016 affected-only counting) and reads
   each sibship again with `db segregate` tolerating unaffected carriers

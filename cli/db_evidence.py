@@ -68,9 +68,18 @@ from cli.xchrom import BUILD_CHOICES
     "--acmg",
     is_flag=True,
     help="Add ACMG criteria records (BA1, BS1, PM2, BS2, PP3, BP4, PP5, BP6, "
-    "PS2, PM6, PM3, PP1, BS4, PVS1), "
+    "PS2, PM6, PM3, PP1, BS4, PVS1, BP7), "
     "the Tavtigian point sum and class, and the ACMG 2015 table as a "
     "cross-check (docs/ACMG.md). Research preview, not clinical.",
+)
+@click.option(
+    "--acmg-predictor",
+    type=click.Choice(["alphamissense", "revel", "bayesdel", "cadd"]),
+    default=None,
+    help="The one primary predictor of PP3 and BP4 (default alphamissense): "
+    "Pejaver 2022 / Bergquist 2025 bands, missense only. It sets --predictor; "
+    "a different --predictor is refused. SpliceAI is read beside it for the "
+    "splice criteria (Walker 2023). With --acmg.",
 )
 @click.option(
     "--acmg-gene-file",
@@ -140,6 +149,7 @@ def db_evidence(
     limit: int,
     predictor: str,
     acmg: bool,
+    acmg_predictor: str | None,
     acmg_gene_file: str | None,
     acmg_allow_pp5_bp6: bool,
     acmg_phenotype_fit: str | None,
@@ -174,6 +184,19 @@ def db_evidence(
             "--acmg-segregation-file, --fasta and "
             "--acmg-pvs1-exclude-expert-panel need --acmg"
         )
+    if acmg_predictor is not None:
+        if not acmg:
+            raise click.UsageError("--acmg-predictor needs --acmg")
+        src = click.get_current_context().get_parameter_source("predictor")
+        if (
+            src == click.core.ParameterSource.COMMANDLINE
+            and predictor != acmg_predictor
+        ):
+            raise click.UsageError(
+                f"--predictor {predictor} and --acmg-predictor {acmg_predictor} "
+                "differ; PP3 and BP4 read one primary predictor"
+            )
+        predictor = acmg_predictor
     if not db_path(name).exists():
         raise click.ClickException(f"db {name!r} does not exist.")
     settings = None
@@ -192,6 +215,7 @@ def db_evidence(
                 segregation_file=acmg_segregation_file,
                 fasta=fasta,
                 pvs1_exclude_expert_panel=acmg_pvs1_exclude_expert_panel,
+                predictor=predictor,
             )
         except FastaError as err:
             raise click.BadParameter(str(err), param_hint="--fasta") from None
