@@ -23,7 +23,7 @@ from cli.acmg_criteria import (
     evaluate,
     prepare,
 )
-from cli.acmg_points import CLASSES, TAVTIGIAN_2020, combine
+from cli.acmg_points import CLASSES, TAVTIGIAN_2020, apply_caps, combine
 
 Key = tuple[str, int, str, str]
 
@@ -34,10 +34,12 @@ def load_settings(
     gene_file: str | None = None,
     phenotype_fit: str | None = None,
     segregation_file: str | None = None,
+    fasta: str | None = None,
 ) -> AcmgSettings:
     """Settings of a run: the BA1 exception list (module constant plus the
     store's acmg_ba1_exceptions), the user's gene file, the phenotype fit of
-    the de novo criteria and the external segregation counts."""
+    the de novo criteria, the external segregation counts and the reference
+    FASTA of PVS1 (raises annotations.fasta.FastaError when unindexed)."""
     from annotations.acmg_ba1 import exception_map
     from annotations.db import read_connection
 
@@ -63,6 +65,11 @@ def load_settings(
 
         inputs["segregation"] = read_segregation_file(segregation_file)
         inputs["segregation_file"] = str(segregation_file)
+    if fasta:
+        from annotations.fasta import open_fasta
+
+        open_fasta(fasta)
+        inputs["fasta"] = str(fasta)
     return AcmgSettings(
         allow_pp5_bp6=allow_pp5_bp6,
         gene_params=params,
@@ -89,13 +96,14 @@ def settings_summary(settings: AcmgSettings) -> dict:
         "phenotype_fit": settings.inputs.get("phenotype_fit"),
         "segregation_file": settings.inputs.get("segregation_file"),
         "external_segregation_variants": len(settings.inputs.get("segregation") or {}),
+        "fasta": settings.inputs.get("fasta"),
     }
 
 
 def classify(ctx: AcmgContext) -> dict:
     """{criteria: [record dicts], points, class, override, met, source,
     acmg2015} for one variant."""
-    records = evaluate(ctx)
+    records = apply_caps(evaluate(ctx))
     return {"criteria": [r.to_dict() for r in records], **combine(records)}
 
 
@@ -173,9 +181,13 @@ def table_lines(doc: dict) -> list[str]:
 # ───────────────────────────── the benchmark classifier ─────────────────────────────
 
 
-def store_items(keys: Sequence[Key], predictor: str = "alphamissense") -> dict:
+def store_items(
+    keys: Sequence[Key], predictor: str = "alphamissense", entries=None
+) -> dict:
     """{key: {code: item dict}} of the annotation items, without a cohort:
-    POP_GNOMAD, POP_COVERAGE, CLINVAR, INSILICO_PATHOGENIC / _BENIGN."""
+    POP_GNOMAD, POP_COVERAGE, CLINVAR, INSILICO_PATHOGENIC / _BENIGN, and
+    CSQ_WORST / CSQ_CANONICAL when `entries` (consequence rows by key, as
+    `consequence_entries` returns them) is given."""
     from annotations.predictors import store_scores
 
     from cli.evidence_analysis import (
@@ -183,6 +195,7 @@ def store_items(keys: Sequence[Key], predictor: str = "alphamissense") -> dict:
         Provenance,
         Variant,
         clinvar_item,
+        consequence_items,
         coverage_item,
         gnomad_item,
         insilico_items,
@@ -202,8 +215,31 @@ def store_items(keys: Sequence[Key], predictor: str = "alphamissense") -> dict:
             clinvar_item(b, v, store),
             *insilico_items(b, v, scores.get(k, {}), predictor, None),
         ]
+        if entries is not None:
+            items += consequence_items(b, v, entries)
         out[k] = {i.code: i.to_dict() for i in items}
     return out
+
+
+def truth_consequences(db: str, keys: Sequence[Key]) -> dict | None:
+    """The consequence rows of the benchmark's truth ingest in `db` (the
+    database `benchmark-acmg run --csq-gff --fasta` filled), by key."""
+    from cli.evidence_analysis import consequence_entries
+    from cli.main import _set_db
+    from storage import get_session, query_rows
+
+    _set_db(db)
+    sess = get_session(db)
+    ids = [
+        str(r[0])
+        for r in query_rows(
+            sess,
+            "SELECT DISTINCT ingest_id FROM ingestions WHERE ingest_id LIKE 'truth-%'",
+        )
+    ]
+    if len(ids) != 1:
+        return None
+    return consequence_entries(sess, ids[0], list(dict.fromkeys(keys)))
 
 
 def _key(variant: str) -> Key:
@@ -212,15 +248,22 @@ def _key(variant: str) -> Key:
 
 
 def benchmark_predictions(
-    records: Sequence[dict], settings: AcmgSettings, predictor: str = "alphamissense"
+    records: Sequence[dict],
+    settings: AcmgSettings,
+    predictor: str = "alphamissense",
+    db: str | None = None,
 ) -> dict:
     """A `vcfclick.acmg-predictions/1` document for benchmark records
     (record_id, variant, gene, moi). Criteria are base codes; PP5 and BP6
-    are left out (the benchmark ignores them, and ClinVar is its truth)."""
+    are left out (the benchmark ignores them, and ClinVar is its truth).
+    With `db` (the run's consequence-step database) the consequence items
+    come from its bcftools csq rows. `strengths` gives each met
+    criterion's applied strength."""
     from benchmark.acmg_score import PREDICTIONS_SCHEMA
 
     keys = [_key(r["variant"]) for r in records]
-    items = store_items(keys, predictor)
+    entries = truth_consequences(db, keys) if db else None
+    items = store_items(keys, predictor, entries)
     extra = prepare(None, list(dict.fromkeys(keys)))
     preds = []
     for rec, key in zip(records, keys, strict=True):
@@ -239,13 +282,28 @@ def benchmark_predictions(
             for c in result["criteria"]
             if c["code"] not in ("PP5", "BP6")
         }
+        pvs1 = next((c for c in result["criteria"] if c["code"] == "PVS1"), None)
         preds.append(
             {
                 "record_id": rec["record_id"],
                 "classification": result["class"],
                 "criteria": crit,
+                "strengths": {
+                    c["code"]: c["strength"]
+                    for c in result["criteria"]
+                    if c["met"] == "met" and c["code"] not in ("PP5", "BP6")
+                },
                 "points": result["points"],
                 "acmg2015": result["acmg2015"]["class"],
+                "pvs1": None
+                if pvs1 is None
+                else {
+                    "leaf": pvs1["inputs"].get("leaf"),
+                    "transcript": pvs1["inputs"].get("transcript"),
+                    "variant_type": pvs1["inputs"].get("variant_type"),
+                    "missing_input": pvs1["missing_input"],
+                    "reason": pvs1["reason"],
+                },
             }
         )
     return {
@@ -259,11 +317,16 @@ def benchmark_predictions(
 
 def benchmark_classifier(inp) -> dict:
     """The `vcfclick-acmg` classifier (benchmark/acmg_classifiers.py).
-    VCFCLICK_ACMG_GENE_FILE names a gene file; PP5 / BP6 stay off."""
+    VCFCLICK_ACMG_GENE_FILE names a gene file; PP5 / BP6 stay off. The
+    run's --fasta is PVS1's reference, and its consequence-step database
+    gives the bcftools csq transcript."""
     import os
 
     gene_file = os.environ.get("VCFCLICK_ACMG_GENE_FILE") or None
     if gene_file and not Path(gene_file).exists():
         raise FileNotFoundError(gene_file)
-    settings = load_settings(allow_pp5_bp6=False, gene_file=gene_file)
-    return benchmark_predictions(inp.records, settings)
+    fasta = getattr(inp, "fasta", None)
+    settings = load_settings(
+        allow_pp5_bp6=False, gene_file=gene_file, fasta=str(fasta) if fasta else None
+    )
+    return benchmark_predictions(inp.records, settings, db=inp.db)

@@ -139,7 +139,8 @@ def _echo_truth_summary(manifest: dict) -> None:
 @click.option(
     "--fasta",
     type=click.Path(exists=True, dir_okay=False),
-    help="Reference FASTA for the consequence step (with --csq-gff).",
+    help="Reference FASTA for the consequence step (with --csq-gff); "
+    "vcfclick-acmg also reads it for PVS1 (indexed: .fai, and .gzi when bgzipped).",
 )
 @click.option(
     "--db",
@@ -214,6 +215,7 @@ def run_cmd(
         vcf=vcf,
         db=db,
         truth_file=Path(truth_dir) / TRUTH_FILE,
+        fasta=Path(fasta) if fasta else None,
     )
     pred_file = out / "predictions.json"
     try:
@@ -294,6 +296,11 @@ def _write_report(truth, records, predictions, split, out: Path, csq_summary) ->
             for s, d in dis.items()
         )
     )
+    for code, s in report["strength_agreement"].items():
+        click.echo(
+            f"{code} strength: {s['exact']} / {s['both_met']} exact where both met "
+            f"({s['agreement']})"
+        )
     click.echo(
         "co-fires (both met on one record): "
         + "  ".join(f"{k} {v}" for k, v in report["co_fires"].items())
@@ -393,6 +400,23 @@ def families_cmd(per_class, seed, output) -> None:
             f"{code}: met {counts.get('met', 0)}  not_met {counts.get('not_met', 0)}"
         )
     click.echo(f"families -> {Path(output) / 'families.json'}")
+
+
+@benchmark_acmg.command(name="pvs1-cases")
+@click.argument("cases", nargs=-1, required=True, type=click.Path(exists=True))
+@click.option("--json", "as_json", is_flag=True, help="One JSON object per case.")
+def pvs1_cases_cmd(cases, as_json) -> None:
+    """Run PVS1 cases (GFF3 + FASTA + variant + gene facts, as JSON; or a
+    manifest with `cases`) through the engine and print each case's leaf,
+    met state and strength (benchmark/pvs1_oracle.py). Each case gets a
+    fresh annotation store; the configured one is not touched."""
+    from benchmark.pvs1_oracle import run_paths
+
+    for r in run_paths(cases):
+        if as_json:
+            click.echo(json.dumps(r, default=str))
+        else:
+            click.echo(f"{r['id']}\t{r['leaf']}\t{r['met']}\t{r['strength'] or '-'}")
 
 
 @benchmark_acmg.command(name="score-families")

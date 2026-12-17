@@ -101,6 +101,55 @@ def cap_pp3_pm1(records: list) -> list:
     return records
 
 
+WALKER_2023 = (
+    "Walker 2023 Am J Hum Genet 110:1046 (ClinGen SVI Splicing Subgroup: PP3 "
+    "is not applied with PVS1 for the same splicing evidence)"
+)
+# Predictors whose PP3 is splicing evidence (annotations/predictors.py names)
+SPLICE_PREDICTORS = frozenset(("spliceai", "pangolin", "maxentscan", "dbscsnv"))
+
+
+def cap_pvs1_pp3_splice(records: list) -> list:
+    """PVS1 met on a splice leaf (SS*) and PP3 met from a splice predictor
+    count the same evidence twice: PP3 becomes not_met, with the reason."""
+    import dataclasses
+
+    pvs1 = next(
+        (
+            r
+            for r in records
+            if r.code == "PVS1"
+            and r.met == MET
+            and str((r.inputs or {}).get("leaf") or "").startswith("SS")
+        ),
+        None,
+    )
+    if pvs1 is None:
+        return records
+    out = []
+    for r in records:
+        primary = str((r.inputs or {}).get("primary") or "").lower()
+        if r.code == "PP3" and r.met == MET and primary in SPLICE_PREDICTORS:
+            r = dataclasses.replace(
+                r,
+                met="not_met",
+                strength=None,
+                points=0,
+                inputs={**r.inputs, "capped_by": f"PVS1 {pvs1.inputs.get('leaf')}"},
+                reason=f"not applied: PVS1 met on splice leaf "
+                f"{pvs1.inputs.get('leaf')} and PP3 is from {primary} "
+                f"({WALKER_2023}); was {r.reason}",
+            )
+        out.append(r)
+    return out
+
+
+def apply_caps(records) -> list:
+    """Every cap on combined criteria, in order: PP3 + PM1 (Pejaver 2022),
+    then PVS1 + splice PP3 (Walker 2023). The records a document prints."""
+    return cap_pvs1_pp3_splice(cap_pp3_pm1(list(records)))
+
+
 def _counts(records: Iterable[_Record]) -> Counter:
     """Met criteria per 2015 evidence level, by applied strength. A benign
     Moderate or Very Strong (BP4 bands of Pejaver 2022) has no 2015 level:
@@ -196,7 +245,7 @@ def combine(records: Iterable[_Record]) -> dict:
     `points` is the raw sum of every met criterion's points. `class` is the
     Tavtigian class of that sum, or B when BA1 is met (`override`).
     `acmg2015` is the 2015 class; `agrees` is False when it differs."""
-    recs = cap_pp3_pm1(list(records))
+    recs = apply_caps(records)
     met = [r for r in recs if r.met == MET]
     total = sum(float(r.points) for r in met)
     total = int(total) if float(total).is_integer() else total

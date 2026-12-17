@@ -113,7 +113,19 @@ def parse_predictions(doc) -> dict:
                 continue
             if criteria.get(base) != "met":  # met wins over a weaker duplicate
                 criteria[base] = state
-        by_id[item["record_id"]] = {"classification": cls, "criteria": criteria}
+        strengths = {}
+        raw = item.get("strengths") or {}
+        if not isinstance(raw, dict):
+            raise PredictionError(f"{item['record_id']}: `strengths` must be an object")
+        for code, strength in raw.items():
+            parsed = parse_code(code)
+            if parsed is not None and strength is not None:
+                strengths[parsed[0]] = str(strength)
+        by_id[item["record_id"]] = {
+            "classification": cls,
+            "criteria": criteria,
+            "strengths": strengths,
+        }
     return {
         "classifier": classifier,
         "banner": banner,
@@ -153,6 +165,57 @@ def _criterion_counts(records: list[dict], by_id: dict, code: str) -> dict:
         "predicted_met_unscored": c["predicted_met_unscored"],
         "precision": ratio(c["tp"], c["tp"] + c["fp"]),
         "recall": ratio(c["tp"], c["tp"] + c["fn"]),
+    }
+
+
+def default_strength(code: str) -> str:
+    """The 2015 strength of a code, which an ERepo code without a suffix
+    carries (PVS1 Very Strong, PS Strong, PM Moderate, PP Supporting, BA1
+    Stand-alone, BS Strong, BP Supporting)."""
+    for prefix, strength in (
+        ("PVS", "Very Strong"),
+        ("PS", "Strong"),
+        ("PM", "Moderate"),
+        ("PP", "Supporting"),
+        ("BA", "Stand-alone"),
+        ("BS", "Strong"),
+        ("BP", "Supporting"),
+    ):
+        if code.startswith(prefix):
+            return strength
+    return "Supporting"
+
+
+def _norm_strength(s: str) -> str:
+    return s.replace(" ", "").replace("_", "").replace("-", "").lower()
+
+
+def strength_agreement(records: list[dict], by_id: dict, code: str) -> dict:
+    """On records where truth and prediction both have `code` met: how many
+    applied the same strength. A truth code without a suffix carries its
+    default strength; a met prediction without `strengths` is not counted."""
+    both = exact = 0
+    confusion: Counter = Counter()
+    for rec in records:
+        truth = rec["criteria"].get(code)
+        pred = by_id.get(rec["record_id"], {})
+        if not truth or truth["state"] != "met":
+            continue
+        if pred.get("criteria", {}).get(code) != "met":
+            continue
+        got = pred.get("strengths", {}).get(code)
+        if got is None:
+            continue
+        want = truth.get("strength") or default_strength(code)
+        both += 1
+        same = _norm_strength(want) == _norm_strength(got)
+        exact += same
+        confusion[f"{want} -> {got}"] += 1
+    return {
+        "both_met": both,
+        "exact": exact,
+        "agreement": ratio(exact, both),
+        "confusion": dict(sorted(confusion.items())),
     }
 
 
@@ -265,6 +328,13 @@ def score(truth: dict, records: list[dict], predictions: dict, *, split: str) ->
             s: score_criteria(recs, by_id) for s, recs in by_date.items()
         },
         "criteria_disagreements": disagreements,
+        # Met / not-met agreement and, where both say met, strength agreement;
+        # only for criteria some prediction gave a strength for.
+        "strength_agreement": {
+            code: strength_agreement(erepo, by_id, code)
+            for code in SCORED_CRITERIA
+            if any(code in p.get("strengths", {}) for p in by_id.values())
+        },
         "co_fires": co_fires(records, by_id),
         "classification": {
             "all": score_classification(records, by_id),

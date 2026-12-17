@@ -40,6 +40,7 @@ class ClassifierInput:
     vcf: Path
     db: str | None
     truth_file: Path  # for the echo stub only
+    fasta: Path | None = None  # the run's --fasta (with --csq-gff)
 
 
 Classifier = Callable[[ClassifierInput], dict]

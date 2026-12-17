@@ -1,0 +1,17 @@
+##gff-version 3
+chrS	SYN	gene	101	952	.	-	.	ID=SYN1;gene_id=SYN1;gene_name=SYN1;gene_type=protein_coding
+chrS	SYN	transcript	101	952	.	-	.	ID=SYN1-201;Parent=SYN1;transcript_id=SYN1-201;gene_name=SYN1;transcript_type=protein_coding;tag=basic,MANE_Select
+chrS	SYN	exon	902	952	.	-	.	Parent=SYN1-201;transcript_id=SYN1-201;gene_name=SYN1;exon_number=1
+chrS	SYN	exon	801	861	.	-	.	Parent=SYN1-201;transcript_id=SYN1-201;gene_name=SYN1;exon_number=2
+chrS	SYN	exon	671	760	.	-	.	Parent=SYN1-201;transcript_id=SYN1-201;gene_name=SYN1;exon_number=3
+chrS	SYN	exon	619	630	.	-	.	Parent=SYN1-201;transcript_id=SYN1-201;gene_name=SYN1;exon_number=4
+chrS	SYN	exon	479	578	.	-	.	Parent=SYN1-201;transcript_id=SYN1-201;gene_name=SYN1;exon_number=5
+chrS	SYN	exon	331	438	.	-	.	Parent=SYN1-201;transcript_id=SYN1-201;gene_name=SYN1;exon_number=6
+chrS	SYN	exon	101	290	.	-	.	Parent=SYN1-201;transcript_id=SYN1-201;gene_name=SYN1;exon_number=7
+chrS	SYN	CDS	902	932	.	-	0	Parent=SYN1-201;transcript_id=SYN1-201;gene_name=SYN1;exon_number=1
+chrS	SYN	CDS	801	861	.	-	2	Parent=SYN1-201;transcript_id=SYN1-201;gene_name=SYN1;exon_number=2
+chrS	SYN	CDS	671	760	.	-	1	Parent=SYN1-201;transcript_id=SYN1-201;gene_name=SYN1;exon_number=3
+chrS	SYN	CDS	619	630	.	-	1	Parent=SYN1-201;transcript_id=SYN1-201;gene_name=SYN1;exon_number=4
+chrS	SYN	CDS	479	578	.	-	1	Parent=SYN1-201;transcript_id=SYN1-201;gene_name=SYN1;exon_number=5
+chrS	SYN	CDS	331	438	.	-	0	Parent=SYN1-201;transcript_id=SYN1-201;gene_name=SYN1;exon_number=6
+chrS	SYN	CDS	141	290	.	-	0	Parent=SYN1-201;transcript_id=SYN1-201;gene_name=SYN1;exon_number=7
