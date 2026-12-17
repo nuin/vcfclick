@@ -212,6 +212,129 @@ def test_negated_term_lr_cases(built):
     assert _lr(r, D4, ATAXIA) == pytest.approx((1 - 0.2) / (1 - 0.24))
 
 
+def test_negated_ancestor_of_an_excluded_term(built):
+    """Disease one excludes Cataract, so a negated Abnormality of the eye (its
+    parent) is excluded in both: 1000. bg(eye) = (0.2 + 0.6 + 1.0) / 5."""
+    s = _session()
+    r = ps.rank(s, [GDD], negated=[EYE])
+    assert _lr(r, D1, EYE) == pytest.approx(1000.0)
+    assert _lr(r, D2, EYE) == pytest.approx(1.25)  # (1 - 0.2) / (1 - 0.36)
+    assert _lr(r, D3, EYE) == pytest.approx(0.625)  # (1 - 0.6) / 0.64
+    assert _lr(r, D4, EYE) == pytest.approx(1.5625)  # 1 / 0.64
+    assert _lr(r, D5, EYE) == pytest.approx(0.015625)  # 0.01 / 0.64
+
+
+def test_negated_term_for_a_gene_without_annotations(built):
+    """SYNG4's one disease has no annotation: observed GDD at 1/100 and the
+    negated Cataract at 1 / (1 - bg(Cataract)) = 1 / 0.68."""
+    s = _session()
+    r = ps.rank(s, [GDD], negated=[CATARACT])
+    assert r.gene_hit("SYNG4")[0] == pytest.approx(-1.8325089127062364)
+    assert r.scores.empty_log10_lr == pytest.approx(-2 + math.log10(1 / 0.68))
+
+
+def test_no_common_organ_by_hand():
+    """(0.002 + (bg - 0.01) * 0.098 / 0.09) * bg."""
+    assert ps.no_common_organ(0.05) == pytest.approx(0.0022777777777777779)
+    assert ps.no_common_organ(0.5) == pytest.approx(0.26777777777777778)
+    assert ps.no_common_organ(0.0) == 0.0
+
+
+# Small hand-built worlds for the LR branches the fixture does not reach.
+# HP:98000xx ids are invented; only HP:0000118 has to be real.
+O1, O2 = "HP:9800001", "HP:9800020"
+
+
+def _mini(edges, rows):
+    names = ["HP:0000001", "HP:0000118"] + sorted({c for c, _ in edges})
+    onto = ps.Ontology(names, [("HP:0000118", "HP:0000001"), *edges])
+    view = ps.Corpus(onto, ps.merge_rows(onto, rows)[0]).view()
+    return onto, view
+
+
+def _mini_lr(onto, view, term, negated=False):
+    """{disease: LR of `term`} and the log10 LR of a disease with no
+    annotations."""
+    q = ps.make_query(onto, [] if negated else [term], [term] if negated else [])
+    s = ps.disease_scores(view, q)
+    lrs = {d: float(s.term_lr[0][i]) for i, d in enumerate(s.disease_ids)}
+    return lrs, s.empty_log10_lr
+
+
+def test_child_of_an_annotation_where_no_common_organ_wins():
+    """Q and R are the two children of P. DA and DB carry Q at 1, so
+    bg(Q) = 2/4 = 0.5. DC is annotated to P at 1/5: f / children = 0.1 is
+    below ncop(0.5) = 0.267778, so LR = 0.267778 / 0.5. DD (R at 1) reaches
+    Q only through P: 0.1 / bg(P), bg(P) = (1 + 1 + 0.2 + 1) / 4."""
+    p, q, r = "HP:9800002", "HP:9800003", "HP:9800004"
+    onto, view = _mini(
+        [(O1, "HP:0000118"), (p, O1), (q, p), (r, p)],
+        [
+            ("DA", q, None, False),
+            ("DB", q, None, False),
+            ("DC", p, "1/5", False),
+            ("DD", r, None, False),
+        ],
+    )
+    lrs, _ = _mini_lr(onto, view, q)
+    assert lrs == pytest.approx(
+        {"DA": 2.0, "DB": 2.0, "DC": 0.53555555555555556, "DD": 0.125}
+    )
+
+
+def test_child_of_two_annotations_and_closest_level_with_two_ancestors():
+    """T has two parents: P1 (four children) and P2 (two children). DD is
+    annotated to P1 at 0.8 and P2 at 0.6: case 4 takes the larger share,
+    max(0.8/4, 0.6/2) = 0.3, over bg(T) = 0, floored at 1e-4: 3000. DY is
+    annotated below both parents (K1 at 0.2, L1 at 1): the closest level
+    of T holds P1 (0.02 / bg 0.5 = 0.04) and P2 (0.1 / bg 0.8 = 0.125),
+    and the larger one counts."""
+    p1, p2, t, k1, k2, k3, l1 = (f"HP:98000{i}" for i in range(10, 17))
+    onto, view = _mini(
+        [
+            (O1, "HP:0000118"), (p1, O1), (p2, O1), (t, p1), (t, p2),
+            (k1, p1), (k2, p1), (k3, p1), (l1, p2),
+        ],
+        [
+            ("DD", p1, "4/5", False),
+            ("DD", p2, "3/5", False),
+            ("DY", k1, "1/5", False),
+            ("DY", l1, None, False),
+        ],
+    )  # fmt: skip
+    assert view.bg_raw[onto.index[t]] == 0.0
+    lrs, _ = _mini_lr(onto, view, t)
+    assert lrs == pytest.approx({"DD": 3000.0, "DY": 0.125})
+
+
+def test_closest_ancestor_two_steps_up_and_its_floor():
+    """Z sits under M under O2; S under O2, S2 under S. bg(O2) = (0.2 + 1 +
+    1) / 3. DG (S at 1) meets Z at O2, two steps up: 0.1 / bg(O2) = 0.13636.
+    DE (S2 at 0.2) meets Z at O2 too, at 0.2 / 100: 0.0027 is floored to
+    0.01. DF (M at 1) is Z's parent, and bg(Z) = 0 is floored at 1e-4:
+    (1 / 1) / 1e-4."""
+    m, z, s, s2 = (f"HP:98000{i}" for i in range(21, 25))
+    onto, view = _mini(
+        [(O2, "HP:0000118"), (m, O2), (z, m), (s, O2), (s2, s)],
+        [("DE", s2, "1/5", False), ("DF", m, None, False), ("DG", s, None, False)],
+    )
+    lrs, _ = _mini_lr(onto, view, z)
+    assert lrs == pytest.approx({"DE": 0.01, "DF": 10000.0, "DG": 0.13636363636363636})
+
+
+def test_negated_term_every_disease_carries():
+    """X is annotated at 1 in both diseases: bg(X) = 1 > 0.99, so a negated X
+    scores 1 for every disease and for a disease with no annotations."""
+    x, y = "HP:9800030", "HP:9800031"
+    onto, view = _mini(
+        [(O1, "HP:0000118"), (x, O1), (y, O1)],
+        [("DA", x, None, False), ("DB", x, None, False), ("DB", y, None, False)],
+    )
+    lrs, empty = _mini_lr(onto, view, x, negated=True)
+    assert lrs == {"DA": 1.0, "DB": 1.0}
+    assert empty == 0.0
+
+
 def test_weights_scale_the_log_lr_and_zero_drops_the_term(built):
     s = _session()
     one = ps.rank(s, [FOCAL, GDD])
