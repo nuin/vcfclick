@@ -436,7 +436,8 @@ def classify(tx, v: Var, ref: _Ref | None, term: str | None) -> dict:
         if alt is None:
             return {"type": "unknown", "why": "REF differs from the FASTA"}
         k = _codons_to_stop(alt[0], ref.cds_start)
-        if k is not None and k < ref.protein_len:
+        # an in-frame indel moves the reference stop by delta / 3 codons
+        if k is not None and k < ref.protein_len + v.delta // 3:
             return {"type": "nonsense", "cds_offset": first, "stop_codon": k}
         return {"type": None, "why": "no premature stop codon"}
     if term is None:
