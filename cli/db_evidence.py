@@ -68,7 +68,7 @@ from cli.xchrom import BUILD_CHOICES
     "--acmg",
     is_flag=True,
     help="Add ACMG criteria records (BA1, BS1, PM2, BS2, PP3, BP4, PP5, BP6, "
-    "PS2, PM6, PM3, PP1, BS4), "
+    "PS2, PM6, PM3, PP1, BS4, PVS1), "
     "the Tavtigian point sum and class, and the ACMG 2015 table as a "
     "cross-check (docs/ACMG.md). Research preview, not clinical.",
 )
@@ -77,8 +77,8 @@ from cli.xchrom import BUILD_CHOICES
     type=click.Path(exists=True, dir_okay=False),
     default=None,
     help="Tab-separated per-gene ACMG parameters: gene, bs1_af (a CSpec or "
-    "maximum credible AF), Whiffin inputs, ba1_af, bs2_early_onset "
-    "(docs/ACMG.md). With --acmg.",
+    "maximum credible AF), Whiffin inputs, ba1_af, bs2_early_onset, "
+    "lof_mechanism (docs/ACMG.md). With --acmg.",
 )
 @click.option(
     "--acmg-allow-pp5-bp6",
@@ -105,6 +105,16 @@ from cli.xchrom import BUILD_CHOICES
     "(docs/ACMG.md). With --acmg.",
 )
 @click.option(
+    "--fasta",
+    "fasta",
+    type=click.Path(exists=True, dir_okay=False),
+    default=None,
+    help="Indexed reference FASTA (.fai; .gzi when bgzipped) for PVS1: the "
+    "new stop codon of a frameshift or a skipped exon, the in-frame Met of a "
+    "start-lost variant, and stop gains without a consequence entry. Without "
+    "it those PVS1 nodes are not_evaluable. With --acmg.",
+)
+@click.option(
     "--format",
     "out_format",
     type=click.Choice(["json", "table"]),
@@ -125,6 +135,7 @@ def db_evidence(
     acmg_allow_pp5_bp6: bool,
     acmg_phenotype_fit: str | None,
     acmg_segregation_file: str | None,
+    fasta: str | None,
     out_format: str,
 ) -> None:
     """Evidence items for every `db trio` candidate of a proband (or one
@@ -145,15 +156,18 @@ def db_evidence(
         or acmg_allow_pp5_bp6
         or acmg_phenotype_fit
         or acmg_segregation_file
+        or fasta
     ) and not acmg:
         raise click.UsageError(
-            "--acmg-gene-file, --acmg-allow-pp5-bp6, --acmg-phenotype-fit and "
-            "--acmg-segregation-file need --acmg"
+            "--acmg-gene-file, --acmg-allow-pp5-bp6, --acmg-phenotype-fit, "
+            "--acmg-segregation-file and --fasta need --acmg"
         )
     if not db_path(name).exists():
         raise click.ClickException(f"db {name!r} does not exist.")
     settings = None
     if acmg:
+        from annotations.fasta import FastaError
+
         from cli.acmg_analysis import load_settings
         from cli.acmg_family import SegregationFileError
         from cli.acmg_population import GeneFileError
@@ -164,7 +178,10 @@ def db_evidence(
                 gene_file=acmg_gene_file,
                 phenotype_fit=acmg_phenotype_fit,
                 segregation_file=acmg_segregation_file,
+                fasta=fasta,
             )
+        except FastaError as err:
+            raise click.BadParameter(str(err), param_hint="--fasta") from None
         except GeneFileError as err:
             raise click.BadParameter(str(err), param_hint="--acmg-gene-file") from None
         except SegregationFileError as err:

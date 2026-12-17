@@ -114,8 +114,8 @@
     "fp": 0,
     "fn": 915,
     "tn": 452,
-    "not_evaluable": 0,
-    "no_call": 1367,
+    "not_evaluable": 1367,
+    "no_call": 0,
     "predicted_met_unscored": 0,
     "precision": null,
     "recall": 0.0
@@ -260,8 +260,8 @@
      "fp": 0,
      "fn": 177,
      "tn": 255,
-     "not_evaluable": 0,
-     "no_call": 432,
+     "not_evaluable": 432,
+     "no_call": 0,
      "predicted_met_unscored": 0,
      "precision": null,
      "recall": 0.0
@@ -405,8 +405,8 @@
      "fp": 0,
      "fn": 738,
      "tn": 197,
-     "not_evaluable": 0,
-     "no_call": 935,
+     "not_evaluable": 935,
+     "no_call": 0,
      "predicted_met_unscored": 0,
      "precision": null,
      "recall": 0.0
@@ -675,6 +675,61 @@
     "mixed": 0
    }
   },
+  "strength_agreement": {
+   "BA1": {
+    "both_met": 101,
+    "exact": 101,
+    "agreement": 1.0,
+    "confusion": {
+     "Stand-alone -> Stand-alone": 101
+    }
+   },
+   "BS1": {
+    "both_met": 16,
+    "exact": 15,
+    "agreement": 0.9375,
+    "confusion": {
+     "Strong -> Strong": 15,
+     "Supporting -> Strong": 1
+    }
+   },
+   "PM2": {
+    "both_met": 2524,
+    "exact": 1993,
+    "agreement": 0.7896,
+    "confusion": {
+     "Moderate -> Supporting": 531,
+     "Supporting -> Supporting": 1993
+    }
+   },
+   "PP3": {
+    "both_met": 864,
+    "exact": 192,
+    "agreement": 0.2222,
+    "confusion": {
+     "Moderate -> Moderate": 69,
+     "Moderate -> Strong": 43,
+     "Moderate -> Supporting": 40,
+     "Strong -> Moderate": 19,
+     "Strong -> Strong": 8,
+     "Strong -> Supporting": 4,
+     "Supporting -> Moderate": 288,
+     "Supporting -> Strong": 278,
+     "Supporting -> Supporting": 115
+    }
+   },
+   "BP4": {
+    "both_met": 198,
+    "exact": 75,
+    "agreement": 0.3788,
+    "confusion": {
+     "Strong -> Moderate": 5,
+     "Strong -> Supporting": 1,
+     "Supporting -> Moderate": 117,
+     "Supporting -> Supporting": 75
+    }
+   }
+  },
   "co_fires": {
    "PM2+BS1": 0,
    "PM2+BA1": 0
@@ -860,8 +915,8 @@
     "fp": 0,
     "fn": 2276,
     "tn": 2189,
-    "not_evaluable": 0,
-    "no_call": 4465,
+    "not_evaluable": 4465,
+    "no_call": 0,
     "predicted_met_unscored": 0,
     "precision": null,
     "recall": 0.0
@@ -1006,8 +1061,8 @@
      "fp": 0,
      "fn": 889,
      "tn": 463,
-     "not_evaluable": 0,
-     "no_call": 1352,
+     "not_evaluable": 1352,
+     "no_call": 0,
      "predicted_met_unscored": 0,
      "precision": null,
      "recall": 0.0
@@ -1151,8 +1206,8 @@
      "fp": 0,
      "fn": 1387,
      "tn": 1726,
-     "not_evaluable": 0,
-     "no_call": 3113,
+     "not_evaluable": 3113,
+     "no_call": 0,
      "predicted_met_unscored": 0,
      "precision": null,
      "recall": 0.0
@@ -1419,6 +1474,60 @@
     "frequency": 0,
     "non_frequency": 0,
     "mixed": 0
+   }
+  },
+  "strength_agreement": {
+   "BA1": {
+    "both_met": 232,
+    "exact": 232,
+    "agreement": 1.0,
+    "confusion": {
+     "Stand-alone -> Stand-alone": 232
+    }
+   },
+   "BS1": {
+    "both_met": 23,
+    "exact": 21,
+    "agreement": 0.913,
+    "confusion": {
+     "Strong -> Strong": 21,
+     "Supporting -> Strong": 2
+    }
+   },
+   "PM2": {
+    "both_met": 7145,
+    "exact": 6096,
+    "agreement": 0.8532,
+    "confusion": {
+     "Moderate -> Supporting": 1048,
+     "Strong -> Supporting": 1,
+     "Supporting -> Supporting": 6096
+    }
+   },
+   "PP3": {
+    "both_met": 1997,
+    "exact": 496,
+    "agreement": 0.2484,
+    "confusion": {
+     "Moderate -> Moderate": 171,
+     "Moderate -> Strong": 86,
+     "Moderate -> Supporting": 85,
+     "Strong -> Moderate": 47,
+     "Strong -> Strong": 14,
+     "Strong -> Supporting": 22,
+     "Supporting -> Moderate": 647,
+     "Supporting -> Strong": 614,
+     "Supporting -> Supporting": 311
+    }
+   },
+   "BP4": {
+    "both_met": 557,
+    "exact": 189,
+    "agreement": 0.3393,
+    "confusion": {
+     "Supporting -> Moderate": 368,
+     "Supporting -> Supporting": 189
+    }
    }
   },
   "co_fires": {

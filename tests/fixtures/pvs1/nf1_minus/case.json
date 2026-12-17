@@ -1,0 +1,24 @@
+{
+ "id": "nf1_minus",
+ "files": {
+  "gff3": "genes.gff3",
+  "fasta": "contig.fa"
+ },
+ "variant": {
+  "chrom": "chrS",
+  "pos": 847,
+  "ref": "C",
+  "alt": "A"
+ },
+ "consequence": "stop_gained",
+ "fasta_supplied": true,
+ "gene_facts": {
+  "gene_name": "SYN1",
+  "mane_transcript": "SYN1-201",
+  "clingen_hi_score": 3,
+  "mechanism_flag": null,
+  "loeuf": 0.12,
+  "clinvar_plp": [],
+  "gnomad_lof": []
+ }
+}

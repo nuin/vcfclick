@@ -54,6 +54,7 @@ RULE_MODULES: list[str] = [
     "cli.acmg_population",
     "cli.acmg_insilico",
     "cli.acmg_family",
+    "cli.acmg_pvs1",
 ]
 
 # The banner every --acmg output carries (table and JSON).
@@ -78,6 +79,9 @@ class GeneParams:
     ba1_af: float | None = None  # a gene-specific BA1 (Ghosh 2018), >= BS1
     bs2_early_onset: bool | None = None  # full penetrance expected at early age
     source: str | None = None  # where the user took the values from
+    # LoF is (true) or is not (false) a disease mechanism of the gene: a
+    # CSpec or the user's own assertion, read by PVS1 (cli/acmg_pvs1.py)
+    lof_mechanism: bool | None = None
 
 
 @dataclass(frozen=True)

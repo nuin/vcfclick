@@ -8,6 +8,9 @@
 #   scripts/acmg_benchmark_store.sh run     TRUTH_DIR WORK SPLIT
 #   scripts/acmg_benchmark_store.sh load-frequencies WORK  (gnomAD and
 #       coverage only, into a WORK/store.duckdb holding the predictors)
+#   scripts/acmg_benchmark_store.sh load-pvs1 WORK GFF3 CLINVAR_VCF SUMMARY \
+#       DOSAGE_TSV CONSTRAINT_TSV   (PVS1 tables, local files)
+#   scripts/acmg_benchmark_store.sh run-pvs1 TRUTH_DIR WORK SPLIT GFF3 FASTA
 #
 # TRUTH_DIR is the output of `benchmark-acmg truth` (truth version
 # 7ec24a0f7d61 for the documented run). WORK holds every file this script
@@ -37,7 +40,7 @@ GNOMAD=https://storage.googleapis.com/gcp-public-data--gnomad/release
 KEEP='^INFO/AF,INFO/AF_grpmax,INFO/AC,INFO/AN,INFO/nhomalt,INFO/fafmax_faf95_max'
 VCFCLICK=(uv run --quiet vcfclick)
 
-usage() { sed -n '5,10p' "$0" >&2; exit 2; }
+usage() { sed -n '5,13p' "$0" >&2; exit 2; }
 
 # Keep the header and the rows of a gnomAD coverage summary (locus chrN:pos
 # in column 1, sorted) whose position falls in a region of REG.
@@ -152,6 +155,29 @@ run() {
     --classifier vcfclick-acmg --split "$split" -o "$work/runs/$split"
 }
 
+# PVS1 (M8): transcripts, ClinVar, ClinGen dosage and constraint, into a
+# copy of a store `load` built. Local files: the GENCODE v45 GFF3, the
+# ClinVar VCF and variant_summary.txt.gz, ClinGen_gene_curation_list_GRCh38.tsv
+# and gnomad.v4.1.2.constraint_metrics.tsv.bgz.
+load_pvs1() {
+  local work=$1 gff=$2 clinvar=$3 summary=$4 dosage=$5 constraint=$6
+  export VCFCLICK_ANNOTATIONS_DB=$work/store.duckdb
+  "${VCFCLICK[@]}" annotations load-transcripts --gff "$gff"
+  "${VCFCLICK[@]}" annotations load-clinvar --vcf "$clinvar" --summary "$summary"
+  "${VCFCLICK[@]}" annotations load-dosage --file "$dosage"
+  "${VCFCLICK[@]}" annotations load-constraint --file "$constraint"
+}
+
+# The run with the consequence step and PVS1's FASTA.
+run_pvs1() {
+  local truth=$1 work=$2 split=$3 gff=$4 fasta=$5
+  VCFCLICK_ANNOTATIONS_DB=$work/store.duckdb VCFCLICK_HOME=$work/home \
+    VCFCLICK_BACKEND=${VCFCLICK_BACKEND:-duckdb} \
+    "${VCFCLICK[@]}" benchmark-acmg run --truth "$truth" \
+    --classifier vcfclick-acmg --split "$split" --csq-gff "$gff" \
+    --fasta "$fasta" -o "$work/runs/$split"
+}
+
 abs() { mkdir -p "$1" && (cd "$1" && pwd); }
 
 cmd=${1:-}
@@ -162,5 +188,7 @@ case "$cmd" in
   load) [ $# -eq 2 ] || usage; load "$(abs "$1")" "$2" ;;
   load-frequencies) [ $# -eq 1 ] || usage; load_frequencies "$(abs "$1")" ;;
   run) [ $# -eq 3 ] || usage; run "$1" "$(abs "$2")" "$3" ;;
+  load-pvs1) [ $# -eq 6 ] || usage; load_pvs1 "$(abs "$1")" "$2" "$3" "$4" "$5" "$6" ;;
+  run-pvs1) [ $# -eq 5 ] || usage; run_pvs1 "$1" "$(abs "$2")" "$3" "$4" "$5" ;;
   *) usage ;;
 esac

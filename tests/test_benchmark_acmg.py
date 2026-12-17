@@ -652,6 +652,103 @@ def test_cli_vcfclick_acmg_report_carries_the_banner(
     assert json.loads((again / "report.json").read_text()) == report
 
 
+@pytest.mark.usefixtures("needs_bcftools")
+def test_cli_vcfclick_acmg_pvs1_reads_the_csq_step_and_the_fasta(
+    vcfclick_home, tmp_path, truth_dir, monkeypatch
+):
+    """The run that produces the PVS1 numbers of docs/BENCHMARK.md, on the
+    fixture: `--csq-gff` and `--fasta` reach PVS1 (the transcript, the
+    consequence rows of the truth ingest, the reference), the predictions
+    carry the `pvs1` summary with the mechanism basis, and
+    VCFCLICK_ACMG_PVS1_CLINVAR_MECHANISM=0 closes the ClinVar route."""
+    from annotations.loaders.gencode_transcripts import load
+
+    store = tmp_path / "ann.duckdb"
+    monkeypatch.setenv("VCFCLICK_ANNOTATIONS_DB", str(store))
+    load(FIX / "genes.gff3", replace=True)
+    import duckdb
+
+    # two 2-star LoF P/LP variants in GENEB (chr22:1101-1700), away from the
+    # truth's GENEB frameshifts at 1189 and 1199: the ClinVar mechanism route
+    conn = duckdb.connect(str(store))
+    for pos, ref, alt, mc in (
+        (1300, "C", "T", "SO:0001587|nonsense"),
+        (1400, "CA", "C", "SO:0001589|frameshift_variant"),
+    ):
+        conn.execute(
+            "INSERT INTO clinvar_variants (chrom, pos, ref, alt, clin_sig, "
+            "review_status, stars, conflict, mc) VALUES ('chr22', ?, ?, ?, "
+            "'Pathogenic', 'reviewed by expert panel', 3, false, ?)",
+            [pos, ref, alt, mc],
+        )  # fmt: skip
+    conn.close()
+    backend = "duckdb"
+
+    def run(name):
+        out = tmp_path / name
+        run_cli(
+            vcfclick_home, backend, "benchmark-acmg", "run", "--truth",
+            str(truth_dir), "--classifier", "vcfclick-acmg", "--split", "all",
+            "--csq-gff", str(FIX / "genes.gff3"), "--fasta", str(FIX / "ref.fa"),
+            "--db", "acmg", "-o", str(out),
+        )  # fmt: skip
+        doc = json.loads((out / "predictions.json").read_text())
+        return doc, json.loads((out / "report.json").read_text())
+
+    doc, report = run("on")
+    assert doc["settings"]["fasta"] == str(FIX / "ref.fa")
+    assert doc["settings"]["pvs1_clinvar_mechanism"] is True
+    pvs1 = [p["pvs1"] for p in doc["predictions"]]
+    keys = {
+        "leaf", "transcript", "transcript_source", "variant_type", "mechanism",
+        "mechanism_basis", "missing_input", "reason",
+    }  # fmt: skip
+    assert all(set(p) == keys for p in pvs1)
+    on_tx = [p for p in pvs1 if p["transcript"]]
+    assert on_tx, pvs1
+    assert all(
+        p["transcript_source"] == "MANE Select"
+        or p["transcript_source"].startswith("bcftools csq transcript")
+        for p in on_tx
+    )
+    fs = [p for p in pvs1 if p["variant_type"] == "frameshift"]
+    assert len(fs) == 2  # the GENEB frameshifts, typed from the FASTA
+    assert all(p["mechanism_basis"] == ["clinvar_count"] for p in fs), fs
+    met = [p for p in doc["predictions"] if p["criteria"]["PVS1"] == "met"]
+    assert len(met) == 2
+    assert {
+        (p["pvs1"]["leaf"], p["strengths"]["PVS1"], p["pvs1"]["transcript"])
+        for p in met
+    } == {("NF3", "Strong", "ENST00000000002.1")}, [p["pvs1"] for p in met]
+    # NF3: the ClinVar nonsense at 1300 lies downstream (critical region)
+
+    monkeypatch.setenv("VCFCLICK_ACMG_PVS1_CLINVAR_MECHANISM", "0")
+    doc, report = run("off")
+    assert doc["settings"]["pvs1_clinvar_mechanism"] is False
+    fs = [p["pvs1"] for p in doc["predictions"]]
+    fs = [p for p in fs if p["variant_type"] == "frameshift"]
+    assert [(p["leaf"], p["mechanism_basis"]) for p in fs] == [("MECH?", [])] * 2
+    assert [p["criteria"]["PVS1"] for p in doc["predictions"]].count(
+        "not_evaluable"
+    ) == 2
+
+
+def test_truth_consequences_refuses_a_db_without_one_truth_ingest(
+    vcfclick_home, run_python
+):
+    run_cli(vcfclick_home, "duckdb", "db", "create", "empty")
+    out = run_python(
+        vcfclick_home,
+        "from cli.acmg_analysis import truth_consequences\n"
+        "try:\n"
+        "    truth_consequences('empty', [('chr1', 1, 'A', 'G')])\n"
+        "except ValueError as e:\n"
+        "    print('refused:', e)\n",
+        VCFCLICK_BACKEND="duckdb",
+    )
+    assert "refused: database empty holds 0 truth ingests" in out
+
+
 def test_cli_run_needs_exactly_one_classifier(vcfclick_home, truth_dir, tmp_path):
     r = run_cli(
         vcfclick_home, "duckdb", "benchmark-acmg", "run", "--truth", str(truth_dir),
@@ -1071,3 +1168,68 @@ def test_vcfclick_acmg_reproduces_the_documented_run(tmp_path):
     assert held["criteria_by_date"]["after_2023_11"]["PM2"]["recall"] == 0.9806
     assert held["co_fires"] == {"PM2+BS1": 0, "PM2+BA1": 0}
     assert got["dev"]["criteria"]["PM2"]["recall"] == 0.9582
+
+
+PVS1_EXPECTED = FIX / "vcfclick_acmg_pvs1_7ec24a0f7d61.json"
+PVS1_ENV = (
+    "VCFCLICK_ACMG_TRUTH_DIR",
+    "VCFCLICK_ACMG_PVS1_STORE",
+    "VCFCLICK_ACMG_PVS1_GFF",
+    "VCFCLICK_ACMG_PVS1_FASTA",
+)
+
+
+def _pvs1_block(report: dict) -> dict:
+    return {
+        "PVS1": report["criteria"]["PVS1"],
+        "by_date": {k: v["PVS1"] for k, v in report["criteria_by_date"].items()},
+        "strength": report["strength_agreement"].get("PVS1"),
+    }
+
+
+@pytest.mark.timeout(2400)
+@pytest.mark.skipif(
+    not all(os.environ.get(k) for k in PVS1_ENV),
+    reason="real truth set / PVS1 store not set: " + ", ".join(PVS1_ENV),
+)
+def test_vcfclick_acmg_reproduces_the_documented_pvs1_run(tmp_path):
+    """The PVS1 table of docs/BENCHMARK.md: `run-pvs1` on truth 7ec24a0f7d61
+    (dev, held-out, and held-out with VCFCLICK_ACMG_PVS1_CLINVAR_MECHANISM=0)
+    against the M8 store (`acmg_benchmark_store.sh load-pvs1`), GENCODE v45
+    and the GRCh38 primary assembly. Pins the PVS1 blocks of the reports
+    only. Set VCFCLICK_ACMG_TRUTH_DIR, VCFCLICK_ACMG_PVS1_STORE,
+    VCFCLICK_ACMG_PVS1_GFF and VCFCLICK_ACMG_PVS1_FASTA;
+    VCFCLICK_UPDATE_GOLDENS=1 rewrites the file. The store is copied."""
+    import subprocess
+
+    truth = Path(os.environ["VCFCLICK_ACMG_TRUTH_DIR"])
+    store = tmp_path / "store.duckdb"
+    shutil.copyfile(os.environ["VCFCLICK_ACMG_PVS1_STORE"], store)
+    exe = shutil.which("vcfclick") or str(Path(sys.executable).parent / "vcfclick")
+    env = {
+        **os.environ,
+        "VCFCLICK_HOME": str(tmp_path / "home"),
+        "VCFCLICK_BACKEND": "duckdb",
+        "VCFCLICK_ANNOTATIONS_DB": str(store),
+    }
+    env.pop("VCFCLICK_ACMG_GENE_FILE", None)
+    got = {}
+    for name, split, route in (
+        ("dev", "dev", "1"),
+        ("heldout", "heldout", "1"),
+        ("heldout_clinvar_route_off", "heldout", "0"),
+    ):
+        out = tmp_path / name
+        r = subprocess.run(
+            [exe, "benchmark-acmg", "run", "--truth", str(truth),
+             "--classifier", "vcfclick-acmg", "--split", split,
+             "--csq-gff", os.environ["VCFCLICK_ACMG_PVS1_GFF"],
+             "--fasta", os.environ["VCFCLICK_ACMG_PVS1_FASTA"], "-o", str(out)],
+            env={**env, "VCFCLICK_ACMG_PVS1_CLINVAR_MECHANISM": route},
+            capture_output=True, text=True, timeout=1200,
+        )  # fmt: skip
+        assert r.returncode == 0, r.stderr
+        got[name] = _pvs1_block(json.loads((out / "report.json").read_text()))
+    if UPDATE:
+        PVS1_EXPECTED.write_text(json.dumps(got, indent=1) + "\n")
+    assert got == json.loads(PVS1_EXPECTED.read_text())

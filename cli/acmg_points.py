@@ -101,6 +101,14 @@ def cap_pp3_pm1(records: list) -> list:
     return records
 
 
+def apply_caps(records) -> list:
+    """Every cap on combined criteria (today PP3 + PM1, Pejaver 2022): the
+    records a document prints. The Walker 2023 PVS1 + splice PP3 cap waits
+    for a PP3 that reads a splice predictor; PP3 reads missense predictors
+    only, so on a +/-1,2 variant it is never met."""
+    return cap_pp3_pm1(list(records))
+
+
 def _counts(records: Iterable[_Record]) -> Counter:
     """Met criteria per 2015 evidence level, by applied strength. A benign
     Moderate or Very Strong (BP4 bands of Pejaver 2022) has no 2015 level:
@@ -196,7 +204,7 @@ def combine(records: Iterable[_Record]) -> dict:
     `points` is the raw sum of every met criterion's points. `class` is the
     Tavtigian class of that sum, or B when BA1 is met (`override`).
     `acmg2015` is the 2015 class; `agrees` is False when it differs."""
-    recs = cap_pp3_pm1(list(records))
+    recs = apply_caps(records)
     met = [r for r in recs if r.met == MET]
     total = sum(float(r.points) for r in met)
     total = int(total) if float(total).is_integer() else total

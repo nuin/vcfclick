@@ -8,6 +8,40 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `db evidence --acmg` evaluates PVS1 with the Abou Tayoun 2018 decision
+  tree (leaves NF1-NF6, SS1-SS10, IC1-IC3) on the MANE Select transcript,
+  else the transcript bcftools csq reported, and stores the evidence path
+  (each node, its question, answer and inputs) in the record. LoF
+  mechanism: ClinGen HI 3 or 30, a new gene-file column `lof_mechanism`,
+  or two ClinVar 2-star P/LP LoF variants in the gene; without one PVS1 is
+  `not_evaluable`, never stepped down; LOEUF is context only. New
+  `--fasta` (indexed FASTA, plain or bgzip) gives a frameshift's or a
+  skipped exon's new stop codon and a start-lost variant's next in-frame
+  Met; without it those nodes are `not_evaluable`. Single- and multi-exon
+  deletions are `not_evaluable` (out of scope). The transcript lookup
+  matches `17` and `chr17` alike; a contig with no transcripts, or one the
+  FASTA lacks, makes that variant `not_evaluable` without stopping the
+  run. IC1 reads only the gene's own MANE transcripts.
+  Evidence schema 1.4: `acmg.settings.fasta`,
+  `acmg.settings.pvs1_clinvar_mechanism` and the PVS1 record.
+- `annotations/transcripts.py`: `transcript_models` and
+  `positions_on_transcripts` give, in one batched join, each transcript's
+  exons and CDS and a position's signed intronic distance, exon number and
+  count, CDS position, CDS length and phase. `splice_site_distance` (and
+  the MCP tool) keep their answers through the batched
+  `splice_site_distances`.
+- `benchmark-acmg run --classifier vcfclick-acmg` passes the run's
+  `--fasta` and the consequence-step database to the engine; predictions
+  gain `strengths` and a `pvs1` summary (leaf, transcript and how it was
+  chosen, mechanism and its `mechanism_basis`), and the report gains
+  `strength_agreement` (exact strength where truth and prediction are both
+  met; an ERepo code without a suffix carries its default strength).
+  `benchmark-acmg pvs1-cases` runs single PVS1 cases (GFF3, FASTA,
+  variant, gene facts) through the engine and prints leaf, state and
+  strength. `scripts/acmg_benchmark_store.sh` gains `load-pvs1` and
+  `run-pvs1`. `VCFCLICK_ACMG_PVS1_CLINVAR_MECHANISM=0` closes PVS1's
+  ClinVar mechanism route for an ablation run. A consequence-step
+  database without exactly one truth ingest is refused.
 - `db evidence --acmg` adds ACMG criterion records (BA1, BS1, PM2, BS2,
   PP3, BP4; PP5 and BP6 only with `--acmg-allow-pp5-bp6`), each `met`,
   `not_met` or `not_evaluable` with strength, points, inputs, missing
