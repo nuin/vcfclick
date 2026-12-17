@@ -14,7 +14,7 @@ Which JSON outputs are stable for scripts, and the few Python functions usable a
 - **Family / trio analysis** — [`db ped`](#db-ped) · [`db families`](#db-families) · [`db trio`](#db-trio) · [`db segregate`](#db-segregate) · [`db qc`](#db-qc) · [`db relatedness`](#db-relatedness)
 - **Filter presets** — [`preset list`](#preset-list) · [`preset show`](#preset-show) · [`preset save`](#preset-save) · [`preset set` / `unset` / `edit` / `rename` / `rm`](#preset-set-unset-edit-rename-rm) · [`preset export` / `import`](#preset-export-import) · [`preset validate`](#preset-validate) · [`preset path`](#preset-path)
 - **Benchmarking** — [`benchmark`](#benchmark) · [`benchmark-cohort`](#benchmark-cohort) · [`benchmark-rank`](#benchmark-rank) · [`benchmark-acmg`](#benchmark-acmg)
-- **Annotations** — [`annotations load`](#annotations-load) · [`annotations load-clinvar`](#annotations-load-clinvar) · [`annotations load-transcripts`](#annotations-load-transcripts) · [`annotations load-gnomad`](#annotations-load-gnomad) · [`annotations load-coverage`](#annotations-load-coverage) · [`annotations load-hgnc`](#annotations-load-hgnc) · [`annotations load-hpo`](#annotations-load-hpo) · [`annotations load-hpo-ontology`](#annotations-load-hpo-ontology) · [`annotations load-gene-disease`](#annotations-load-gene-disease) · [`annotations load-mondo-xref`](#annotations-load-mondo-xref) · [`annotations load-dosage`](#annotations-load-dosage) · [`annotations load-constraint`](#annotations-load-constraint) · [`annotations load-predictor`](#annotations-load-predictor) · [`annotations hpo-genes`](#annotations-hpo-genes) · [`annotations sources`](#annotations-sources)
+- **Annotations** — [`annotations load`](#annotations-load) · [`annotations load-clinvar`](#annotations-load-clinvar) · [`annotations load-transcripts`](#annotations-load-transcripts) · [`annotations load-gnomad`](#annotations-load-gnomad) · [`annotations load-coverage`](#annotations-load-coverage) · [`annotations load-hgnc`](#annotations-load-hgnc) · [`annotations load-hpo`](#annotations-load-hpo) · [`annotations load-hpo-ontology`](#annotations-load-hpo-ontology) · [`annotations load-gene-disease`](#annotations-load-gene-disease) · [`annotations load-mondo-xref`](#annotations-load-mondo-xref) · [`annotations load-dosage`](#annotations-load-dosage) · [`annotations load-constraint`](#annotations-load-constraint) · [`annotations load-predictor`](#annotations-load-predictor) · [`annotations load-repeats`](#annotations-load-repeats) · [`annotations load-domains`](#annotations-load-domains) · [`annotations hpo-genes`](#annotations-hpo-genes) · [`annotations sources`](#annotations-sources)
 - **Export & sharing** — [`db export`](#db-export) · [`db dump`](#db-dump) · [`db ingest-parquet`](#db-ingest-parquet) · [`db push`](#db-push) · [`db pull`](#db-pull)
 - **Interactive UIs** — [`tui`](#tui) · [`web`](#web)
 
@@ -3273,6 +3273,73 @@ Options:
                                   grch38_pos column), which is refused by
                                   default: its positions are taken as GRCh38.
   --help                          Show this message and exit.
+```
+
+</details>
+
+### annotations load-repeats
+
+Optional: the repeat mask of PM4 and BP3 (`repeat_regions`). An in-frame
+indel inside a loaded repeat is not PM4 and may be BP3; without a mask
+both are `not_evaluable` for an in-frame indel. Reads your own UCSC
+`simpleRepeat.txt.gz` (every row), UCSC `rmsk.txt.gz` (the `Simple_repeat`,
+`Low_complexity` and `Satellite` rows only) or a BED. UCSC data are for
+research use, so nothing is downloaded and the source is recorded with
+redistribution `no`. See [ACMG.md](ACMG.md#protein-criteria).
+
+```bash
+vcfclick annotations load-repeats --file simpleRepeat.txt.gz
+```
+
+<details><summary>options</summary>
+
+```
+Usage: vcfclick annotations load-repeats [OPTIONS]
+
+  Load the repeat mask of PM4 and BP3 into repeat_regions.
+
+  An in-frame indel inside a loaded repeat is not PM4 and may be BP3.
+  RepeatMasker rows are kept for the tandem classes only (Simple_repeat,
+  Low_complexity, Satellite). Recorded with redistribution 'no'. Replaces any
+  mask loaded before. See docs/ACMG.md and docs/SOURCES.md.
+
+Options:
+  --file FILE  Your own UCSC simpleRepeat.txt(.gz) or rmsk.txt(.gz) table
+               dump, or a BED (chrom, start, end[, name]). Not downloaded:
+               UCSC data are for research use.  [required]
+  --help       Show this message and exit.
+```
+
+</details>
+
+### annotations load-domains
+
+Optional: your BED of hotspots or critical, well-established functional
+domains (`protein_domains`), GRCh38 genomic coordinates. A missense variant
+inside a region meets PM1 (Moderate); a repeat inside a region is no BP3.
+PM1 reads no domain database: without this BED or a CSpec hotspot it is
+`not_evaluable`. See [ACMG.md](ACMG.md#protein-criteria).
+
+```bash
+vcfclick annotations load-domains --file domains.bed
+```
+
+<details><summary>options</summary>
+
+```
+Usage: vcfclick annotations load-domains [OPTIONS]
+
+  Load your domain BED into protein_domains for PM1.
+
+  A missense variant inside a loaded region meets PM1 (Moderate). The BED is
+  your assertion that each region is a hotspot or a critical domain without
+  benign variation (Richards 2015). Replaces any BED loaded before.
+
+Options:
+  --file FILE  A BED of critical, well-established functional domains or
+               hotspots (chrom, start, end[, name]), GRCh38, genomic
+               coordinates.  [required]
+  --help       Show this message and exit.
 ```
 
 </details>

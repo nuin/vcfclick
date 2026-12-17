@@ -8,6 +8,23 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `db evidence --acmg` evaluates the protein criteria (`cli/acmg_protein.py`,
+  docs/ACMG.md "Protein criteria"): PS1 and PM5 compare the variant's
+  amino acid change, translated from `--fasta` on the MANE Select codon,
+  with the >= 2-star P/LP ClinVar SNVs of the same M2 codon key (Strong /
+  Moderate for a Pathogenic comparator, Moderate / Supporting for a Likely
+  pathogenic one; SpliceAI >= 0.2 checked when loaded); PM4 (stop_lost, or
+  an in-frame indel outside the repeat mask) and BP3 (an in-frame indel in
+  a repeat, outside a domain); PM1 from a CSpec hotspot or the user's
+  domain BED only, with PP3 plus PM1 capped at 4 points; PP2 and BP1 off
+  unless a CSpec enables them. Evidence schema 1.6.
+- `annotations load-repeats` (UCSC simpleRepeat or RepeatMasker table, or
+  a BED; research use, redistribution `no`) and `annotations load-domains`
+  (the user's domain BED) fill the new tables `repeat_regions` and
+  `protein_domains`.
+- `VCFCLICK_ACMG_PROTEIN_EXCLUDE_EXPERT_PANEL=1` leaves ClinVar
+  expert-panel records out of the benchmark's PS1 / PM5 comparators.
+
 - Gene-file column `reduced_penetrance`: PP1 counts affected carriers'
   meioses only (Jarvik and Browning 2016 affected-only counting) and reads
   each sibship again with `db segregate` tolerating unaffected carriers

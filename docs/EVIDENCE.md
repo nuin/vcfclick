@@ -230,7 +230,8 @@ the PVS1 record to each `acmg.criteria` list. 1.5 added
 `acmg.settings` and the record keys of docs/ACMG.md ("JSON": a capped BP4's
 `inputs.capped_from`, PP1's reduced-penetrance inputs, the
 `n_informative_affected` of each segregate hit). 1.6 added the PS1, PM5,
-PM4, BP3, PM1, PP2 and BP1 records to each `acmg.criteria` list, and a
+PM4, BP3, PM1, PP2 and BP1 records to each `acmg.criteria` list,
+`protein_exclude_expert_panel` to `acmg.settings`, and a
 capped PM1's `inputs.capped_from`. `db trio --format json` is
 unchanged by this command; `tests/test_evidence_drift.py` maps every trio
 field the collectors read to one code (`cli/evidence.py`

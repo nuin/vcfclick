@@ -111,6 +111,11 @@ def settings_summary(settings: AcmgSettings) -> dict:
         "pvs1_critical_min_clinvar": int(
             settings.inputs.get("pvs1_critical_min_clinvar", CRITICAL_MIN_CLINVAR)
         ),
+        # True only in the benchmark's leak check: ClinVar expert-panel and
+        # practice-guideline records are no PS1 / PM5 comparators
+        "protein_exclude_expert_panel": bool(
+            settings.inputs.get("protein_exclude_expert_panel", False)
+        ),
     }
 
 
@@ -359,7 +364,9 @@ def benchmark_classifier(inp) -> dict:
     VCFCLICK_ACMG_PVS1_EXCLUDE_EXPERT_PANEL=1 leaves ClinVar expert-panel and
     practice-guideline records out of PVS1's ClinVar counts (the leak-free
     run: the truth set is those curations). VCFCLICK_ACMG_PVS1_CRITICAL_MIN
-    sets how many ClinVar hits make a region critical."""
+    sets how many ClinVar hits make a region critical.
+    VCFCLICK_ACMG_PROTEIN_EXCLUDE_EXPERT_PANEL=1 leaves the same records out
+    of the PS1 / PM5 comparators."""
     import dataclasses
     import os
 
@@ -381,6 +388,13 @@ def benchmark_classifier(inp) -> dict:
         raise ValueError(f"VCFCLICK_ACMG_PVS1_EXCLUDE_EXPERT_PANEL={expert!r}: 0 or 1")
     if expert == "1":
         extra["pvs1_exclude_expert_panel"] = True
+    protein = os.environ.get("VCFCLICK_ACMG_PROTEIN_EXCLUDE_EXPERT_PANEL", "0")
+    if protein not in ("0", "1"):
+        raise ValueError(
+            f"VCFCLICK_ACMG_PROTEIN_EXCLUDE_EXPERT_PANEL={protein!r}: 0 or 1"
+        )
+    if protein == "1":
+        extra["protein_exclude_expert_panel"] = True
     critical = os.environ.get("VCFCLICK_ACMG_PVS1_CRITICAL_MIN")
     if critical:
         if not critical.isdigit() or int(critical) < 1:

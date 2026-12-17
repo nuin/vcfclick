@@ -42,6 +42,8 @@ symbol to a dict the CSpec track fills:
   pm1_strength  the strength a hotspot hit is applied at (default Moderate)
   pp2, bp1      True to enable the criterion for the gene
   pp2_strength, bp1_strength   default Supporting
+  off           codes the VCEP does not use for the gene (PS1, PM5, PM4,
+                BP3, PM1): those records are not_met and name the CSpec
 
 settings.inputs["acmg_generic"] true ignores the hook.
 """
@@ -83,6 +85,9 @@ SRC_PP2 = f"{RICHARDS} (PP2); only where a ClinGen VCEP CSpec enables it"
 SRC_BP1 = f"{RICHARDS} (BP1); only where a ClinGen VCEP CSpec enables it"
 
 CLINVAR_MIN_STARS = 2
+SPLICE_PS1 = (
+    "the splicing PS1 of Walker 2023 (SpliceAI on both variants; not implemented)"
+)
 SPLICEAI_IMPACT = 0.2  # Walker 2023: the lowest SpliceAI score of a splice PP3
 PP3_PM1_MAX = 4  # points, Pejaver 2022
 
@@ -132,6 +137,13 @@ def _sound(m) -> bool:
             return False
         before += e - s + 1
     return bool(m.cds)
+
+
+def _expert(review_status: str | None) -> bool:
+    from cli.pvs1_tree import EXPERT_REVIEW_STATUSES
+
+    status = (review_status or "").lower().replace(" ", "_")
+    return any(w in status for w in EXPERT_REVIEW_STATUSES)
 
 
 def _plp(sig: str | None) -> str | None:
@@ -222,6 +234,7 @@ def prepare_protein(run, keys) -> dict:
             transcript_models(spans.values(), conn) if loaded["transcripts"] else {}
         )
         coding: dict = {}
+        genic: dict = {}
         codon_keys: set[str] = set()
         for k, (c, lo, hi) in spans.items():
             ms = [
@@ -230,6 +243,7 @@ def prepare_protein(run, keys) -> dict:
                 if any(m.in_cds(p) for p in range(lo, hi + 1))
             ]
             coding[k] = ms
+            genic[k] = bool(models.get((c, lo, hi)))
             if len(k[2]) == 1 and len(k[3]) == 1:
                 for m in ms:
                     if m.is_mane_select:
@@ -295,6 +309,8 @@ def prepare_protein(run, keys) -> dict:
         out[k] = {
             "loaded": loaded,
             "coding": ms,
+            # inside a protein-coding transcript (an intron or a UTR included)
+            "genic": genic.get(k, False),
             "clinvar": {ck: tuple(clinvar.get(ck, ())) for ck in cks},
             "spliceai": splice,
             "repeats": repeats.get(k, []),
@@ -325,6 +341,23 @@ def _inframe(key, term: str | None) -> bool:
         term == "protein_altering_variant"
         and len(ref) != len(alt)
         and (len(ref) - len(alt)) % 3 == 0
+    )
+
+
+def cspec_off(ctx: AcmgContext, code: str, rule: str):
+    """A not_met record when the CSpec hook lists `code` in the gene's `off`
+    list (the VCEP does not use the criterion for the gene), else None."""
+    spec = cspec_for(ctx, _genes(ctx, ctx.extra.get("protein")))
+    if spec is None or code not in (spec[1].get("off") or ()):
+        return None
+    gene, r = spec
+    return record(
+        ctx,
+        code,
+        NOT_MET,
+        inputs={"gene": gene, "cspec_source": r.get("source")},
+        rule=rule,
+        reason=f"the CSpec for {gene} does not use {code} ({r.get('source')})",
     )
 
 
@@ -427,6 +460,12 @@ def codon_view(ctx: AcmgContext) -> CodonView:
                      "the M2 codon key covers SNVs only")  # fmt: skip
     coding = ext["coding"]
     if not coding:
+        if ext.get("genic"):
+            return _stop(
+                SPLICE_PS1,
+                "outside the CDS of a protein-coding transcript: the splicing "
+                "PS1 of Walker 2023 compares splice predictions",
+            )
         return _stop(reason="outside every coding sequence")
     mane = [m for m in coding if m.is_mane_select]
     if not mane:
@@ -505,6 +544,8 @@ def codon_view(ctx: AcmgContext) -> CodonView:
     )
     change = f"p.{THREE[ref_aa]}{codon}{THREE[alt_aa]}"
     inputs["protein_change"] = change
+    if codon == 1:
+        return _stop(reason=f"{change}: the initiation codon (PVS1 reads it)", **inputs)
     if alt_aa == ref_aa:
         return _stop(reason=f"{change}: synonymous", **inputs)
     if "*" in (ref_aa, alt_aa):
@@ -524,6 +565,8 @@ def codon_view(ctx: AcmgContext) -> CodonView:
         view.splice_check = f"SpliceAI {q:g} < {SPLICEAI_IMPACT}"
     inputs["spliceai"] = q
     excluded = []
+    no_expert = bool(ctx.settings.inputs.get("protein_exclude_expert_panel"))
+    inputs["exclude_expert_panel"] = no_expert
     for h in ext["clinvar"].get(ck, ()):
         if (h.pos, h.ref.upper(), h.alt.upper()) == (
             int(pos),
@@ -547,6 +590,11 @@ def codon_view(ctx: AcmgContext) -> CodonView:
         }
         if gbases[h.pos] != h.ref.upper():
             excluded.append({**entry, "why": "REF disagrees with the FASTA"})
+            continue
+        if no_expert and _expert(h.review_status):
+            excluded.append(
+                {**entry, "why": "expert-panel or practice-guideline record"}
+            )
             continue
         if h_aa in (None, ref_aa, "*") or _plp(h.clin_sig) is None:
             continue
@@ -576,6 +624,9 @@ RULE_PM5 = (
 
 @criterion("PS1", PATHOGENIC, source=SRC_PS1)
 def ps1(ctx: AcmgContext):
+    off = cspec_off(ctx, "PS1", RULE_PS1)
+    if off is not None:
+        return off
     v = codon_view(ctx)
     if v.missing:
         return record(ctx, "PS1", NOT_EVALUABLE, inputs=v.inputs, missing=v.missing,
@@ -600,6 +651,9 @@ def ps1(ctx: AcmgContext):
 
 @criterion("PM5", PATHOGENIC, source=SRC_PM5)
 def pm5(ctx: AcmgContext):
+    off = cspec_off(ctx, "PM5", RULE_PM5)
+    if off is not None:
+        return off
     v = codon_view(ctx)
     if v.missing:
         return record(ctx, "PM5", NOT_EVALUABLE, inputs=v.inputs, missing=v.missing,
@@ -649,6 +703,9 @@ def _repeat_inputs(ext: dict) -> list:
 
 @criterion("PM4", PATHOGENIC, source=SRC_PM4)
 def pm4(ctx: AcmgContext):
+    off = cspec_off(ctx, "PM4", RULE_PM4)
+    if off is not None:
+        return off
     got = _length_view(ctx, "PM4", RULE_PM4)
     if not isinstance(got, tuple):
         return got
@@ -674,6 +731,9 @@ def pm4(ctx: AcmgContext):
 
 @criterion("BP3", BENIGN, source=SRC_BP3)
 def bp3(ctx: AcmgContext):
+    off = cspec_off(ctx, "BP3", RULE_BP3)
+    if off is not None:
+        return off
     got = _length_view(ctx, "BP3", RULE_BP3)
     if not isinstance(got, tuple):
         return got
@@ -740,6 +800,9 @@ def _hotspot(ctx: AcmgContext, ext: dict) -> dict | None:
 
 @criterion("PM1", PATHOGENIC, source=SRC_PM1)
 def pm1(ctx: AcmgContext):
+    off = cspec_off(ctx, "PM1", RULE_PM1)
+    if off is not None:
+        return off
     csq = _csq(ctx)
     if csq is None:
         return record(ctx, "PM1", NOT_EVALUABLE, missing="consequences",

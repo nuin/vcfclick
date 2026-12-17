@@ -210,8 +210,43 @@ def test_indel_and_noncoding_are_not_met(tmp_path, isolated_annotation_db):
     d = g.deletion(3 * CODON, 3)
     r = _records(_key(d), fasta=fa)
     assert r["PS1"].met == NOT_MET and "indel" in r["PS1"].reason
+    # an intron or UTR position waits for the splicing PS1 of Walker 2023
+    r = _records(_key(g.intronic(1, "donor", 5)), fasta=fa)
+    assert r["PS1"].met == NOT_EVALUABLE and "Walker 2023" in r["PS1"].missing_input
+    assert r["PM5"].met == NOT_EVALUABLE
     utr = (CONTIG, g.c(0) - 5, "C", "T")
-    assert _records(utr, fasta=fa)["PS1"].met == NOT_MET
+    assert _records(utr, fasta=fa)["PS1"].met == NOT_EVALUABLE
+    outside = (CONTIG, 10, "A", "T")
+    assert _records(outside, fasta=fa)["PS1"].met == NOT_MET
+
+
+@pytest.mark.parametrize("code", ["PS1", "PM5", "PM4", "BP3", "PM1"])
+def test_a_cspec_can_switch_a_criterion_off(code, isolated_annotation_db):
+    hook = {"cspec_protein": {"SYN1": {"source": "VCEP x v2", "off": [code]}}}
+    r = _records(("chr1", 5, "T", "C"), items=_csq("stop_lost"), inputs=hook,
+                 codes=[code])  # fmt: skip
+    assert r[code].met == NOT_MET and "VCEP x v2" in r[code].reason
+
+
+def test_initiation_codon_and_expert_panel_exclusion(tmp_path, isolated_annotation_db):
+    g = _gene("-")
+    query, other = _at(g, 2, "C"), _at(g, 2, "T")
+    start, start_other = g.snv(1, "C"), g.snv(1, "A")  # ATG -> ACG, AAG
+    fa = _store(
+        tmp_path,
+        g,
+        [
+            (other, "Pathogenic", "reviewed_by_expert_panel", "ep"),
+            (start_other, "Pathogenic", TWO_STARS, "st"),
+        ],
+    )
+    r = _records(_key(start), fasta=fa)
+    assert r["PS1"].met == NOT_MET and "initiation codon" in r["PS1"].reason
+    assert _records(_key(query), fasta=fa)["PS1"].met == MET
+    leak = {"protein_exclude_expert_panel": True}
+    r = _records(_key(query), fasta=fa, inputs=leak)
+    assert r["PS1"].met == NOT_MET
+    assert r["PS1"].inputs["excluded_comparators"][0]["why"].startswith("expert-panel")
 
 
 def _spliceai(rows: list[tuple]):
