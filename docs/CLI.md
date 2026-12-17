@@ -1727,7 +1727,8 @@ silico predictor's calibrated band), each `met`,
 `not_met` or `not_evaluable` with its source table, release and licence.
 Without `--acmg` no ACMG criterion is decided. With `--acmg` it adds ACMG
 criterion records (BA1, BS1, PM2, BS2, PP3, BP4, the family criteria PS2,
-PM6, PM3, PP1 and BS4; PP5 and BP6 behind `--acmg-allow-pp5-bp6`), the
+PM6, PM3, PP1 and BS4, PVS1 with its decision path (`--fasta` for the
+nodes that read the reference); PP5 and BP6 behind `--acmg-allow-pp5-bp6`), the
 Tavtigian point sum and class and the ACMG
 2015 table as a cross-check, under a research-preview banner. Read-only.
 See [EVIDENCE.md](EVIDENCE.md) and [ACMG.md](ACMG.md).
@@ -1741,6 +1742,7 @@ vcfclick db evidence fam1 --proband CHILD --predictor revel
 vcfclick db evidence fam1 --proband CHILD --acmg
 vcfclick db evidence fam1 --proband CHILD --acmg --acmg-gene-file genes.tsv --format json
 vcfclick db evidence fam1 --proband CHILD --acmg --acmg-phenotype-fit consistent --acmg-segregation-file seg.tsv
+vcfclick db evidence fam1 --proband CHILD --acmg --fasta GRCh38.fa.gz
 ```
 
 The candidates are those `db trio --proband CHILD` lists with the default
@@ -1788,13 +1790,14 @@ Options:
                                   alphamissense]
   --acmg                          Add ACMG criteria records (BA1, BS1, PM2,
                                   BS2, PP3, BP4, PP5, BP6, PS2, PM6, PM3, PP1,
-                                  BS4), the Tavtigian point sum and class, and
-                                  the ACMG 2015 table as a cross-check
-                                  (docs/ACMG.md). Research preview, not
+                                  BS4, PVS1), the Tavtigian point sum and
+                                  class, and the ACMG 2015 table as a cross-
+                                  check (docs/ACMG.md). Research preview, not
                                   clinical.
   --acmg-gene-file FILE           Tab-separated per-gene ACMG parameters:
                                   gene, bs1_af (a CSpec or maximum credible
-                                  AF), Whiffin inputs, ba1_af, bs2_early_onset
+                                  AF), Whiffin inputs, ba1_af,
+                                  bs2_early_onset, lof_mechanism
                                   (docs/ACMG.md). With --acmg.
   --acmg-allow-pp5-bp6            Evaluate PP5 and BP6 from ClinVar. Off by
                                   default: ClinGen SVI recommends against them
@@ -1808,6 +1811,13 @@ Options:
                                   for PP1/BS4: variant, families,
                                   informative_meioses, affected_noncarriers,
                                   source (docs/ACMG.md). With --acmg.
+  --fasta FILE                    Indexed reference FASTA (.fai; .gzi when
+                                  bgzipped) for PVS1: the new stop codon of a
+                                  frameshift or a skipped exon, the in-frame
+                                  Met of a start-lost variant, and stop gains
+                                  without a consequence entry. Without it
+                                  those PVS1 nodes are not_evaluable. With
+                                  --acmg.
   --format [json|table]           [default: table]
   --help                          Show this message and exit.
 ```
@@ -2606,6 +2616,7 @@ vcfclick benchmark-acmg score --truth truth/ --predictions p.json -o out/
 vcfclick benchmark-acmg families -o fam/
 vcfclick benchmark-acmg score-families --families fam/ --predictions fp.json
 vcfclick benchmark-acmg predict-families --families fam/ -o fp.json
+vcfclick benchmark-acmg pvs1-cases case.json --json
 ```
 
 <details><summary>truth options</summary>
@@ -2650,7 +2661,8 @@ Options:
                              truth VCF is ingested with `db ingest --csq-gff
                              --fasta` before the classifier runs.
   --fasta FILE               Reference FASTA for the consequence step (with
-                             --csq-gff).
+                             --csq-gff); vcfclick-acmg also reads it for PVS1
+                             (indexed: .fai, and .gzi when bgzipped).
   --db TEXT                  Database for the ingest (default
                              acmg-<truth_version>-<split>). Reused when it
                              already holds this truth version and split;
@@ -2733,6 +2745,23 @@ Options:
   -o, --output FILE               Predictions JSON; its score is written
                                   beside it (.score.json).  [required]
   --help                          Show this message and exit.
+```
+
+</details>
+
+<details><summary>pvs1-cases options</summary>
+
+```
+Usage: vcfclick benchmark-acmg pvs1-cases [OPTIONS] CASES...
+
+  Run PVS1 cases (GFF3 + FASTA + variant + gene facts, as JSON; or a manifest
+  with `cases`) through the engine and print each case's leaf, met state and
+  strength (benchmark/pvs1_oracle.py). Each case gets a fresh annotation
+  store; the configured one is not touched.
+
+Options:
+  --json  One JSON object per case.
+  --help  Show this message and exit.
 ```
 
 </details>

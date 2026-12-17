@@ -77,8 +77,8 @@ from cli.xchrom import BUILD_CHOICES
     type=click.Path(exists=True, dir_okay=False),
     default=None,
     help="Tab-separated per-gene ACMG parameters: gene, bs1_af (a CSpec or "
-    "maximum credible AF), Whiffin inputs, ba1_af, bs2_early_onset "
-    "(docs/ACMG.md). With --acmg.",
+    "maximum credible AF), Whiffin inputs, ba1_af, bs2_early_onset, "
+    "lof_mechanism (docs/ACMG.md). With --acmg.",
 )
 @click.option(
     "--acmg-allow-pp5-bp6",

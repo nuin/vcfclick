@@ -181,7 +181,7 @@ The table output prints these lines after the items; JSON carries them in
 
 ```json
 {
-  "schema_version": "1.3",
+  "schema_version": "1.4",
   "proband": "CHILD",
   "trio": {"ingest_id": "g1", "father": "FATHER", "mother": "MOTHER", "siblings": ["SIB"]},
   "gates": {"min_gq": 20, "min_dp": 10, "min_ab": 0.25, "max_ab": 0.75, "max_af": 0.01, "af_gate": "applied"},
@@ -224,7 +224,8 @@ codes and the document's `predictor` key. 1.2 added the `acmg` keys that
 `db evidence --acmg` writes (docs/ACMG.md); without `--acmg` the document
 is 1.1's. 1.3 added `phenotype_fit`, `segregation_file` and
 `external_segregation_variants` to `acmg.settings`, and the family
-criteria to each `acmg.criteria` list. `db trio --format json` is
+criteria to each `acmg.criteria` list. 1.4 added `fasta` to `acmg.settings` and
+the PVS1 record to each `acmg.criteria` list. `db trio --format json` is
 unchanged by this command; `tests/test_evidence_drift.py` maps every trio
 field the collectors read to one code (`cli/evidence.py`
 `TRIO_FIELD_CODES`).

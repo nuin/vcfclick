@@ -6,8 +6,8 @@ class (P, LP, VUS, LB, B), with the ACMG 2015 combining table beside it.
 
 **Research preview, not for clinical use.** Every table and JSON document
 carries this banner. vcfclick evaluates only the criteria listed below; the
-others (PVS1, PS1, PS3, PS4, PM1, PM4, PM5, PP4, BP7) are absent, so the
-class is not a variant classification.
+others (PS1, PS3, PS4, PM1, PM4, PM5, PP4, BP7) are absent, so the class
+is not a variant classification.
 
 ```bash
 vcfclick db evidence fam1 --proband CHILD --acmg
@@ -16,6 +16,7 @@ vcfclick db evidence fam1 --proband CHILD --acmg --acmg-gene-file genes.tsv
 vcfclick db evidence fam1 --proband CHILD --acmg --acmg-allow-pp5-bp6
 vcfclick db evidence fam1 --proband CHILD --acmg --acmg-phenotype-fit consistent
 vcfclick db evidence fam1 --proband CHILD --acmg --acmg-segregation-file seg.tsv
+vcfclick db evidence fam1 --proband CHILD --acmg --fasta GRCh38.fa.gz
 ```
 
 ## Points and class
@@ -211,6 +212,123 @@ chr1:5000000:A:G	2	4	0	PMID 12345
 A row with meioses and no `families` counts one family. External meioses
 multiply N by 1/2 each; an external affected non-carrier meets BS4.
 
+### PVS1
+
+PVS1 (`cli/acmg_pvs1.py`, tree in `cli/pvs1_tree.py`) walks the Abou
+Tayoun 2018 decision tree (Hum Mutat 39:1517, Figure 1) on one transcript
+and stores the evidence path in `inputs.path`: each node visited, its
+question, its answer and the inputs it read. `inputs.leaf` names the leaf.
+
+```bash
+vcfclick db evidence fam1 --proband CHILD --acmg --fasta GRCh38.fa.gz
+```
+
+It needs `annotations load-transcripts` (GENCODE GFF3: transcripts, exons,
+CDS). It reads ClinGen HI (`load-dosage`), ClinVar (`load-clinvar`),
+gnomAD (`load-gnomad`) and LOEUF (`load-constraint`, shown, never
+decisive). `--fasta` takes an indexed FASTA (`.fai`, and `.gzi` when
+bgzipped; `samtools faidx` writes both).
+
+Transcript: the MANE Select transcript of the variant's gene
+(`transcript_source: "MANE Select"`). When the variant is not a null
+variant there but bcftools csq reports a null consequence on another
+transcript, the tree runs on that one with the exon "absent from the
+biologically relevant transcript", an N/A leaf. A gene with no MANE Select
+transcript in the store uses the transcript bcftools csq reported, taken as
+relevant. A transcript whose CDS length is not a multiple of 3, or whose
+first CDS phase is not 0, is `not_evaluable`.
+
+Variant type, in this order: an exon fully deleted or a symbolic ALT;
+a change to a +1, +2, -1 or -2 intronic base; a change to the start codon;
+an indel in the CDS whose length is not a multiple of 3 (frameshift); a
+premature stop (nonsense: from the FASTA, else from a `stop_gained`
+consequence on the transcript). Anything else is `not_met` (leaf `NULL0`).
+Without the FASTA and without a consequence entry on the transcript, an
+SNV in the CDS is `not_evaluable`.
+
+LoF mechanism comes before the tree. Any one of these is enough:
+
+- ClinGen HI score 3 or 30;
+- `lof_mechanism` true for the gene in `--acmg-gene-file` (a CSpec or your
+  own assertion);
+- at least 2 ClinVar P/LP variants, 2 stars or more, no conflict, with a
+  nonsense, frameshift or canonical splice INFO/MC, in the transcript's
+  span. The variant itself is not counted.
+
+Without any of them PVS1 is `not_evaluable` (leaf `MECH?`), never applied at
+a lower strength. `lof_mechanism` false makes it `not_met` (leaf `MECH0`).
+
+| Leaf | Path | Result |
+|---|---|---|
+| NF1 | nonsense / frameshift, NMD predicted, exon in a relevant transcript | Very Strong |
+| NF2 | NMD predicted, exon absent from relevant transcripts | not_met |
+| NF3 | NMD escaped, truncated region critical | Strong |
+| NF4 | NMD escaped, LoF frequent in the exon or exon not relevant | not_met |
+| NF5 | NMD escaped, more than 10% of the protein removed | Strong |
+| NF6 | NMD escaped, 10% or less removed | Moderate |
+| SS1 | +/-1,2 splice, skipping shifts the frame, NMD, exon relevant | Very Strong |
+| SS2 | frameshift, NMD, exon absent from relevant transcripts | not_met |
+| SS3 | frameshift, NMD escaped, region critical | Strong |
+| SS4 | frameshift, NMD escaped, LoF frequent or exon not relevant | not_met |
+| SS5 | frameshift, NMD escaped, more than 10% removed | Strong |
+| SS6 | frameshift, NMD escaped, 10% or less removed | Moderate |
+| SS7 | skipping keeps the frame, skipped exon critical | Strong |
+| SS8 | in frame, LoF frequent in the exon or exon not relevant | not_met |
+| SS9 | in frame, more than 10% removed | Strong |
+| SS10 | in frame, 10% or less removed | Moderate |
+| IC1 | start codon, another MANE transcript starts elsewhere | not_met |
+| IC2 | start codon, a pathogenic variant before the next in-frame Met | Moderate |
+| IC3 | start codon, none | Supporting |
+| DEL | single- or multi-exon deletion: structural variants are out of scope | not_evaluable |
+
+How each question is answered:
+
+- NMD: predicted unless the first base of the new stop codon lies in the
+  last exon or in the last 50 bases of the penultimate exon of the
+  transcript as altered. A nonsense stop is the variant's codon. A
+  frameshift's new stop comes from translating the altered transcript from
+  the FASTA; without `--fasta` it is `not_evaluable`, unless the frame
+  changes in the last exon or the last 50 bases of the penultimate exon
+  (every later stop then escapes NMD). A frame that reaches the transcript
+  end without a stop escapes NMD.
+- Splicing: a +/-1,2 variant is read as skipping the exon whose site it
+  hits; cryptic sites are not modelled. The skipped exon's coding length
+  decides the frame; a frameshift's new stop needs the FASTA, as above.
+  Skipping the exon that holds the start codon is `not_evaluable`;
+  skipping a non-coding exon is `not_met`.
+- Critical region (vcfclick's proxy for the curator's judgement): at least
+  one ClinVar P/LP variant (2 stars or more, no conflict) with a nonsense or
+  frameshift MC downstream of the first altered codon; for in-frame
+  skipping, a P/LP missense, in-frame or truncating variant inside the
+  skipped exon's CDS. The variant itself is not counted.
+- LoF frequent in the exon: a frameshift (or, with the FASTA, a stop gain)
+  in the exon whose gnomAD benign statistic (`faf95_grpmax`, else
+  `af_grpmax`, else `af`) is at or above the gene's BS1 threshold, PASS
+  rows only. Only the rows the store holds are read: a store loaded for a
+  few regions can miss them (`inputs.path[...].inputs.gnomad_rows_in_exon`).
+- Relevant transcript: the MANE Select transcript, as above.
+- More than 10% removed: residues from the first altered codon to the end
+  of the reference protein, over its length (stop codon excluded); for
+  in-frame skipping, the skipped exon's coding bases over 3.
+- Initiation codon: another MANE Select or MANE Plus Clinical transcript of
+  the gene whose start codon the variant does not touch is an alternative
+  start (IC1). Otherwise the FASTA gives the first in-frame ATG in codons
+  2-100 (without `--fasta`, `not_evaluable`); a ClinVar P/LP variant (2
+  stars or more) between codon 2 and that Met (codon 100 when there is
+  none) gives IC2.
+
+When PVS1 is met on a splice leaf (SS*), a PP3 from a splice predictor
+(SpliceAI, Pangolin, MaxEntScan, dbscSNV) is `not_met` with the reason:
+ClinGen SVI Splicing Subgroup, Walker 2023 Am J Hum Genet 110:1046. The cap
+runs before the records are printed and summed (`apply_caps` in
+`cli/acmg_points.py`). PP3 is from a missense predictor today, so the cap
+changes no current result.
+
+`vcfclick benchmark-acmg pvs1-cases CASE.json ...` runs single cases (a
+GFF3, a FASTA, a variant, gene facts) through the same code with a fresh
+store each and prints the leaf, state and strength; `benchmark/pvs1_oracle.py`
+documents the case format and `tests/fixtures/pvs1/` holds an example.
+
 ### BA1 exception list
 
 Table `acmg_ba1_exceptions` of the annotation store holds the nine variants
@@ -244,6 +362,7 @@ lets BA1 call one of these benign.
 | `prevalence`, `allelic_contribution`, `genetic_contribution`, `penetrance` | Whiffin 2017 inputs, dominant model; used when `bs1_af` is empty |
 | `ba1_af` | a gene-specific BA1 threshold; refused when below the gene's BS1 threshold |
 | `bs2_early_onset` | true when full penetrance is expected at an early age (BS2) |
+| `lof_mechanism` | true: LoF is a disease mechanism of the gene (PVS1 may apply); false: it is not (PVS1 `not_met`) |
 | `source` | where the values come from, echoed in each record's `inputs` |
 
 ```text
@@ -277,9 +396,11 @@ With `--acmg` each variant record gains `acmg`:
 
 and the document gains `acmg` with `banner`, `settings` (thresholds, gene
 file, exception list version), `counts` per class and `disagree_with_2015`.
-Schema 1.3 ([EVIDENCE.md](EVIDENCE.md)); 1.3 added `phenotype_fit`,
-`segregation_file` and `external_segregation_variants` to `settings`. Without `--acmg` neither key is
-written.
+Schema 1.4 ([EVIDENCE.md](EVIDENCE.md)); 1.3 added `phenotype_fit`,
+`segregation_file` and `external_segregation_variants` to `settings`; 1.4
+added `fasta` to `settings` and the PVS1 record (with `inputs.leaf`,
+`inputs.transcript`, `inputs.transcript_source` and `inputs.path`). Without
+`--acmg` neither key is written.
 
 ## Adding a criterion
 

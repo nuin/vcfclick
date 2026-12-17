@@ -104,6 +104,15 @@ def _fill_store(gff: Path, facts: dict, gene: str) -> None:
         conn.close()
 
 
+def _resolve(base: Path, rel: str) -> Path:
+    """`rel` under `base`, else under the nearest parent of `base` that holds
+    it (a case inside a manifest's tree may name paths from the manifest)."""
+    for d in (base, *base.parents):
+        if (d / rel).exists():
+            return d / rel
+    raise FileNotFoundError(f"{rel} (from {base})")
+
+
 def run_case(case: dict | str | Path, base: Path | None = None) -> dict:
     """{id, leaf, met, strength, transcript, variant_type, reason,
     missing_input, path, ignored} of one case."""
@@ -127,7 +136,7 @@ def run_case(case: dict | str | Path, base: Path | None = None) -> dict:
     key = (v["chrom"], int(v["pos"]), v["ref"], v["alt"])
     inputs = {}
     if case.get("fasta_supplied", True) and files.get("fasta"):
-        inputs["fasta"] = str(base / files["fasta"])
+        inputs["fasta"] = str(_resolve(base, files["fasta"]))
     flag = facts.get("mechanism_flag")
     params = {}
     if flag is not None:
@@ -149,7 +158,7 @@ def run_case(case: dict | str | Path, base: Path | None = None) -> dict:
     with tempfile.TemporaryDirectory(prefix="pvs1-oracle-") as tmp:
         os.environ["VCFCLICK_ANNOTATIONS_DB"] = str(Path(tmp) / "store.duckdb")
         try:
-            _fill_store(base / files["gff3"], facts, gene)
+            _fill_store(_resolve(base, files["gff3"]), facts, gene)
             extra = prepare(None, [key])
             ctx = AcmgContext(
                 key=key,
