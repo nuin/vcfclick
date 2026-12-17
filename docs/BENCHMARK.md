@@ -871,9 +871,10 @@ Held-out misses (273):
   because it translates with the standard code.
 - 31 `not_evaluable`: a +/-1,2 variant at the exon holding the start codon.
 - 19 `not_evaluable`: exon deletions (structural variants, out of scope).
-- 10 `not_evaluable`: mitochondrial transcripts whose stop codon is
-  completed by polyadenylation, so the CDS is not a multiple of 3; 5 more on
-  chrM have no MANE Select transcript.
+- 10 `not_evaluable` on a CDS that is not a multiple of 3: 9 mitochondrial
+  transcripts whose stop codon is completed by polyadenylation, and 1 PAX6
+  deletion whose only null consequence was on a transcript with an
+  incomplete CDS; 5 more on chrM have no MANE Select transcript.
 - 5 `not_evaluable`: no LoF mechanism (no HI 3/30, fewer than 2 ClinVar LoF).
 - 3 REF mismatch against the FASTA; 3 NMD or exon-frequency leaves (NF2,
   NF4, SS2) where the curators applied PVS1.
