@@ -141,6 +141,13 @@ def _load_all(tmp_path: Path) -> dict[str, Path]:
     dom.write_text("chr1\t1\t10\tkinase\n")
     regions.load_domains(dom)
     files |= {"repeats": rep, "domains": dom}
+    # the ClinGen CSpec snapshot (M9d): the row hashes its api_svis.json
+    from annotations import cspec
+    from tests.test_acmg_cspec import snapshot
+
+    snap, cur = snapshot(tmp_path)
+    cspec.load(snap, cur)
+    files["cspec"] = snap / "api_svis.json"
     return files | {
         "gnomad_coverage": cov,
         "gencode_genes": gff,
