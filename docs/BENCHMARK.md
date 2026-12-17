@@ -589,7 +589,10 @@ are recomputed from the reduced table. Cases are grouped by (X, P) and each
 group reads `Corpus.patched`, which changes X's row and the per-term sums;
 `tests/test_phenosim.py::test_patched_view_equals_a_rebuild` proves it equal
 to a rebuild on random worlds (a disease emptied, N changing, a disease
-added). The ORPHA, MONDO or DECIPHER twin of an OMIM disease keeps its rows.
+added). Two kinds of row stay, so the leave-out is partial: rows of other
+diseases that cite P, and every row of the ORPHA, MONDO or DECIPHER twin of
+an OMIM case disease (Orphanet rows cite `ORPHA:` references, not P). See
+the sensitivity rows below.
 
 ### Results (2026-12-17)
 
@@ -619,6 +622,24 @@ Gate: `lr` top-10 29.41% against `resnik` 26.64%, +2.77 points; the gate
 asks for +5. Not met. `bma` reaches 31.57%, +4.93, also short (and `lr` was
 the method fixed on train before the held-out run).
 
+The universe is the 6,591 genes with a `gene_disease` row, not the genome,
+and it differs by store. The M4 variant-pool figure (Resnik top-10 652 of
+700) ranks among the genes of a case's candidate variants, so its absolute
+numbers do not compare with these.
+
+Sensitivity of the held-out leave-out top-10 (computed in the PR review with
+an ad hoc script over the same store, not with `benchmark-rank hpo-only`):
+
+| leave-out also drops | groups | resnik | lr | bma |
+|---|---|---|---|---|
+| (as above) | 0 | 26.64 | 29.41 | 31.57 |
+| rows of any disease citing P | 27 of 565 | 26.61 | 29.41 | 31.40 |
+| rows of ORPHA twins reached by OMIM, MONDO, ORPHA exact matches | 178 of 565 | 19.21 | 20.91 | 20.91 |
+
+Dropping the twins costs every method, the baseline too; both margins fall
+to +1.70. The Orphanet rows are a separate curation and need not come from
+the case paper, so that row is an upper bound on the leak.
+
 Held out, no leave-out:
 
 | stratum | n | ic | resnik | resnik_all | bma | lr |
@@ -629,7 +650,10 @@ Held out, no leave-out:
 
 Held out, store loaded with `--exclude-omim-derived` (6,380 genes, 4,402
 diseases; every case disease is an OMIM id, so it is absent and the leave-out
-removes nothing; 43 causal genes have no gene_disease row left):
+removes nothing; 43 causal genes have no gene_disease row left and count as
+misses for every method). No retained disease cites any held-out case PMID
+here, so this is the setting with the least leak. Top-10 margins over
+`resnik`: `lr` +4.61, `bma` +6.41.
 
 | stratum | n | ic | resnik | resnik_all | bma | lr |
 |---|---|---|---|---|---|---|

@@ -57,6 +57,8 @@ Phenotypes", cases 1 to 6; constants and order from LIRICAL v2.4.2
      counted) that D carries through its induced graph:
      LR = max(1/100, g_D(a) / bg(a)), g_D(a) = max over D's annotations t
      below a of f_D(t) / 10^dist(t, a) (LIRICAL `InducedDiseaseGraph`).
+     When that distance holds several such ancestors, the largest LR
+     counts (LIRICAL takes the first one its breadth-first walk meets).
   6. otherwise LR = 1/100.
 
 Negated patient term q (LIRICAL v2.4.2 `lrForExcludedTerm`; the paper's

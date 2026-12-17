@@ -1,4 +1,8 @@
-"""Oracle runner for an independent check of annotations/phenosim.py.
+"""Engine-side runner for an oracle check of annotations/phenosim.py.
+
+This module is not an oracle: it calls annotations.phenosim, so it prints
+what the engine computes. An independent reference (written from the
+papers, kept outside the repo) is compared against this output.
 
     uv run python -m benchmark.rank.phenosim_oracle \\
         --obo tests/fixtures/phenosim/hp_synth.obo \\

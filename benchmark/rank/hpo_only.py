@@ -24,7 +24,9 @@ Every method ranks the same universe: the genes with any gene_disease row.
 Leave-publication-out: for a case of disease X from publication P, every P
 row of X whose reference (`;`-separated) holds P or any OMIM: id is
 removed, and IC, background frequencies and gene annotations are recomputed
-from the reduced table. Cases are grouped by (X, P); each group reads one
+from the reduced table. Rows of other diseases citing P, and the rows of
+X's ORPHA twins, stay (docs/BENCHMARK.md lists the effect). Cases are
+grouped by (X, P); each group reads one
 `Corpus.patched` view, which tests/test_phenosim.py proves equal to a full
 rebuild.
 
