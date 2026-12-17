@@ -64,7 +64,19 @@ LICENCES: dict[str, SourceLicence] = {
     "bayesdel": SourceLicence("LicenseRef-BayesDel-unverified-non-commercial", "no"),
     "cadd": SourceLicence("LicenseRef-CADD-non-commercial", "no"),
     "spliceai": SourceLicence("LicenseRef-SpliceAI-academic-non-commercial", "no"),
+    # repeat mask of PM4 / BP3: UCSC data are "for research purposes only"
+    # (genome.ucsc.edu/conditions.html); a plain BED is recorded as
+    # USER_SUPPLIED (annotations/loaders/regions.py)
+    "repeats": SourceLicence("LicenseRef-UCSC-research-use", "no"),
+    # PM1 domains: the user's own BED
+    "domains": SourceLicence("LicenseRef-user-supplied", "no"),
+    # ClinGen CSpec registry: "all curated content is CC0 1.0", attribution
+    # requested (clinicalgenome.org/docs/terms-of-use)
+    "cspec": SourceLicence("CC0-1.0", "attribution"),
 }
+
+# A file the user made (a repeat BED): never copied.
+USER_SUPPLIED = SourceLicence("LicenseRef-user-supplied", "no")
 
 # An AlphaMissense file whose sha256 is not the pinned CC BY 4.0 release: an
 # older CC BY-NC-SA 4.0 file still circulates, so it is not copied.

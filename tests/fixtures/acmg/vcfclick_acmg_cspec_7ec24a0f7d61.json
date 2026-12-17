@@ -1,0 +1,568 @@
+{
+ "dev_cspec": {
+  "class3_agreement": 0.5366,
+  "erepo_records": 3550,
+  "expert_blb_at_6_points": 0,
+  "panels": {
+   "Antibody Deficiencies VCEP": [
+    41,
+    30
+   ],
+   "Congenital Myopathies VCEP": [
+    50,
+    12
+   ],
+   "DICER1 and miRNA-Processing Gene VCEP": [
+    192,
+    111
+   ],
+   "Dopa Decarboxylase (Aromatic L-Amino Acid Decarboxylase) VCEP": [
+    57,
+    34
+   ],
+   "ENIGMA BRCA1 and BRCA2 VCEP": [
+    109,
+    36
+   ],
+   "Epilepsy Sodium Channel VCEP": [
+    32,
+    13
+   ],
+   "Familial Hypercholesterolemia VCEP": [
+    558,
+    349
+   ],
+   "Leber Congenital Amaurosis/early onset Retinal Dystrophy VCEP": [
+    270,
+    132
+   ],
+   "Limb Girdle Muscular Dystrophy VCEP": [
+    107,
+    43
+   ],
+   "Lysosomal Diseases VCEP": [
+    222,
+    132
+   ],
+   "Mitochondrial Diseases VCEP": [
+    128,
+    76
+   ],
+   "Monogenic Diabetes VCEP": [
+    442,
+    257
+   ],
+   "Motile Ciliopathy VCEP": [
+    72,
+    50
+   ],
+   "Platelet Disorders VCEP": [
+    360,
+    194
+   ],
+   "Pulmonary Hypertension VCEP": [
+    82,
+    31
+   ],
+   "Rett and Angelman-like Disorders VCEP": [
+    195,
+    128
+   ],
+   "Severe Combined Immunodeficiency Disease  VCEP": [
+    55,
+    28
+   ],
+   "X-linked Inherited Retinal Disease VCEP": [
+    388,
+    153
+   ],
+   "von Willebrand Disease  VCEP": [
+    126,
+    53
+   ]
+  },
+  "acmg_generic": false,
+  "cspec": {
+   "specs": 131,
+   "genes": 140,
+   "structured_rules": 20470,
+   "reviewed_rules": 748,
+   "stale_rules": 0,
+   "accessed_on": "2026-12-17"
+  },
+  "predictor_columns": {
+   "alphamissense": 71034269,
+   "revel": 0,
+   "bayesdel": 0,
+   "cadd": 0,
+   "spliceai": 0
+  }
+ },
+ "dev_generic": {
+  "class3_agreement": 0.4896,
+  "erepo_records": 3550,
+  "expert_blb_at_6_points": 0,
+  "panels": {
+   "Antibody Deficiencies VCEP": [
+    41,
+    23
+   ],
+   "Congenital Myopathies VCEP": [
+    50,
+    13
+   ],
+   "DICER1 and miRNA-Processing Gene VCEP": [
+    192,
+    116
+   ],
+   "Dopa Decarboxylase (Aromatic L-Amino Acid Decarboxylase) VCEP": [
+    57,
+    33
+   ],
+   "ENIGMA BRCA1 and BRCA2 VCEP": [
+    109,
+    26
+   ],
+   "Epilepsy Sodium Channel VCEP": [
+    32,
+    17
+   ],
+   "Familial Hypercholesterolemia VCEP": [
+    558,
+    310
+   ],
+   "Leber Congenital Amaurosis/early onset Retinal Dystrophy VCEP": [
+    270,
+    126
+   ],
+   "Limb Girdle Muscular Dystrophy VCEP": [
+    107,
+    43
+   ],
+   "Lysosomal Diseases VCEP": [
+    222,
+    127
+   ],
+   "Mitochondrial Diseases VCEP": [
+    128,
+    75
+   ],
+   "Monogenic Diabetes VCEP": [
+    442,
+    256
+   ],
+   "Motile Ciliopathy VCEP": [
+    72,
+    50
+   ],
+   "Platelet Disorders VCEP": [
+    360,
+    181
+   ],
+   "Pulmonary Hypertension VCEP": [
+    82,
+    32
+   ],
+   "Rett and Angelman-like Disorders VCEP": [
+    195,
+    72
+   ],
+   "Severe Combined Immunodeficiency Disease  VCEP": [
+    55,
+    22
+   ],
+   "X-linked Inherited Retinal Disease VCEP": [
+    388,
+    135
+   ],
+   "von Willebrand Disease  VCEP": [
+    126,
+    51
+   ]
+  },
+  "acmg_generic": true,
+  "cspec": null,
+  "predictor_columns": {
+   "alphamissense": 71034269,
+   "revel": 0,
+   "bayesdel": 0,
+   "cadd": 0,
+   "spliceai": 0
+  }
+ },
+ "heldout_cspec": {
+  "class3_agreement": 0.5531,
+  "erepo_records": 10609,
+  "expert_blb_at_6_points": 1,
+  "panels": {
+   "ABCA4 VCEP": [
+    183,
+    94
+   ],
+   "ACADVL VCEP": [
+    304,
+    198
+   ],
+   "Antibody Deficiencies VCEP": [
+    102,
+    55
+   ],
+   "Brain Malformations VCEP": [
+    43,
+    18
+   ],
+   "CDH1 VCEP": [
+    329,
+    203
+   ],
+   "Cardiomyopathy VCEP": [
+    211,
+    138
+   ],
+   "Cerebral Creatine Deficiency Syndromes VCEP": [
+    368,
+    224
+   ],
+   "Coagulation Factor Deficiency VCEP": [
+    181,
+    64
+   ],
+   "Congenital Myopathies VCEP": [
+    101,
+    47
+   ],
+   "ENIGMA BRCA1 and BRCA2 VCEP": [
+    109,
+    34
+   ],
+   "Epilepsy Sodium Channel VCEP": [
+    52,
+    19
+   ],
+   "FBN1 VCEP": [
+    114,
+    33
+   ],
+   "Galactosemia VCEP": [
+    82,
+    42
+   ],
+   "Glaucoma VCEP": [
+    409,
+    261
+   ],
+   "Hearing Loss VCEP": [
+    192,
+    86
+   ],
+   "Hemoglobinopathy VCEP": [
+    42,
+    22
+   ],
+   "Hereditary Breast, Ovarian and Pancreatic Cancer VCEP": [
+    190,
+    121
+   ],
+   "Hereditary Hemorrhagic Telangiectasia VCEP": [
+    60,
+    28
+   ],
+   "InSiGHT Hereditary Colorectal Cancer/Polyposis VCEP": [
+    138,
+    69
+   ],
+   "Leber Congenital Amaurosis/early onset Retinal Dystrophy VCEP": [
+    137,
+    83
+   ],
+   "Leukodystrophy and Leukoencephalopathy VCEP": [
+    78,
+    60
+   ],
+   "Limb Girdle Muscular Dystrophy VCEP": [
+    324,
+    164
+   ],
+   "Lysosomal Diseases VCEP": [
+    412,
+    238
+   ],
+   "Malignant Hyperthermia Susceptibility VCEP": [
+    341,
+    225
+   ],
+   "Mitochondrial Diseases VCEP": [
+    230,
+    132
+   ],
+   "Monogenic Diabetes VCEP": [
+    751,
+    284
+   ],
+   "Myeloid Malignancy VCEP": [
+    1680,
+    1088
+   ],
+   "Neurofibromatosis and Schwannomatosis VCEP": [
+    34,
+    16
+   ],
+   "Ocular Anterior Segment Disorder VCEP": [
+    63,
+    33
+   ],
+   "PTEN VCEP": [
+    235,
+    113
+   ],
+   "Peroxisomal Disorders VCEP": [
+    42,
+    21
+   ],
+   "Phenylketonuria VCEP": [
+    820,
+    366
+   ],
+   "Platelet Disorders VCEP": [
+    401,
+    228
+   ],
+   "Potassium Channel Arrhythmia VCEP": [
+    37,
+    22
+   ],
+   "RASopathy VCEP": [
+    380,
+    198
+   ],
+   "Rett and Angelman-like Disorders VCEP": [
+    333,
+    207
+   ],
+   "Severe Combined Immunodeficiency Disease  VCEP": [
+    476,
+    302
+   ],
+   "TP53 VCEP": [
+    189,
+    87
+   ],
+   "Thrombosis VCEP": [
+    105,
+    59
+   ],
+   "Urea Cycle Disorders VCEP": [
+    110,
+    78
+   ],
+   "VHL VCEP": [
+    39,
+    19
+   ],
+   "X-linked Inherited Retinal Disease VCEP": [
+    178,
+    87
+   ]
+  },
+  "acmg_generic": false,
+  "cspec": {
+   "specs": 131,
+   "genes": 140,
+   "structured_rules": 20470,
+   "reviewed_rules": 748,
+   "stale_rules": 0,
+   "accessed_on": "2026-12-17"
+  },
+  "predictor_columns": {
+   "alphamissense": 71034269,
+   "revel": 0,
+   "bayesdel": 0,
+   "cadd": 0,
+   "spliceai": 0
+  }
+ },
+ "heldout_generic": {
+  "class3_agreement": 0.5015,
+  "erepo_records": 10609,
+  "expert_blb_at_6_points": 2,
+  "panels": {
+   "ABCA4 VCEP": [
+    183,
+    92
+   ],
+   "ACADVL VCEP": [
+    304,
+    188
+   ],
+   "Antibody Deficiencies VCEP": [
+    102,
+    49
+   ],
+   "Brain Malformations VCEP": [
+    43,
+    12
+   ],
+   "CDH1 VCEP": [
+    329,
+    206
+   ],
+   "Cardiomyopathy VCEP": [
+    211,
+    104
+   ],
+   "Cerebral Creatine Deficiency Syndromes VCEP": [
+    368,
+    190
+   ],
+   "Coagulation Factor Deficiency VCEP": [
+    181,
+    57
+   ],
+   "Congenital Myopathies VCEP": [
+    101,
+    39
+   ],
+   "ENIGMA BRCA1 and BRCA2 VCEP": [
+    109,
+    30
+   ],
+   "Epilepsy Sodium Channel VCEP": [
+    52,
+    12
+   ],
+   "FBN1 VCEP": [
+    114,
+    56
+   ],
+   "Galactosemia VCEP": [
+    82,
+    42
+   ],
+   "Glaucoma VCEP": [
+    409,
+    259
+   ],
+   "Hearing Loss VCEP": [
+    192,
+    79
+   ],
+   "Hemoglobinopathy VCEP": [
+    42,
+    20
+   ],
+   "Hereditary Breast, Ovarian and Pancreatic Cancer VCEP": [
+    190,
+    119
+   ],
+   "Hereditary Hemorrhagic Telangiectasia VCEP": [
+    60,
+    27
+   ],
+   "InSiGHT Hereditary Colorectal Cancer/Polyposis VCEP": [
+    138,
+    62
+   ],
+   "Leber Congenital Amaurosis/early onset Retinal Dystrophy VCEP": [
+    137,
+    80
+   ],
+   "Leukodystrophy and Leukoencephalopathy VCEP": [
+    78,
+    33
+   ],
+   "Limb Girdle Muscular Dystrophy VCEP": [
+    324,
+    152
+   ],
+   "Lysosomal Diseases VCEP": [
+    412,
+    235
+   ],
+   "Malignant Hyperthermia Susceptibility VCEP": [
+    341,
+    225
+   ],
+   "Mitochondrial Diseases VCEP": [
+    230,
+    132
+   ],
+   "Monogenic Diabetes VCEP": [
+    751,
+    280
+   ],
+   "Myeloid Malignancy VCEP": [
+    1680,
+    920
+   ],
+   "Neurofibromatosis and Schwannomatosis VCEP": [
+    34,
+    13
+   ],
+   "Ocular Anterior Segment Disorder VCEP": [
+    63,
+    25
+   ],
+   "PTEN VCEP": [
+    235,
+    124
+   ],
+   "Peroxisomal Disorders VCEP": [
+    42,
+    14
+   ],
+   "Phenylketonuria VCEP": [
+    820,
+    359
+   ],
+   "Platelet Disorders VCEP": [
+    401,
+    213
+   ],
+   "Potassium Channel Arrhythmia VCEP": [
+    37,
+    23
+   ],
+   "RASopathy VCEP": [
+    380,
+    147
+   ],
+   "Rett and Angelman-like Disorders VCEP": [
+    333,
+    130
+   ],
+   "Severe Combined Immunodeficiency Disease  VCEP": [
+    476,
+    257
+   ],
+   "TP53 VCEP": [
+    189,
+    93
+   ],
+   "Thrombosis VCEP": [
+    105,
+    52
+   ],
+   "Urea Cycle Disorders VCEP": [
+    110,
+    75
+   ],
+   "VHL VCEP": [
+    39,
+    17
+   ],
+   "X-linked Inherited Retinal Disease VCEP": [
+    178,
+    76
+   ]
+  },
+  "acmg_generic": true,
+  "cspec": null,
+  "predictor_columns": {
+   "alphamissense": 71034269,
+   "revel": 0,
+   "bayesdel": 0,
+   "cadd": 0,
+   "spliceai": 0
+  }
+ }
+}

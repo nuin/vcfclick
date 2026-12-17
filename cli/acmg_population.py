@@ -197,6 +197,8 @@ def _gene_inputs(params: GeneParams | None, listed: list[str]) -> dict:
 
 
 def pm2_threshold(p: GeneParams | None) -> float:
+    if p is not None and p.pm2_af is not None:
+        return p.pm2_af
     return bs1_threshold(p)[0] / PM2_FOLD
 
 
@@ -477,12 +479,20 @@ def pm2(ctx: AcmgContext):
     f = Freq(ctx)
     params, listed = gene_params(ctx)
     bs1_thr, thr_from = bs1_threshold(params)
-    thr = bs1_thr / PM2_FOLD
+    thr = pm2_threshold(params)
+    max_ac = params.pm2_max_ac if params is not None else None
     cov_state, depth, cov_missing = _coverage(ctx)
+    own = params is not None and params.pm2_af is not None
+    how = (
+        f"{params.gene} pm2_af ({params.source or 'gene file'})"
+        if own
+        else f"BS1 {bs1_thr:g} / {PM2_FOLD:g}"
+    )
     rule = (
         f"absent from gnomAD at a site of median depth >= {COVERAGE_MIN_DEPTH}, or "
-        f"pathogenic statistic <= {thr:g} (BS1 {bs1_thr:g} / {PM2_FOLD:g}); "
-        "applied at Supporting"
+        f"pathogenic statistic <= {thr:g} ({how})"
+        + (f", or gnomAD AC <= {max_ac}" if max_ac is not None else "")
+        + "; applied at Supporting"
     )
     inputs = {
         **f.inputs(),
@@ -491,7 +501,27 @@ def pm2(ctx: AcmgContext):
         "coverage_median_depth": depth,
         **_gene_inputs(params, listed),
     }
+    if own:
+        inputs["threshold_from"] = how
+    if max_ac is not None:
+        inputs["max_allele_count"] = max_ac
     if f.rec is not None and not f.absent:
+        if (
+            max_ac is not None
+            and f.ac is not None
+            and f.ac <= max_ac
+            # never beside BS1: a filtering AF above BS1's threshold wins
+            and ((f.rec or {}).get("faf95_grpmax") or 0) <= bs1_thr
+        ):
+            return record(
+                ctx,
+                "PM2",
+                MET,
+                SUPPORTING,
+                inputs=inputs,
+                rule=rule,
+                reason=f"gnomAD AC {f.ac} <= {max_ac}",
+            )
         if f.path_stat is None:
             return record(
                 ctx,

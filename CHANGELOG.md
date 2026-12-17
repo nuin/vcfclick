@@ -8,6 +8,81 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `annotations load-cspec` loads the Released ClinGen VCEP specifications
+  of the CSpec registry (cspec.genome.network; CC0 1.0) into `cspec_specs`
+  and `cspec_rules`: applicability and strengths from the registry's
+  fields, and 655 hand-read thresholds of 122 specifications from
+  `annotations/cspec_curated.json` (BA1 / BS1 / PM2 cut-offs, PP3 / BP4
+  predictor bands, SpliceAI cut-offs, PM1 residues, PP2 / BP1), each with
+  its quote and the sha256 of the text it was read from; an entry whose
+  text changed loads as `auto` and drives nothing, and such a snapshot is
+  refused (the store unchanged) unless `--allow-stale`. `--dir` loads a
+  saved snapshot, `--save` keeps a fetched one. An evidence document in
+  which a spec was applied lists the `cspec` source and its attribution
+  line; benchmark predictions record `predictor_columns` (rows with a
+  score per predictor column of the store).
+- `db evidence --acmg` applies the specification of a variant's gene
+  (docs/ACMG.md "ClinGen VCEP specifications"): spec cut-offs for BA1,
+  BS1 (with BS1 Supporting) and PM2 (its own cut-off and allowed allele
+  count), the strengths the spec lists for every criterion (PVS1
+  included), criteria it does not use set `not_met`, PM1 residues, PP2 /
+  BP1, per-gene SpliceAI cut-offs, predictor bands for the run's primary
+  predictor, and PP4 at the spec's strength. `--acmg-generic` (benchmark:
+  `VCFCLICK_ACMG_GENERIC=1`) applies the generic rules only. Evidence
+  schema 1.7 adds `acmg.cspec`, `inputs.cspec`, and `acmg_generic` /
+  `cspec` in `acmg.settings`.
+
+- `db evidence --acmg-predictor alphamissense|revel|bayesdel|cadd`
+  (default alphamissense) names the one primary predictor of PP3 and BP4;
+  it sets `--predictor` and a different `--predictor` is refused. The
+  benchmark classifier reads `VCFCLICK_ACMG_PREDICTOR`.
+- Splice criteria after Walker 2023 (Am J Hum Genet 110:1046): PP3 from
+  SpliceAI >= 0.2 and BP4 from SpliceAI <= 0.1 for variants that are not
+  missense; PP3 takes the missense band or SpliceAI, never both; a missense
+  BP4 is withdrawn when SpliceAI is above 0.1; new BP7 for synonymous
+  variants away from exon edges and intronic variants at or beyond +7/-21
+  with SpliceAI <= 0.1. Without a SpliceAI score these routes are
+  `not_evaluable`; missense records without SpliceAI are unchanged.
+  BP7 reads a transcript of the variant's own gene (`not_evaluable` when
+  overlapping genes remain and no canonical consequence entry picks one),
+  and a synonymous term after `splice_region_variant` still counts.
+- `apply_caps` withdraws a splice-route PP3 when PVS1 is met on a +/-1,2
+  splice leaf (Walker 2023), and caps PP3 plus PM1 at 4 points (Pejaver
+  2022), keyed on the code names. Evidence schema 1.6.
+- The `vcfclick-acmg` benchmark classifier passes each allele's missense
+  status from the consequence-step rows to the INSILICO items, so a
+  non-missense allele gets no missense band.
+- `db evidence --acmg` evaluates the protein criteria (`cli/acmg_protein.py`,
+  docs/ACMG.md "Protein criteria"): PS1 and PM5 compare the variant's
+  amino acid change, translated from `--fasta` on the MANE Select codon,
+  with the >= 2-star P/LP ClinVar SNVs of the same M2 codon key (Strong /
+  Moderate for a Pathogenic comparator, Moderate / Supporting for a Likely
+  pathogenic one; SpliceAI >= 0.2 checked when loaded); PM4 (stop_lost, or
+  an in-frame indel outside the repeat mask) and BP3 (an in-frame indel in
+  a repeat, outside a domain); PM1 from a CSpec hotspot or the user's
+  domain BED only, with PP3 plus PM1 capped at 4 points; PP2 and BP1 off
+  unless a CSpec enables them. Evidence schema 1.6.
+- `annotations load-repeats` (UCSC simpleRepeat or RepeatMasker table, or
+  a BED; research use, redistribution `no`) and `annotations load-domains`
+  (the user's domain BED) fill the new tables `repeat_regions` and
+  `protein_domains`.
+- `VCFCLICK_ACMG_PROTEIN_EXCLUDE_EXPERT_PANEL=1` leaves ClinVar
+  expert-panel records out of the benchmark's PS1 / PM5 comparators.
+- `VCFCLICK_ACMG_SKIP_CRITERIA` (codes, or `m9b`) leaves criteria out of a
+  `benchmark-acmg` run (`settings.skip_criteria` in predictions.json): the
+  baseline of the "without" agreement figures in docs/BENCHMARK.md. The
+  real-data golden test now pins the PS1 / PM5 / PM4 / BP3 blocks and the
+  ERepo 3-class agreement as well as PVS1.
+- Protein-criteria review fixes: PM5 counts beside a same-change
+  comparator when a CSpec switches PS1 off; PM5, like PS1, is not met at
+  SpliceAI >= 0.2 (the Richards 2015 caveat of both codes); PM4, BP3, PM1,
+  PP2 and BP1 read a consequence term only on the MANE transcript
+  (`not_evaluable` when the term is on another transcript only); an
+  insertion anchored on a repeat's last base is outside the repeat; a
+  BED12 with numeric contigs is no longer read as RepeatMasker, and
+  `load-domains` reads BED rows only. Held-out PM4: 37 false positives
+  (38 before). The held-out PVS1 figures are labelled post-fix in
+  docs/BENCHMARK.md: the in-frame fix followed the held-out error list.
 - `db evidence --acmg --evidence-file TSV`: user-asserted PS3, BS3, PS4
   and PP4, one row per observation with PMIDs (required; a row without one
   is refused with its line number), assessor and date. PS3/BS3 strength
@@ -278,6 +353,11 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   source is loaded again. See `docs/SOURCES.md`.
 
 ### Fixed
+
+- PVS1 no longer types an in-frame deletion or insertion as nonsense: the
+  reference stop moves by length / 3 codons. Held-out PVS1 false positives
+  70 -> 45, dev 15 -> 9 (docs/BENCHMARK.md tables rerun). PM4 is not
+  combined with a met PVS1 (Abou Tayoun 2018).
 
 - `annotations load-clinvar --keep-existing` skips alleles already stored
   instead of failing on the primary key.

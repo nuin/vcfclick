@@ -525,3 +525,46 @@ def test_pm2_coverage_boundary_is_read_from_the_store(isolated_annotation_db):
     }
     assert by["at20"]["PM2"] == "met"
     assert by["below"]["PM2"] == "not_evaluable"
+
+
+def test_vcfclick_acmg_classifier_reads_its_predictor_from_the_env(
+    isolated_annotation_db, monkeypatch
+):
+    """VCFCLICK_ACMG_PREDICTOR picks PP3 / BP4's primary predictor in the
+    benchmark: REVEL 0.95 is PP3_Strong where AlphaMissense 0.05 is
+    BP4_Moderate. An unknown name is refused."""
+    from types import SimpleNamespace
+
+    from annotations.db import get_connection
+
+    from cli.acmg_analysis import benchmark_classifier
+
+    conn = get_connection()
+    conn.execute(
+        "INSERT INTO predictor_scores (chrom, pos, ref, alt, alphamissense, revel) "
+        "VALUES ('chr2', 400, 'A', 'G', 0.05, 0.95)"
+    )
+    conn.close()
+    inp = SimpleNamespace(
+        records=[
+            {"record_id": "m", "variant": "chr2:400:A:G", "gene": "G1", "moi": "AD"}
+        ],
+        db=None,
+        fasta=None,
+    )
+
+    def run():
+        (p,) = benchmark_classifier(inp)["predictions"]
+        return p["criteria"], p["strengths"]
+
+    monkeypatch.delenv("VCFCLICK_ACMG_PREDICTOR", raising=False)
+    crit, strengths = run()
+    assert (crit["PP3"], crit["BP4"]) == ("not_met", "met")
+    assert strengths["BP4"] == "Moderate"
+    monkeypatch.setenv("VCFCLICK_ACMG_PREDICTOR", "revel")
+    crit, strengths = run()
+    assert (crit["PP3"], crit["BP4"]) == ("met", "not_met")
+    assert strengths["PP3"] == "Strong"
+    monkeypatch.setenv("VCFCLICK_ACMG_PREDICTOR", "spliceai")
+    with pytest.raises(ValueError, match="VCFCLICK_ACMG_PREDICTOR='spliceai'"):
+        benchmark_classifier(inp)

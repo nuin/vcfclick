@@ -219,11 +219,17 @@ NEVER_PRESET: dict[str, str] = {
     # `db evidence --acmg` PVS1 (decisions of 2026-12-17)
     "acmg_pvs1_exclude_expert_panel": _EVIDENCE
     + " (it changes which ClinVar records PVS1 counts; a benchmark setting)",
+    # `db evidence --acmg` predictors and splice (M9a)
+    "acmg_predictor": _EVIDENCE
+    + " (the one primary predictor PP3/BP4 read; a choice of evidence source)",
     # `db evidence --acmg` user-asserted PS3/BS3/PS4/PP4 (M9c)
     "evidence_file": _ENVIRONMENT
     + " (one case's asserted PS3/BS3/PS4/PP4 evidence read from a user file)",
     "acmg_phenotype_assessment": _ATTEST
     + " (names one patient's phenotype assessment, for PP4 against PS2/PM6)",
+    # `db evidence --acmg` ClinGen VCEP specifications (M9d)
+    "acmg_generic": _EVIDENCE
+    + " (it switches the ClinGen CSpec rules off; a choice of rule set)",
 }
 
 

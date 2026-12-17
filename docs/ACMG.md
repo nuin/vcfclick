@@ -6,7 +6,8 @@ class (P, LP, VUS, LB, B), with the ACMG 2015 combining table beside it.
 
 **Research preview, not for clinical use.** Every table and JSON document
 carries this banner. vcfclick evaluates only the criteria listed below; the
-others (PS1, PM1, PM4, PM5, BP7) are absent, so the class
+others (PS3 and BS3 from the literature, PS4 and PP4 without an evidence
+file) are absent, so the class
 is not a variant classification.
 
 ```bash
@@ -17,6 +18,7 @@ vcfclick db evidence fam1 --proband CHILD --acmg --acmg-allow-pp5-bp6
 vcfclick db evidence fam1 --proband CHILD --acmg --acmg-phenotype-fit consistent
 vcfclick db evidence fam1 --proband CHILD --acmg --acmg-segregation-file seg.tsv
 vcfclick db evidence fam1 --proband CHILD --acmg --fasta GRCh38.fa.gz
+vcfclick db evidence fam1 --proband CHILD --acmg --acmg-predictor revel
 vcfclick db evidence fam1 --proband CHILD --acmg --evidence-file evidence.tsv
 ```
 
@@ -74,8 +76,9 @@ fails a gnomAD FILTER gives no benign frequency evidence (BA1, BS1, BS2
 | BS1 | benign statistic > the BS1 threshold, AN >= 2,000, PASS | Strong | Richards 2015; Whiffin 2017 Genet Med 19:1151 |
 | PM2 | absent from gnomAD at a site of median depth >= 20 (`gnomad_coverage`), or pathogenic statistic <= BS1 threshold / 10 | Supporting | ClinGen SVI Recommendation for Absence/Rarity Criterion PM2, Version 1.0 (2020-09-04); threshold fold 10 is vcfclick's |
 | BS2 | gnomAD `nhomalt` >= 2, PASS, in a gene whose `bs2_early_onset` is true. `not_evaluable` when the gene file does not say | Strong | Richards 2015; Ghosh 2018 |
-| PP3 | the primary predictor's band is PP3 (`--predictor`, [PREDICTORS.md](PREDICTORS.md)) | the band's | Pejaver 2022 AJHG 109:2163; Bergquist 2025 Genet Med 27:101402 |
-| BP4 | the band is BP4 | the band's, at most Strong | as PP3 |
+| PP3 | missense: the primary predictor's band is PP3 (`--acmg-predictor`, [PREDICTORS.md](PREDICTORS.md)); or SpliceAI >= 0.2 (see [Splice criteria](#splice-criteria)) | the band's; splice Supporting | Pejaver 2022 AJHG 109:2163; Bergquist 2025 Genet Med 27:101402; Walker 2023 AJHG 110:1046 |
+| BP4 | missense: the band is BP4 and SpliceAI is not above 0.1; not missense and no protein change: SpliceAI <= 0.1 | the band's, at most Strong; splice Supporting | as PP3 |
+| BP7 | synonymous (not the first base or last 3 bases of an exon) or intronic at or beyond +7/-21, and SpliceAI <= 0.1 | Supporting | Richards 2015; Walker 2023 |
 | PP5 | ClinVar P/LP, 2 stars or more, no conflict. Only with `--acmg-allow-pp5-bp6`, else `not_evaluable` | Supporting | Richards 2015; SVI advises against: Biesecker 2018 Genet Med 20:1687 |
 | BP6 | ClinVar B/LB, as PP5 | Supporting | as PP5 |
 
@@ -93,8 +96,77 @@ maximal strength is committed to), with one cap: BP4 is applied at Strong
 reach Benign (<= -7) alone, and one predictor must not classify a variant
 B. That record keeps `inputs.band: "BP4_Very Strong"`, sets
 `inputs.capped_from: "Very Strong"` and names the cap in its reason. PP3
-is not capped. The ClinGen cap on PP3 plus PM1 (4 points) waits for PM1
-(M9); `cap_pp3_pm1` in `cli/acmg_points.py` is the hook.
+is not capped. PP3 plus PM1 is capped at 4 points (below, and [Protein
+criteria](#protein-criteria)).
+
+### Splice criteria
+
+`cli/acmg_splice.py`, after Walker 2023 (ClinGen SVI Splicing Subgroup,
+Am J Hum Genet 110:1046, Figure 4; doi:10.1016/j.ajhg.2023.06.002). The
+score is SpliceAI's maximum delta score (DS_AG, DS_AL, DS_DG, DS_DL):
+`predictor_scores.spliceai_max` (`annotations load-predictor --source
+spliceai`), else a SpliceAI INFO field of the cohort. The precomputed
+SpliceAI files need a BaseSpace login and are for academic and
+not-for-profit use ([PREDICTORS.md](PREDICTORS.md)). Without a score every
+splice route is `not_evaluable`, with `missing_input` naming SpliceAI.
+
+`--acmg-predictor alphamissense|revel|bayesdel|cadd` (default
+`alphamissense`) names the one primary predictor; it sets `--predictor`,
+and a different `--predictor` on the same command line is refused. The
+benchmark classifier reads `VCFCLICK_ACMG_PREDICTOR`.
+
+| Variant | PP3 | BP4 | BP7 |
+|---|---|---|---|
+| missense (or unknown) | the stronger of the band and SpliceAI >= 0.2, applied once; a tie keeps the band | the band, withdrawn when SpliceAI > 0.1 | not met |
+| synonymous | SpliceAI >= 0.2, Supporting | SpliceAI <= 0.1, Supporting | SpliceAI <= 0.1, not the first base or the last 3 bases of an exon |
+| intronic | as synonymous | as synonymous | SpliceAI <= 0.1, at or beyond +7 and -21 |
+| UTR, non-coding | as synonymous | as synonymous | not met |
+| protein change (stop gain, frameshift, in-frame, start or stop loss, +/-1,2 splice) | as synonymous | not met | not met |
+
+- Missense status comes from the INSILICO item, else the consequence
+  items, else the transcript models: a variant with no coding base on any
+  protein-coding transcript is not missense.
+- A missense variant without a SpliceAI score keeps its band: runs without
+  SpliceAI (the ERepo benchmark) score missense PP3 and BP4 as before.
+- A protein-changing consequence term (on the canonical or the worst
+  entry) stops BP4 from SpliceAI and BP7: Walker 2023 calibrated SpliceAI
+  without +/-1,2 variants and judges protein impact separately. The
+  record names the term in `inputs.protein_change`.
+- Walker 2023 recommends BP4 before BP7 and describes the VCEPs applying
+  BP7 in addition to BP4; both count (-2 together).
+- BP7 reads no conservation score. Walker 2023 cautions against it (no gain
+  in negative predictive value, Table S13).
+- BP7 reads a transcript of the variant's own gene, as PVS1 does: the MANE
+  Select transcript (else MANE Plus Clinical, else the first by id) among
+  the PVS1 preparer's models of that gene. When the models left belong to
+  more than one gene, the canonical consequence entry's transcript picks
+  the gene; without one BP7 is `not_evaluable` (`inputs.location` names
+  the genes). An indel uses its whole span, and one that crosses an exon
+  boundary is `not_met`. Without transcripts BP7 is `not_evaluable`.
+- A variant is synonymous for BP7 when a canonical or worst consequence
+  term is `synonymous_variant` and no term changes the protein. A
+  `splice_region_variant` listed first (exon bases 2 and 3, for example)
+  does not hide it. The first base of the first exon and the last 3 bases
+  of the last exon are not excluded: they have no splice site.
+- Each PP3 / BP4 record names its route (`inputs.route`: `missense` or
+  `splice`) and keeps the other route's state (`inputs.splice_route` or
+  `inputs.missense_route`). A withdrawn missense BP4 carries
+  `inputs.withdrawn_from`.
+
+### Caps
+
+`apply_caps` in `cli/acmg_points.py` runs after every rule, twice over
+without change (`db evidence` and `combine` both call it):
+
+1. Walker 2023: a splice-route PP3 is `not_met` when PVS1 is met on a
+   splice leaf (above).
+2. Pejaver 2022: PP3 plus PM1 at most 4 points. When both are met above
+   that, the pair is lowered down the strength ladder (Very Strong, Strong,
+   Moderate, Supporting, not met) to the largest sum <= 4, keeping PP3 as
+   high as that sum allows. PP3 Strong with PM1 Moderate keeps PP3 Strong
+   and drops PM1 (4); PP3 Moderate with PM1 Strong gives both Moderate
+   (4). Each lowered record carries `inputs.capped_from`. The cap reads the
+   codes only, so it applies to whatever rule registers PM1.
 
 ### Family criteria
 
@@ -230,6 +302,111 @@ chr1:5000000:A:G	2	4	0	PMID 12345
 
 A row with meioses and no `families` counts one family. External meioses
 multiply N by 1/2 each; an external affected non-carrier meets BS4.
+
+### Protein criteria
+
+PS1, PM5, PM4, BP3, PM1, PP2 and BP1 (`cli/acmg_protein.py`) read the MANE
+Select transcript (`annotations load-transcripts`), ClinVar
+(`annotations load-clinvar`), the consequence items, and two optional
+user files: a repeat mask (`annotations load-repeats`) and a domain BED
+(`annotations load-domains`).
+
+| Code | Met when | Strength | Source |
+|---|---|---|---|
+| PS1 | a ClinVar SNV with 2 stars or more, P or LP, no conflict, at the same MANE Select codon makes the same amino acid change with another nucleotide | Strong for a Pathogenic comparator, Moderate for Likely pathogenic | Richards 2015 Table 3; Walker 2023 AJHG 110:1046 (SpliceAI) |
+| PM5 | such a ClinVar SNV makes a different missense change at the codon, and PS1 is not met (a CSpec that switches PS1 off lets PM5 count beside a same-change comparator) | Moderate for Pathogenic, Supporting for Likely pathogenic | Richards 2015 Table 3; Walker 2023 (SpliceAI) |
+| PM4 | `stop_lost`; or an in-frame insertion or deletion outside every loaded repeat region; not with PVS1 met | Moderate | Richards 2015 Table 3; Abou Tayoun 2018 |
+| BP3 | an in-frame insertion or deletion inside a repeat region and outside every loaded domain and CSpec hotspot | Supporting | Richards 2015 Table 3 |
+| PM1 | a missense variant in a CSpec hotspot or a region of the domain BED | Moderate, or the CSpec's | Richards 2015 Table 3; cap: Pejaver 2022 |
+| PP2 | a missense variant in a gene a CSpec enables PP2 for | Supporting, or the CSpec's | Richards 2015 Table 3 |
+| BP1 | a missense variant in a gene a CSpec enables BP1 for | Supporting, or the CSpec's | Richards 2015 Table 3 |
+
+PS1 and PM5 use the M2 codon key: ClinVar stores `<transcript>:<codon>`
+for each SNV in one phase-consistent MANE Select CDS, and the rule
+computes the same key for the variant. The variant itself is never its own
+comparator. ClinVar stores no amino acid and bcftools csq writes no HGVS,
+so both sides are translated from the reference: PS1 and PM5 need
+`--fasta`. A VEP or SnpEff `hgvsp` on the MANE transcript is compared with
+the translation (`inputs.hgvsp_check`: agrees, disagrees, unreadable or
+absent); the translation decides. Each record lists its comparators
+(variant, ClinVar id, significance, stars, protein change, SpliceAI).
+
+`not_evaluable` for PS1 and PM5: no transcripts; no MANE Select transcript
+at a coding position; two MANE Select CDS at the position (ClinVar keeps no
+key there); a CDS whose phases disagree with its lengths; no ClinVar; a
+ClinVar loaded before the transcripts (no codon keys: load ClinVar again);
+no `--fasta`; a REF that disagrees with the FASTA; an MNV (the key covers
+SNVs); an intron or UTR position of a protein-coding transcript (the
+splicing PS1 of Walker 2023 compares SpliceAI predictions of both variants
+and is not implemented). An indel, a synonymous or a nonsense change, a
+change of the initiation codon (PVS1 reads it), or a position outside
+every transcript is `not_met`.
+
+Splicing (the PS1 caveat of Richards 2015). With SpliceAI scores loaded
+(`annotations load-predictor --source spliceai`), a variant scoring 0.2 or
+more is not PS1 and not PM5 (`not_met`: the change may act on splicing;
+Richards 2015 Table 3 gives both codes the same caveat), and a
+comparator scoring 0.2 or more is left out of PS1 and PM5
+(`inputs.excluded_comparators`). 0.2 is the lowest SpliceAI score Walker
+2023 gives splice evidence. Without SpliceAI scores the record says
+`splice_check: "not checked: no SpliceAI scores loaded"`. The precomputed
+SpliceAI files need an Illumina BaseSpace login, so the tests use
+synthetic rows only.
+
+The benchmark's leak check (`VCFCLICK_ACMG_PROTEIN_EXCLUDE_EXPERT_PANEL=1`,
+`settings.protein_exclude_expert_panel`) leaves ClinVar expert-panel and
+practice-guideline records out of the comparators: the ERepo truth set is
+those curations.
+
+PM4, BP3, PM1, PP2 and BP1 read the consequence on the canonical (MANE)
+transcript: `CSQ_CANONICAL`, else `CSQ_WORST` only when its feature is the
+MANE Select transcript at the position. A term found only on another
+transcript makes the record `not_evaluable` (`missing_input`: "a
+consequence on the canonical (MANE) transcript"; `inputs.worst_term` and
+`inputs.worst_transcript` name it). `inframe_insertion`,
+`inframe_deletion`, and `protein_altering_variant` with a length change
+divisible by 3 are in-frame. A deletion is in a repeat or domain when one
+of its deleted bases is. An insertion is in one when the base after the
+insertion point is: VCF input is left-aligned, so a repeat expansion is
+anchored on the base before the repeat, and an insertion anchored on a
+repeat's last base lies after it. An in-frame indel without a loaded mask
+is `not_evaluable` for both. `stop_lost` is PM4 with or without a mask.
+BP3 says `inputs.function_check: "not checked"` when neither a domain BED
+nor a CSpec hotspot was available to rule out a functional region.
+
+`annotations load-repeats --file` reads your own UCSC `simpleRepeat.txt.gz`
+(Tandem Repeats Finder, every row kept), UCSC `rmsk.txt.gz` (RepeatMasker,
+only `Simple_repeat`, `Low_complexity` and `Satellite` rows: an
+interspersed SINE or LINE is not a repetitive region in this sense), or a
+BED. A file is read as `rmsk` only when column 10 is a strand (`+` or
+`-`), so a BED12 with numeric contig names (`1`, `2`) stays a BED;
+`load-domains` reads BED rows only. UCSC data are for research use (genome.ucsc.edu/conditions.html):
+nothing is downloaded, and the source is recorded with redistribution
+`no` ([SOURCES.md](SOURCES.md)).
+
+PM1 comes only from a CSpec hotspot or the user's domain BED, never from a
+domain database: the BED is the user's assertion that each region is a
+hotspot or a critical, well-established domain without benign variation.
+Without either PM1 is `not_evaluable`. PP3 plus PM1 is capped at 4 points
+(Pejaver 2022, [Caps](#caps)): beside PP3 up to Strong, PM1 drops to the
+strongest strength that fits, or to `not_met` beside PP3 Strong, with
+`inputs.capped_from` and the cap named in its reason. A PP3 above Strong
+(none of the calibrated bands gives one) is lowered too, so the pair never
+passes 4 points.
+
+PP2 and BP1 are gene-level evidence and stay `not_evaluable` ("a CSpec rule
+enabling PP2 for the gene") unless a CSpec enables them.
+
+The CSpec hook. `settings.inputs["cspec_protein"]` maps an upper-case gene
+symbol to `{"source", "pm1_residues": [[first, last], ...],
+"pm1_strength", "pp2", "pp2_strength", "bp1", "bp1_strength", "off"}`.
+Residues are 1-based on the MANE Select transcript of that gene; the
+variant's residue is the one of its first coding base (the lowest CDS
+offset, on either strand). `off` lists the codes
+the VCEP does not use for the gene (PS1, PM5, PM4, BP3, PM1): their records
+are `not_met` and name the CSpec. `settings.inputs["acmg_generic"]`
+true ignores the hook. The CSpec loader fills it; no command line option
+reads it yet.
 
 ### PVS1
 
@@ -373,11 +550,11 @@ How each question is answered:
   stars or more) between codon 2 and that Met (codon 100 when there is
   none) gives IC2.
 
-PVS1 and PP3 cannot count the same splicing evidence twice today: PP3
-reads only the missense predictors (AlphaMissense, REVEL, BayesDel, CADD),
-so a +/-1,2 splice variant gets no PP3. The Walker 2023 cap (Am J Hum Genet
-110:1046: no PP3 from a splice predictor when PVS1 is met on the same
-splicing evidence) arrives with a PP3 that reads SpliceAI (M9).
+PVS1 and PP3 do not count the same splicing evidence twice: a PP3 met by
+the splice route is withdrawn when PVS1 is met on a +/-1,2 splice leaf
+(SS1..SS10), after Walker 2023 (Am J Hum Genet 110:1046). The withdrawn
+record is `not_met` with `inputs.withdrawn_by` (for example `"PVS1 SS1"`).
+A PP3 met by the missense band is kept.
 
 `vcfclick benchmark-acmg pvs1-cases CASE.json ...` runs single cases (a
 GFF3, a FASTA, a variant, gene facts) through the same code with a fresh
@@ -474,6 +651,95 @@ printed (PMC10806742) and checks each cut. The paper has no gene-count bands:
 its scale is diagnostic yield, and locus heterogeneity enters only through
 yield (the Bardet-Biedl example).
 
+### ClinGen VCEP specifications (CSpec)
+
+`vcfclick annotations load-cspec` loads the ClinGen CSpec registry
+(cspec.genome.network): every Released specification into `cspec_specs`,
+and one `cspec_rules` row per specification, gene, criterion and strength
+band. ClinGen's curated content is CC0 1.0; the attribution
+("Clinical Genome Resource, www.clinicalgenome.org") and the access date
+are stored. `--dir` loads a saved snapshot (`api_svis.json` and
+`svi/GNxxx.json`); without it the registry is fetched, and `--save DIR`
+keeps the snapshot.
+
+Two kinds of row:
+
+| `curation_status` | From | Drives |
+|---|---|---|
+| `structured` | the registry's own applicability and strength fields | which criteria the spec uses and at which strengths |
+| `reviewed` | `annotations/cspec_curated.json`, read by hand | AF cut-offs, predictor bands, SpliceAI cut-offs, PM1 residues, PP2 / BP1 |
+| `auto` | a curated entry whose specification text changed since it was read | nothing |
+
+The registry gives thresholds only as free text, so the curated file holds
+each one with the spec and version it was read from, the strength row, a
+quote that must occur in that row's text, the sha256 of the text, and the
+registry URL. A newer snapshot with a changed text, a quote no longer in
+it, or a new spec version loads the entry as `auto`. Entries were read for
+the specifications of the 42 expert panels with at least 30 held-out ERepo
+variants (BENCHMARK.md); 122 specifications have at least one. The loader
+refuses a file whose thresholds cross (BA1 below BS1, BS1 Supporting not
+below BS1, PM2 not below BS1). It also refuses a snapshot against which
+any curated entry would load as `auto` (it names the first five), and the
+store keeps the specifications loaded before; `--allow-stale` loads them
+anyway, the stale entries as `auto`.
+
+`db evidence --acmg` applies one specification to a variant:
+
+1. **Selection.** The specifications naming the variant's gene, narrowed
+   to the disease's MONDO id when the caller knows it (the benchmark's
+   truth records do); then a specification written for another mode of
+   inheritance than the variant's is dropped. When the variant's
+   inheritance is unknown and the gene's specifications differ in it
+   (ACTA1, RYR1, VWF), or when specifications of more than one expert
+   panel remain (RYR1: Malignant Hyperthermia and Congenital Myopathies),
+   none is applied and the record says why. Of the rest the latest approved
+   is used. The expert panel of a variant is never read.
+2. **Before the rules.** The spec's BA1, BS1 and PM2 cut-offs become the
+   gene's parameters (a gene in `--acmg-gene-file` keeps the user's
+   values, all of them). PM2 uses its own cut-off (0 for "absent") and an
+   allowed gnomAD allele count ("one allele allowed"), never beside a
+   filtering AF above BS1's cut-off. PM1 residues and PP2 / BP1 go to the
+   protein rules; per-gene SpliceAI cut-offs replace 0.2 / 0.1 in the
+   splice route and in BP7.
+3. **After the rules.**
+   - A spec's BA1 / BS1 cut-off is a filtering allele frequency: met on
+     another statistic (gnomAD gives no FAF95 for a variant seen once or
+     twice) is withdrawn.
+   - BS1 Supporting from the spec's Supporting band (not beside PM2 met
+     after the spec's own changes to it), and the spec's BS1 strength (Very Strong for the Hearing Loss
+     recessive genes).
+   - PP3 / BP4 bands of the spec replace the calibrated band only when the
+     band is for the run's primary predictor (`--acmg-predictor`); a spec
+     that does not apply PP3 or BP4 to missense variants makes the missense
+     route `not_met`.
+   - A criterion the spec does not use is `not_met`. A met strength the
+     spec does not list drops to the strongest listed strength below it,
+     or to `not_met` when none is below; PM2 takes the spec's one listed
+     strength. PVS1's tree is unchanged: its strength is capped to the
+     strengths the spec lists.
+   - Every changed record gets `inputs.cspec` (`spec_id`, `version`,
+     `action`, `from`), the spec in its `source` and the reason. The caps
+     run after these changes.
+4. PP4 at the spec's strength when the spec lists one and the evidence
+   file asserts PP4 for the variant. A criterion that arrives
+   `not_evaluable` keeps its `missing_input` under a spec that uses it;
+   under a spec that does not use it, or a spec that switches the
+   missense route off, it becomes `not_met` and `inputs.cspec.from` says
+   `not_evaluable`. No spec's PS4 proband scale is
+   curated yet; PS4 keeps Richards 2015.
+
+When a spec was applied to any variant, the evidence document lists the
+`cspec` source (release: the snapshot's access date) and its attribution
+line: "ClinGen CSpec registry (cspec.genome.network), Clinical Genome
+Resource, www.clinicalgenome.org, accessed DATE, CC0 1.0."
+
+`--acmg-generic` (`VCFCLICK_ACMG_GENERIC=1` in the benchmark) applies the
+generic rules only. Known limits: generic BA1 / BS1 compare with `>`,
+several specs with `>=`; specs written for gnomAD v2 thresholds are
+applied to gnomAD v4.1 filtering AFs; predictor bands for REVEL, CADD or
+BayesDel drive nothing in a run whose primary predictor is AlphaMissense
+(only GN104 CYP1B1 and GN159 DDX41 give AlphaMissense bands).
+
 ### BA1 exception list
 
 Table `acmg_ba1_exceptions` of the annotation store holds the nine variants
@@ -542,7 +808,7 @@ With `--acmg` each variant record gains `acmg`:
 
 and the document gains `acmg` with `banner`, `settings` (thresholds, gene
 file, exception list version), `counts` per class and `disagree_with_2015`.
-Schema 1.6 ([EVIDENCE.md](EVIDENCE.md)); 1.3 added `phenotype_fit`,
+Schema 1.7 ([EVIDENCE.md](EVIDENCE.md)); 1.3 added `phenotype_fit`,
 `segregation_file` and `external_segregation_variants` to `settings`; 1.4
 added `fasta` and `pvs1_clinvar_mechanism` (true except in the
 benchmark's ablation run) to `settings` and the PVS1 record (with `inputs.leaf`,
@@ -552,16 +818,26 @@ added `pvs1_exclude_expert_panel` and `pvs1_critical_min_clinvar` to
 `inputs.reduced_penetrance`, `inputs.counting` and
 `inputs.sibships[].hits_rp` to PP1 (and `inputs.reduced_penetrance` to
 BS4) for a flagged gene, and `n_informative_affected` to each segregate
-hit PP1 lists; 1.6 added `evidence_file`, `user_evidence_rows` and
-`phenotype_assessment` to `settings` and the PS3, BS3, PS4 and PP4
-records. Without `--acmg` neither key is written.
+hit PP1 lists; 1.6 added the BP7 record, `predictor`, `spliceai_pp3` and
+`spliceai_bp4` to `settings`, `inputs.route`, `inputs.missense_status`,
+`inputs.splice_route` / `inputs.missense_route`, `inputs.protein_change` and `inputs.withdrawn_from`
+to PP3 and BP4, `inputs.withdrawn_by` to a PP3 the PVS1 rule withdrew and
+`inputs.capped_from` to a PP3 or PM1 lowered by the PP3 + PM1 cap. 1.6 also added the PS1, PM5, PM4, BP3, PM1, PP2 and BP1
+records, `inputs.subsumed_by` to a PM4 beside PVS1 and
+`protein_exclude_expert_panel` to `settings`; 1.6 also added
+`evidence_file`, `user_evidence_rows` and `phenotype_assessment` to
+`settings` and the PS3, BS3, PS4 and PP4 records. 1.7 added
+`acmg_generic` and `cspec` (the loaded specifications, or null) to
+`settings`, `acmg.cspec` to each variant when specifications are loaded
+(the spec applied, or `spec_id` null and the reason), and `inputs.cspec`
+to a record a spec changed. Without `--acmg` neither key is written.
 
 ## Decisions
 
 Recorded 2026-12-17:
 
-- PM2 stays at the BS1 threshold / 10 until the gene rules of M9 give
-  per-gene thresholds.
+- PM2 stays at the BS1 threshold / 10 unless a CSpec gives the gene's
+  own PM2 cut-off.
 - `lof_mechanism` false gives PVS1 `not_met` (leaf `MECH0`), not
   `not_evaluable`: the gene file is an assertion that LoF is not the
   mechanism.
@@ -578,6 +854,15 @@ Recorded 2026-12-17:
   leave expert-panel ClinVar records out of its counts; the critical-region
   proxy stays at one ClinVar variant. Each is described above, in
   [PREDICTORS.md](PREDICTORS.md) and in [BENCHMARK.md](BENCHMARK.md#pvs1).
+- Protein criteria (M9b): a Likely pathogenic ClinVar comparator lowers
+  PS1 to Moderate and PM5 to Supporting; PM5 is not added when PS1 is met
+  at the same residue; an in-frame indel without a repeat mask is
+  `not_evaluable` for PM4 and BP3; PS1 and PM5 translate from `--fasta`
+  instead of reading `hgvsp`, which bcftools csq does not write; PM4 is
+  not combined with PVS1 (Abou Tayoun 2018). The Likely pathogenic
+  strengths follow the wording of 61 (PS1_Moderate) and 71
+  (PM5_Supporting) of the 122 released ClinGen CSpecs read on 2026-12-17.
+  These are vcfclick's readings, open to change by a CSpec.
 
 ## Adding a criterion
 

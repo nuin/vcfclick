@@ -95,18 +95,104 @@ def points_class(total: float) -> str:
     return "B"
 
 
+# Pejaver 2022 (AJHG 109:2163): PP3 and PM1 together at most Strong
+PP3_PM1_CAP = 4
+PEJAVER_2022 = "Pejaver 2022 AJHG 109:2163 (PP3 + PM1 capped at Strong, 4 points)"
+WALKER_2023 = (
+    "Walker 2023 AJHG 110:1046 (no PP3 from splicing with PVS1 on the same "
+    "splicing evidence)"
+)
+_LADDER = (VERY_STRONG, STRONG, MODERATE, SUPPORTING, None)
+
+
+def _inputs(r) -> dict:
+    return dict(getattr(r, "inputs", None) or {})
+
+
+def _demote(r, strength: str | None, inputs: dict, why: str):
+    """`r` applied at `strength` (None: not met), its reason extended."""
+    import dataclasses
+
+    if strength is None:
+        return dataclasses.replace(
+            r,
+            met="not_met",
+            strength=None,
+            points=0,
+            missing_input=None,
+            inputs=inputs,
+            reason=f"{r.reason}; {why}",
+        )
+    return dataclasses.replace(
+        r,
+        strength=strength,
+        points=strength_points(r.direction, strength),
+        inputs=inputs,
+        reason=f"{r.reason}; {why}",
+    )
+
+
+def cap_pvs1_splice_pp3(records: list) -> list:
+    """Walker 2023: PP3 from a splice predictor is not applied when PVS1 is
+    met on a +/-1,2 splice leaf (SS*); both read the same splicing evidence.
+    A PP3 from the missense band is left alone."""
+    pvs1 = next((r for r in records if r.code == "PVS1" and r.met == MET), None)
+    leaf = str(_inputs(pvs1).get("leaf") or "") if pvs1 is not None else ""
+    if not leaf.startswith("SS"):
+        return records
+    out = []
+    for r in records:
+        if r.code == "PP3" and r.met == MET and _inputs(r).get("route") == "splice":
+            why = f"not applied: PVS1 met on splice leaf {leaf} ({WALKER_2023})"
+            r = _demote(r, None, {**_inputs(r), "withdrawn_by": f"PVS1 {leaf}"}, why)
+        out.append(r)
+    return out
+
+
 def cap_pp3_pm1(records: list) -> list:
-    """Hook for the ClinGen cap on PP3 plus PM1 (4 points together, Pejaver
-    2022). PM1 arrives in M9; until then this returns `records` unchanged."""
-    return records
+    """Pejaver 2022: PP3 plus PM1 at most 4 points. When both are met above
+    that, the pair is lowered to the largest sum <= 4 down the strength
+    ladder, keeping PP3 (the calibrated predictor) as high as that allows;
+    each lowered record names `inputs.capped_from` and the cap."""
+    pp3 = next((r for r in records if r.code == "PP3" and r.met == MET), None)
+    pm1 = next((r for r in records if r.code == "PM1" and r.met == MET), None)
+    if pp3 is None or pm1 is None or pp3.points + pm1.points <= PP3_PM1_CAP:
+        return records
+
+    def pts(r, s):
+        return 0 if s is None else strength_points(r.direction, s)
+
+    def below(r):
+        return _LADDER[_LADDER.index(r.strength) :]
+
+    best = max(
+        (
+            (pts(pp3, a) + pts(pm1, b), pts(pp3, a), a, b)
+            for a in below(pp3)
+            for b in below(pm1)
+            if pts(pp3, a) + pts(pm1, b) <= PP3_PM1_CAP
+        ),
+        key=lambda t: (t[0], t[1]),
+    )
+    _total, _p, a, b = best
+    why = f"PP3 + PM1 capped at {PP3_PM1_CAP} points ({PEJAVER_2022})"
+    out = []
+    for r in records:
+        if r is pp3 and a != r.strength:
+            r = _demote(r, a, {**_inputs(r), "capped_from": r.strength}, why)
+        elif r is pm1 and b != r.strength:
+            r = _demote(r, b, {**_inputs(r), "capped_from": r.strength}, why)
+        out.append(r)
+    return out
 
 
 def apply_caps(records) -> list:
-    """Every cap on combined criteria (today PP3 + PM1, Pejaver 2022): the
-    records a document prints. The Walker 2023 PVS1 + splice PP3 cap waits
-    for a PP3 that reads a splice predictor; PP3 reads missense predictors
-    only, so on a +/-1,2 variant it is never met."""
-    return cap_pp3_pm1(list(records))
+    """Every cap on combined criteria, in order: the Walker 2023 PVS1 /
+    splice PP3 rule, PP3 + PM1 (Pejaver 2022), then PM4 beside PVS1 (Abou
+    Tayoun 2018). Idempotent: capped records pass a second time unchanged."""
+    from cli.acmg_protein import pvs1_pm4
+
+    return pvs1_pm4(cap_pp3_pm1(cap_pvs1_splice_pp3(list(records))))
 
 
 def _counts(records: Iterable[_Record]) -> Counter:

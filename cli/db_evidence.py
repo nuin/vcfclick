@@ -68,9 +68,19 @@ from cli.xchrom import BUILD_CHOICES
     "--acmg",
     is_flag=True,
     help="Add ACMG criteria records (BA1, BS1, PM2, BS2, PP3, BP4, PP5, BP6, "
-    "PS2, PM6, PM3, PP1, BS4, PVS1, PS3, BS3, PS4, PP4), "
+    "PS2, PM6, PM3, PP1, BS4, PVS1, BP7, PS1, PM5, PM4, BP3, PM1, PP2, BP1, "
+    "PS3, BS3, PS4, PP4), "
     "the Tavtigian point sum and class, and the ACMG 2015 table as a "
     "cross-check (docs/ACMG.md). Research preview, not clinical.",
+)
+@click.option(
+    "--acmg-predictor",
+    type=click.Choice(["alphamissense", "revel", "bayesdel", "cadd"]),
+    default=None,
+    help="The one primary predictor of PP3 and BP4 (default alphamissense): "
+    "Pejaver 2022 / Bergquist 2025 bands, missense only. It sets --predictor; "
+    "a different --predictor is refused. SpliceAI is read beside it for the "
+    "splice criteria (Walker 2023). With --acmg.",
 )
 @click.option(
     "--acmg-gene-file",
@@ -109,10 +119,11 @@ from cli.xchrom import BUILD_CHOICES
     "fasta",
     type=click.Path(exists=True, dir_okay=False),
     default=None,
-    help="Indexed reference FASTA (.fai; .gzi when bgzipped) for PVS1: the "
+    help="Indexed reference FASTA (.fai; .gzi when bgzipped) for PVS1 (the "
     "new stop codon of a frameshift or a skipped exon, the in-frame Met of a "
-    "start-lost variant, and stop gains without a consequence entry. Without "
-    "it those PVS1 nodes are not_evaluable. With --acmg.",
+    "start-lost variant, stop gains without a consequence entry) and for PS1 "
+    "and PM5 (both amino acid changes are translated from it). Without it "
+    "those PVS1 nodes, PS1 and PM5 are not_evaluable. With --acmg.",
 )
 @click.option(
     "--acmg-pvs1-exclude-expert-panel",
@@ -122,6 +133,14 @@ from cli.xchrom import BUILD_CHOICES
     "mechanism, the critical-region proxy, the IC2 upstream check). For a "
     "benchmark against ClinGen curations, which those records are. With "
     "--acmg.",
+)
+@click.option(
+    "--acmg-generic",
+    is_flag=True,
+    help="Apply the generic ACMG/AMP rules only: ignore the ClinGen VCEP "
+    "specifications (CSpec) of `annotations load-cspec`. Without it a "
+    "variant in a gene with one specification gets that panel's thresholds, "
+    "strengths and switched-off criteria (docs/ACMG.md). With --acmg.",
 )
 @click.option(
     "--evidence-file",
@@ -158,12 +177,14 @@ def db_evidence(
     limit: int,
     predictor: str,
     acmg: bool,
+    acmg_predictor: str | None,
     acmg_gene_file: str | None,
     acmg_allow_pp5_bp6: bool,
     acmg_phenotype_fit: str | None,
     acmg_segregation_file: str | None,
     fasta: str | None,
     acmg_pvs1_exclude_expert_panel: bool,
+    acmg_generic: bool,
     evidence_file: str | None,
     acmg_phenotype_assessment: str | None,
     out_format: str,
@@ -188,15 +209,29 @@ def db_evidence(
         or acmg_segregation_file
         or fasta
         or acmg_pvs1_exclude_expert_panel
+        or acmg_generic
         or evidence_file
         or acmg_phenotype_assessment
     ) and not acmg:
         raise click.UsageError(
             "--acmg-gene-file, --acmg-allow-pp5-bp6, --acmg-phenotype-fit, "
             "--acmg-segregation-file, --fasta and "
-            "--acmg-pvs1-exclude-expert-panel, --evidence-file and "
+            "--acmg-pvs1-exclude-expert-panel, --acmg-generic, --evidence-file and "
             "--acmg-phenotype-assessment need --acmg"
         )
+    if acmg_predictor is not None:
+        if not acmg:
+            raise click.UsageError("--acmg-predictor needs --acmg")
+        src = click.get_current_context().get_parameter_source("predictor")
+        if (
+            src == click.core.ParameterSource.COMMANDLINE
+            and predictor != acmg_predictor
+        ):
+            raise click.UsageError(
+                f"--predictor {predictor} and --acmg-predictor {acmg_predictor} "
+                "differ; PP3 and BP4 read one primary predictor"
+            )
+        predictor = acmg_predictor
     if not db_path(name).exists():
         raise click.ClickException(f"db {name!r} does not exist.")
     settings = None
@@ -216,8 +251,10 @@ def db_evidence(
                 segregation_file=acmg_segregation_file,
                 fasta=fasta,
                 pvs1_exclude_expert_panel=acmg_pvs1_exclude_expert_panel,
+                predictor=predictor,
                 evidence_file=evidence_file,
                 phenotype_assessment=acmg_phenotype_assessment,
+                acmg_generic=acmg_generic,
             )
         except FastaError as err:
             raise click.BadParameter(str(err), param_hint="--fasta") from None

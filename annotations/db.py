@@ -297,6 +297,100 @@ CREATE TABLE IF NOT EXISTS predictor_scores (
                                            -- scored the allele more than once
 );
 
+-- Optional (`vcfclick annotations load-repeats`): the repeat mask of PM4 and
+-- BP3, from the user's own UCSC simpleRepeat or RepeatMasker file or a BED.
+-- RepeatMasker rows are kept only for the tandem classes (Simple_repeat,
+-- Low_complexity, Satellite); interspersed repeats are dropped at load.
+-- UCSC data are for research use (docs/SOURCES.md): redistribution 'no'.
+CREATE TABLE IF NOT EXISTS repeat_regions (
+    chrom        VARCHAR NOT NULL,   -- as the file spells it
+    start_pos    UINTEGER NOT NULL,  -- 1-based, inclusive
+    end_pos      UINTEGER NOT NULL,  -- 1-based, inclusive
+    repeat_class VARCHAR,            -- simple_repeat (TRF), a RepeatMasker class, or the BED name
+    source       VARCHAR NOT NULL    -- simplerepeat | rmsk | bed
+);
+
+-- Optional (`vcfclick annotations load-domains`): the user's own BED of
+-- critical, well-established functional domains for PM1.
+CREATE TABLE IF NOT EXISTS protein_domains (
+    chrom        VARCHAR NOT NULL,   -- as the file spells it
+    start_pos    UINTEGER NOT NULL,  -- 1-based, inclusive
+    end_pos      UINTEGER NOT NULL,  -- 1-based, inclusive
+    name         VARCHAR             -- the BED name column, else NULL
+);
+
+-- `vcfclick annotations load-cspec`: ClinGen VCEP specifications (CSpec
+-- registry, cspec.genome.network; CC0 1.0, attribution requested). One row
+-- per Released specification.
+CREATE TABLE IF NOT EXISTS cspec_specs (
+    spec_id         VARCHAR NOT NULL,  -- GN003
+    spec_ldh_id     VARCHAR,           -- numeric id of the permanent URL
+    vcep            VARCHAR,           -- the expert panel (affiliation label)
+    vcep_org_id     VARCHAR,           -- ClinGen affiliation id (50012)
+    title           VARCHAR,
+    version         VARCHAR,           -- 3.2
+    approved_on     DATE,
+    spec_status     VARCHAR,           -- the registry list status (Released)
+    spec_state      VARCHAR,           -- the newest state of the spec's history
+    doc_doi         VARCHAR,           -- Zenodo DOI of the document
+    combining_rule  VARCHAR,           -- Richards 2015 / Tavtigian 2020 / NULL
+    genes           VARCHAR[],
+    moi             VARCHAR[],         -- modes of inheritance of its diseases
+    mondo_ids       VARCHAR[],
+    url             VARCHAR,           -- the registry page of the document
+    accessed_on     DATE               -- snapshot date (CC0 attribution)
+);
+
+-- One row per (spec, gene, criterion, strength band): the registry's
+-- structured applicability and strength (curation_status 'structured'), and
+-- one row per hand-read threshold of annotations/cspec_curated.json
+-- ('reviewed'; 'auto' when the snapshot's text no longer matches the text
+-- the entry was read from, and then it drives nothing). docs/ACMG.md "CSpec".
+CREATE TABLE IF NOT EXISTS cspec_rules (
+    rule_id            VARCHAR NOT NULL,  -- GN003:PTEN:BA1:Stand Alone[:cN]
+    spec_id            VARCHAR NOT NULL,
+    spec_ldh_id        VARCHAR,
+    vcep               VARCHAR,
+    vcep_org_id        VARCHAR,
+    gene               VARCHAR NOT NULL,
+    transcript         VARCHAR,           -- the spec's preferred transcript
+    moi                VARCHAR,           -- the spec's modes of inheritance, joined
+    mondo_id           VARCHAR,           -- the spec's MONDO ids, joined
+    criterion          VARCHAR NOT NULL,  -- BA1, PVS1, PP3, ...
+    applicability      VARCHAR,           -- applicable | applicable_with_specification
+                                          -- | applicable_as_original | not_applicable
+    default_strength   VARCHAR,           -- the ACMG default (Pathogenic Moderate)
+    strength           VARCHAR,           -- the band (Stand Alone .. Supporting)
+    strength_modified  BOOLEAN,           -- band differs from the default strength
+    spec_types         VARCHAR[],         -- the row's specificationType
+    metric             VARCHAR,           -- curated: benign_af, pathogenic_af, revel,
+                                          -- alphamissense, spliceai, missense,
+                                          -- residues, gene
+    op                 VARCHAR,           -- curated: > >= < <= in on off
+    threshold_lo       DOUBLE,
+    threshold_hi       DOUBLE,
+    moi_scope          VARCHAR,           -- AD | AR | NULL (curated)
+    population_scope   VARCHAR,
+    min_alleles        INTEGER,
+    min_allele_count   INTEGER,
+    min_coverage       INTEGER,
+    region_spec        VARCHAR,           -- JSON: PM1 residues on the MANE protein
+    combine_with       VARCHAR,           -- JSON, reserved
+    tree_ref           VARCHAR,           -- reserved: PVS1 trees stay in code
+    source_text        VARCHAR,           -- the row's text, unaltered
+    source_url         VARCHAR,
+    doc_doi            VARCHAR,
+    spec_version       VARCHAR,
+    approved_on        DATE,
+    spec_status        VARCHAR,
+    curation_status    VARCHAR NOT NULL,  -- structured | reviewed | auto
+    curated_by         VARCHAR,
+    curated_on         DATE,
+    accessed_on        DATE,
+    license            VARCHAR,           -- CC0-1.0
+    max_allele_count   INTEGER            -- PM2: met up to this gnomAD AC (curated)
+);
+
 -- A column added to an existing table above goes LAST in its CREATE TABLE:
 -- get_connection adds it to an older store with ALTER TABLE ADD COLUMN, which
 -- appends, and some loaders insert by position.

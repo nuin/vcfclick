@@ -6,8 +6,11 @@ band of the run's one primary predictor (annotations/predictors.py, Pejaver
 2022 Table 2 for REVEL, BayesDel and CADD, Bergquist 2025 Table 1 for
 AlphaMissense). The band's strength is applied as calibrated (Pejaver 2022:
 "the maximal strength of a tool must be committed to"); points follow
-Tavtigian 2020 (Supporting 1, Moderate 2, Strong 4, Very Strong 8). The
-ClinGen cap on PP3 plus PM1 waits for PM1 (M9): cli/acmg_points.cap_pp3_pm1.
+Tavtigian 2020 (Supporting 1, Moderate 2, Strong 4, Very Strong 8). This
+band is the missense route; cli/acmg_splice.py merges it with the SpliceAI
+route (Walker 2023) into the one PP3 and one BP4 record. The caps on PP3
+(PVS1 on a splice leaf, PP3 + PM1) are in cli/acmg_points.apply_caps;
+this module does not cap PP3.
 
 One exception: BP4 is capped at Strong (-4 points). REVEL's Very Strong
 benign band (<= 0.003, Pejaver 2022) would give -8, which alone reaches
@@ -109,12 +112,16 @@ def _band_rule(code: str, prefix: str, ctx: AcmgContext):
 
 @criterion("PP3", PATHOGENIC, source=SRC_PP3)
 def pp3(ctx: AcmgContext):
-    return _band_rule("PP3", "PP3", ctx)
+    from cli.acmg_splice import route_pp3  # missense or splice (Walker 2023)
+
+    return route_pp3(ctx, _band_rule("PP3", "PP3", ctx))
 
 
 @criterion("BP4", BENIGN, source=SRC_PP3)
 def bp4(ctx: AcmgContext):
-    return _band_rule("BP4", "BP4", ctx)
+    from cli.acmg_splice import route_bp4  # missense or splice (Walker 2023)
+
+    return route_bp4(ctx, _band_rule("BP4", "BP4", ctx))
 
 
 def _clinvar_rule(code: str, wanted: tuple[str, ...], ctx: AcmgContext):
