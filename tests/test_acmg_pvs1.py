@@ -570,7 +570,7 @@ def test_db_evidence_acmg_fasta(backend, vcfclick_home, tmp_path, monkeypatch):
         return doc, rec
 
     doc, rec = pvs1()
-    assert doc["schema_version"] == "1.5" and doc["acmg"]["settings"]["fasta"] is None
+    assert doc["schema_version"] == "1.6" and doc["acmg"]["settings"]["fasta"] is None
     assert (rec["met"], rec["missing_input"]) == (NOT_EVALUABLE, "--fasta")
     doc, rec = pvs1("--fasta", str(fa))
     assert doc["acmg"]["settings"]["fasta"] == str(fa)

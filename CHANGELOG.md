@@ -8,6 +8,19 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `db evidence --acmg --evidence-file TSV`: user-asserted PS3, BS3, PS4
+  and PP4, one row per observation with PMIDs (required; a row without one
+  is refused with its line number), assessor and date. PS3/BS3 strength
+  from the OddsPath (Brnich 2020 Table 3; BS3 at most Strong), PS4 from a
+  case-control OR > 5 with CI above 1 (Strong) or >= 2 probands absent
+  from controls (Moderate, Richards 2015), PP4 Supporting. PP4 is not
+  applied when PS2/PM6 used the same phenotype assessment
+  (`--acmg-phenotype-assessment` names the fit's). Biesecker 2024 Table 2
+  points are recorded as context, never scored. Two rows of one PMID with
+  different values are two observations; only a row with the same values
+  is a repeat. File variants that match no variant of the run are listed
+  in `acmg.unmatched_evidence` and warned. Evidence schema 1.6.
+
 - Gene-file column `reduced_penetrance`: PP1 counts affected carriers'
   meioses only (Jarvik and Browning 2016 affected-only counting) and reads
   each sibship again with `db segregate` tolerating unaffected carriers
