@@ -748,6 +748,16 @@ def test_evidence_reads_store_then_cohort(
         "--acmg", "--predictor", "cadd", "--acmg-predictor", "revel", ok=False,
     )  # fmt: skip
     assert r.returncode != 0 and "differ" in r.stderr
+    # the two flags agreeing: one predictor for the items and PP3 / BP4
+    d = doc(
+        "--acmg", "--predictor", "revel", "--acmg-predictor", "revel",
+        "--variant", "chr1:1000:A:G",
+    )  # fmt: skip
+    assert d["predictor"] == "revel" and d["acmg"]["settings"]["predictor"] == "revel"
+    assert crit(d, "chr1:1000:A:G")["PP3"]["strength"] == "Strong"
+    # --predictor alone also picks PP3 / BP4's predictor
+    d = doc("--acmg", "--predictor", "revel", "--variant", "chr1:1000:A:G")
+    assert d["acmg"]["settings"]["predictor"] == "revel"
     # the stop gain at 2000 is not missense: without SpliceAI its splice
     # PP3 / BP4 / BP7 are not_evaluable; a synthetic SpliceAI row of 0.5
     # meets PP3 by the splice route

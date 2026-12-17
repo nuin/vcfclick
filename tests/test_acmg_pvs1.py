@@ -510,15 +510,20 @@ def test_strength_agreement_reads_the_default_strength():
 # ───────────────────────────── db evidence --acmg --fasta ─────────────────────────────
 
 
-def _cohort(tmp: Path, g: Gene, variants) -> Path:
+def _cohort(tmp: Path, g: Gene, variants, info=None, header="") -> Path:
+    """A trio VCF of `variants` (CHILD het); `info` maps a position to its
+    INFO column, `header` adds meta lines."""
+    info = info or {}
     rows = "\n".join(
-        f"{CONTIG}\t{v.pos}\t.\t{v.ref}\t{v.alt}\t50\tPASS\t.\tGT:GQ:DP:AD\t"
+        f"{CONTIG}\t{v.pos}\t.\t{v.ref}\t{v.alt}\t50\tPASS\t{info.get(v.pos, '.')}"
+        "\tGT:GQ:DP:AD\t"
         f"0/1:60:30:15,15\t0/0:60:30:30,0\t0/0:60:30:30,0"
         for v in sorted(variants, key=lambda v: v.pos)
     )
     text = (
         "##fileformat=VCFv4.2\n"
         f"##contig=<ID={CONTIG},length={len(g.seq)}>\n"
+        f"{header}"
         '##FORMAT=<ID=GT,Number=1,Type=String,Description="g">\n'
         '##FORMAT=<ID=GQ,Number=1,Type=Integer,Description="q">\n'
         '##FORMAT=<ID=DP,Number=1,Type=Integer,Description="d">\n'
@@ -591,8 +596,8 @@ def test_db_evidence_ss1_with_a_spliceai_score_counts_pvs1_once(
     vcfclick_home, tmp_path, monkeypatch
 ):
     """A +1 donor variant with SpliceAI 0.95 in the store: PVS1 SS1 is met
-    (8 points), and PP3, which reads the missense predictors only, is not
-    met, so the splicing evidence is counted once."""
+    (8 points), and PP3, met by the splice route (Walker 2023), is withdrawn
+    by the PVS1 cap, so the splicing evidence is counted once."""
     from annotations.loaders.gencode_transcripts import load
 
     backend = "duckdb"
@@ -631,6 +636,77 @@ def test_db_evidence_ss1_with_a_spliceai_score_counts_pvs1_once(
     crit = {c["code"]: c for c in acmg["criteria"]}
     assert (crit["PVS1"]["inputs"]["leaf"], crit["PVS1"]["points"]) == ("SS1", 8)
     assert crit["PP3"]["met"] != MET and crit["PP3"]["points"] == 0
+    assert crit["PP3"]["inputs"]["route"] == "splice"
+    assert crit["PP3"]["inputs"]["spliceai"] == 0.95
+    assert crit["PP3"]["inputs"]["withdrawn_by"] == "PVS1 SS1"
     assert acmg["points"] == sum(
         c["points"] for c in acmg["criteria"] if c["met"] == MET
     )
+
+
+SPLICEAI_HEADER = (
+    '##INFO=<ID=SpliceAI,Number=.,Type=String,Description="SpliceAIv1.3 variant '
+    "annotation. Format: ALLELE|SYMBOL|DS_AG|DS_AL|DS_DG|DS_DL|DP_AG|DP_AL|DP_DG|"
+    'DP_DL">\n'
+)
+
+
+@pytest.mark.parametrize("origin", ("store", "info"))
+def test_db_evidence_deep_intronic_low_spliceai_meets_bp7_and_bp4(
+    origin, vcfclick_home, tmp_path, monkeypatch
+):
+    """+10 / -31 in intron 2 of the MANE Select transcript, SpliceAI 0.02
+    from predictor_scores or from the cohort's SpliceAI INFO field: the real
+    PVS1 preparer hands BP7 its transcript models, so BP7 and the splice
+    BP4 are met at Supporting."""
+    from annotations.loaders.gencode_transcripts import load
+
+    backend = "duckdb"
+    store = tmp_path / "ann.duckdb"
+    monkeypatch.setenv("VCFCLICK_ANNOTATIONS_DB", str(store))
+    g = gene_a("-")
+    gff = tmp_path / "g.gff3"
+    gff.write_text("##gff-version 3\n" + g.gff3())
+    load(gff, replace=True)
+    v = g.intronic(1, "donor", 10)
+    info, header = {}, ""
+    if origin == "store":
+        import duckdb
+
+        conn = duckdb.connect(str(store))
+        conn.execute(
+            "INSERT INTO predictor_scores (chrom, pos, ref, alt, spliceai_max) "
+            "VALUES (?, ?, ?, ?, 0.02)",
+            [v.chrom, v.pos, v.ref, v.alt],
+        )
+        conn.close()
+    else:
+        info = {v.pos: f"SpliceAI={v.alt}|SYN1|0.00|0.02|0.01|0.00|5|-3|8|1"}
+        header = SPLICEAI_HEADER
+    vcf = _cohort(tmp_path, g, [v], info=info, header=header)
+    ped = tmp_path / "t.ped"
+    ped.write_text("f\tCHILD\tFATHER\tMOTHER\t1\t2\nf\tFATHER\t0\t0\t1\t1\n"
+                   "f\tMOTHER\t0\t0\t2\t1\n")  # fmt: skip
+    run_cli(vcfclick_home, backend, "db", "create", "t")
+    run_cli(vcfclick_home, backend, "db", "ingest", "t", str(vcf), "--serial")
+    run_cli(vcfclick_home, backend, "db", "ped", "t", str(ped))
+    r = run_cli(
+        vcfclick_home, backend, "db", "evidence", "t", "--proband", "CHILD",
+        "--variant", f"{v.chrom}:{v.pos}:{v.ref}:{v.alt}", "--acmg",
+        "--format", "json",
+    )  # fmt: skip
+    crit = {
+        c["code"]: c for c in json.loads(r.stdout)["variants"][0]["acmg"]["criteria"]
+    }
+    bp7, bp4 = crit["BP7"], crit["BP4"]
+    assert (bp7["met"], bp7["strength"], bp7["points"]) == (MET, "Supporting", -1), bp7
+    assert bp7["inputs"]["location"] == "intronic"
+    assert (bp7["inputs"]["donor"], bp7["inputs"]["acceptor"]) == (10, 31)
+    assert bp7["inputs"]["transcript"] == g.tx
+    assert bp7["inputs"]["spliceai"] == 0.02
+    assert (bp4["met"], bp4["strength"], bp4["inputs"]["route"]) == (
+        MET, "Supporting", "splice",
+    )  # fmt: skip
+    want = "predictor_scores" if origin == "store" else "info_extra:SpliceAI"
+    assert bp4["inputs"]["spliceai_origin"] == want
+    assert crit["PP3"]["met"] == NOT_MET

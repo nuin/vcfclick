@@ -836,8 +836,9 @@ the generic ones (dev: 121 of 204 BA1 misses have a benign statistic
 between 0.1% and 5%); they need the CSpec rules of M9. Classification
 agreement is 0.3134 on ERepo records (VUS share 0.2994): PVS1 (not_evaluable on this store, which holds no transcripts; see PVS1 below), PS1, PS3,
 PM1, PM4, PM5 and PP4 are not evaluated yet; the family criteria are
-scored on the synthetic pedigrees only. BP7 (M9a) is `not_evaluable` on
-every record: the store holds no SpliceAI scores and no transcripts.
+scored on the synthetic pedigrees only. On this store (the M7 store, no
+transcripts and no SpliceAI scores) BP7 (M9a) is `not_evaluable` on every
+record.
 
 Splice criteria (M9a), dev, against the PVS1 store with the bcftools csq
 step: BP7 is `not_met` on 457 records (not synonymous or intronic at or
