@@ -1179,11 +1179,47 @@ PVS1_ENV = (
 )
 
 
+PROTEIN_SCORED = ("PS1", "PM5", "PM4", "BP3")
+_CLASS3 = {"P": "P/LP", "LP": "P/LP", "VUS": "VUS", "LB": "LB/B", "B": "LB/B"}
+
+
+def class3_agreement(classification: dict) -> float:
+    """The 3-class (P/LP, VUS, LB/B) agreement of a report's classification
+    block, from its confusion matrix: docs/BENCHMARK.md's ERepo figure."""
+    agree = sum(
+        n
+        for truth, row in classification["confusion"].items()
+        for pred, n in row.items()
+        if pred in _CLASS3 and _CLASS3[pred] == _CLASS3[truth]
+    )
+    return round(agree / classification["records"], 4)
+
+
+def test_class3_agreement_collapses_the_five_classes():
+    block = {
+        "records": 6,
+        "confusion": {"P": {"LP": 2, "VUS": 1}, "VUS": {"VUS": 1}, "B": {"LB": 1},
+                      "LB": {"none": 1}},
+    }  # fmt: skip
+    assert class3_agreement(block) == round(4 / 6, 4)
+
+
 def _pvs1_block(report: dict) -> dict:
     return {
         "PVS1": report["criteria"]["PVS1"],
         "by_date": {k: v["PVS1"] for k, v in report["criteria_by_date"].items()},
         "strength": report["strength_agreement"].get("PVS1"),
+    }
+
+
+def _protein_block(report: dict) -> dict:
+    """The M9b part of a report: PS1, PM5, PM4, BP3 counts and strengths,
+    and the ERepo 3-class agreement."""
+    strengths = report.get("strength_agreement", {})
+    return {
+        "criteria": {c: report["criteria"][c] for c in PROTEIN_SCORED},
+        "strength": {c: strengths.get(c) for c in PROTEIN_SCORED},
+        "class3_agreement": class3_agreement(report["classification"]["erepo"]),
     }
 
 
@@ -1193,14 +1229,19 @@ def _pvs1_block(report: dict) -> dict:
     reason="real truth set / PVS1 store not set: " + ", ".join(PVS1_ENV),
 )
 def test_vcfclick_acmg_reproduces_the_documented_pvs1_run(tmp_path):
-    """The PVS1 table of docs/BENCHMARK.md: `run-pvs1` on truth 7ec24a0f7d61
-    (dev, held-out, held-out with VCFCLICK_ACMG_PVS1_CLINVAR_MECHANISM=0 and
-    held-out with VCFCLICK_ACMG_PVS1_EXCLUDE_EXPERT_PANEL=1)
-    against the M8 store (`acmg_benchmark_store.sh load-pvs1`), GENCODE v45
-    and the GRCh38 primary assembly. Pins the PVS1 blocks of the reports
-    only. Set VCFCLICK_ACMG_TRUTH_DIR, VCFCLICK_ACMG_PVS1_STORE,
-    VCFCLICK_ACMG_PVS1_GFF and VCFCLICK_ACMG_PVS1_FASTA;
-    VCFCLICK_UPDATE_GOLDENS=1 rewrites the file. The store is copied."""
+    """The PVS1 and protein-criteria (M9b) tables of docs/BENCHMARK.md:
+    `run-pvs1` on truth 7ec24a0f7d61 against the M9 store
+    (`acmg_benchmark_store.sh load-pvs1` then `load-repeats`), GENCODE v45
+    and the GRCh38 primary assembly. Runs: dev and held-out (default),
+    held-out with VCFCLICK_ACMG_PVS1_CLINVAR_MECHANISM=0, held-out with
+    VCFCLICK_ACMG_PVS1_EXCLUDE_EXPERT_PANEL=1, dev and held-out leak-free
+    (both expert-panel exclusions), and the four "without" baselines
+    (VCFCLICK_ACMG_SKIP_CRITERIA=m9b). Pins the PVS1 blocks, the PS1 / PM5 /
+    PM4 / BP3 blocks and the ERepo 3-class agreement. Skipped unless
+    VCFCLICK_ACMG_TRUTH_DIR, VCFCLICK_ACMG_PVS1_STORE, VCFCLICK_ACMG_PVS1_GFF
+    and VCFCLICK_ACMG_PVS1_FASTA are set (the private data; the default suite
+    and CI skip it); VCFCLICK_UPDATE_GOLDENS=1 rewrites the file. The store
+    is copied."""
     import subprocess
 
     truth = Path(os.environ["VCFCLICK_ACMG_TRUTH_DIR"])
@@ -1215,11 +1256,19 @@ def test_vcfclick_acmg_reproduces_the_documented_pvs1_run(tmp_path):
     }
     env.pop("VCFCLICK_ACMG_GENE_FILE", None)
     got = {}
-    for name, split, route, expert in (
-        ("dev", "dev", "1", "0"),
-        ("heldout", "heldout", "1", "0"),
-        ("heldout_clinvar_route_off", "heldout", "0", "0"),
-        ("heldout_expert_panel_excluded", "heldout", "1", "1"),
+    # name, split, ClinVar route, PVS1 expert exclusion, protein expert
+    # exclusion, skipped criteria; a baseline run pins only its agreement
+    for name, split, route, expert, protein, skip in (
+        ("dev", "dev", "1", "0", "0", ""),
+        ("heldout", "heldout", "1", "0", "0", ""),
+        ("heldout_clinvar_route_off", "heldout", "0", "0", "0", ""),
+        ("heldout_expert_panel_excluded", "heldout", "1", "1", "0", ""),
+        ("dev_leak_free", "dev", "1", "1", "1", ""),
+        ("heldout_leak_free", "heldout", "1", "1", "1", ""),
+        ("dev_without_m9b", "dev", "1", "0", "0", "m9b"),
+        ("heldout_without_m9b", "heldout", "1", "0", "0", "m9b"),
+        ("dev_leak_free_without_m9b", "dev", "1", "1", "1", "m9b"),
+        ("heldout_leak_free_without_m9b", "heldout", "1", "1", "1", "m9b"),
     ):
         out = tmp_path / name
         r = subprocess.run(
@@ -1231,11 +1280,26 @@ def test_vcfclick_acmg_reproduces_the_documented_pvs1_run(tmp_path):
                 **env,
                 "VCFCLICK_ACMG_PVS1_CLINVAR_MECHANISM": route,
                 "VCFCLICK_ACMG_PVS1_EXCLUDE_EXPERT_PANEL": expert,
+                "VCFCLICK_ACMG_PROTEIN_EXCLUDE_EXPERT_PANEL": protein,
+                "VCFCLICK_ACMG_SKIP_CRITERIA": skip,
             },
             capture_output=True, text=True, timeout=1200,
         )  # fmt: skip
         assert r.returncode == 0, r.stderr
-        got[name] = _pvs1_block(json.loads((out / "report.json").read_text()))
+        report = json.loads((out / "report.json").read_text())
+        if skip:
+            got[name] = {
+                "class3_agreement": class3_agreement(report["classification"]["erepo"])
+            }
+        else:
+            got[name] = {**_pvs1_block(report), "protein": _protein_block(report)}
     if UPDATE:
         PVS1_EXPECTED.write_text(json.dumps(got, indent=1) + "\n")
     assert got == json.loads(PVS1_EXPECTED.read_text())
+    # the figures docs/BENCHMARK.md prints
+    held = got["heldout"]["PVS1"]
+    assert (held["tp"], held["fp"]) == (2073, 45)
+    assert got["dev"]["PVS1"]["fp"] == 9
+    agreement = {k: v.get("class3_agreement", v.get("protein", {}).get(
+        "class3_agreement")) for k, v in got.items()}  # fmt: skip
+    assert agreement["heldout_without_m9b"] < agreement["heldout"]

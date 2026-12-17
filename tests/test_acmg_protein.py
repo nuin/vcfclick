@@ -801,3 +801,23 @@ def test_db_evidence_reaches_pm4_through_the_consequence_step(
     assert (recs["PM4"]["met"], recs["PM4"]["strength"]) == (MET, MODERATE)
     assert recs["PM4"]["inputs"]["term"] == "inframe_deletion"
     assert recs["BP3"]["met"] == NOT_MET
+
+
+def test_the_benchmark_baseline_switch_drops_criteria(isolated_annotation_db):
+    from cli.acmg_analysis import M9B_CRITERIA, classify, skip_criteria
+    from cli.acmg_criteria import AcmgContext, AcmgSettings, prepare
+
+    assert skip_criteria("") == []
+    assert skip_criteria("m9b, pp3") == [*M9B_CRITERIA, "PP3"]
+    with pytest.raises(ValueError, match="unknown criterion"):
+        skip_criteria("PX9")
+    key = ("chr1", 5, "T", "C")
+    ctx = AcmgContext(
+        key=key,
+        genes=("SYN1",),
+        items=_csq("stop_lost"),
+        settings=AcmgSettings(inputs={"skip_criteria": list(M9B_CRITERIA)}),
+        extra=prepare(None, [key])[key],
+    )
+    codes = {c["code"] for c in classify(ctx)["criteria"]}
+    assert codes and not codes & set(M9B_CRITERIA)
