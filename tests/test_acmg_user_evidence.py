@@ -83,8 +83,9 @@ def rec(c, code):
 
 def test_rules_register_after_pvs1_with_their_sources():
     codes = list(load_rules())
-    i = codes.index("PVS1")
-    assert codes[i + 1 : i + 5] == ["PS3", "BS3", "PS4", "PP4"]
+    i = codes.index("PS3")
+    assert i > codes.index("PVS1")
+    assert codes[i : i + 4] == ["PS3", "BS3", "PS4", "PP4"]
     assert "Brnich 2020 Genome Med 12:3, Table 3" in CRITERIA["PS3"].source
     assert CRITERIA["BS3"].source == CRITERIA["PS3"].source
     assert "PS4 notes 1-2" in CRITERIA["PS4"].source
@@ -232,6 +233,9 @@ def test_ps2_scaling_and_pp4_never_share_one_phenotype_assessment():
     c = ctx(rows, assumed, fit="consistent", assessment="A1")
     assert rec(c, "PM6").met == "met"
     assert rec(c, "PP4").inputs["blocked_by"] == "PM6"
+    # ids compare stripped and case-folded
+    c = ctx(rows, DENOVO, fit="highly_specific", assessment=" a1 ")
+    assert rec(c, "PP4").met == "not_met"
     # a different named assessment (a published case's phenotype) applies
     r = rec(ctx(rows, DENOVO, fit="highly_specific", assessment="B2"), "PP4")
     assert (r.met, r.strength, r.points) == ("met", "Supporting", 1)
@@ -312,6 +316,21 @@ def test_evidence_file_reads(tmp_path):
 def test_evidence_file_refusals_name_the_line(tmp_path, cols, row, msg):
     f = write(tmp_path, cols, row)
     with pytest.raises(EvidenceFileError, match=msg):
+        read_evidence_file(f)
+
+
+def test_blank_lines_keep_line_numbers_and_extra_cells_are_refused(tmp_path):
+    f = write(
+        tmp_path,
+        "odds_path",
+        "1:1:A:G\tPS3\t1\tlab\t2026-01-01\t20",
+        "",
+        "1:1:A:G\tBS3\t\tlab\t2026-01-01\t0.01",
+    )
+    with pytest.raises(EvidenceFileError, match="line 4: no PMID"):
+        read_evidence_file(f)
+    f = write(tmp_path, "odds_path", "1:1:A:G\tPS3\t1\tlab\t2026-01-01\t20\tx")
+    with pytest.raises(EvidenceFileError, match="line 2: more cells"):
         read_evidence_file(f)
 
 

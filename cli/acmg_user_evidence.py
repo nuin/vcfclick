@@ -257,7 +257,11 @@ def read_evidence_file(path: str | Path) -> dict[Key, list[dict]]:
     out: dict[Key, list[dict]] = {}
     seen: dict[tuple, int] = {}
     with open(path, newline="") as fh:
-        lines = [(n, ln) for n, ln in enumerate(fh, start=1) if not ln.startswith("#")]
+        lines = [
+            (n, ln)
+            for n, ln in enumerate(fh, start=1)
+            if ln.strip() and not ln.startswith("#")
+        ]
     if not lines:
         raise EvidenceFileError(f"{path}: no header")
     reader = csv.DictReader(
@@ -273,8 +277,8 @@ def read_evidence_file(path: str | Path) -> dict[Key, list[dict]]:
     if unknown:
         raise EvidenceFileError(f"{path}: unknown column(s) {', '.join(unknown)}")
     for (n, _), row in zip(lines[1:], reader, strict=False):
-        if all(_blank(v) for v in row.values()):
-            continue
+        if None in row:
+            raise EvidenceFileError(f"line {n}: more cells than the header has")
         parts = (row.get("variant") or "").strip().split(":")
         if len(parts) != 4 or not parts[1].isdigit() or not all(parts):
             raise EvidenceFileError(
@@ -588,6 +592,11 @@ PP4_RULE = (
 )
 
 
+def _same(a, b) -> bool:
+    """One assessment id: compared stripped and case-folded."""
+    return b is not None and str(a).strip().casefold() == str(b).strip().casefold()
+
+
 def _denovo_scaling(ctx: AcmgContext) -> dict | None:
     """The PS2 / PM6 record met with the run's phenotype fit, if any."""
     fit = ctx.settings.inputs.get("phenotype_fit")
@@ -655,7 +664,7 @@ def pp4(ctx: AcmgContext):
     for c in cands:
         shared = scaling is not None and (
             scaling["assessment"] is None
-            or scaling["assessment"] == c.get("phenotype_assessment")
+            or _same(scaling["assessment"], c.get("phenotype_assessment"))
         )
         c["blocked"] = shared
         if not shared:
