@@ -1756,8 +1756,9 @@ in `attribution`.
 
 `--evidence-file` reads user-asserted PS3, BS3, PS4 and PP4 evidence, one
 row per observation with its PMIDs, assessor and date; a row without a PMID
-stops the command with its line number
-([ACMG.md](ACMG.md#user-asserted-evidence-ps3-bs3-ps4-pp4)).
+stops the command with its line number. A file variant that matches no
+variant of the run is listed in `acmg.unmatched_evidence` and warned on
+stderr ([ACMG.md](ACMG.md#user-asserted-evidence-ps3-bs3-ps4-pp4)).
 
 <details>
 <summary>All options</summary>

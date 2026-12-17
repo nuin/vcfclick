@@ -231,7 +231,8 @@ the PVS1 record to each `acmg.criteria` list. 1.5 added
 `inputs.capped_from`, PP1's reduced-penetrance inputs, the
 `n_informative_affected` of each segregate hit). 1.6 added
 `evidence_file`, `user_evidence_rows` and `phenotype_assessment` to
-`acmg.settings` and the user-asserted PS3, BS3, PS4 and PP4 records. `db trio --format json` is
+`acmg.settings`, `acmg.unmatched_evidence` (with `--evidence-file`) and
+the user-asserted PS3, BS3, PS4 and PP4 records. `db trio --format json` is
 unchanged by this command; `tests/test_evidence_drift.py` maps every trio
 field the collectors read to one code (`cli/evidence.py`
 `TRIO_FIELD_CODES`).

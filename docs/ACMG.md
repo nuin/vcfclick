@@ -412,7 +412,16 @@ required; the value columns may be left out of the header. `pmids` takes
 one or more PubMed ids (`PMID:` prefix allowed). The command refuses the
 file, naming the line, when a row has no PMID, no assessor, a bad date, an
 unknown criterion, a value column of another criterion, a PS3 row whose
-OddsPath is in the BS3 range (or the reverse), or repeats an earlier row.
+OddsPath is in the BS3 range (or the reverse), or repeats an earlier row
+(same variant, criterion, PMID set and values). Two assays or cohorts of
+one paper differ in their values and are two rows; the strongest applies.
+Counts and PMIDs take ASCII digits only.
+
+A file variant that matches no variant of the run (a non-left-aligned
+indel, a contig spelled `chrM` where the cohort has `MT`) is not used: the
+run lists it in `acmg.unmatched_evidence` (`variant`, `lines`) and prints a
+`note:` on stderr. With `--variant`, every other variant of the file is
+listed there.
 
 | Code | Row | Met when | Strength | Source |
 |---|---|---|---|---|
@@ -448,7 +457,8 @@ individual is used once for PP4. A PP4 row from another individual's
 phenotype (a published case) names another assessment and applies. A CSpec
 can specify PP4 through `register_pp4_specifier(fn)`: `fn(ctx)` returns
 `{"strength", "source", "assessment", "reason"}` or None, and the same
-exclusion applies.
+exclusion applies; a CSpec PP4 that names no assessment counts as the
+fit's assessment and is blocked.
 
 PP4 is Supporting whatever the row says. Biesecker 2024 (AJHG 111:24,
 doi:10.1016/j.ajhg.2023.11.009) converts a phenotype's diagnostic yield to
@@ -456,7 +466,11 @@ points in Table 2 (19.1% is +1, 50.6% +3, 90.2% +6, 99.9% +12), sets a
 20% lower limit for PP4 (+1.0) and caps PP1 plus PP4 at +5. A row's
 `diagnostic_yield` (a fraction or a percentage) is recorded in
 `inputs.assertions[].biesecker_2024` with the Table 2 points, as context
-only; the points never enter the sum. The paper has no gene-count bands:
+only; the points never enter the sum. The table's +1 row starts at 19.1%
+while the text puts PP4's lower limit at "a 20% diagnostic yield": a yield
+from 19.1% to under 20% gets +1 from the table and the lower-limit note.
+`tests/test_acmg_user_evidence.py` holds all 23 rows of Table 2 as
+printed (PMC10806742) and checks each cut. The paper has no gene-count bands:
 its scale is diagnostic yield, and locus heterogeneity enters only through
 yield (the Bardet-Biedl example).
 

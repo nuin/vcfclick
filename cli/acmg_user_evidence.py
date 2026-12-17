@@ -27,7 +27,8 @@ assessment (M9 plan rule; Biesecker 2024: the phenotype of one individual
 is "only used once"). The de novo rules scale by `--acmg-phenotype-fit`;
 its assessment is named by `--acmg-phenotype-assessment`. When PS2 or PM6
 is met for the variant and a PP4 row names that same assessment, or the
-fit names none, PP4 is not_met and its record says why.
+fit names none, or a CSpec PP4 names none, PP4 is not_met and its
+record says why.
 
 Several rows of one criterion: the strongest applies (Brnich: the most
 well-validated assay). PS3 and BS3 rows of one variant at equal strength
@@ -93,7 +94,11 @@ PS4_MIN_OR = 5.0
 PS4_MIN_PROBANDS = 2
 
 # Biesecker 2024 Table 2: diagnostic yield (fraction) -> Bayesian points.
-# Context only: PP4 never scores these points here.
+# Context only: PP4 never scores these points here. The text sets PP4's
+# lower limit at +1.0 points, "equivalent to a 20% diagnostic yield",
+# while the table's +1 row starts at 19.1%: a yield below 20% gets its
+# table points and the lower-limit note.
+PP4_MIN_YIELD = 0.20
 BIESECKER_TABLE2 = (
     (0.999, 12), (0.998, 11.5), (0.997, 11), (0.996, 10.5), (0.994, 10),
     (0.992, 9.5), (0.988, 9), (0.983, 8.5), (0.975, 8), (0.965, 7.5),
@@ -101,6 +106,8 @@ BIESECKER_TABLE2 = (
     (0.754, 4.5), (0.680, 4), (0.596, 3.5), (0.506, 3), (0.415, 2.5),
     (0.330, 2), (0.254, 1.5), (0.191, 1),
 )  # fmt: skip
+
+_DIGITS = re.compile(r"[0-9]+")
 
 REQUIRED = ("variant", "criterion", "pmids", "assessor", "date")
 OPTIONAL = (
@@ -172,7 +179,7 @@ def _int(row: dict, col: str, n: int) -> int | None:
     if _blank(v):
         return None
     s = str(v).strip()
-    if not s.isdigit():
+    if not _DIGITS.fullmatch(s):
         raise EvidenceFileError(f"line {n}: {col} {v!r} is not a whole number >= 0")
     return int(s)
 
@@ -183,7 +190,7 @@ def _pmids(value, n: int) -> list[str]:
     out = []
     for p in parts:
         q = p[5:] if p.upper().startswith("PMID:") else p
-        if not q.isdigit():
+        if not _DIGITS.fullmatch(q):
             raise EvidenceFileError(f"line {n}: PMID {p!r} is not a number")
         out.append(q)
     if not out:
@@ -237,11 +244,12 @@ def biesecker_context(diagnostic_yield: float | None) -> dict:
     for y, pts in BIESECKER_TABLE2:
         if diagnostic_yield >= y:
             out["table2_points"] = pts
-            return out
-    out["note"] = (
-        "below the 20% diagnostic yield Biesecker 2024 sets as PP4's lower "
-        "limit (+1.0 points); context only"
-    )
+            break
+    if diagnostic_yield < PP4_MIN_YIELD:
+        out["note"] = (
+            "below the 20% diagnostic yield Biesecker 2024 sets as PP4's lower "
+            "limit (+1.0 points); context only"
+        )
     return out
 
 
@@ -280,7 +288,7 @@ def read_evidence_file(path: str | Path) -> dict[Key, list[dict]]:
         if None in row:
             raise EvidenceFileError(f"line {n}: more cells than the header has")
         parts = (row.get("variant") or "").strip().split(":")
-        if len(parts) != 4 or not parts[1].isdigit() or not all(parts):
+        if len(parts) != 4 or not _DIGITS.fullmatch(parts[1]) or not all(parts):
             raise EvidenceFileError(
                 f"line {n}: variant {row.get('variant')!r} is not CHROM:POS:REF:ALT"
             )
@@ -377,7 +385,15 @@ def read_evidence_file(path: str | Path) -> dict[Key, list[dict]]:
                 )
             ev["phenotype_assessment"] = assessment
             ev["diagnostic_yield"] = _yield(row, n)
-        dup = (key, code, tuple(sorted(pmids)), ev.get("phenotype_assessment"))
+        # a repeat is the same observation twice: one variant, criterion,
+        # PMID set and the same values (two assays of one paper differ in
+        # their values and are two rows)
+        dup = (
+            key,
+            code,
+            tuple(sorted(pmids)),
+            *(ev.get(c) for c in OPTIONAL if c != "note"),
+        )
         if dup in seen:
             raise EvidenceFileError(
                 f"line {n}: {row['variant']} {code} with PMID(s) "
@@ -587,8 +603,8 @@ PP4_RULE = (
     "user-asserted (an evidence-file row naming its phenotype assessment) or "
     "CSpec-specified; Supporting (Richards 2015). Not applied when PS2 or PM6 "
     "is met with --acmg-phenotype-fit and the row rests on that same "
-    "assessment (--acmg-phenotype-assessment; an unnamed fit counts as the "
-    "same). Biesecker 2024 Table 2 is recorded as context, never as points"
+    "assessment (--acmg-phenotype-assessment; an unnamed fit, or a CSpec "
+    "PP4 naming no assessment, counts as the same). Biesecker 2024 Table 2 is recorded as context, never as points"
 )
 
 
@@ -662,8 +678,10 @@ def pp4(ctx: AcmgContext):
     inputs: dict = {"assertions": cands, "denovo_scaling": scaling}
     usable = []
     for c in cands:
+        # an unnamed assessment on either side counts as the same one
         shared = scaling is not None and (
             scaling["assessment"] is None
+            or c.get("phenotype_assessment") is None
             or _same(scaling["assessment"], c.get("phenotype_assessment"))
         )
         c["blocked"] = shared
@@ -677,6 +695,11 @@ def pp4(ctx: AcmgContext):
             else "an unnamed assessment (no --acmg-phenotype-assessment)"
         )
         inputs["blocked_by"] = s.get("code")
+        same = (
+            "rests on the same assessment"
+            if all(c.get("phenotype_assessment") for c in cands)
+            else "names no assessment, counted as the same assessment"
+        )
         return record(
             ctx,
             "PP4",
@@ -686,7 +709,7 @@ def pp4(ctx: AcmgContext):
             reason=(
                 f"not applied: {s.get('code')} {s.get('strength')} already scaled by "
                 f"the phenotype fit {s.get('phenotype_fit')!r} from {named}, and PP4 "
-                f"rests on the same assessment; one phenotype assessment counts once "
+                f"{same}; one phenotype assessment counts once "
                 f"({PLAN_RULE})"
             ),
         )

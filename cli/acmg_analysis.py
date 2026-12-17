@@ -174,6 +174,27 @@ def add_to_document(doc: dict, settings: AcmgSettings, trio: dict | None) -> Non
         "counts": _class_counts(results),
         "disagree_with_2015": sum(1 for x in results if not x["acmg2015"]["agrees"]),
     }
+    user = settings.inputs.get("user_evidence")
+    if user is not None:
+        from cli.acmg_user_evidence import norm_key
+
+        seen = {norm_key(k) for k in keys}
+        unmatched = sorted(k for k in user if k not in seen)
+        doc["acmg"]["unmatched_evidence"] = [
+            {
+                "variant": f"{c}:{p}:{r}:{a}",
+                "lines": [e["line"] for e in user[(c, p, r, a)]],
+            }
+            for c, p, r, a in unmatched
+        ]
+        if unmatched:
+            doc["notes"].append(
+                f"--evidence-file: {len(unmatched)} variant(s) match no variant "
+                "of this run and were not used (check normalisation and the "
+                "contig name): "
+                + ", ".join(f"{c}:{p}:{r}:{a}" for c, p, r, a in unmatched[:5])
+                + (" ..." if len(unmatched) > 5 else "")
+            )
 
 
 def table_lines(doc: dict) -> list[str]:

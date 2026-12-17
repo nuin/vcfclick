@@ -16,7 +16,10 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   from controls (Moderate, Richards 2015), PP4 Supporting. PP4 is not
   applied when PS2/PM6 used the same phenotype assessment
   (`--acmg-phenotype-assessment` names the fit's). Biesecker 2024 Table 2
-  points are recorded as context, never scored. Evidence schema 1.6.
+  points are recorded as context, never scored. Two rows of one PMID with
+  different values are two observations; only a row with the same values
+  is a repeat. File variants that match no variant of the run are listed
+  in `acmg.unmatched_evidence` and warned. Evidence schema 1.6.
 
 - Gene-file column `reduced_penetrance`: PP1 counts affected carriers'
   meioses only (Jarvik and Browning 2016 affected-only counting) and reads
