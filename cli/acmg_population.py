@@ -510,8 +510,8 @@ def pm2(ctx: AcmgContext):
             max_ac is not None
             and f.ac is not None
             and f.ac <= max_ac
-            # never beside BS1: a benign statistic above BS1's threshold wins
-            and (f.benign_stat is None or f.benign_stat <= bs1_thr)
+            # never beside BS1: a filtering AF above BS1's threshold wins
+            and ((f.rec or {}).get("faf95_grpmax") or 0) <= bs1_thr
         ):
             return record(
                 ctx,

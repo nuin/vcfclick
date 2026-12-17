@@ -489,3 +489,14 @@ def test_acmg_generic_needs_acmg(vcfclick_home, backend):
     r = run_cli(vcfclick_home, backend, "db", "evidence", "x", "--proband", "P",
                 "--acmg-generic", ok=False)  # fmt: skip
     assert r.returncode != 0 and "--acmg-generic" in r.stderr
+
+
+def test_spec_cutoffs_need_a_filtering_af(index):
+    """gnomAD gives no FAF for a variant seen once: the group-max AF of one
+    small group is not held against a spec's BA1 / BS1 cut-off."""
+    pop = gnomad(af=0.0000007, grpmax=0.003, faf=None, ac=1, an=1_400_000)
+    r, _ = _run(_ctx(index, pop))
+    for code in ("BA1", "BS1"):
+        assert r[code].met == NOT_MET
+        assert r[code].inputs["cspec"]["action"] == "no_faf"
+    assert r["BS1"].inputs["benign_statistic_from"] == "af_grpmax"

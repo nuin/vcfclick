@@ -404,6 +404,25 @@ def _bands(r, view: View, ctx: AcmgContext):
                    f"{predictor} {score:g} in no {r.code} band of the spec")  # fmt: skip
 
 
+FAF = "faf95_grpmax"
+
+
+def _faf_only(r, view: View):
+    """A spec's BA1 / BS1 cut-offs are filtering allele frequencies: met on
+    another statistic (gnomAD gives no FAF for a variant seen once or twice,
+    and the rule falls back to the group-max AF of one small group) is
+    withdrawn."""
+    i = r.inputs or {}
+    if r.met != MET or view.label not in str(i.get("threshold_from") or ""):
+        return r
+    if i.get("benign_statistic_from") == FAF:
+        return r
+    return _change(r, view, NOT_MET, None, "no_faf",
+                   f"the spec's {r.code} cut-off is a filtering AF and gnomAD "
+                   f"gives none here ({i.get('benign_statistic_from')} "
+                   f"{i.get('benign_statistic')})")  # fmt: skip
+
+
 def _bs1(r, view: View, ctx: AcmgContext, allow_supporting: bool = True):
     entries = [e for e in view.entries("BS1", ctx.moi) if e["metric"] == "benign_af"]
     strong = next((e for e in entries if e["strength"] != "Supporting"), None)
@@ -421,7 +440,9 @@ def _bs1(r, view: View, ctx: AcmgContext, allow_supporting: bool = True):
     gnomad = i.get("gnomad") or {}
     from cli.acmg_population import BA1_MIN_AN
 
-    if stat is None or (gnomad.get("an") or 0) < BA1_MIN_AN:
+    if stat is None or i.get("benign_statistic_from") != FAF:
+        return r
+    if (gnomad.get("an") or 0) < BA1_MIN_AN:
         return r
     if gnomad.get("filters") not in (None, "PASS"):
         return r
@@ -465,6 +486,8 @@ def adjust(records: list, ctx: AcmgContext, view: View | None) -> list:
     pm2_met = any(r.code == "PM2" and r.met == MET for r in records)
     out = []
     for r in records:
+        if r.code in ("BA1", "BS1"):
+            r = _faf_only(r, view)
         if r.code in ("PP3", "BP4"):
             r = _bands(r, view, ctx)
         elif r.code == "BS1":
