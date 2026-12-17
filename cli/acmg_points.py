@@ -120,7 +120,9 @@ def cap_pvs1_pp3_splice(records: list) -> list:
             for r in records
             if r.code == "PVS1"
             and r.met == MET
-            and str((r.inputs or {}).get("leaf") or "").startswith("SS")
+            and str((getattr(r, "inputs", None) or {}).get("leaf") or "").startswith(
+                "SS"
+            )
         ),
         None,
     )
