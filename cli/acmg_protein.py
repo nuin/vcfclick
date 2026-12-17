@@ -440,16 +440,18 @@ def _genes(ctx: AcmgContext, ext: dict | None) -> list[str]:
     return out
 
 
-def _residue(ext: dict | None, key) -> tuple[str, int] | None:
-    """(MANE Select transcript, residue) of the variant's first coding base."""
+def _residue(ext: dict | None, key, gene: str) -> tuple[str, int] | None:
+    """(MANE Select transcript of `gene`, residue) of the variant's first
+    coding base: the lowest CDS offset, whatever the strand."""
     _c, lo, hi = _span(key)
     for m in (ext or {}).get("coding", []):
-        if not m.is_mane_select:
+        if not m.is_mane_select or str(m.gene_symbol).upper() != gene.upper():
             continue
-        for p in range(lo, hi + 1):
-            off = m.cds_offset(p)
-            if off is not None:
-                return m.transcript_id, off // 3 + 1
+        offs = [
+            o for o in (m.cds_offset(p) for p in range(lo, hi + 1)) if o is not None
+        ]
+        if offs:
+            return m.transcript_id, min(offs) // 3 + 1
     return None
 
 
@@ -849,7 +851,7 @@ def _hotspot(ctx: AcmgContext, ext: dict) -> dict | None:
     if spec is None or not spec[1].get("pm1_residues"):
         return None
     gene, rule = spec
-    res = _residue(ext, ctx.key)
+    res = _residue(ext, ctx.key, gene)
     hit = res is not None and any(
         int(lo) <= res[1] <= int(hi) for lo, hi in rule["pm1_residues"]
     )

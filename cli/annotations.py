@@ -642,8 +642,16 @@ def annotations_load_domains(path: str) -> None:
     help="A curation file to use instead of the one shipped "
     "(annotations/cspec_curated.json).",
 )
+@click.option(
+    "--allow-stale",
+    is_flag=True,
+    default=False,
+    help="Load even when curated thresholds no longer match their "
+    "specification's text; they are kept as 'auto' and not applied. "
+    "Without it such a load is refused and the store is unchanged.",
+)
 def annotations_load_cspec(
-    snapshot: str | None, save: str | None, curated: str | None
+    snapshot: str | None, save: str | None, curated: str | None, allow_stale: bool
 ) -> None:
     """Load ClinGen VCEP specifications (CSpec) into cspec_specs and
     cspec_rules.
@@ -665,15 +673,21 @@ def annotations_load_cspec(
         raise click.UsageError("--save is for a fetched snapshot; not with --dir")
     try:
         if snapshot:
-            counts = load(Path(snapshot), Path(curated) if curated else None)
+            counts = load(
+                Path(snapshot), Path(curated) if curated else None, allow_stale
+            )
         elif save:
             counts = load(
-                fetch_snapshot(Path(save)), Path(curated) if curated else None
+                fetch_snapshot(Path(save)),
+                Path(curated) if curated else None,
+                allow_stale,
             )
         else:
             with tempfile.TemporaryDirectory() as tmp:
                 counts = load(
-                    fetch_snapshot(Path(tmp)), Path(curated) if curated else None
+                    fetch_snapshot(Path(tmp)),
+                    Path(curated) if curated else None,
+                    allow_stale,
                 )
     except (CSpecError, OSError) as e:
         raise click.ClickException(str(e)) from None

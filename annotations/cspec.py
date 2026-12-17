@@ -363,7 +363,7 @@ def curated_rows(
             crit_genes[(r["spec_id"], r["criterion"])].append(r["gene"])
     entries = curated.get("entries") or []
     check_curated(entries)
-    rows, counts = [], {"reviewed": 0, "stale": 0, "missing_spec": 0}
+    rows, counts = [], {"reviewed": 0, "stale": 0, "missing_spec": 0, "stale_ids": []}
     on = _date(curated.get("curated_on"))
     for e in entries:
         spec = specs.get(e["spec_id"])
@@ -378,6 +378,8 @@ def curated_rows(
             and str(spec["version"]) == str(e.get("spec_version"))
         )
         counts["reviewed" if fresh else "stale"] += 1
+        if not fresh:
+            counts["stale_ids"].append(e["rule_id"])
         genes = e.get("genes") or crit_genes.get(
             (e["spec_id"], e["criterion"]), spec["genes"]
         )
@@ -437,15 +439,29 @@ def build(snapshot: Path, curated_path: Path | None = None) -> dict:
             "accessed_on": when}  # fmt: skip
 
 
-def load(snapshot: Path, curated_path: Path | None = None) -> dict:
+def load(
+    snapshot: Path, curated_path: Path | None = None, allow_stale: bool = False
+) -> dict:
     """Replace cspec_specs and cspec_rules with the snapshot's Released
-    specifications and the curated overlay. Returns counts."""
+    specifications and the curated overlay. Returns counts. A curated
+    threshold whose specification text changed is refused (the store is
+    left as it was) unless `allow_stale`, which loads it as 'auto': kept,
+    never applied."""
     import pyarrow as pa
 
     from annotations.loaders import store_transaction
     from annotations.sources import record_source
 
     data = build(snapshot, curated_path)
+    stale = data["counts"]["stale_ids"]
+    if stale and not allow_stale:
+        shown = ", ".join(stale[:5]) + (", ..." if len(stale) > 5 else "")
+        raise CSpecError(
+            f"{len(stale)} curated thresholds no longer match the text of their "
+            f"specification ({shown}); nothing was loaded. Re-read them in "
+            "the curation file, or pass --allow-stale to load them as 'auto' "
+            "(kept, not applied)"
+        )
     listing = Path(snapshot) / "api_svis.json"
     sha = hashlib.sha256(listing.read_bytes()).hexdigest()
     with store_transaction() as conn:

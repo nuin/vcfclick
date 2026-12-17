@@ -14,6 +14,13 @@
 #   scripts/acmg_benchmark_store.sh load-repeats WORK SIMPLEREPEAT  (the PM4 /
 #       BP3 repeat mask: your own UCSC hg38 simpleRepeat.txt.gz, from
 #       hgdownload.soe.ucsc.edu/goldenPath/hg38/database/; research use)
+#   scripts/acmg_benchmark_store.sh open-store SRC_STORE WORK SNAPSHOT  (the
+#       open-only CSpec store: a copy of SRC_STORE, the M9b store `load-pvs1`
+#       and `load-repeats` built, with REVEL, BayesDel, CADD and SpliceAI
+#       set NULL and their source rows removed, then `annotations load-cspec
+#       --dir SNAPSHOT`, a saved registry snapshot (`load-cspec --save`))
+#   scripts/acmg_benchmark_store.sh run-cspec TRUTH_DIR WORK SPLIT GFF3 FASTA ARM
+#       (ARM cspec or generic; leak-free flags on; output WORK/runs/SPLIT_ARM)
 #       (VCFCLICK_ACMG_PROTEIN_EXCLUDE_EXPERT_PANEL=1 on run-pvs1: the
 #       leak-free PS1 / PM5 run)
 #       (VCFCLICK_ACMG_PVS1_EXCLUDE_EXPERT_PANEL=1: the leak-free PVS1 run;
@@ -47,7 +54,7 @@ GNOMAD=https://storage.googleapis.com/gcp-public-data--gnomad/release
 KEEP='^INFO/AF,INFO/AF_grpmax,INFO/AC,INFO/AN,INFO/nhomalt,INFO/fafmax_faf95_max'
 VCFCLICK=(uv run --quiet vcfclick)
 
-usage() { sed -n '5,15p' "$0" >&2; exit 2; }
+usage() { sed -n '5,28p' "$0" >&2; exit 2; }
 
 # Keep the header and the rows of a gnomAD coverage summary (locus chrN:pos
 # in column 1, sorted) whose position falls in a region of REG.
@@ -194,6 +201,48 @@ run_pvs1() {
     --fasta "$fasta" -o "$work/runs/$split"
 }
 
+# The open-only store of the CSpec run (docs/BENCHMARK.md, "ClinGen CSpec"):
+# only AlphaMissense among the predictors.
+open_store() {
+  local src=$1 work=$2 snap=$3
+  export VCFCLICK_ANNOTATIONS_DB=$work/store.duckdb
+  [ -e "$VCFCLICK_ANNOTATIONS_DB" ] && { echo "$VCFCLICK_ANNOTATIONS_DB exists" >&2; exit 1; }
+  cp "$src" "$VCFCLICK_ANNOTATIONS_DB"
+  uv run --quiet python -I - "$VCFCLICK_ANNOTATIONS_DB" <<'PY'
+import sys
+
+import duckdb
+
+con = duckdb.connect(sys.argv[1])
+con.execute(
+    "UPDATE predictor_scores SET revel = NULL, bayesdel_noaf = NULL, "
+    "cadd_phred = NULL, spliceai_max = NULL, spliceai_detail = NULL"
+)
+con.execute(
+    "DELETE FROM annotation_sources "
+    "WHERE source IN ('revel', 'bayesdel', 'cadd', 'spliceai')"
+)
+con.execute("CHECKPOINT")
+con.close()
+PY
+  "${VCFCLICK[@]}" annotations load-cspec --dir "$snap"
+  uv run --quiet python -I -c \
+    'from annotations.predictors import column_counts; print("predictor rows", column_counts())'
+}
+
+run_cspec() {
+  local truth=$1 work=$2 split=$3 gff=$4 fasta=$5 arm=$6 generic
+  case "$arm" in cspec) generic=0 ;; generic) generic=1 ;; *) usage ;; esac
+  VCFCLICK_ACMG_GENERIC=$generic \
+    VCFCLICK_ACMG_PVS1_EXCLUDE_EXPERT_PANEL=1 \
+    VCFCLICK_ACMG_PROTEIN_EXCLUDE_EXPERT_PANEL=1 \
+    VCFCLICK_ANNOTATIONS_DB=$work/store.duckdb VCFCLICK_HOME=$work/home_${split}_$arm \
+    VCFCLICK_BACKEND=${VCFCLICK_BACKEND:-duckdb} \
+    "${VCFCLICK[@]}" benchmark-acmg run --truth "$truth" \
+    --classifier vcfclick-acmg --split "$split" --csq-gff "$gff" \
+    --fasta "$fasta" -o "$work/runs/${split}_$arm"
+}
+
 abs() { mkdir -p "$1" && (cd "$1" && pwd); }
 
 cmd=${1:-}
@@ -207,5 +256,7 @@ case "$cmd" in
   load-pvs1) [ $# -eq 6 ] || usage; load_pvs1 "$(abs "$1")" "$2" "$3" "$4" "$5" "$6" ;;
   run-pvs1) [ $# -eq 5 ] || usage; run_pvs1 "$1" "$(abs "$2")" "$3" "$4" "$5" ;;
   load-repeats) [ $# -eq 2 ] || usage; load_repeats "$(abs "$1")" "$2" ;;
+  open-store) [ $# -eq 3 ] || usage; open_store "$1" "$(abs "$2")" "$3" ;;
+  run-cspec) [ $# -eq 6 ] || usage; run_cspec "$1" "$(abs "$2")" "$3" "$4" "$5" "$6" ;;
   *) usage ;;
 esac

@@ -1303,3 +1303,158 @@ def test_vcfclick_acmg_reproduces_the_documented_pvs1_run(tmp_path):
     agreement = {k: v.get("class3_agreement", v.get("protein", {}).get(
         "class3_agreement")) for k, v in got.items()}  # fmt: skip
     assert agreement["heldout_without_m9b"] < agreement["heldout"]
+
+
+CSPEC_EXPECTED = FIX / "vcfclick_acmg_cspec_7ec24a0f7d61.json"
+CSPEC_ENV = (
+    "VCFCLICK_ACMG_TRUTH_DIR",
+    "VCFCLICK_ACMG_CSPEC_STORE",
+    "VCFCLICK_ACMG_PVS1_GFF",
+    "VCFCLICK_ACMG_PVS1_FASTA",
+)
+# every expert panel with at least this many records in a split
+CSPEC_MIN_PANEL = 30
+
+
+def _need_private(names: tuple[str, ...]) -> None:
+    """Skip without the private data; fail instead when
+    VCFCLICK_ACMG_REQUIRE_PRIVATE=1, or when only some of `names` are set
+    (a half-configured run would test nothing and pass)."""
+    missing = [k for k in names if not os.environ.get(k)]
+    if not missing:
+        return
+    msg = "private data not set: " + ", ".join(missing)
+    if os.environ.get("VCFCLICK_ACMG_REQUIRE_PRIVATE") == "1" or len(missing) < len(
+        names
+    ):
+        pytest.fail(msg)
+    pytest.skip(msg)
+
+
+def cspec_block(predictions: dict, report: dict, truth: dict) -> dict:
+    """What docs/BENCHMARK.md's ClinGen CSpec section prints for one run:
+    the ERepo 3-class agreement, the expert B/LB records at 6 points or
+    more, the agreement of each expert panel with >= CSPEC_MIN_PANEL
+    records, and the store's predictor columns and CSpec tables."""
+    agree: dict[str, list[int]] = {}
+    blb6 = 0
+    for p in predictions["predictions"]:
+        t = truth[p["record_id"]]
+        if t["source"] != "erepo":
+            continue
+        want = _CLASS3[t["assertion"]]
+        a = agree.setdefault(t["expert_panel"], [0, 0])
+        a[0] += 1
+        a[1] += _CLASS3.get(p["classification"]) == want
+        blb6 += want == "LB/B" and p["points"] >= 6
+    settings = predictions["settings"]
+    return {
+        "class3_agreement": class3_agreement(report["classification"]["erepo"]),
+        "erepo_records": report["classification"]["erepo"]["records"],
+        "expert_blb_at_6_points": blb6,
+        # [records, records in agreement]
+        "panels": {
+            k: [n, ok] for k, (n, ok) in sorted(agree.items()) if n >= CSPEC_MIN_PANEL
+        },
+        "acmg_generic": settings["acmg_generic"],
+        "cspec": settings["cspec"],
+        "predictor_columns": settings["predictor_columns"],
+    }
+
+
+@pytest.mark.timeout(2400)
+def test_vcfclick_acmg_reproduces_the_documented_cspec_run(tmp_path):
+    """The ClinGen CSpec section of docs/BENCHMARK.md: `run-cspec` on truth
+    7ec24a0f7d61, dev and held-out, with the store's specifications (cspec)
+    and with VCFCLICK_ACMG_GENERIC=1 (generic), leak-free flags on, against
+    the open-only store `acmg_benchmark_store.sh open-store` builds
+    (VCFCLICK_ACMG_CSPEC_STORE), GENCODE v45 and the GRCh38 primary
+    assembly. Pins the 3-class agreement, the expert B/LB records at 6
+    points or more, the per-panel agreement and the store's predictor
+    columns. Skipped without the private data; fails when only some of the
+    variables are set or VCFCLICK_ACMG_REQUIRE_PRIVATE=1.
+    VCFCLICK_UPDATE_GOLDENS=1 rewrites the file. The store is copied."""
+    import subprocess
+
+    _need_private(CSPEC_ENV)
+    truth_dir = Path(os.environ["VCFCLICK_ACMG_TRUTH_DIR"])
+    truth = {
+        r["record_id"]: r
+        for r in json.loads((truth_dir / "truth.json").read_text())["records"]
+    }
+    store = tmp_path / "store.duckdb"
+    shutil.copyfile(os.environ["VCFCLICK_ACMG_CSPEC_STORE"], store)
+    exe = shutil.which("vcfclick") or str(Path(sys.executable).parent / "vcfclick")
+    env = {
+        **os.environ,
+        "VCFCLICK_HOME": str(tmp_path / "home"),
+        "VCFCLICK_BACKEND": "duckdb",
+        "VCFCLICK_ANNOTATIONS_DB": str(store),
+        "VCFCLICK_ACMG_PVS1_EXCLUDE_EXPERT_PANEL": "1",
+        "VCFCLICK_ACMG_PROTEIN_EXCLUDE_EXPERT_PANEL": "1",
+        "VCFCLICK_ACMG_PVS1_CLINVAR_MECHANISM": "1",
+        "VCFCLICK_ACMG_SKIP_CRITERIA": "",
+    }
+    env.pop("VCFCLICK_ACMG_GENE_FILE", None)
+    env.pop("VCFCLICK_ACMG_PREDICTOR", None)
+    got = {}
+    for split in ("dev", "heldout"):
+        for arm, generic in (("cspec", "0"), ("generic", "1")):
+            out = tmp_path / f"{split}_{arm}"
+            r = subprocess.run(
+                [exe, "benchmark-acmg", "run", "--truth", str(truth_dir),
+                 "--classifier", "vcfclick-acmg", "--split", split,
+                 "--csq-gff", os.environ["VCFCLICK_ACMG_PVS1_GFF"],
+                 "--fasta", os.environ["VCFCLICK_ACMG_PVS1_FASTA"], "-o", str(out)],
+                env={**env, "VCFCLICK_ACMG_GENERIC": generic},
+                capture_output=True, text=True, timeout=1200,
+            )  # fmt: skip
+            assert r.returncode == 0, r.stderr
+            got[f"{split}_{arm}"] = cspec_block(
+                json.loads((out / "predictions.json").read_text()),
+                json.loads((out / "report.json").read_text()),
+                truth,
+            )
+    if UPDATE:
+        CSPEC_EXPECTED.write_text(json.dumps(got, indent=1) + "\n")
+    assert got == json.loads(CSPEC_EXPECTED.read_text())
+    for split in ("dev", "heldout"):
+        on, off = got[f"{split}_cspec"], got[f"{split}_generic"]
+        assert on["cspec"] is not None and off["cspec"] is None
+        # open-only: AlphaMissense is the one predictor column with scores
+        cols = on["predictor_columns"]
+        assert cols["alphamissense"] > 0
+        assert cols["revel"] == cols["bayesdel"] == cols["cadd"] == 0
+        assert cols["spliceai"] == 0
+
+
+def test_benchmark_doc_prints_the_pinned_cspec_run():
+    """docs/BENCHMARK.md's ClinGen CSpec figures are the golden's."""
+    if not CSPEC_EXPECTED.exists():
+        pytest.fail(f"{CSPEC_EXPECTED.name} is missing")
+    got = json.loads(CSPEC_EXPECTED.read_text())
+    doc = (Path(__file__).resolve().parent.parent / "docs" / "BENCHMARK.md").read_text()
+    section = doc.split("#### ClinGen CSpec (M9d)", 1)[1]
+    heldout, dev = got["heldout_cspec"], got["dev_cspec"]
+    held_g, dev_g = got["heldout_generic"], got["dev_generic"]
+    assert (
+        f"| CSpec | {heldout['class3_agreement']:.4f} | {dev['class3_agreement']:.4f} |"
+        in section
+    )
+    assert (
+        f"| `--acmg-generic` | {held_g['class3_agreement']:.4f} | "
+        f"{dev_g['class3_agreement']:.4f} |" in section
+    )
+    assert f"(n {heldout['erepo_records']:,})" in section
+    assert f"(n {dev['erepo_records']:,})" in section
+    assert (
+        f"{heldout['expert_blb_at_6_points']} with CSpec, "
+        f"{held_g['expert_blb_at_6_points']} generic" in section
+    )
+    for vcep, (n, ok_on) in heldout["panels"].items():
+        on, off = ok_on / n, held_g["panels"][vcep][1] / n
+        delta = round(on - off, 4) + 0.0  # no -0.0000
+        mark = " **drop**" if delta < 0 else ""
+        name = " ".join(vcep.split())  # ERepo spells one panel with two spaces
+        row = f"| {name} | {n} | {on:.4f} | {off:.4f} | {delta:+.4f}{mark} |"
+        assert row in section, row

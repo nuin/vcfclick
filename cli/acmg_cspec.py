@@ -483,7 +483,8 @@ def _structured(r, view: View):
 def adjust(records: list, ctx: AcmgContext, view: View | None) -> list:
     if view is None:
         return records
-    pm2_met = any(r.code == "PM2" and r.met == MET for r in records)
+    # PM2 as the spec leaves it (a spec may not use PM2 at all)
+    pm2_met = any(r.code == "PM2" and _structured(r, view).met == MET for r in records)
     out = []
     for r in records:
         if r.code in ("BA1", "BS1"):
@@ -548,6 +549,28 @@ def settings_block(settings) -> dict | None:
     return dict(index.meta) if index is not None else None
 
 
+def cite(doc: dict, settings, results: list[dict]) -> None:
+    """When a specification was applied to any variant, add the `cspec`
+    source row and the notice the registry asks for (docs/SOURCES.md) to an
+    evidence document."""
+    if not any((r.get("cspec") or {}).get("spec_id") for r in results):
+        return
+    from annotations.cspec import ATTRIBUTION
+
+    index = settings.inputs.get("cspec_index")
+    accessed = (index.meta.get("accessed_on") if index is not None else None) or (
+        "unrecorded"
+    )
+    if not any(r.get("source") == "cspec" for r in doc.get("sources", [])):
+        doc.setdefault("sources", []).append(
+            {"source": "cspec", "release": accessed, "license_spdx": "CC0-1.0"}
+        )
+    doc.setdefault("attribution", []).append(
+        f"ClinGen CSpec registry (cspec.genome.network), {ATTRIBUTION}, "
+        f"accessed {accessed}, CC0 1.0."
+    )
+
+
 def classify_with(ctx: AcmgContext, evaluate_fn) -> tuple[list, dict | None]:
     """(records after `adjust`, the spec summary or None)."""
     ctx, view, why = specialise(ctx)
@@ -563,6 +586,7 @@ __all__ = [
     "Index",
     "View",
     "adjust",
+    "cite",
     "classify_with",
     "load_index",
     "record",

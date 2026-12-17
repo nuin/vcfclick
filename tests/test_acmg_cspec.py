@@ -500,3 +500,330 @@ def test_spec_cutoffs_need_a_filtering_af(index):
         assert r[code].met == NOT_MET
         assert r[code].inputs["cspec"]["action"] == "no_faf"
     assert r["BS1"].inputs["benign_statistic_from"] == "af_grpmax"
+
+
+# ───────────────────────────── hand-built specifications ─────────────────────────────
+
+
+def _view(criteria=None, curated=None, gene="GENEA"):
+    from cli.acmg_cspec import Spec, View
+
+    spec = Spec(
+        spec_id="GN990", vcep="Test VCEP", version="1.0", approved_on="2025-01-01",
+        url="https://cspec.genome.network/cspec/ui/svi/doc/GN990", genes=(gene,),
+        moi=("AD",), mondo_ids=(),
+    )  # fmt: skip
+    return View(spec=spec, gene=gene, selected_by="gene", criteria=criteria or {},
+                curated=curated or [])  # fmt: skip
+
+
+def _row(criterion, strength, metric, op, thr=None, **kw):
+    return {"criterion": criterion, "strength": strength, "metric": metric, "op": op,
+            "threshold_lo": thr, "moi_scope": None, "max_allele_count": None,
+            "region_spec": None, **kw}  # fmt: skip
+
+
+class _OneSpec:
+    """An index whose every gene selects `view`."""
+
+    meta = {"specs": 1, "accessed_on": "2026-12-17"}
+
+    def __init__(self, view):
+        self.view = view
+
+    def select(self, genes, mondo, moi):
+        return self.view
+
+
+def _recm(code, met, strength=None, missing=None, **inputs):
+    c = AcmgContext(key=KEY, genes=("GENEA",), items={})
+    return record(c, code, met, strength, inputs=inputs, missing=missing, rule="r",
+                  reason="x")  # fmt: skip
+
+
+def _adjust(recs, view, inputs=None):
+    from cli.acmg_cspec import adjust
+
+    settings = AcmgSettings(inputs={"predictor": "revel", **(inputs or {})})
+    c = AcmgContext(key=KEY, genes=("GENEA",), items={}, moi="AD", settings=settings)
+    return {r.code: r for r in adjust(recs, c, view)}
+
+
+def test_strength_below_every_listed_one_is_not_met():
+    """The open decision of docs/ACMG.md: PM5_Supporting under a spec that
+    lists PM5 at Moderate only becomes not_met (not raised to Moderate)."""
+    view = _view({"PM5": {"applicable": True, "allowed": [MODERATE]}})
+    out = _adjust([_recm("PM5", MET, SUPPORTING)], view)["PM5"]
+    assert (out.met, out.strength, out.points) == (NOT_MET, None, 0)
+    assert out.inputs["cspec"]["action"] == "strength_not_listed"
+    assert out.inputs["cspec"]["from"] == SUPPORTING
+    # a listed strength is kept as it is
+    kept = _recm("PM5", MET, MODERATE)
+    assert _adjust([kept], view)["PM5"] is kept
+
+
+def test_missense_off_turns_the_missense_route_off():
+    view = _view({"PP3": {"applicable": True, "allowed": [SUPPORTING]}},
+                 [_row("PP3", "Supporting", "missense", "off")])  # fmt: skip
+    out = _adjust([_recm("PP3", MET, SUPPORTING, route="missense", score=0.9)], view)
+    assert out["PP3"].met == NOT_MET
+    assert out["PP3"].inputs["cspec"]["action"] == "missense_off"
+    # a splice-route PP3 is not the missense route: kept
+    splice = _recm("PP3", MET, SUPPORTING, route="splice")
+    assert _adjust([splice], view)["PP3"] is splice
+
+
+def test_pm2_allele_count_of_the_spec():
+    view = _view(curated=[_row("PM2", "Supporting", "pathogenic_af", "<=", 0.00001,
+                               max_allele_count=2)])  # fmt: skip
+    for ac, want in ((2, MET), (3, NOT_MET)):
+        pop = gnomad(af=0.00003, grpmax=0.00003, faf=0.00001, ac=ac, an=1_400_000)
+        c = _ctx(None, pop)
+        inputs = {**c.settings.inputs, "cspec_index": _OneSpec(view)}
+        c = dataclasses.replace(
+            c, settings=dataclasses.replace(c.settings, inputs=inputs)
+        )
+        r, spec = _run(c, ("PM2",))
+        assert spec["spec_id"] == "GN990"
+        assert r["PM2"].met == want, ac
+        assert r["PM2"].inputs["max_allele_count"] == 2
+
+
+def test_bs1_supporting_when_the_spec_drops_pm2():
+    """PM2 met by the generic rule but not used by the spec does not block
+    the spec's BS1 Supporting band."""
+    view = _view({"PM2": {"applicable": False, "allowed": []}},
+                 [_row("BS1", "Supporting", "benign_af", ">", 0.00002)])  # fmt: skip
+    bs1 = _recm("BS1", NOT_MET, benign_statistic=0.00003,
+                benign_statistic_from="faf95_grpmax",
+                gnomad={"an": 1_400_000, "filters": "PASS"})  # fmt: skip
+    out = _adjust([_recm("PM2", MET, SUPPORTING), bs1], view)
+    assert out["PM2"].met == NOT_MET
+    assert (out["BS1"].met, out["BS1"].strength) == (MET, SUPPORTING)
+    # PM2 kept by the spec still blocks it
+    view.criteria["PM2"] = {"applicable": True, "allowed": [SUPPORTING]}
+    out = _adjust([_recm("PM2", MET, SUPPORTING), bs1], view)
+    assert out["PM2"].met == MET and out["BS1"].met == NOT_MET
+
+
+@pytest.mark.parametrize(
+    "site", [{"an": 1000, "filters": "PASS"}, {"an": 1_400_000, "filters": "AC0"}]
+)
+def test_bs1_supporting_needs_a_called_pass_site(site):
+    view = _view(curated=[_row("BS1", "Supporting", "benign_af", ">", 0.00002)])
+    bs1 = _recm("BS1", NOT_MET, benign_statistic=0.00003,
+                benign_statistic_from="faf95_grpmax", gnomad=site)  # fmt: skip
+    assert _adjust([bs1], view)["BS1"] is bs1
+
+
+def test_not_evaluable_stays_not_evaluable_under_an_applicable_spec(index):
+    unknown = {"code": "POP_GNOMAD", "met": "not_evaluable",
+               "missing_input": "gnomad_coverage at the site", "value": None}  # fmt: skip
+    r, spec = _run(_ctx(index, unknown), ("BA1", "BS1", "PM2"))
+    assert spec["spec_id"] == "GN901"
+    for code in ("BA1", "BS1", "PM2"):
+        assert r[code].met == "not_evaluable" and r[code].missing_input, code
+        assert "cspec" not in r[code].inputs
+    view = index.select(["GENEA"], None, "AD")
+    pp3 = _recm("PP3", "not_evaluable", missing="predictor score", route="missense")
+    out = _adjust([pp3], view)["PP3"]
+    assert out.met == "not_evaluable" and out.missing_input == "predictor score"
+
+
+def test_a_criterion_the_spec_does_not_use_is_not_met_even_when_not_evaluable(index):
+    view = index.select(["GENEA"], None, "AD")
+    pvs1 = _recm("PVS1", "not_evaluable", missing="transcripts")
+    out = _adjust([pvs1], view)["PVS1"]
+    assert out.met == NOT_MET and out.missing_input is None
+    assert out.inputs["cspec"]["action"] == "not_applicable"
+    assert out.inputs["cspec"]["from"] == "not_evaluable"
+
+
+def test_ps4_scale_of_the_spec():
+    from cli.acmg_cspec import _ps4_scale
+    from cli.acmg_user_evidence import _ps4_reading
+
+    view = _view(curated=[_row("PS4", "Moderate", "probands", ">=", 4),
+                          _row("PS4", "Strong", "probands", ">=", 10)])  # fmt: skip
+    c = AcmgContext(key=KEY, genes=("GENEA",), items={}, moi="AD",
+                    settings=AcmgSettings(inputs={"cspec_view": view}))  # fmt: skip
+    scale = _ps4_scale(c)
+    assert scale == ([(4, MODERATE), (10, STRONG)], view.label)
+    row = {"probands": 5, "controls_with_variant": 0, "odds_ratio": None}
+    assert _ps4_reading(row, scale)[0] == MODERATE
+    assert _ps4_reading({**row, "probands": 12}, scale)[0] == STRONG
+    assert _ps4_reading({**row, "probands": 3}, scale)[0] is None
+    plain = AcmgContext(key=KEY, genes=("GENEA",), items={}, moi="AD",
+                        settings=AcmgSettings(inputs={"cspec_view": _view()}))  # fmt: skip
+    assert _ps4_scale(plain) is None
+
+
+def test_pp4_at_the_one_strength_the_spec_lists():
+    from cli.acmg_cspec import _pp4
+    from cli.acmg_user_evidence import norm_key
+
+    def ctx(allowed, rows):
+        view = _view({"PP4": {"applicable": True, "allowed": allowed}})
+        inputs = {"cspec_view": view, "user_evidence": {norm_key(KEY): rows}}
+        return AcmgContext(key=KEY, genes=("GENEA",), items={}, moi="AD",
+                           settings=AcmgSettings(inputs=inputs))  # fmt: skip
+
+    mine = [{"criterion": "PP4", "phenotype_assessment": "clinic-1"}]
+    got = _pp4(ctx([MODERATE], mine))
+    assert got["strength"] == MODERATE and got["assessment"] == "clinic-1"
+    assert "GN990" in got["source"]
+    assert _pp4(ctx([SUPPORTING, MODERATE], mine)) is None  # two listed
+    assert _pp4(ctx([MODERATE], [])) is None  # the user asserted no PP4
+
+
+def test_select_by_mondo_between_two_panels():
+    from cli.acmg_cspec import Index, Spec
+
+    def spec(sid, vcep, mondo):
+        return Spec(sid, vcep, "1", "2025-01-01", None, ("G",), ("AD",), (mondo,))
+
+    idx = Index({"A": spec("A", "P1", "MONDO:1"), "B": spec("B", "P2", "MONDO:2")},
+                {}, {})  # fmt: skip
+    assert isinstance(idx.select(["G"], None, None), str)
+    v = idx.select(["G"], "MONDO:2", None)
+    assert v.spec.spec_id == "B" and v.selected_by == "mondo"
+
+
+def test_residue_reads_the_spec_gene_and_the_first_coding_base():
+    from types import SimpleNamespace
+
+    from cli.acmg_protein import _residue
+
+    def model(gene, tid, offsets):
+        return SimpleNamespace(gene_symbol=gene, transcript_id=tid,
+                               is_mane_select=True, cds_offset=offsets.get)  # fmt: skip
+
+    # a two-base MNV at 1000-1001 on a minus-strand gene: CDS offsets fall
+    # as the position rises; the first coding base is the lowest offset
+    minus = model("GENEB", "ENST_B", {1000: 302, 1001: 301})
+    other = model("GENEA", "ENST_A", {1000: 99, 1001: 100})
+    ext = {"coding": [other, minus]}
+    key = ("chr1", 1000, "AC", "GT")
+    assert _residue(ext, key, "GENEB") == ("ENST_B", 301 // 3 + 1)
+    assert _residue(ext, key, "GENEA") == ("ENST_A", 99 // 3 + 1)
+    assert _residue(ext, key, "GENEC") is None
+
+
+def test_stale_curation_is_refused_unless_allowed(tmp_path, isolated_annotation_db):
+    import duckdb
+
+    snap, cur = snapshot(tmp_path)
+    cs.load(snap, cur)
+    stale = [dict(CURATED[0], source_text_sha256="0" * 64), *CURATED[1:]]
+    (tmp_path / "b").mkdir()
+    _, cur2 = snapshot(tmp_path / "b", stale)
+    with pytest.raises(cs.CSpecError, match="1 curated thresholds"):
+        cs.load(snap, cur2)
+    con = duckdb.connect(str(isolated_annotation_db), read_only=True)
+    try:
+        auto = con.execute(
+            "SELECT count(*) FROM cspec_rules WHERE curation_status = 'auto'"
+        ).fetchone()[0]
+    finally:
+        con.close()
+    assert auto == 0  # the refused load left the earlier one in place
+    assert cs.load(snap, cur2, allow_stale=True)["stale"] == 1
+
+
+def test_load_cspec_command_refuses_stale_curation(
+    tmp_path, vcfclick_home, isolated_annotation_db
+):
+    from tests.conftest import run_cli
+
+    stale = [dict(CURATED[0], source_text_sha256="0" * 64), *CURATED[1:]]
+    snap, cur = snapshot(tmp_path, stale)
+    bad = run_cli(vcfclick_home, "duckdb", "annotations", "load-cspec",
+                  "--dir", str(snap), "--curated", str(cur), ok=False)  # fmt: skip
+    assert bad.returncode != 0 and "--allow-stale" in bad.stderr
+    ok = run_cli(vcfclick_home, "duckdb", "annotations", "load-cspec",
+                 "--dir", str(snap), "--curated", str(cur), "--allow-stale")  # fmt: skip
+    assert "stale    1 curated thresholds" in ok.stdout
+
+
+# ───────────────────────────── the wiring ─────────────────────────────
+
+
+def test_db_evidence_applies_the_loaded_spec(tmp_path, vcfclick_home, monkeypatch):
+    """`db evidence --acmg` on DuckDB with the synthetic snapshot loaded:
+    the settings and each variant carry the spec, the attribution names the
+    registry; --acmg-generic leaves all of it out."""
+    from tests.conftest import run_cli
+    from tests.test_evidence import build, seed_store
+
+    store = tmp_path / "ann.duckdb"
+    seed_store(store)
+    monkeypatch.setenv("VCFCLICK_ANNOTATIONS_DB", str(store))
+    snap, cur = snapshot(tmp_path)
+    cs.load(snap, cur)
+    build(vcfclick_home, "duckdb", tmp_path, "evidence_sibship.ped")
+
+    def doc(*extra):
+        r = run_cli(vcfclick_home, "duckdb", "db", "evidence", "t", "--proband",
+                    "CHILD", "--format", "json", "--acmg", *extra)  # fmt: skip
+        return json.loads(r.stdout)
+
+    def variant(d, v):
+        return next(r for r in d["variants"]
+                    if f"{r['chrom']}:{r['pos']}:{r['ref']}:{r['alt']}" == v)  # fmt: skip
+
+    def pm2(d):
+        a = variant(d, "chr1:1000:A:G")["acmg"]
+        return next(c for c in a["criteria"] if c["code"] == "PM2")
+
+    on = doc()
+    assert on["schema_version"] == "1.7"
+    assert on["acmg"]["settings"]["acmg_generic"] is False
+    assert on["acmg"]["settings"]["cspec"]["specs"] == 5
+    a = variant(on, "chr1:1000:A:G")["acmg"]  # GENEA only: GN901
+    assert a["cspec"]["spec_id"] == "GN901" and a["cspec"]["gene"] == "GENEA"
+    assert pm2(on)["inputs"]["threshold"] == 0.00001
+    assert "GN901" in pm2(on)["inputs"]["threshold_from"]
+    assert any("ClinGen CSpec registry" in x and "accessed 2026-12-17" in x
+               for x in on["attribution"])  # fmt: skip
+    row = {"source": "cspec", "release": "2026-12-17", "license_spdx": "CC0-1.0"}
+    assert row in on["sources"]
+
+    off = doc("--acmg-generic")
+    assert off["acmg"]["settings"]["acmg_generic"] is True
+    assert off["acmg"]["settings"]["cspec"] is None
+    assert all("cspec" not in r["acmg"] for r in off["variants"])
+    assert pm2(off)["inputs"]["threshold"] != 0.00001
+    assert not any("CSpec" in x for x in off["attribution"])
+    assert all(s["source"] != "cspec" for s in off["sources"])
+
+
+def test_benchmark_classifier_passes_mondo_and_the_generic_switch(index, monkeypatch):
+    from types import SimpleNamespace
+
+    import cli.acmg_analysis as aa
+
+    seen = []
+    real = aa.classify
+
+    def spy(ctx):
+        seen.append(ctx)
+        return real(ctx)
+
+    monkeypatch.setattr(aa, "classify", spy)
+    rec = {"record_id": "r1", "variant": "chr1:1000:A:G", "gene": "GENEA",
+           "moi": "Autosomal dominant inheritance", "mondo": "MONDO:0000001"}  # fmt: skip
+    inp = SimpleNamespace(records=[rec], fasta=None, db=None)
+    monkeypatch.delenv("VCFCLICK_ACMG_GENERIC", raising=False)
+    doc = aa.benchmark_classifier(inp)
+    ctx = seen[-1]
+    assert ctx.mondo == "MONDO:0000001" and ctx.moi == rec["moi"]
+    assert ctx.settings.inputs["cspec_index"] is not None
+    assert doc["settings"]["cspec"]["specs"] == 5
+    assert doc["settings"]["acmg_generic"] is False
+    assert set(doc["settings"]["predictor_columns"]) == {
+        "alphamissense", "revel", "bayesdel", "cadd", "spliceai"}  # fmt: skip
+    monkeypatch.setenv("VCFCLICK_ACMG_GENERIC", "1")
+    doc = aa.benchmark_classifier(inp)
+    ctx = seen[-1]
+    assert "cspec_index" not in ctx.settings.inputs
+    assert doc["settings"]["acmg_generic"] is True and doc["settings"]["cspec"] is None

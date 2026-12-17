@@ -279,6 +279,27 @@ _STORE_COLS = (
 _STORE_SOURCE = ("alphamissense", "revel", "bayesdel", "cadd", "spliceai")
 
 
+def column_counts(conn=None) -> dict[str, int]:
+    """{source: rows of predictor_scores with a score}: what a run could
+    read (0 for a column a store holds NULL, as in an open-only run)."""
+    from annotations.db import read_connection
+
+    own = conn is None
+    if conn is None:
+        conn = read_connection()
+    try:
+        cols = [c.strip() for c in _STORE_COLS.split(",")][1:6]
+        row = conn.execute(
+            "SELECT "
+            + ", ".join(f"count({c})" for c in cols)
+            + " FROM predictor_scores"
+        ).fetchone()
+    finally:
+        if own:
+            conn.close()
+    return {s: int(n) for s, n in zip(_STORE_SOURCE, row, strict=True)}
+
+
 def store_scores(
     keys: Iterable[tuple[str, int, str, str]], conn=None
 ) -> dict[tuple[str, int, str, str], dict[str, Found]]:

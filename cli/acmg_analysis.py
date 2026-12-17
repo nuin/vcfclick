@@ -214,6 +214,9 @@ def add_to_document(doc: dict, settings: AcmgSettings, trio: dict | None) -> Non
         )
         r["acmg"] = classify(ctx)
         results.append(r["acmg"])
+    from cli.acmg_cspec import cite
+
+    cite(doc, settings, results)
     doc["acmg"] = {
         "banner": BANNER,
         "points_source": TAVTIGIAN_2020,
@@ -364,6 +367,7 @@ def benchmark_predictions(
     With `db` (the run's consequence-step database) the consequence items
     come from its bcftools csq rows. `strengths` gives each met
     criterion's applied strength."""
+    from annotations.predictors import column_counts
     from benchmark.acmg_score import PREDICTIONS_SCHEMA
 
     keys = [_key(r["variant"]) for r in records]
@@ -433,6 +437,9 @@ def benchmark_predictions(
         "banner": BANNER,
         "settings": {
             **settings_summary(settings),
+            # rows of each predictor column the store holds a score in (0:
+            # NULL in the store, as in the open-only CSpec run)
+            "predictor_columns": column_counts(),
             # only in a baseline run (VCFCLICK_ACMG_SKIP_CRITERIA)
             **(
                 {"skip_criteria": list(settings.inputs["skip_criteria"])}
