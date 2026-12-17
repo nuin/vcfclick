@@ -118,6 +118,8 @@ class TrioOptions:
     min_denovo_posterior: float | None = None
     denovo_posterior: bool = False
     hpo_method: str = "ic"
+    hpo_weight: tuple[str, ...] = ()
+    hpo_exclude: tuple[str, ...] = ()
     parentage: str | None = None
 
     @property
@@ -237,12 +239,29 @@ class TrioOptions:
 )
 @click.option(
     "--hpo-method",
-    type=click.Choice(["ic", "resnik"]),
+    type=click.Choice(["ic", "resnik", "disease"]),
     default="ic",
     show_default=True,
     help="With --hpo: ic counts a gene's exact term matches; resnik also "
     "credits a gene annotated to a parent of a term (best-match Resnik "
-    "average, needs `annotations load-hpo-ontology`).",
+    "average, needs `annotations load-hpo-ontology`); disease scores the "
+    "log10 likelihood ratio of the gene's best disease (LIRICAL-style; needs "
+    "`annotations build-disease-ic`) and adds best_disease, matched_terms and "
+    "unmatched_terms.",
+)
+@click.option(
+    "--hpo-weight",
+    "hpo_weight",
+    multiple=True,
+    help="With --hpo-method disease: HP:nnnnnnn=W (repeatable) multiplies that "
+    "term's log10 LR and best-match weight by W; W=0 leaves it out.",
+)
+@click.option(
+    "--hpo-exclude",
+    "hpo_exclude",
+    multiple=True,
+    help="With --hpo-method disease: a term the proband was shown NOT to have "
+    "(repeatable, comma lists, @FILE); diseases annotated to it are penalised.",
 )
 @click.option(
     "--parentage",
@@ -524,7 +543,26 @@ def _phenotype(options: TrioOptions):
             raise click.UsageError("--hpo-min-score needs --hpo.")
         if options.hpo_method != "ic":
             raise click.UsageError("--hpo-method needs --hpo.")
+    if options.hpo_method != "disease":
+        for flag, value in (
+            ("--hpo-weight", options.hpo_weight),
+            ("--hpo-exclude", options.hpo_exclude),
+        ):
+            if value:
+                raise click.UsageError(f"{flag} needs --hpo-method disease.")
+    if not options.hpo:
         return None
+    if options.hpo_method == "disease":
+        if options.hpo_min_score is not None:
+            raise click.UsageError(
+                "--hpo-min-score is a 0..1 cut on the ic and resnik scores; "
+                "--hpo-method disease scores a log10 likelihood ratio."
+            )
+        from cli.trio_phenotype import load_disease_phenotype
+
+        return load_disease_phenotype(
+            options.hpo, options.hpo_exclude, options.hpo_weight
+        )
     from cli.trio_phenotype import load_phenotype
 
     return load_phenotype(options.hpo, options.hpo_min_score, options.hpo_method)

@@ -326,3 +326,99 @@ def summary_cmd(results: Path, fmt: str) -> None:
         click.echo(json.dumps(doc, indent=2, sort_keys=True))
     else:
         click.echo(_summary_text(doc))
+
+
+# sources whose releases the hpo-only summary records
+_HPO_ONLY_SOURCES = (
+    "hpoa",
+    "hpo_genes_to_disease",
+    "hpo_ontology",
+    "gencc",
+    "clingen_validity",
+    "orphanet_genes",
+    "orphanet_phenotypes",
+    "mondo_sssom",
+    "hgnc_aliases",
+)
+
+
+@benchmark_rank.command(name="hpo-only")
+@click.option("--cases", "cases_path", type=_FILE, required=True)
+@click.option(
+    "--store",
+    type=_FILE,
+    required=True,
+    help="Annotation store with hp.obo, gene_disease and disease_terms loaded.",
+)
+@click.option(
+    "--split",
+    type=click.Choice(["train", "held_out", "all"]),
+    default="train",
+    show_default=True,
+    help="train is the dev split; held_out runs in full (no 500-case cap).",
+)
+@click.option(
+    "--leave-out/--no-leave-out",
+    default=True,
+    show_default=True,
+    help="Leave out the case disease's disease_terms rows that cite the case "
+    "PMID or OMIM, and recompute IC, background and gene annotations.",
+)
+@click.option("-o", "--out", type=click.Path(path_type=Path), required=True)
+def hpo_only_cmd(
+    cases_path: Path, store: Path, split: str, leave_out: bool, out: Path
+) -> None:
+    """Rank each case's causal gene among every gene with a gene_disease row
+    from its HPO terms only: gene-level ic and resnik (the M4 baseline) and
+    the disease-level bma and lr of `--hpo-method disease`. Pessimistic
+    ties. Writes OUT/results.jsonl and OUT/summary.json (with the store's
+    source releases). See docs/BENCHMARK.md#hpo-only-ranking."""
+    import duckdb
+
+    from annotations import phenosim as ps
+    from annotations.sources import list_sources
+    from benchmark.rank.hpo_only import World, read_hpo_cases, run, summarize
+
+    cases = [
+        c for c in read_hpo_cases(cases_path) if split == "all" or c.split == split
+    ]
+    conn = duckdb.connect(str(store), read_only=True)
+    try:
+        sources = {
+            s["source"]: s["release"]
+            for s in list_sources(conn)
+            if s["source"] in _HPO_ONLY_SOURCES
+        }
+        hp_release = ps.ontology_release(conn)
+    finally:
+        conn.close()
+    t0 = time.monotonic()
+    world = World.from_store(store)
+    click.echo(
+        f"hpo-only: {len(cases)} {split} cases, {len(world.genes.genes)} genes, "
+        f"{world.corpus.n} diseases, leave-out {'on' if leave_out else 'off'}",
+        err=True,
+    )
+    results = run(world, cases, leave_out, log=lambda m: click.echo(m, err=True))
+    out.mkdir(parents=True, exist_ok=True)
+    with open(out / "results.jsonl", "w", encoding="utf-8") as fh:
+        for r in results:
+            fh.write(json.dumps(r, sort_keys=True) + "\n")
+    doc = {
+        "split": split,
+        "leave_out": leave_out,
+        "cases": len(cases),
+        "genes": len(world.genes.genes),
+        "diseases": world.corpus.n,
+        "dropped_rows": world.dropped,
+        "sources": sources,
+        "seconds": round(time.monotonic() - t0, 1),
+        "summary": summarize(results),
+    }
+    (out / "summary.json").write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n")
+    for method, s in doc["summary"]["all"].items():
+        click.echo(
+            f"{method:10} n={s['cases']:<5} top1={s['top1_pct']:<6} "
+            f"top5={s['top5_pct']:<6} top10={s['top10_pct']:<6} missed={s['missed']}"
+        )
+    click.echo(ps.attribution(hp_release), err=True)
