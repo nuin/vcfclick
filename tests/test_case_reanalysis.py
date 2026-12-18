@@ -330,7 +330,7 @@ def world(request, stores, tmp_path_factory):
          "--keep-reference")  # fmt: skip
     _cli(w, "db", "ped", "t", str(FIXTURES / "evidence_trio.ped"))
     _cli(w, "db", "case", "create", "t", "c1", "--proband", "CHILD", "--hpo",
-         SEIZURE)  # fmt: skip
+         SEIZURE, "--hpo-weight", f"{SEIZURE}=2")  # fmt: skip
     return w
 
 
@@ -361,6 +361,23 @@ def test_same_store_finds_nothing(world):
     assert d["changes"] == [] and d["counts"]["untraced"] == 0
     assert d["rerun"]["saved_as_run"] is None
     assert len(_case(world)["runs"]) == 1
+
+
+def test_the_rerun_reuses_the_saved_inputs(world):
+    """Same store, saved: the HPO weights, mode and limit of run 1 come back
+    and the rank list is the same, score for score."""
+    _cli(world, "db", "case", "create", "t", "c5", "--proband", "CHILD", "--hpo",
+         SEIZURE, "--hpo-weight", f"{SEIZURE}=3", "--mode", "discovery",
+         "--limit", "7")  # fmt: skip
+    home, _, stores = world
+    _cli(world, "db", "case", "reanalyze", "t", "c5", "--store", str(stores["old"]),
+         "--save")  # fmt: skip
+    one, two = _case(world, "c5")["runs"]
+    assert two["hpo"] == one["hpo"] and two["hpo"]["terms"][0]["weight"] == 3.0
+    assert two["inputs"] == one["inputs"]
+    scores = [[(c["gene"], c["model"], c["score"]) for c in r["rank"]["candidates"]]
+              for r in (one, two)]  # fmt: skip
+    assert scores[0] == scores[1] and len(scores[0]) <= 7
 
 
 def test_a_gained_plp_record_is_surfaced_and_traced(world):
