@@ -38,29 +38,29 @@
 | BA1 | - | not met | 0 | gnomad_af v4.1 |
 | BS1 | - | not met | 0 | gnomad_af v4.1 |
 | PM2 | - | not met | 0 | curator override (classification log) |
-| BS2 | - | not evaluable | 0 | gnomad_af v4.1; gene_disease gencc 2026-12-01; hpo_genes_to_disease v2026-12-09 |
+| BS2 | - | not evaluable | 0 | gnomad_af v4.1 |
 | PP3 | - | not evaluable | 0 | predictor_scores not loaded |
 | BP4 | - | not evaluable | 0 | predictor_scores not loaded |
 | PP5 | - | not evaluable | 0 | clinvar_variants 2026-12-07 |
 | BP6 | - | not evaluable | 0 | clinvar_variants 2026-12-07 |
 | PS2 | - | not evaluable | 0 | genotypes ingest g1 (<date>) |
 | PM6 | - | not evaluable | 0 | genotypes ingest g1 (<date>) |
-| PM3 | - | not met | 0 | genotypes ingest g1 (<date>) |
-| PP1 | - | not met | 0 | genotypes ingest g1 (<date>) |
-| BS4 | - | not evaluable | 0 | genotypes ingest g1 (<date>) |
-| PVS1 | - | not evaluable | 0 | consequences ingest g1 (<date>); clinvar_variants 2026-12-07; gene_dosage unversioned (loaded <date>) |
+| PM3 | - | not met | 0 | genotypes ingest g1 (<date>); clinvar_variants 2026-12-07 |
+| PP1 | - | not met | 0 | annotation store or user input (see Releases) |
+| BS4 | - | not evaluable | 0 | annotation store or user input (see Releases) |
+| PVS1 | - | not evaluable | 0 | consequences ingest g1 (<date>) |
 | BP7 | - | not evaluable | 0 | consequences ingest g1 (<date>); predictor_scores not loaded |
-| PS1 | - | not evaluable | 0 | clinvar_variants 2026-12-07 |
-| PM5 | - | not evaluable | 0 | clinvar_variants 2026-12-07 |
+| PS1 | - | not evaluable | 0 | annotation store or user input (see Releases) |
+| PM5 | - | not evaluable | 0 | annotation store or user input (see Releases) |
 | PM4 | - | not met | 0 | consequences ingest g1 (<date>) |
 | BP3 | - | not met | 0 | consequences ingest g1 (<date>) |
 | PM1 | - | not evaluable | 0 | consequences ingest g1 (<date>) |
-| PP2 | - | not evaluable | 0 | gene_constraint v4.1.2 |
-| BP1 | - | not evaluable | 0 | gene_constraint v4.1.2 |
-| PS3 | - | not evaluable | 0 | user evidence or engine only |
-| BS3 | - | not evaluable | 0 | user evidence or engine only |
-| PS4 | - | not evaluable | 0 | user evidence or engine only |
-| PP4 | - | not evaluable | 0 | hpo_gene_terms v2026-12-09 |
+| PP2 | - | not evaluable | 0 | annotation store or user input (see Releases) |
+| BP1 | - | not evaluable | 0 | annotation store or user input (see Releases) |
+| PS3 | - | not evaluable | 0 | annotation store or user input (see Releases) |
+| BS3 | - | not evaluable | 0 | annotation store or user input (see Releases) |
+| PS4 | - | not evaluable | 0 | annotation store or user input (see Releases) |
+| PP4 | - | not evaluable | 0 | annotation store or user input (see Releases) |
 
 ## Curator classifications
 

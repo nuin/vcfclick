@@ -659,17 +659,12 @@ def _load_case(case: str):
 
 
 def _case_rows() -> dict:
-    from cli import case_report as cr
     from cli import case_store as cs
 
     db, error = _case_db()
     if error:
         return {"error": error}
-    try:
-        rows = [cr.summary(cs.load(db, c)) for c in cs.list_case_names(db)]
-    except cs.CaseError as e:
-        return {"error": e.message}
-    return {"db": db, "cases": rows}
+    return {"db": db, "cases": cs.summaries(db)}
 
 
 @app.get("/api/cases")
@@ -682,7 +677,7 @@ def case_detail(case: str) -> dict:
     from cli.db_case import show_document
 
     loaded, error = _load_case(case)
-    return {"error": error} if error else show_document(loaded)
+    return {"error": error} if error else show_document(loaded, all_runs=False)
 
 
 @app.get("/cases", response_class=HTMLResponse)
@@ -695,9 +690,13 @@ def cases_page() -> str:
     else:
         items = "".join(
             f'<li><a href="/cases/{html.escape(c["name"], quote=True)}">'
-            f"{html.escape(c['name'])}</a>: proband "
-            f"{html.escape(str(c['proband']))}, {c['runs']} run(s), "
-            + ("finalized" if c["finalized"] else "open")
+            f"{html.escape(c['name'])}</a>: "
+            + (
+                html.escape(c["error"])
+                if "error" in c
+                else f"proband {html.escape(str(c['proband']))}, {c['runs']} "
+                "run(s), " + ("finalized" if c["finalized"] else "open")
+            )
             + "</li>"
             for c in doc["cases"]
         )

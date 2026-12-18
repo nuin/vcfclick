@@ -53,6 +53,7 @@ VARIANT_RE = re.compile(r"^[^:\s]+:[1-9][0-9]*:[A-Za-z*.<>]+:[A-Za-z*.<>]+$")
 # set to an ISO-8601 UTC time ("2026-12-18T10:00:00Z") to fix the clock of
 # every case write: reproducible records and golden reports
 CLOCK_ENV = "VCFCLICK_CASE_NOW"
+CLOCK_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
 _DB_NAME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9_-]{0,62}$")
 
 
@@ -68,6 +69,8 @@ def now() -> str:
     """The case clock: CLOCK_ENV when set, else UTC now, to the second."""
     fixed = os.environ.get(CLOCK_ENV)
     if fixed:
+        if not CLOCK_RE.fullmatch(fixed):
+            raise CaseError(f"{CLOCK_ENV} must be YYYY-MM-DDTHH:MM:SSZ, not {fixed!r}")
         return fixed
     t = datetime.datetime.now(datetime.UTC).replace(microsecond=0, tzinfo=None)
     return t.isoformat() + "Z"
@@ -376,7 +379,29 @@ def load(db: str, name: str) -> Case:
     if not (d / CASE_FILE).is_file():
         raise CaseError(f"no case {name!r} for database {db!r}")
     doc = read_case_file(d / CASE_FILE)
-    return Case(db, name, d, doc, read_log(d / LOG_FILE))
+    log = read_log(d / LOG_FILE)
+    fin = doc.get("finalized")
+    if isinstance(fin, dict) and fin.get("hash"):
+        if not any(e["hash"] == fin["hash"] for e in log):
+            raise CaseError(
+                f"{d / LOG_FILE}: the finalize entry the case file names is "
+                "missing (entries were removed); the log is broken"
+            )
+    return Case(db, name, d, doc, log)
+
+
+def summaries(db: str) -> list[dict]:
+    """A `db case list` row per case of `db`; a case that cannot be read
+    is a row with its name and `error`, so it hides no other case."""
+    from cli.case_report import summary
+
+    rows = []
+    for name in list_case_names(db):
+        try:
+            rows.append(summary(load(db, name)))
+        except CaseError as e:
+            rows.append({"name": name, "error": e.format_message()})
+    return rows
 
 
 def _fcntl():

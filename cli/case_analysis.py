@@ -389,6 +389,31 @@ def _record(code: str, base: Mapping | None, value: str, direction: str):
     )
 
 
+def uncapped(c: Mapping) -> dict:
+    """A stored criterion record as the rule gave it, before the combining
+    caps (cli/acmg_points.apply_caps) lowered it: `inputs.capped_from`
+    names the strength it had. combine() applies the caps again, so an
+    override of one member of a capped pair re-reads the other. A PP3 the
+    Walker 2023 rule withdrew (`inputs.withdrawn_by`) keeps no strength and
+    stays withdrawn."""
+    from cli.acmg_points import strength_points
+
+    inputs = dict(c.get("inputs") or {})
+    if "capped_from" not in inputs:
+        return dict(c)
+    strength = inputs.pop("capped_from")
+    if strength is None:
+        return {**c, "inputs": inputs}
+    return {
+        **c,
+        "met": "met",
+        "strength": strength,
+        "points": strength_points(c["direction"], strength),
+        "missing_input": None,
+        "inputs": inputs,
+    }
+
+
 def apply_overrides(criteria: Sequence[Mapping], overrides: Mapping[str, str]) -> list:
     """The criterion records of `criteria` (record dicts) with `overrides`
     applied, as CriterionRecord objects; an overridden code the run did
@@ -398,7 +423,7 @@ def apply_overrides(criteria: Sequence[Mapping], overrides: Mapping[str, str]) -
     rules = load_rules()
     out = []
     seen = set()
-    for c in criteria:
+    for c in map(uncapped, criteria):
         code = c["code"]
         seen.add(code)
         if code in overrides:

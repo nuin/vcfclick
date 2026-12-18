@@ -178,17 +178,21 @@ def case_show(name: str, case_name: str, out_format: str) -> None:
     click.echo("\n".join(cr.show_lines(case)))
 
 
-def show_document(case) -> dict:
-    """`db case show --format json`, the web view's and MCP case_show's JSON."""
+def show_document(case, *, all_runs: bool = True) -> dict:
+    """`db case show --format json`, the web view's and MCP case_show's JSON.
+    Without `all_runs` the case file carries its latest run only."""
     from cli import case_report as cr
 
+    doc = case.doc
+    if not all_runs and len(doc.get("runs") or []) > 1:
+        doc = {**doc, "runs": doc["runs"][-1:]}
     return {
         "summary": cr.summary(case),
         "classifications": [
             v.as_dict() for _, v in sorted(case.state.variants.items())
         ],
         "log": case.log,
-        "case": case.doc,
+        "case": doc,
     }
 
 
@@ -203,26 +207,17 @@ def show_document(case) -> dict:
 )
 def case_list(name: str, out_format: str) -> None:
     """The cases saved for database NAME."""
-    from cli import case_report as cr
     from cli import case_store as cs
 
-    rows = [cr.summary(cs.load(name, c)) for c in cs.list_case_names(name)]
+    rows = cs.summaries(name)
     if out_format == "json":
         click.echo(json.dumps({"db": name, "cases": rows}, indent=2))
         return
-    cols = (
-        "name",
-        "proband",
-        "mode",
-        "runs",
-        "last_run_at",
-        "log_entries",
-        "finalized",
-    )
-    click.echo("\t".join(cols))
+    cols = ("name", "proband", "mode", "runs", "last_run_at", "log_entries")
+    click.echo("\t".join((*cols, "finalized", "error")))
     for r in rows:
-        fin = r["finalized"]
-        vals = [r[c] for c in cols[:-1]] + [fin["at"] if fin else ""]
+        fin = r.get("finalized")
+        vals = [r.get(c) for c in cols] + [fin["at"] if fin else "", r.get("error")]
         click.echo("\t".join("" if v is None else str(v) for v in vals))
 
 
@@ -312,7 +307,12 @@ def case_finalize(name: str, case_name: str, curator: str) -> None:
             {"action": "finalize", "at": at, "curator": curator},
         )
         doc = case.doc
-        doc["finalized"] = {"at": at, "curator": curator, "seq": written["seq"]}
+        doc["finalized"] = {
+            "at": at,
+            "curator": curator,
+            "seq": written["seq"],
+            "hash": written["hash"],
+        }
         cs.write_case_file(case.dir / cs.CASE_FILE, doc)
     click.echo(f"case {case_name}: finalized by {curator} at {at}")
 

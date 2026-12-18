@@ -89,7 +89,12 @@ VARIANT must be a ranked candidate or an evidence record of the latest run.
 With `--criterion`, points and class are recomputed by
 `cli/acmg_points.combine` (Tavtigian 2020 points and the caps) from the
 run's criteria with every earlier override of the variant applied, and the
-entry records `acmg_before` and `acmg_after`.
+entry records `acmg_before` and `acmg_after`. The stored criteria are read
+as the rules gave them before the combining caps (`inputs.capped_from`),
+and the caps are applied again, so overriding one member of the capped
+PP3 + PM1 pair re-reads the other. A splice PP3 that the Walker 2023 rule
+withdrew beside PVS1 keeps no strength: overriding PVS1 to not_met does not
+bring it back (override PP3 as well).
 
 Each entry has `seq`, `at`, `curator`, `action` (`tag` or `finalize`), `run`,
 `variant`, `tag`, `class`, `criteria`, `acmg_before`, `acmg_after`, `note`,
@@ -106,7 +111,8 @@ recomputed points and class, and every note.
 ## Finalize
 
 `db case finalize DB CASE --curator NAME` appends a `finalize` entry and
-marks `finalized` in the case file. After it every write refuses: `tag`,
+marks `finalized` in the case file with the entry's hash; a log that has
+lost that entry is broken. After it every write refuses: `tag`,
 `create` (a rerun), `finalize`, and `report --save`. Reads still work.
 
 ## `db case report`
@@ -121,8 +127,9 @@ and fingerprint, run and time, versions, status), the HPO terms with
 weights and term check, the top 10 candidates with tier, rank ACMG class
 and curator tag, a criteria table per variant tagged `reported` or
 `candidate` (the most_likely tier when none is tagged): code, strength,
-met / not met / not evaluable, points, and the evidence source and release
-each criterion read; the curator classifications, the log, the releases
+met / not met / not evaluable, points, and the source and release of the
+evidence items each criterion reads (a rule that reads the annotation store
+or user input directly points to the releases table); the curator classifications, the log, the releases
 table from the run's annotation snapshot, and the attribution lines of the
 rank and evidence documents. HTML escapes every value; Markdown escapes
 `|` and line breaks in table cells.
@@ -139,7 +146,8 @@ write (reproducible records, golden tests).
 
 `show --format text|json` prints the summary, the top candidates and the
 classifications; JSON holds `summary`, `classifications`, `log` and the
-whole `case`. `list --format tsv|json` lists the cases of a database.
+whole `case`. `list --format tsv|json` lists the cases of a database; a
+case that cannot be read is listed with its `error`.
 
 ## Web and MCP
 
@@ -147,7 +155,8 @@ whole `case`. `list --format tsv|json` lists the cases of a database.
 `/api/cases`, `/api/cases/<case>` (the `show --format json` document) for
 the database it was started on. They read the case files only and run no
 SQL; there is no write route. The MCP tool `case_show(name)` returns the
-same JSON (without `name`, the list).
+same JSON with the latest run only (`all_runs` for every run; without
+`name`, the list). The web UI's nav links to `/cases`.
 
 ## Not yet
 

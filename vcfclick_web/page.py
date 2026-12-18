@@ -72,6 +72,7 @@ _PAGE = r"""<!doctype html>
       <button data-tab="ask">Ask</button>
       <button data-tab="trio">Trio</button>
       <button data-tab="combine">Combine</button>
+      <a href="/cases" target="_blank" rel="noopener">Cases</a>
     </nav>
 
     <section class="panel active" id="panel-query">

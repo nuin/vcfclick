@@ -17,36 +17,31 @@ from cli.case_analysis import apply_overrides, key_text
 
 REPORT_VERSION = "1.0"
 TOP = 10
-# The evidence items an ACMG criterion reads, for the source and release
-# column of the criteria table (cli/evidence.py CODES).
+# The M5 evidence items each ACMG rule reads from the variant record
+# (ctx.items in cli/acmg_*.py), for the source and release column of the
+# criteria table. A rule not listed reads the annotation store directly
+# (ClinVar for PS1 and PM5, gene constraint for PP2 and BP1, ...) or user
+# input (PS3, BS3, PS4, PP4, PP1, BS4): its column points to the releases
+# table instead of naming a release it did not read.
 CRITERION_ITEMS = {
-    "PVS1": ("CSQ_CANONICAL", "CLINVAR", "GENE_DOSAGE"),
-    "PS1": ("CLINVAR",),
-    "PS2": ("INH_DENOVO", "PARENTAGE"),
-    "PS3": (),
-    "PS4": (),
-    "PM1": ("CSQ_CANONICAL",),
+    "PVS1": ("CSQ_CANONICAL", "CSQ_WORST"),
+    "PS2": ("INH_DENOVO", "DENOVO_POSTERIOR", "PARENTAGE"),
+    "PM1": ("CSQ_CANONICAL", "CSQ_WORST"),
     "PM2": ("POP_GNOMAD", "POP_COVERAGE"),
-    "PM3": ("INH_COMPHET",),
-    "PM4": ("CSQ_CANONICAL",),
-    "PM5": ("CLINVAR",),
-    "PM6": ("INH_DENOVO",),
-    "PP1": ("SEGREGATION",),
-    "PP2": ("GENE_CONSTRAINT",),
+    "PM3": ("INH_COMPHET", "CALL_PROBAND", "CLINVAR"),
+    "PM4": ("CSQ_CANONICAL", "CSQ_WORST"),
+    "PM6": ("INH_DENOVO", "DENOVO_POSTERIOR", "PARENTAGE"),
     "PP3": ("INSILICO_PATHOGENIC",),
-    "PP4": ("PHENOTYPE",),
     "PP5": ("CLINVAR",),
     "BA1": ("POP_GNOMAD",),
     "BS1": ("POP_GNOMAD",),
-    "BS2": ("POP_GNOMAD", "GENE_MOI"),
-    "BS3": (),
-    "BS4": ("SEGREGATION",),
-    "BP1": ("GENE_CONSTRAINT",),
-    "BP3": ("CSQ_CANONICAL",),
-    "BP4": ("INSILICO_BENIGN",),
+    "BS2": ("POP_GNOMAD",),
+    "BP3": ("CSQ_CANONICAL", "CSQ_WORST"),
+    "BP4": ("INSILICO_PATHOGENIC",),
     "BP6": ("CLINVAR",),
-    "BP7": ("CSQ_CANONICAL", "INSILICO_BENIGN"),
+    "BP7": ("CSQ_CANONICAL", "INSILICO_PATHOGENIC"),
 }
+NO_ITEM = "annotation store or user input (see Releases)"
 MET_WORDS = {"met": "met", "not_met": "not met", "not_evaluable": "not evaluable"}
 
 
@@ -56,20 +51,28 @@ def _evidence_source(rec: Mapping, items: Mapping[str, Mapping]) -> str:
         return "curator override (classification log)"
     used = [items[c] for c in CRITERION_ITEMS.get(rec["code"], ()) if c in items]
     if not used:
-        return "user evidence or engine only"
+        return NO_ITEM
     return "; ".join(
         f"{i['source_table']} {i['source_release']}"
         for i in {(i["source_table"], i["source_release"]): i for i in used}.values()
     )
 
 
-def _criteria_rows(rec: Mapping | None, overrides: Mapping[str, str]) -> list[dict]:
+def _criteria_rows(
+    rec: Mapping | None, overrides: Mapping[str, str]
+) -> tuple[list[dict], dict | None]:
+    """(table rows, points and class) of the latest run's criteria with the
+    curator overrides applied and the caps read again."""
+    from cli.case_analysis import acmg_view
+
     if rec is None:
-        return []
+        return [], None
     items = {i["code"]: i for i in rec.get("items", [])}
     criteria = ((rec.get("acmg") or {}).get("criteria")) or []
+    records = apply_overrides(criteria, overrides)
+    view = acmg_view(records) if records else None
     rows = []
-    for r in apply_overrides(criteria, overrides):
+    for r in records:
         d = r.to_dict()
         rows.append(
             {
@@ -82,7 +85,7 @@ def _criteria_rows(rec: Mapping | None, overrides: Mapping[str, str]) -> list[di
                 "rule_source": d["source"],
             }
         )
-    return rows
+    return rows, view
 
 
 def report_model(case: cs.Case) -> dict:
@@ -144,19 +147,16 @@ def report_model(case: cs.Case) -> dict:
         rec = records.get(k)
         over = (states.get(k) or {}).get("overrides") or {}
         engine = (rec or {}).get("acmg") or {}
+        rows, view = _criteria_rows(rec, over)
         tables.append(
             {
                 "variant": k,
                 "tag": (states.get(k) or {}).get("tag"),
                 "engine_points": engine.get("points"),
                 "engine_class": engine.get("class"),
-                "curator_points": ((states.get(k) or {}).get("acmg") or {}).get(
-                    "points"
-                ),
-                "curator_acmg_class": ((states.get(k) or {}).get("acmg") or {}).get(
-                    "class"
-                ),
-                "criteria": _criteria_rows(rec, over),
+                "curator_points": (view or {}).get("points"),
+                "curator_acmg_class": (view or {}).get("class"),
+                "criteria": rows,
                 "note": None if rec else "no evidence record in this run",
             }
         )

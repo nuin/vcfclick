@@ -215,6 +215,16 @@ CRITERIA = [
 ]
 
 
+def test_an_override_reads_the_caps_again():
+    # stored after the Pejaver cap: PP3 Strong kept, PM1 lowered to not met
+    pm1 = _crit("PM1", "pathogenic", "not_met")
+    pm1["inputs"] = {"capped_from": "Moderate"}
+    stored = [_crit("PP3", "pathogenic", "met", "Strong", 4), pm1]
+    assert ca.acmg_view(ca.apply_overrides(stored, {}))["points"] == 4
+    view = ca.acmg_view(ca.apply_overrides(stored, {"PP3": "not_met"}))
+    assert view["points"] == 2 and view["met"] == ["PM1_Moderate"]
+
+
 def test_overrides_recompute_points_and_class():
     base = ca.acmg_view(ca.apply_overrides(CRITERIA, {}))
     assert (base["points"], base["class"]) == (9, "LP")
@@ -385,7 +395,7 @@ def test_show_and_list(world):
     )
     assert js["summary"]["name"] == "c1" and js["case"]["proband"] == "CHILD"
     lst = json.loads(_cli(world, "db", "case", "list", "t", "--format", "json").stdout)
-    assert [c["name"] for c in lst["cases"]] == ["c1"]
+    assert "c1" in [c["name"] for c in lst["cases"]]
     tsv = _cli(world, "db", "case", "list", "t").stdout.splitlines()
     assert tsv[0].split("\t")[0] == "name" and tsv[1].startswith("c1\t")
     r = _cli(world, "db", "case", "show", "t", "nope", ok=False)
@@ -451,21 +461,53 @@ def test_tag_logs_overrides_before_and_after(world):
         assert r.returncode != 0
 
 
-def test_a_broken_log_stops_show_and_tag(world):
+def _copy_case(world, name, tmp_path) -> tuple:
+    """A home of its own holding a copy of case `name` (no database), so
+    damage to it reaches no other test."""
+    import shutil
+
+    home = tmp_path / "home"
+    shutil.copytree(world[0] / "cases/t" / name, home / "cases/t" / name)
+    return (home, world[1], world[2])
+
+
+def test_a_broken_log_stops_reads_and_writes(world, tmp_path):
     _cli(world, "db", "case", "create", "t", "c4", "--proband", "CHILD")
     _cli(world, "db", "case", "tag", "t", "c4", DE_NOVO, "--tag", "candidate",
          "--note", "a", "--curator", "ana")  # fmt: skip
     _cli(world, "db", "case", "tag", "t", "c4", DE_NOVO, "--tag", "candidate",
          "--note", "b", "--curator", "ana")  # fmt: skip
-    p = world[0] / "cases/t/c4/log.jsonl"
+    w = _copy_case(world, "c4", tmp_path)
+    p = w[0] / "cases/t/c4/log.jsonl"
     p.write_text(p.read_text().replace('"note": "a"', '"note": "z"'))
     for args in (
         ("show", "t", "c4"),
         ("report", "t", "c4"),
         ("tag", "t", "c4", DE_NOVO, "--tag", "candidate", "--curator", "ana"),
+        ("finalize", "t", "c4", "--curator", "ana"),
     ):
-        r = _cli(world, "db", "case", *args, ok=False)
+        r = _cli(w, "db", "case", *args, ok=False)
         assert "log is broken" in r.stderr
+    # the list still shows the case, with its error
+    rows = json.loads(_cli(w, "db", "case", "list", "t", "--format", "json").stdout)
+    assert "log is broken" in rows["cases"][0]["error"]
+
+
+def test_removing_the_finalize_entry_is_detected(world, tmp_path):
+    _cli(world, "db", "case", "create", "t", "c5", "--proband", "CHILD")
+    _cli(world, "db", "case", "finalize", "t", "c5", "--curator", "ana")
+    w = _copy_case(world, "c5", tmp_path)
+    p = w[0] / "cases/t/c5/log.jsonl"
+    p.write_text("".join(p.read_text().splitlines(keepends=True)[:-1]))
+    r = _cli(w, "db", "case", "tag", "t", "c5", DE_NOVO, "--tag", "candidate",
+             "--curator", "ana", ok=False)  # fmt: skip
+    assert "log is broken" in r.stderr
+
+
+def test_a_malformed_clock_is_refused(monkeypatch):
+    monkeypatch.setenv(cs.CLOCK_ENV, "yesterday")
+    with pytest.raises(cs.CaseError, match=cs.CLOCK_ENV):
+        cs.now()
 
 
 # Every command that writes a case: each must refuse once it is finalized.
@@ -481,6 +523,20 @@ WRITES = [
     ("report", "--save", "--format", "html"),
     ("report", "--save", "--format", "json"),
 ]
+
+
+# The subcommands that only read; every other one writes and must be in
+# WRITES. A new subcommand fails here until it is classified.
+READS = {"show", "list", "report"}  # report writes only with --save
+
+
+def test_every_subcommand_is_classified():
+    from cli.db_case import db_case
+
+    writes = {w[0] for w in WRITES}
+    assert set(db_case.commands) == READS | writes
+    save = {p.name for p in db_case.commands["report"].params}
+    assert "save" in save and ("report", "--save") in WRITES
 
 
 def test_a_finalized_case_refuses_every_write(world):

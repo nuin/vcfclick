@@ -220,7 +220,7 @@
           "strength": null,
           "met": "not_evaluable",
           "points": 0,
-          "evidence": "gnomad_af v4.1; gene_disease gencc 2026-12-01; hpo_genes_to_disease v2026-12-09",
+          "evidence": "gnomad_af v4.1",
           "rule_source": "Richards 2015 Genet Med 17:405 (BS2); Ghosh 2018 Hum Mutat 39:1525"
         },
         {
@@ -283,7 +283,7 @@
           "strength": null,
           "met": "not_met",
           "points": 0,
-          "evidence": "genotypes ingest g1 (<date>)",
+          "evidence": "genotypes ingest g1 (<date>); clinvar_variants 2026-12-07",
           "rule_source": "ClinGen SVI Recommendation for in trans Criterion (PM3) v1.0 (2019-05-02), Tables 1-2; Richards 2015 Genet Med 17:405"
         },
         {
@@ -292,7 +292,7 @@
           "strength": null,
           "met": "not_met",
           "points": 0,
-          "evidence": "genotypes ingest g1 (<date>)",
+          "evidence": "annotation store or user input (see Releases)",
           "rule_source": "Jarvik and Browning 2016 Am J Hum Genet 98:1077 (doi:10.1016/j.ajhg.2016.04.003), Table 1; Richards 2015 Genet Med 17:405"
         },
         {
@@ -301,7 +301,7 @@
           "strength": null,
           "met": "not_evaluable",
           "points": 0,
-          "evidence": "genotypes ingest g1 (<date>)",
+          "evidence": "annotation store or user input (see Releases)",
           "rule_source": "Jarvik and Browning 2016 Am J Hum Genet 98:1077 (doi:10.1016/j.ajhg.2016.04.003), Table 1; Richards 2015 Genet Med 17:405"
         },
         {
@@ -310,7 +310,7 @@
           "strength": null,
           "met": "not_evaluable",
           "points": 0,
-          "evidence": "consequences ingest g1 (<date>); clinvar_variants 2026-12-07; gene_dosage unversioned (loaded <date>)",
+          "evidence": "consequences ingest g1 (<date>)",
           "rule_source": "Abou Tayoun 2018 Hum Mutat 39:1517 (ClinGen SVI PVS1 decision tree, Figure 1; doi:10.1002/humu.23626)"
         },
         {
@@ -328,7 +328,7 @@
           "strength": null,
           "met": "not_evaluable",
           "points": 0,
-          "evidence": "clinvar_variants 2026-12-07",
+          "evidence": "annotation store or user input (see Releases)",
           "rule_source": "Richards 2015 Genet Med 17:405 Table 3 (PS1 and its splicing caveat); Walker 2023 AJHG 110:1046 (ClinGen SVI splicing: SpliceAI >= 0.2 predicts a splice impact); PS1_Moderate for a Likely pathogenic comparator: vcfclick's reading of the 61 of 122 released ClinGen CSpecs (cspec.genome.network, 2026-12-17) that write it"
         },
         {
@@ -337,7 +337,7 @@
           "strength": null,
           "met": "not_evaluable",
           "points": 0,
-          "evidence": "clinvar_variants 2026-12-07",
+          "evidence": "annotation store or user input (see Releases)",
           "rule_source": "Richards 2015 Genet Med 17:405 Table 3 (PM5 and its splicing caveat); Walker 2023 AJHG 110:1046 (SpliceAI >= 0.2 predicts a splice impact); PM5_Supporting for a Likely pathogenic comparator: vcfclick's reading of the 71 of 122 released ClinGen CSpecs (cspec.genome.network, 2026-12-17) that write it"
         },
         {
@@ -373,7 +373,7 @@
           "strength": null,
           "met": "not_evaluable",
           "points": 0,
-          "evidence": "gene_constraint v4.1.2",
+          "evidence": "annotation store or user input (see Releases)",
           "rule_source": "Richards 2015 Genet Med 17:405 Table 3 (PP2); only where a ClinGen VCEP CSpec enables it"
         },
         {
@@ -382,7 +382,7 @@
           "strength": null,
           "met": "not_evaluable",
           "points": 0,
-          "evidence": "gene_constraint v4.1.2",
+          "evidence": "annotation store or user input (see Releases)",
           "rule_source": "Richards 2015 Genet Med 17:405 Table 3 (BP1); only where a ClinGen VCEP CSpec enables it"
         },
         {
@@ -391,7 +391,7 @@
           "strength": null,
           "met": "not_evaluable",
           "points": 0,
-          "evidence": "user evidence or engine only",
+          "evidence": "annotation store or user input (see Releases)",
           "rule_source": "Brnich 2020 Genome Med 12:3, Table 3 (ClinGen SVI PS3/BS3 recommendation; doi:10.1186/s13073-019-0690-2)"
         },
         {
@@ -400,7 +400,7 @@
           "strength": null,
           "met": "not_evaluable",
           "points": 0,
-          "evidence": "user evidence or engine only",
+          "evidence": "annotation store or user input (see Releases)",
           "rule_source": "Brnich 2020 Genome Med 12:3, Table 3 (ClinGen SVI PS3/BS3 recommendation; doi:10.1186/s13073-019-0690-2)"
         },
         {
@@ -409,7 +409,7 @@
           "strength": null,
           "met": "not_evaluable",
           "points": 0,
-          "evidence": "user evidence or engine only",
+          "evidence": "annotation store or user input (see Releases)",
           "rule_source": "Richards 2015 Genet Med 17:405, Table 3 PS4 notes 1-2 (doi:10.1038/gim.2015.30)"
         },
         {
@@ -418,7 +418,7 @@
           "strength": null,
           "met": "not_evaluable",
           "points": 0,
-          "evidence": "hpo_gene_terms v2026-12-09",
+          "evidence": "annotation store or user input (see Releases)",
           "rule_source": "Richards 2015 Genet Med 17:405, Table 3 PP4 (doi:10.1038/gim.2015.30); context: Biesecker 2024 AJHG 111:24, Table 2 (ClinGen SVI PP1/BS4 and PP4; doi:10.1016/j.ajhg.2023.11.009)"
         }
       ],
