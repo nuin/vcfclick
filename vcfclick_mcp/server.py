@@ -484,6 +484,65 @@ def variant_evidence(
         return {"error": e.format_message()}
 
 
+def _rank_input_problem(
+    hpo: list[str] | None, hpo_exclude: list[str] | None, preset: str | None
+) -> str | None:
+    """Why the MCP caller's input would read a local file, or None. The CLI
+    takes `@FILE` term lists and a preset path; a tool caller may not, so
+    no file content can come back in a tool result."""
+    for term in (*(hpo or ()), *(hpo_exclude or ())):
+        if str(term).lstrip().startswith("@"):
+            return "hpo terms are given inline; @FILE is not read through MCP"
+    from cli.presets import looks_like_path
+
+    if preset is not None and looks_like_path(preset):
+        return "preset must be a preset name, not a path"
+    return None
+
+
+@mcp.tool()
+def rank_candidates(
+    proband: str,
+    hpo: list[str] | None = None,
+    hpo_exclude: list[str] | None = None,
+    mode: str = "focused",
+    preset: str | None = None,
+    limit: int = 50,
+) -> dict:
+    """One ranked list of a proband's candidate variants (trio, duo, or a
+    singleton with no declared parents): per (gene, transcript, model) a
+    score from the phenotype likelihood ratio, the mode-of-inheritance fit,
+    the variant prior (consequence, gnomAD faf95, AlphaMissense), segregation,
+    parentage, call quality and ACMG points, combined with the shipped
+    weights. Ranks 1-10 are tier `most_likely`, 11-50 `candidates`; a
+    compound-het pair is one entry. `hpo` / `hpo_exclude` are HP:nnnnnnn
+    terms; `mode` is `focused` (genes with a Moderate-or-better or HPO /
+    Orphanet disease link) or `discovery` (every gene). Each candidate carries
+    an evidence graph with source and release per edge; show `banner` and
+    `attribution` with any result. Research preview, not a diagnosis. Reads
+    only. Same JSON as `vcfclick db rank --format json`. `preset` is a preset
+    name, never a path; HPO terms are given inline, never as @FILE."""
+    import click
+
+    from cli.rank_analysis import run_rank
+
+    problem = _rank_input_problem(hpo, hpo_exclude, preset)
+    if problem:
+        return {"error": problem}
+    try:
+        return run_rank(
+            proband,
+            hpo=tuple(hpo or ()),
+            hpo_exclude=tuple(hpo_exclude or ()),
+            mode=mode,
+            preset=preset,
+            limit=min(max(limit, 1), 1000),
+            readonly=True,
+        )
+    except click.ClickException as e:  # includes UsageError
+        return {"error": e.format_message()}
+
+
 @mcp.tool()
 def position_for_gene(symbol: str) -> dict | None:
     """Translate an HGNC gene symbol to GRCh38 coordinates."""

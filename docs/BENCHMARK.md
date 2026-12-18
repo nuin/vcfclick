@@ -31,6 +31,7 @@ benchmark many callers at once, and track metrics across pipeline versions.
 - [Comparing to hap.py](#comparing-to-happy)
 - [Troubleshooting](#troubleshooting)
 - [Rank benchmark (`vcfclick benchmark-rank`)](#rank-benchmark)
+- [db rank (M11)](#db-rank-m11)
 - [ACMG criteria (`benchmark-acmg`)](#acmg-criteria-benchmark-acmg)
 
 ## Install
@@ -637,7 +638,21 @@ an ad hoc script over the same store, not with `benchmark-rank hpo-only`):
 | rows of ORPHA twins reached by OMIM, MONDO, ORPHA exact matches | 178 of 565 | 19.21 | 20.91 | 20.91 |
 
 Dropping the twins costs every method, the baseline too; both margins fall
-to +1.70. The Orphanet rows are a separate curation and need not come from
+to +1.70.
+
+Term check (`--map-terms`, the default since the HPO term check; the table
+above ran without it, as `--no-map-terms` does). Against hp.obo
+2026-12-09, 11 held-out term occurrences in 11 cases change (10 alt_id, 1
+replaced; 8 distinct ids) and 25 train occurrences in 25 cases (all alt_id,
+6 ids); none is dropped. Before, those terms were unknown to the ontology
+and left out of the query; now they are scored as their live ids. Held-out
+leave-out top-10: `resnik` 990 / 3716 (26.64%) both ways, `bma` 1173
+(31.57%) both ways, `lr` 1093 (29.41%) before and 1092 (29.39%) after: one
+case moves from rank 10 to 11. 10 of the 11 cases change rank under `lr`
+(4 better, 6 worse) and `bma`, 9 under `resnik`. None of the changed ids
+is one of the 25 alt_ids whose obsolete stanza disagrees with the alt_id,
+so the alt_id-first rule does not move these counts. `--no-map-terms` reproduces the merged
+numbers case for case. The Orphanet rows are a separate curation and need not come from
 the case paper, so that row is an upper bound on the leak.
 
 Held out, no leave-out:
@@ -689,6 +704,138 @@ Train (the dev split):
   gene-level score pools terms across the gene's diseases, the disease
   score takes one. Summing over diseases outright (`lr` ranked by the
   tie-break alone) reached 30.65 on train, still +2.6.
+
+## db rank (M11)
+
+How high `db rank` ([RANK.md](RANK.md)) puts the causal gene of a spiked
+case, against the M4 baseline. Code: `benchmark/rank/m11.py`,
+`benchmark/rank/rank_features.py`.
+
+```bash
+vcfclick benchmark-rank collect --cases cases.jsonl --pool pool.tsv \
+  --background background.csq.vcf.gz --store store.duckdb \
+  --fasta GRCh38.primary_assembly.genome.fa.gz --split train --n 1500 -o m11/train
+vcfclick benchmark-rank collect ... --split held_out --n 1000 -o m11/held_out
+vcfclick benchmark-rank fit --cases cases.jsonl --store store.duckdb \
+  --features m11/train --restricted-store revel_store.duckdb -o m11/weights
+vcfclick benchmark-rank score --cases cases.jsonl --store store.duckdb \
+  --features m11/held_out --weights m11/weights \
+  --restricted-store revel_store.duckdb --split held_out -o m11/score
+```
+
+`collect` spikes each case into a 1000 Genomes background as M4 does (AD
+and XLD cases de novo, AR from both parents, XLR from the mother), ingests 50 cases
+per batch database, and dumps every proband's units twice: `trio` (the
+trio models) and `singleton` (the same proband with its parents ignored).
+The gates are broad-first-pass in both. `fit` and `score` read only the
+dumps.
+
+Same rules for every method:
+
+- Candidates: the dump's units. A case whose spiked variants are not all
+  candidates is a miss for every method.
+- Gene: the case gene when a gene at the spiked site spells it, else every
+  gene there (as M4's `score.rank_case`).
+- Rank: pessimistic. A gene scores its best unit; rank = 1 + the other
+  candidate genes scoring at least as high.
+- Leave-publication-out: the case disease's `disease_terms` rows that cite
+  the case PMID or any `OMIM:` reference, and every row of its MONDO and
+  ORPHA exactMatch twins (one or two `disease_xref` hops), are removed
+  before IC, background frequencies and gene annotations are computed
+  (`World.reduced_view(..., twins=True)`, `Corpus.patched_many`). The
+  gene_disease rows of a disease that is left with no phenotype row go
+  from `moi_fit`, `disease_gene` and the focused mask
+  (`m11.left_out_diseases`, `m11.kept_rows`).
+
+Methods:
+
+| method | score |
+|---|---|
+| `baseline` | gene-level Resnik (`db trio --hpo-method resnik`), the M4 method, over the same candidates |
+| `rank` | `db rank` with the open weights fit on train |
+| `rank_without_X` | `db rank` refit on train with component X removed |
+| `rank_restricted` | `db rank` refit with REVEL as well (never shipped) |
+| `*_focused` | the same, listing only `--mode focused` genes |
+
+### Results (2026-12-17)
+
+Public literature cases, not diagnostic yield. Cases: the M4 file
+(Phenopacket Store), frozen gene split. Train: 1,500 of 5,885 cases, 474
+genes; held out: 1,000 of 3,716 cases, 218 genes. Both are gene-stratified
+(`m11.stratified`: genes in hash order, one case per gene per round); the
+ids are in `selected_<split>.txt` beside the dumps. The full held-out split
+was not run: collection took about 7.5 s per case, so 3,716 cases came to
+about 7.7 h against the 6 h budget. Data: hpoa, genes_to_disease and hp.obo
+v2026-12-09, GenCC 2026-12-17, ClinGen validity 2026-12-14, Orphadata
+2026-06-23, MONDO SSSOM 2026-12-17, ClinVar 2026-12-08, AlphaMissense
+(Zenodo 10813168), GENCODE v45, gnomAD v4.1 (a partial slice: most spiked
+and background variants have no record, so `faf_common` is mostly 0),
+1000 Genomes backgrounds (GT only). REVEL for the restricted fit from a
+separate store, 19,661 of the dumped variants.
+
+The ACMG feature in the benchmark closes PVS1's ClinVar mechanism route and
+skips PS1 and PM5. 75% of the case variants are in ClinVar (train 2,522 of
+3,382, held out 1,565 of 2,201), so those routes would read the answer.
+
+Held out, leave-publication-out. Cells are top-1 / top-5 / top-10 % of
+1,000 cases; 6 cases whose spiked variants are not all broad-first-pass
+candidates count as misses for every method:
+
+| method | singleton | trio |
+|---|---|---|
+| `baseline` | 12.4 / 27.3 / 35.8 | 12.4 / 27.4 / 36.2 |
+| `rank` | 64.3 / 85.8 / 91.1 | 96.0 / 99.3 / 99.4 |
+| `rank_focused` | 66.4 / 87.2 / 92.2 | 96.4 / 99.3 / 99.4 |
+| `rank_restricted` (REVEL) | 66.4 / 86.3 / 91.2 | 96.4 / 99.2 / 99.4 |
+| `rank_without_phenotype` | 57.1 / 77.1 / 87.1 | 95.1 / 99.0 / 99.4 |
+| `rank_without_moi_fit` | 49.7 / 70.4 / 76.5 | 89.7 / 98.2 / 98.7 |
+| `rank_without_variant_prior` | 50.2 / 73.1 / 80.3 | 90.6 / 98.4 / 99.4 |
+| `rank_without_segregation` | 40.0 / 72.7 / 80.2 | 41.1 / 73.4 / 80.6 |
+| `rank_without_acmg` | 61.8 / 83.8 / 90.5 | 96.0 / 99.3 / 99.4 |
+| `rank_without_parentage`, `rank_without_call_quality` | not run: both features are 0 on every spiked unit | |
+
+`baseline_focused` equals `baseline` in every cell. By MOI (`rank`, all
+genes):
+
+| MOI | n | baseline | rank singleton | rank trio |
+|---|---|---|---|---|
+| AD | 393 | 16.5 / 33.1 / 42.0 | 42.7 / 74.8 / 83.7 | 99.2 / 100.0 / 100.0 |
+| AR | 562 | 9.8 / 23.5 / 31.5 | 77.6 / 92.5 / 95.7 | 93.8 / 98.9 / 99.1 |
+| XLR | 45 | 8.9 / 24.4 / 35.6 | 86.7 / 97.8 / 97.8 | 95.6 / 97.8 / 97.8 |
+
+Gates:
+
+- Top-10 at least 15 points over the baseline: singleton 91.1 against
+  35.8 (+55.3), trio 99.4 against 36.2 (+63.2). Met.
+- The ACMG feature does not lower top-10: singleton 91.1 with it, 90.5
+  without; trio 99.4 both. Met.
+- Exomiser: not run. Neither Exomiser nor a Java runtime is installed here.
+
+How to read them:
+
+- The trio column is high by construction. AD and XLD cases are spiked
+  de novo and the background has no de novo calls, so the de novo model
+  isolates the causal variant. The singleton column is the informative one.
+- The spiked variants are published pathogenic variants and the
+  backgrounds are 1000 Genomes calls below AF 0.05, so the variant prior
+  separates them more cleanly than in a clinical exome.
+- The baseline ranks by phenotype alone among the same candidates. Its
+  no-leave-out top-10 on 250 train trio groups is 94.8% (237 of 250),
+  next to M4's 652 of 700 (93.1%), so the leave-out (with twins) is what
+  takes it to 36%.
+
+### What was tuned, on train only
+
+- The phenotype feature: the raw best-disease log10 LR gave the empty-gene
+  floor (-4 to -30, by number of terms) a large share of the weight. Held
+  to [-2, 10], 0 for a gene with no disease (`pheno_features`): train
+  loss 319 to 282 on the first 150 cases.
+- The gene-disease leave-out rule: `emptied` over `strict`, from the
+  train check above.
+- Nothing else. L2 1.0, three rounds of pair re-selection, damped Newton.
+  The held-out split was scored after the weights, ablations and the
+  restricted fit were frozen: once before the gene-disease leave-out fix
+  and once after the refit.
 
 ## ACMG criteria (`benchmark-acmg`)
 

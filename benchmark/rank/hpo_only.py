@@ -82,6 +82,14 @@ def read_hpo_cases(path: Path) -> list[HpoCase]:
     return out
 
 
+def read_exact_xref(conn) -> list[tuple[str, str]]:
+    """(subject, object) of the skos:exactMatch rows of disease_xref."""
+    return conn.execute(
+        "SELECT subject_id, object_id FROM disease_xref "
+        "WHERE predicate_id = 'skos:exactMatch'"
+    ).fetchall()
+
+
 def is_left_out(reference: str | None, pmid: str) -> bool:
     """A row cites the case publication or OMIM (any `;`-separated token)."""
     for tok in (reference or "").split(";"):
@@ -102,8 +110,14 @@ class World:
         aliases: dict[str, str] | None = None,
         baseline_genes: ps.GeneMap | None = None,
         cohort: int = ps.DEFAULT_COHORT_SIZE,
+        xref: Iterable[tuple[str, str]] = (),
     ):
         self.onto = onto
+        # exactMatch cross-references, both ways (disease_xref)
+        self.xref: dict[str, set[str]] = {}
+        for a, b in xref:
+            self.xref.setdefault(a, set()).add(b)
+            self.xref.setdefault(b, set()).add(a)
         self.cohort = cohort
         self.rows_by_disease: dict[str, list] = {}
         for r in p_rows:
@@ -136,6 +150,7 @@ class World:
                 alias_map(conn),
                 ps.read_gene_map(conn, BASELINE_SOURCES),
                 cohort,
+                read_exact_xref(conn),
             )
         finally:
             conn.close()
@@ -152,17 +167,41 @@ class World:
             self._pairs[key] = gm.index_for(view.slot_ids)
         return self._pairs[key]
 
-    def reduced_view(self, disease: str, pmid: str) -> tuple[ps.View, int]:
-        """The view with X's citing rows left out, and how many rows went."""
+    def twins(self, disease: str) -> list[str]:
+        """The diseases one or two exactMatch hops from `disease` (OMIM to
+        MONDO to ORPHA), `disease` left out."""
+        near = set(self.xref.get(disease, ()))
+        for d in list(near):
+            near |= self.xref.get(d, set())
+        near.discard(disease)
+        return sorted(near)
+
+    def reduced_view(
+        self, disease: str, pmid: str, twins: bool = False
+    ) -> tuple[ps.View, int]:
+        """The view with X's citing rows left out, and how many rows went.
+        With `twins`, every P row of X's exactMatch twins goes too (an
+        Orphanet row cites ORPHA references, so no PMID filter reaches it)."""
         rows = self.rows_by_disease.get(disease, [])
         keep = [r for r in rows if not is_left_out(r[4], pmid)]
-        if len(keep) == len(rows):
+        gone = [
+            t
+            for t in (self.twins(disease) if twins else [])
+            if t in self.rows_by_disease
+        ]
+        removed = (
+            len(rows) - len(keep) + sum(len(self.rows_by_disease[t]) for t in gone)
+        )
+        if not removed:
             return self.full, 0
         merged, _ = ps.merge_rows(
             self.onto, ((d, h, f, n) for d, h, f, n, _ in keep), self.cohort
         )
-        row = merged.get(disease, ps.DiseaseRow())
-        return self.corpus.patched(disease, row), len(rows) - len(keep)
+        patch = {disease: merged.get(disease, ps.DiseaseRow())}
+        patch.update((t, ps.DiseaseRow()) for t in gone)
+        if len(patch) == 1:
+            return self.corpus.patched(disease, patch[disease]), removed
+        return self.corpus.patched_many(patch), removed
 
     def gene_of(self, symbol: str) -> int | None:
         key = symbol.strip().upper()

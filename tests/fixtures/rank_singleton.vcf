@@ -1,0 +1,14 @@
+##fileformat=VCFv4.2
+##contig=<ID=chr1,length=10000000>
+##FILTER=<ID=PASS,Description="All filters passed">
+##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+##FORMAT=<ID=GQ,Number=1,Type=Integer,Description="Genotype quality">
+##FORMAT=<ID=DP,Number=1,Type=Integer,Description="Read depth">
+##FORMAT=<ID=AD,Number=R,Type=Integer,Description="Allelic depths">
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	SOLO
+chr1	1000	.	A	G	50	PASS	.	GT:GQ:DP:AD	0/1:99:30:15,15
+chr1	2000	.	C	T	50	PASS	.	GT:GQ:DP:AD	1/1:99:30:0,30
+chr1	6000	.	G	C	50	PASS	.	GT:GQ:DP:AD	0/1:99:30:15,15
+chr1	7000	.	C	G	50	PASS	.	GT:GQ:DP:AD	0/1:99:30:15,15
+chr1	8500	.	T	A	50	PASS	.	GT:GQ:DP:AD	0/1:99:30:15,15
+chr1	8700	.	A	C	50	PASS	.	GT:GQ:DP:AD	0/1:5:3:2,1

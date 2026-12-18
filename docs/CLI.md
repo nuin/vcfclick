@@ -11,10 +11,10 @@ Which JSON outputs are stable for scripts, and the few Python functions usable a
 - **Databases** — [`db create`](#db-create) · [`db list`](#db-list) · [`db info`](#db-info) · [`db path`](#db-path) · [`db rm`](#db-rm) · [`db query`](#db-query) · [`db stats`](#db-stats) · [`db diff`](#db-diff) · [`db gene`](#db-gene) · [`db optimize`](#db-optimize)
 - **Ingesting variants** — [`db ingest`](#db-ingest) · [`db ingest-batch`](#db-ingest-batch) · [`merge`](#merge) · [`combine`](#combine) · [`discover`](#discover)
 - **Population genetics** — [`db panel`](#db-panel) · [`db popgen`](#db-popgen) ([`summary`](#db-popgen-summary) · [`sfs`](#db-popgen-sfs) · [`fst`](#db-popgen-fst) · [`windows`](#db-popgen-windows) · [`pca`](#db-popgen-pca))
-- **Family / trio analysis** — [`db ped`](#db-ped) · [`db families`](#db-families) · [`db trio`](#db-trio) · [`db segregate`](#db-segregate) · [`db qc`](#db-qc) · [`db relatedness`](#db-relatedness)
+- **Family / trio analysis** — [`db ped`](#db-ped) · [`db families`](#db-families) · [`db trio`](#db-trio) · [`db segregate`](#db-segregate) · [`db rank`](#db-rank) · [`db qc`](#db-qc) · [`db relatedness`](#db-relatedness)
 - **Filter presets** — [`preset list`](#preset-list) · [`preset show`](#preset-show) · [`preset save`](#preset-save) · [`preset set` / `unset` / `edit` / `rename` / `rm`](#preset-set-unset-edit-rename-rm) · [`preset export` / `import`](#preset-export-import) · [`preset validate`](#preset-validate) · [`preset path`](#preset-path)
 - **Benchmarking** — [`benchmark`](#benchmark) · [`benchmark-cohort`](#benchmark-cohort) · [`benchmark-rank`](#benchmark-rank) · [`benchmark-acmg`](#benchmark-acmg)
-- **Annotations** — [`annotations load`](#annotations-load) · [`annotations load-clinvar`](#annotations-load-clinvar) · [`annotations load-transcripts`](#annotations-load-transcripts) · [`annotations load-gnomad`](#annotations-load-gnomad) · [`annotations load-coverage`](#annotations-load-coverage) · [`annotations load-hgnc`](#annotations-load-hgnc) · [`annotations load-hpo`](#annotations-load-hpo) · [`annotations load-hpo-ontology`](#annotations-load-hpo-ontology) · [`annotations load-gene-disease`](#annotations-load-gene-disease) · [`annotations load-mondo-xref`](#annotations-load-mondo-xref) · [`annotations load-dosage`](#annotations-load-dosage) · [`annotations load-constraint`](#annotations-load-constraint) · [`annotations load-predictor`](#annotations-load-predictor) · [`annotations load-repeats`](#annotations-load-repeats) · [`annotations load-domains`](#annotations-load-domains) · [`annotations load-cspec`](#annotations-load-cspec) · [`annotations hpo-genes`](#annotations-hpo-genes) · [`annotations build-disease-ic`](#annotations-build-disease-ic) · [`annotations hpo-diseases`](#annotations-hpo-diseases) · [`annotations sources`](#annotations-sources)
+- **Annotations** — [`annotations load`](#annotations-load) · [`annotations load-clinvar`](#annotations-load-clinvar) · [`annotations load-transcripts`](#annotations-load-transcripts) · [`annotations load-gnomad`](#annotations-load-gnomad) · [`annotations load-coverage`](#annotations-load-coverage) · [`annotations load-hgnc`](#annotations-load-hgnc) · [`annotations load-hpo`](#annotations-load-hpo) · [`annotations load-hpo-ontology`](#annotations-load-hpo-ontology) · [`annotations load-gene-disease`](#annotations-load-gene-disease) · [`annotations load-mondo-xref`](#annotations-load-mondo-xref) · [`annotations load-dosage`](#annotations-load-dosage) · [`annotations load-constraint`](#annotations-load-constraint) · [`annotations load-predictor`](#annotations-load-predictor) · [`annotations load-repeats`](#annotations-load-repeats) · [`annotations load-domains`](#annotations-load-domains) · [`annotations load-cspec`](#annotations-load-cspec) · [`annotations hpo-genes`](#annotations-hpo-genes) · [`annotations hpo-check`](#annotations-hpo-check) · [`annotations build-disease-ic`](#annotations-build-disease-ic) · [`annotations hpo-diseases`](#annotations-hpo-diseases) · [`annotations sources`](#annotations-sources)
 - **Export & sharing** — [`db export`](#db-export) · [`db dump`](#db-dump) · [`db ingest-parquet`](#db-ingest-parquet) · [`db push`](#db-push) · [`db pull`](#db-pull)
 - **Interactive UIs** — [`tui`](#tui) · [`web`](#web)
 
@@ -1894,6 +1894,59 @@ Options:
 
 </details>
 
+### db rank
+
+One ranked list of a proband's candidate variants. A trio or duo (PED
+loaded) runs every `db trio` model (the X model's female compound hets as
+`xlinked_comphet`); a proband with no declared parent runs
+the singleton models (`het`, `hom`, `comphet_unphased`). Each entry is one
+(gene, MANE transcript, model); a compound-het pair is one entry. The score
+adds seven components with fitted weights: phenotype likelihood ratio
+(disease-level, as `db trio --hpo-method disease`), mode-of-inheritance fit,
+variant prior (consequence, gnomAD faf95, AlphaMissense), segregation,
+parentage, call quality and ACMG points. Ranks 1-10 are `most_likely`, 11-50
+`candidates`. Read-only. See [RANK.md](RANK.md).
+
+```bash
+vcfclick db rank fam1 --proband CHILD --hpo HP:0001250,HP:0001263
+vcfclick db rank solo --proband S1 --hpo @terms.txt --format tsv
+vcfclick db rank solo --proband S1 --hpo @terms.txt --mode discovery
+vcfclick db rank fam1 --proband CHILD --hpo HP:0001250 --hpo-exclude HP:0000518
+vcfclick db rank fam1 --proband CHILD --hpo HP:0001250 --preset broad-first-pass --fasta GRCh38.fa.gz
+```
+
+`--mode focused` (default) lists genes with a ClinGen or GenCC validity of
+Moderate or better, or an HPO annotation or Orphanet link; `--mode
+discovery` lists every gene and marks one with no known disease
+`unknown_disease_gene`. The default gates are `broad-first-pass` (GQ 15,
+DP 8, allele balance 0.20-0.80, INFO/AF and gnomAD popmax 0.01), the gates
+the weights were fit under; `--preset` replaces them (category and scope
+keys are not applied). `--weights FILE` replaces the
+shipped `rank_weights_v1.json`. JSON carries a research-preview banner, the
+attribution lines (HPO, AlphaMissense CC BY 4.0, Orphanet, MONDO) and an
+evidence graph per candidate; the TSV prints them as `#` lines. The MCP
+tool `rank_candidates` returns the same JSON.
+
+<details>
+<summary>All options</summary>
+
+```
+--proband TEXT              Sample id of the affected proband.  [required]
+--hpo TEXT                  HPO terms: comma lists, repeated, or @FILE.
+                            Unknown terms are listed and ignored.
+--hpo-weight TEXT           HP:nnnnnnn=W multiplies that term's log10 LR by W.
+--hpo-exclude TEXT          A term the proband does not have.
+--mode [focused|discovery]  [default: focused]
+--preset NAME|PATH          The `db trio` gates of this preset.
+                            [default: broad-first-pass]
+--weights FILE              A weights file. Default: rank_weights_v1.json.
+--fasta FILE                Indexed FASTA for the ACMG feature (PVS1, PS1, PM5).
+--format [json|tsv]         [default: json]
+--limit INTEGER RANGE       [default: 50; x>=1]
+```
+
+</details>
+
 ### db qc
 
 Per-sample QC: het/hom, Ti/Tv, call rate, chrX-het sex check. See [QC.md](QC.md).
@@ -2677,7 +2730,9 @@ Options:
 
 HPO-only gene ranking: the causal gene among every gene with a gene_disease
 row, from the case's terms alone, for the gene-level `ic` / `resnik` baseline
-and the disease-level `bma` / `lr`. Leave-publication-out by default. See
+and the disease-level `bma` / `lr`. Leave-publication-out by default. Case
+terms go through the HPO term check first (`--no-map-terms` turns it off);
+`summary.json` records `map_terms` and the `term_check` counts. See
 [BENCHMARK.md](BENCHMARK.md#hpo-only-ranking).
 
 ```bash
@@ -2706,11 +2761,43 @@ Options:
                                 rows that cite the case PMID or OMIM, and
                                 recompute IC, background and gene annotations.
                                 [default: leave-out]
+  --map-terms / --no-map-terms  Map each case term with the HPO term check
+                                (alt_id and obsolete ids to the live id; terms
+                                obsolete with no replacement, unknown or
+                                outside Phenotypic abnormality dropped), as
+                                `db trio --hpo` does.  [default: map-terms]
   -o, --out PATH                [required]
   --help                        Show this message and exit.
 ```
 
 </details>
+
+#### benchmark-rank collect / features / fit / score
+
+The `db rank` benchmark (M11), in three steps; see
+[BENCHMARK.md](BENCHMARK.md#db-rank-m11). `collect` spikes a gene-stratified
+sample of a split into backgrounds batch by batch, calls `features` once per
+batch (one chDB process) to dump every proband's `db rank` units in
+singleton and trio mode, and removes the batch database; a rerun resumes.
+`fit` fits the weights on train only (open-only, each component left out,
+and with `--restricted-store` a REVEL fit that is never shipped). `score`
+ranks the causal gene with the baseline and every weight set under the same
+leave-out, candidates and pessimistic ties, and logs each run in
+FEATURES/scored.jsonl (a second run of the same weights on a split warns).
+`fit` and `score` take `--gene-disease-leave-out emptied|strict|none`
+(default `emptied`): which gene_disease rows the leave-out takes from
+`moi_fit`, `disease_gene` and the focused mask. Both record the sha256 of
+each source file and of the case-id list.
+
+```bash
+vcfclick benchmark-rank collect --cases cases.jsonl --pool pool.tsv \
+  --background background.csq.vcf.gz --store store.duckdb --fasta GRCh38.fa.gz \
+  --split train --n 1500 -o m11/train
+vcfclick benchmark-rank fit --cases cases.jsonl --store store.duckdb \
+  --features m11/train -o m11/weights
+vcfclick benchmark-rank score --cases cases.jsonl --store store.duckdb \
+  --features m11/held_out --weights m11/weights --split held_out -o m11/score
+```
 
 ### benchmark-acmg
 
@@ -3110,7 +3197,10 @@ Options:
 Optional: the HPO term graph behind `--hpo-method resnik`. Pass `hp.obo` from
 the same Human Phenotype Ontology release as `phenotype_to_genes.txt`; nothing
 is fetched, and `hp.json` is not read. Obsolete terms are skipped; a load
-replaces the graph. See [PHENOTYPE.md](PHENOTYPE.md#ontology-aware-score---hpo-method-resnik).
+replaces the graph. The alt_id and obsolete ids (with replaced_by and
+consider) go to `hpo_term_map` for [`annotations hpo-check`](#annotations-hpo-check);
+reload hp.obo into a store made before that table existed. See
+[PHENOTYPE.md](PHENOTYPE.md#ontology-aware-score---hpo-method-resnik).
 
 ```bash
 vcfclick annotations load-hpo-ontology hp.obo
@@ -3123,10 +3213,12 @@ Usage: vcfclick annotations load-hpo-ontology [OPTIONS] FILE
 
   Load the HPO term graph for `--hpo-method resnik`.
 
-  Pass hp.obo from a Human Phenotype Ontology release (github.com/obophenotype
-  /human-phenotype-ontology/releases; nothing is downloaded; hp.json is not
-  read). The is_a edges of the non-obsolete terms replace any graph loaded
-  before. The release is the file's data-version.
+  Pass hp.obo from a Human Phenotype Ontology release
+  (github.com/obophenotype/human-phenotype-ontology/releases; nothing is
+  downloaded; hp.json is not read). The is_a edges of the non-obsolete terms
+  replace any graph loaded before. The alt_id, obsolete, replaced_by and
+  consider ids go to hpo_term_map, read by the term check of hpo-check, db
+  trio --hpo and hpo-diseases. The release is the file's data-version.
 
 Options:
   --help  Show this message and exit.
@@ -3536,6 +3628,50 @@ Options:
                              to a parent of a term; needs `annotations load-
                              hpo-ontology`).  [default: ic]
   --help                     Show this message and exit.
+```
+
+</details>
+
+### annotations hpo-check
+
+Check a patient's HPO terms against the loaded hp.obo: each term's status
+(current, alt_id, replaced, obsolete, unknown, not_phenotype, invalid,
+unchecked), the id it is scored as, its name and a summary. `db trio --hpo`,
+`hpo-diseases` and `benchmark-rank hpo-only` map terms the same way. Warnings
+on stderr. Exit 0 for any terms; non-zero only when the annotation store
+cannot be opened. See
+[PHENOTYPE.md](PHENOTYPE.md#6-checking-the-terms-annotations-hpo-check).
+
+```bash
+vcfclick annotations hpo-check @proband_terms.txt
+vcfclick annotations hpo-check "HP:0001250 Seizure, HP:0000480" --format json
+```
+
+<details><summary>options</summary>
+
+```
+Usage: vcfclick annotations hpo-check [OPTIONS] TERMS...
+
+  Check a patient's HPO terms against the loaded hp.obo before scoring.
+
+  TERMS: ids separated by commas, whitespace or newlines, each optionally
+  followed by its name (`HP:0001250 Seizure`), or @FILE with one term per
+  line. Each term gets a status: current, alt_id (mapped to the primary id),
+  replaced (obsolete, mapped to replaced_by), obsolete (no single replacement;
+  the consider ids are listed), unknown, not_phenotype (outside Phenotypic
+  abnormality HP:0000118, e.g. a mode of inheritance or an onset), invalid, or
+  unchecked (no hp.obo loaded). `db trio --hpo`, `hpo-diseases` and
+  `benchmark-rank hpo-only` apply the same mapping. Warnings go to stderr; the
+  exit status is 0 whatever the terms are, and non-zero only when the
+  annotation store cannot be opened.
+
+  See docs/PHENOTYPE.md#6-checking-the-terms-annotations-hpo-check.
+
+Options:
+  --format [tsv|json]  tsv: one row per input term, the summary on stderr;
+                       json: the terms and the summary in one document.
+                       [default: tsv]
+  --help               Show this message and exit.
 ```
 
 </details>

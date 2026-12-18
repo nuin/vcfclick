@@ -390,34 +390,38 @@ class Corpus:
     def patched(self, disease: str, row: DiseaseRow) -> View:
         """The corpus with `disease`'s annotations replaced by `row` (an empty
         row removes it from N). A disease not in the corpus is added."""
-        return View(self, (disease, closure(self.onto, row)))
+        return View(self, [(disease, closure(self.onto, row))])
+
+    def patched_many(self, rows: Mapping[str, DiseaseRow]) -> View:
+        """`patched` for several diseases at once (a case disease and its
+        cross-reference twins), in one view."""
+        return View(self, [(d, closure(self.onto, r)) for d, r in sorted(rows.items())])
 
 
 class View:
-    """What the scorers read: a corpus, optionally with one disease's row
+    """What the scorers read: a corpus, optionally with some diseases' rows
     replaced. Dense columns, IC and background frequency."""
 
-    def __init__(self, corpus: Corpus, patch: tuple[str, Closure] | None):
+    def __init__(self, corpus: Corpus, patches: Sequence[tuple[str, Closure]] | None):
         self.corpus = corpus
         self.onto = corpus.onto
         ids = corpus.disease_ids
         count = corpus.count.astype(np.float64)
         fsum = corpus.freq_sum.copy()
-        self.patch_index: int | None = None
-        self.patch: Closure | None = None
+        # (slot, closure) of every replaced disease
+        self.patches: list[tuple[int, Closure]] = []
         self.disease_ids = ids
         # disease id per slot for gene links: None for a slot that is gone
         self.slot_ids: list[str | None] = ids
         self.n_slots = len(ids)
         n = corpus.n
-        if patch is not None:
-            disease, new = patch
+        emptied: list[int] = []
+        for disease, new in patches or ():
             i = corpus.disease_index.get(disease)
             if i is None:  # a disease the corpus lacks: one extra slot
-                i = len(ids)
-                self.disease_ids = [*ids, disease]
-                self.slot_ids = self.disease_ids
-                self.n_slots = len(ids) + 1
+                i = self.n_slots
+                self.disease_ids = [*self.disease_ids, disease]
+                self.n_slots += 1
                 old = Closure({}, set(), {}, set(), {})
                 was_counted = False
             else:
@@ -431,12 +435,20 @@ class View:
                 fsum[t] += f
             now_counted = bool(new.direct or new.absent)
             n += int(now_counted) - int(was_counted)
-            self.patch_index, self.patch = i, new
+            self.patches.append((i, new))
             if not now_counted:
-                # an emptied disease keeps its slot but links to no gene, as
-                # in a corpus rebuilt without it
-                self.slot_ids = list(self.disease_ids)
+                emptied.append(i)
+        self.slot_ids = self.disease_ids
+        if emptied:
+            # an emptied disease keeps its slot but links to no gene, as in a
+            # corpus rebuilt without it
+            self.slot_ids = list(self.disease_ids)
+            for i in emptied:
                 self.slot_ids[i] = None
+        # the single patch of `Corpus.patched` (None otherwise)
+        one = self.patches[0] if len(self.patches) == 1 else (None, None)
+        self.patch_index: int | None = one[0]
+        self.patch: Closure | None = one[1]
         self.n = n
         self.count = count
         with np.errstate(divide="ignore"):
@@ -451,12 +463,12 @@ class View:
         v = cols.dense(t)
         if self.n_slots > len(v):
             v = np.concatenate([v, np.zeros(self.n_slots - len(v))])
-        if self.patch is not None:
-            got = getattr(self.patch, attr)
+        for i, patch in self.patches:
+            got = getattr(patch, attr)
             if isinstance(got, dict):
-                v[self.patch_index] = got.get(t, 0.0)
+                v[i] = got.get(t, 0.0)
             else:
-                v[self.patch_index] = 1.0 if t in got else 0.0
+                v[i] = 1.0 if t in got else 0.0
         return v
 
     def prop(self, t: int) -> np.ndarray:
@@ -478,26 +490,23 @@ class View:
         c = self.corpus
         v = np.zeros(self.n_slots, dtype=bool)
         v[c.flat_d] = True
-        if self.patch is not None:
-            v[self.patch_index] = bool(self.patch.direct)
+        for i, patch in self.patches:
+            v[i] = bool(patch.direct)
         return v
 
     def flat(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """(disease, term, frequency) of every present annotation."""
         c = self.corpus
         d, t, f = c.flat_d, c.flat_t, c.flat_f
-        if self.patch is not None:
-            keep = d != self.patch_index
-            items = sorted(self.patch.direct.items())
-            d = np.concatenate(
-                [d[keep], np.full(len(items), self.patch_index, dtype=np.int64)]
-            )
-            t = np.concatenate(
-                [t[keep], np.array([x for x, _ in items], dtype=np.int64)]
-            )
-            f = np.concatenate(
-                [f[keep], np.array([y for _, y in items], dtype=np.float64)]
-            )
+        if self.patches:
+            keep = ~np.isin(d, [i for i, _ in self.patches])
+            dd, tt, ff = [d[keep]], [t[keep]], [f[keep]]
+            for i, patch in self.patches:
+                items = sorted(patch.direct.items())
+                dd.append(np.full(len(items), i, dtype=np.int64))
+                tt.append(np.array([x for x, _ in items], dtype=np.int64))
+                ff.append(np.array([y for _, y in items], dtype=np.float64))
+            d, t, f = np.concatenate(dd), np.concatenate(tt), np.concatenate(ff)
         return d, t, f
 
 

@@ -241,7 +241,9 @@ def annotations_load_hpo_ontology(file: str) -> None:
     Pass hp.obo from a Human Phenotype Ontology release
     (github.com/obophenotype/human-phenotype-ontology/releases; nothing is
     downloaded; hp.json is not read). The is_a edges of the non-obsolete terms
-    replace any graph loaded before. The release is the file's data-version.
+    replace any graph loaded before. The alt_id, obsolete, replaced_by and
+    consider ids go to hpo_term_map, read by the term check of hpo-check,
+    db trio --hpo and hpo-diseases. The release is the file's data-version.
     """
     from annotations.loaders.hpo_ontology import load
 
@@ -367,6 +369,113 @@ def _hpo_terms(values: tuple[str, ...]) -> list[str]:
     if not terms:
         raise click.ClickException("no HPO terms given")
     return terms
+
+
+@annotations.command(name="hpo-check")
+@click.argument("terms", nargs=-1, required=True)
+@click.option(
+    "--format",
+    "fmt",
+    type=click.Choice(["tsv", "json"]),
+    default="tsv",
+    show_default=True,
+    help="tsv: one row per input term, the summary on stderr; json: the terms "
+    "and the summary in one document.",
+)
+def annotations_hpo_check(terms: tuple[str, ...], fmt: str) -> None:
+    """Check a patient's HPO terms against the loaded hp.obo before scoring.
+
+    TERMS: ids separated by commas, whitespace or newlines, each optionally
+    followed by its name (`HP:0001250 Seizure`), or @FILE with one term per
+    line. Each term gets a status: current, alt_id (mapped to the primary
+    id), replaced (obsolete, mapped to replaced_by), obsolete (no single
+    replacement; the consider ids are listed), unknown, not_phenotype
+    (outside Phenotypic abnormality HP:0000118, e.g. a mode of inheritance
+    or an onset), invalid, or unchecked (no hp.obo loaded). `db trio --hpo`,
+    `hpo-diseases` and `benchmark-rank hpo-only` apply the same mapping.
+    Warnings go to stderr; the exit status is 0 whatever the terms are, and
+    non-zero only when the annotation store cannot be opened.
+
+    \b
+    See docs/PHENOTYPE.md#6-checking-the-terms-annotations-hpo-check."""
+    from collections import Counter
+
+    from annotations.hpo_check import (
+        STATUSES,
+        parse_terms,
+        resolve_all,
+        scored_terms,
+        warning,
+    )
+
+    entries: list[tuple[str, str | None]] = []
+    # consecutive plain arguments are one text, so `HP:0001250 Seizure`
+    # typed unquoted keeps its name; an argument with a `#` comment ends its
+    # line, so the comment does not swallow the arguments after it
+    plain = ""
+    for value in [*terms, None]:
+        if value is not None and not value.startswith("@"):
+            plain += value + ("\n" if "#" in value else " ")
+            continue
+        if plain:
+            entries += parse_terms(plain)
+            plain = ""
+        if value is None:
+            break
+        try:
+            entries += parse_terms(Path(value[1:]).read_text("utf-8"))
+        except (OSError, UnicodeDecodeError) as e:
+            click.echo(f"warning: cannot read {value[1:]!r} ({e})", err=True)
+            entries.append((value, None))
+    index = term_index()
+    if not index.loaded:
+        click.echo(
+            "warning: no hp.obo loaded (`vcfclick annotations load-hpo-ontology "
+            "hp.obo`): terms are not checked",
+            err=True,
+        )
+    elif not index.has_map:
+        click.echo(
+            "warning: the store has no alt_id or obsolete ids: reload hp.obo with "
+            "`vcfclick annotations load-hpo-ontology` to map them (they read as "
+            "unknown until then)",
+            err=True,
+        )
+    checks = resolve_all(index, entries)
+    for c in checks:
+        line = warning(c, index.release)
+        if line:
+            click.echo(f"warning: {line}", err=True)
+    counts = Counter(c.status for c in checks)
+    scored = scored_terms(checks)
+    summary = {
+        "input_terms": len(checks),
+        "status": {s: counts[s] for s in STATUSES if counts[s]},
+        "mapped": sum(1 for c in checks if c.status in ("alt_id", "replaced")),
+        "dropped": sum(1 for c in checks if not c.scored),
+        "scored_terms": scored,
+    }
+    if fmt == "json":
+        doc = {
+            "hp_obo_release": index.release or None,
+            "terms": [c.as_dict() for c in checks],
+            "summary": summary,
+        }
+        click.echo(json.dumps(doc, indent=2))
+        return
+    click.echo("input\tstatus\thpo_id\tname\tconsider\tgiven_name")
+    for c in checks:
+        click.echo(
+            f"{c.input}\t{c.status}\t{c.hpo_id or ''}\t{c.name or ''}\t"
+            f"{','.join(c.consider)}\t{c.given_name or ''}"
+        )
+    by_status = ", ".join(f"{n} {s}" for s, n in summary["status"].items())
+    click.echo(
+        f"summary: {summary['input_terms']} terms ({by_status}); "
+        f"{summary['mapped']} mapped, {summary['dropped']} dropped, "
+        f"{len(scored)} scored",
+        err=True,
+    )
 
 
 @annotations.command(name="hpo-genes")
@@ -501,24 +610,81 @@ def hpo_weights(values: tuple[str, ...]) -> dict[str, float]:
     return out
 
 
+def term_index(conn=None):
+    """annotations.hpo_check.TermIndex of the store (empty without hp.obo).
+    Raises ClickException when the store cannot be read."""
+    from annotations.db import AnnotationStoreUnavailable, read_connection
+    from annotations.hpo_check import TermIndex
+
+    if conn is not None:
+        return TermIndex.from_conn(conn)
+    try:
+        conn = read_connection()
+    except AnnotationStoreUnavailable as e:
+        raise click.ClickException(str(e)) from None
+    try:
+        return TermIndex.from_conn(conn)
+    finally:
+        conn.close()
+
+
+def check_hpo_terms(terms: list[str], label: str = "--hpo", index=None) -> tuple:
+    """Map typed terms with annotations.hpo_check.resolve: (ids to score,
+    the checks of the terms mapped or dropped). One stderr warning per such
+    term. Without hp.obo loaded every term passes unchanged and silently."""
+    from annotations.hpo_check import resolve_all, scored_terms, warning
+
+    index = index if index is not None else term_index()
+    checks = resolve_all(index, terms)
+    changed = [c for c in checks if c.changed]
+    for c in changed:
+        click.echo(f"warning: {label} {warning(c, index.release)}", err=True)
+    return scored_terms(checks), changed
+
+
 def hpo_query(
     observed: tuple[str, ...], excluded: tuple[str, ...], weights: tuple[str, ...]
-) -> tuple[list[str], list[str], dict[str, float]]:
-    """The observed terms, the --hpo-exclude terms and the weights, checked:
-    a term is not both observed and excluded, and every weighted term is in
-    the query. Raises ClickException."""
-    terms = _hpo_terms(observed)
-    negated = _hpo_terms(excluded) if excluded else []
+) -> tuple[list[str], list[str], dict[str, float], list]:
+    """The observed terms, the --hpo-exclude terms and the weights, mapped
+    by the term check (annotations/hpo_check.py) and checked: a term is not
+    both observed and excluded, and every weighted term is in the query.
+    A weight follows its term to the id it maps to and goes with a dropped
+    term. The fourth value holds the checks of the mapped or dropped terms.
+    Raises ClickException."""
+    from annotations.hpo_check import resolve
+
+    index = term_index()
+    typed = _hpo_terms(observed)
+    terms, changed = check_hpo_terms(typed, "--hpo", index)
+    negated: list[str] = []
+    if excluded:
+        typed_out = _hpo_terms(excluded)
+        typed = typed + typed_out
+        negated, more = check_hpo_terms(typed_out, "--hpo-exclude", index)
+        changed += more
     both = [t for t in negated if t in terms]
     if both:
         raise click.ClickException(f"observed and excluded at once: {', '.join(both)}")
-    w = hpo_weights(weights)
+    w: dict[str, float] = {}
+    for term, weight in hpo_weights(weights).items():
+        c = resolve(index, term)
+        if not c.scored:
+            if term in typed:  # dropped with its term, which was warned about
+                continue
+            w[term] = weight  # not in the query: the stray check names it
+            continue
+        if c.hpo_id in w and w[c.hpo_id] != weight:
+            raise click.BadParameter(
+                f"{c.hpo_id} is given two weights (as {term} and another id)",
+                param_hint="--hpo-weight",
+            )
+        w[c.hpo_id] = weight
     stray = [t for t in w if t not in terms and t not in negated]
     if stray:
         raise click.ClickException(
             f"--hpo-weight names terms that are not in the query: {', '.join(stray)}"
         )
-    return terms, negated, w
+    return terms, negated, w, changed
 
 
 def load_phenosim_session():
@@ -610,7 +776,7 @@ def annotations_hpo_diseases(
     See docs/PHENOTYPE.md#5-disease-method-hpo-method-disease."""
     from annotations import phenosim as ps
 
-    observed, negated, weights = hpo_query(terms, hpo_exclude, hpo_weight)
+    observed, negated, weights, checked = hpo_query(terms, hpo_exclude, hpo_weight)
     session = load_phenosim_session()
     ranking = ps.rank(session, observed, negated, weights)
     q = ranking.query
@@ -657,6 +823,8 @@ def annotations_hpo_diseases(
             "hpoa_release": session.hpoa_release,
             "disease_ic": session.disease_ic_release,
             "attribution": note,
+            # only when the term check mapped or dropped a term
+            **({"term_check": [c.as_dict() for c in checked]} if checked else {}),
             "diseases": rows,
         }
         click.echo(json.dumps(doc, indent=2))

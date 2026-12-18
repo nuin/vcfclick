@@ -118,6 +118,13 @@ vcfclick db trio fam1 --proband PROBAND --hpo @proband_terms.txt \
 - The JSON document gains a top-level `phenotype` object: `terms` (the query),
   `unknown_terms`, `hpo_release` (from the load; comma-joined when several
   files were loaded with `--keep-existing`) and `min_score`.
+- With hp.obo loaded, each term first goes through the term check
+  ([section 6](#6-checking-the-terms-annotations-hpo-check)): an alt_id or
+  a replaced obsolete id is scored as its live id, and a term that is
+  obsolete with no single replacement, unknown or outside Phenotypic
+  abnormality is dropped. Each such term is a `warning:` line on stderr and
+  a row of `phenotype.term_check`; `terms` then holds the ids scored. A
+  query where every term is current has no `term_check` key.
 - A term with no genes is a note on stderr and is ignored. A query with no
   known term, or no HPO data loaded, is an error naming
   `annotations load-hpo`.
@@ -405,6 +412,65 @@ LIRICAL v2.4.2 `lrForExcludedTerm`; the paper states only the first line:
   `annotations build-disease-ic`.
 
 Benchmark: [BENCHMARK.md](BENCHMARK.md#hpo-only-ranking).
+
+## 6. Checking the terms (`annotations hpo-check`)
+
+A case's term list may hold ids hp.obo has merged or retired, ids from
+another ontology branch, or typos. `hpo-check` reports each one against the
+loaded hp.obo:
+
+```bash
+vcfclick annotations hpo-check @proband_terms.txt
+vcfclick annotations hpo-check "HP:0001250 Seizure, HP:0000480" --format json
+```
+
+Input: ids separated by commas, semicolons, whitespace or newlines, each
+optionally followed by its name; `@FILE` reads one term per line; `#`
+starts a comment; `HP_0001250` and lower case are accepted. A word before
+any id, or a token shaped like a broken id (`HP:12345`), is an `invalid`
+row.
+
+| status | meaning | scored as |
+|---|---|---|
+| `current` | a live term | itself |
+| `alt_id` | a secondary id of a live term | the primary id |
+| `replaced` | obsolete with `replaced_by` | the replacement |
+| `obsolete` | obsolete with no single live replacement | dropped; `consider` lists hp.obo's suggestions |
+| `unknown` | not in hp.obo | dropped |
+| `not_phenotype` | outside Phenotypic abnormality (HP:0000118): mode of inheritance, onset, frequency, clinical modifier | dropped |
+| `invalid` | not an HP id | dropped |
+| `unchecked` | no hp.obo loaded | itself, unchecked |
+
+- alt_id and replaced_by are followed to a live term. An alt_id wins over
+  the obsolete stanza hp.obo keeps for the same id (546 ids in the
+  2026-12-09 release: 521 point replaced_by at the same live term, 23 have
+  no replaced_by, 2 name another term). An unquoted name on the command
+  line (`hpo-check HP:0001250 Seizure`) stays with its id. A replaced_by that ends on two live terms leaves the
+  term `obsolete` with both listed in `consider`.
+- The HP:0000118 test is made on the id the term maps to, and skipped when
+  the loaded graph lacks HP:0000118.
+- TSV prints `input`, `status`, `hpo_id`, `name`, `consider` and
+  `given_name` (the name typed after the id), and a summary line on stderr.
+  JSON holds `hp_obo_release`, `terms` and `summary` (`status` counts,
+  `mapped`, `dropped`, `scored_terms`).
+- Every mapped or dropped term is a `warning:` line on stderr. The exit
+  status is 0 whatever the terms are, an unreadable `@FILE` included. It is
+  non-zero only when the annotation store cannot be opened (another process
+  is writing it, for example during `annotations load-hpo-ontology`).
+- The map lives in `hpo_term_map`, filled by `annotations load-hpo-ontology`.
+  A store loaded before it existed has the table empty: alt_id and obsolete
+  ids read as `unknown` until hp.obo is reloaded (the command warns).
+
+The same function (`annotations/hpo_check.py`, `resolve`) maps the terms of
+`db trio --hpo` (every method), `--hpo-exclude` and `--hpo-weight` (a
+weight follows its term), `annotations hpo-diseases` (a `term_check` key in
+JSON when a term changed) and `benchmark-rank hpo-only` (`--no-map-terms`
+turns it off there). `annotations hpo-genes` keeps its own exact-id check.
+
+On the M4 rank-benchmark cases (hp.obo 2026-12-09) 25 train term
+occurrences (6 distinct ids, all alt_id) and 11 held-out occurrences (7
+alt_id ids, 1 replaced) change; none is dropped. See
+[BENCHMARK.md](BENCHMARK.md#hpo-only-ranking) for the effect on ranks.
 
 ## Limits
 

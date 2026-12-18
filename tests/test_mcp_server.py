@@ -49,6 +49,7 @@ EXPECTED_TOOLS = {
     "variants_in_gene",
     "segregate",
     "variant_evidence",
+    "rank_candidates",
 }
 
 

@@ -20,6 +20,7 @@ for _module in (
     "cli.db_trio",
     "cli.db_segregate",
     "cli.db_evidence",
+    "cli.db_rank",
     "cli.db_qc",
     "cli.db_relatedness",
     "cli.db_gene",

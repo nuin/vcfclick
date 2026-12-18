@@ -230,6 +230,9 @@ NEVER_PRESET: dict[str, str] = {
     # `db evidence --acmg` ClinGen VCEP specifications (M9d)
     "acmg_generic": _EVIDENCE
     + " (it switches the ClinGen CSpec rules off; a choice of rule set)",
+    # `db rank` (M11)
+    "mode": _OUTPUT + " (focused or discovery: which genes `db rank` lists)",
+    "weights": _ENVIRONMENT + " (a `db rank` weights file read from a user path)",
 }
 
 

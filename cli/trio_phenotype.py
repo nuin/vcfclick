@@ -42,6 +42,16 @@ class Phenotype:
     aliases: dict[str, str] = field(default_factory=dict)
     _index: object | None = field(default=None, repr=False)
     _sites: dict = field(default_factory=dict, repr=False)
+    # annotations.hpo_check.TermCheck of each term mapped or dropped
+    term_check: list = field(default_factory=list, repr=False)
+
+    def _term_check(self) -> dict:
+        """`term_check` for the document, only when a term was mapped or
+        dropped: a query that needs no remap prints the same bytes as
+        before the check existed."""
+        if not self.term_check:
+            return {}
+        return {"term_check": [c.as_dict() for c in self.term_check]}
 
     def gene(self, symbol: str) -> tuple[float, tuple[str, ...]]:
         key = symbol.upper()
@@ -108,6 +118,7 @@ class Phenotype:
                 if self.method != "ic"
                 else {}
             ),
+            **self._term_check(),
         }
 
     def text(self, score_terms: tuple[float, Sequence[str]]) -> str:
@@ -148,9 +159,9 @@ def load_phenotype(
     )
     from annotations.loaders.hpo_ontology import has_ontology
     from annotations.loaders.hpo_ontology import release as ontology_release
-    from cli.annotations import _hpo_terms
+    from cli.annotations import _hpo_terms, check_hpo_terms, term_index
 
-    terms = _hpo_terms(values)
+    typed = _hpo_terms(values)
     try:
         conn = read_connection()
     except AnnotationStoreUnavailable as e:
@@ -161,6 +172,13 @@ def load_phenotype(
                 "--hpo needs HPO data: run `vcfclick annotations load-hpo "
                 "phenotype_to_genes.txt` first (the file is on the HPO releases "
                 "page)"
+            )
+        terms, checked = check_hpo_terms(typed, "--hpo", term_index(conn))
+        if not terms:
+            raise click.ClickException(
+                f"none of the --hpo terms is usable: {', '.join(typed)} (obsolete "
+                "with no replacement, unknown to hp.obo or outside Phenotypic "
+                "abnormality)"
             )
         known = known_terms(conn, terms)
         unknown = [t for t in terms if t not in known]
@@ -208,7 +226,16 @@ def load_phenotype(
             err=True,
         )
     return Phenotype(
-        terms, unknown, release, min_score, scores, genes_loaded, method, onto, aliases
+        terms,
+        unknown,
+        release,
+        min_score,
+        scores,
+        genes_loaded,
+        method,
+        onto,
+        aliases,
+        term_check=checked,
     )
 
 
@@ -281,6 +308,7 @@ class DiseasePhenotype(Phenotype):
             "disease_ic": self.disease_ic_release,
             "score": "log10 likelihood ratio of the gene's best disease",
             "attribution": attribution(self.ontology_release or ""),
+            **self._term_check(),
         }
 
     def text(self, hit: tuple) -> str:
@@ -304,7 +332,7 @@ def load_disease_phenotype(
     from annotations.loaders.hpo import alias_map
     from cli.annotations import hpo_query, load_phenosim_session
 
-    terms, negated, w = hpo_query(values, excluded, weights)
+    terms, negated, w, checked = hpo_query(values, excluded, weights)
     session = load_phenosim_session()
     ranking = ps.rank(session, terms, negated, w)
     if not ranking.query.terms:
@@ -351,6 +379,7 @@ def load_disease_phenotype(
         weights=w,
         disease_ic_release=session.disease_ic_release,
         ranking=ranking,
+        term_check=checked,
     )
 
 

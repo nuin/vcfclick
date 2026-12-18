@@ -81,3 +81,11 @@ def test_the_flag_is_declared_by_the_option():
     for key in fr.keys_for("trio"):
         declared = set(options[key.param].opts) | set(options[key.param].secondary_opts)
         assert set(key.flag.split("/")) == declared, key.file_key
+
+
+def test_every_rank_option_is_never_presettable():
+    """`db rank` takes its gates from `--preset` (resolved as `db trio`), so
+    none of its own options is a filter: each must be in NEVER_PRESET."""
+    cmd = _command("rank")
+    assert cmd is not None
+    assert unaccounted_options(cmd, "rank") == []
