@@ -244,6 +244,10 @@ Validation ([BENCHMARK.md](BENCHMARK.md#case-reanalysis-m12)): 1,000
 held_out rank benchmark cases made on ClinVar 2025-12-15 and reanalyzed on
 2026-12-15. 52 cases had a causal variant that gained a P/LP record; the
 reanalysis surfaced all 52, and none of its 6,644 changes was untraced.
+It listed 234 gained P/LP assertions in all (0.234 per case). The 5.2%
+gain rate, 17 new top-10 entries and 21 moves belong to this
+gene-stratified sample with a reduced singleton background, not to a
+real cohort.
 
 ## Internal frequency
 
