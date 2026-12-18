@@ -228,6 +228,7 @@ def summary(args) -> None:
     old, new = _clinvar(args.old, keys), _clinvar(args.new, keys)
     totals = {"new_top10": 0, "move": 0, "acmg": 0, "assertion": 0, "untraced": 0}
     gained_cases, surfaced, missed = [], [], []
+    surfaced_unlisted = 0
     gained_assertions = 0
     gained_unlisted = 0
     cases_with_change = 0
@@ -249,13 +250,16 @@ def summary(args) -> None:
         if not gained:
             continue
         gained_cases.append(cid)
-        listed = {
-            ch["variant"]
+        found = {
+            ch["variant"]: ch["listed"]
             for ch in d["changes"]
             if ch["kind"] == "assertion" and ch["gained_plp"]
         }
-        if all(":".join(map(str, k)) in listed for k in gained):
+        texts = [":".join(map(str, k)) for k in gained]
+        if all(t in found for t in texts):
             surfaced.append(cid)
+            if not all(found[t] for t in texts):
+                surfaced_unlisted += 1
         else:
             missed.append(cid)
     timing = [
@@ -270,6 +274,7 @@ def summary(args) -> None:
         "causal_plp_new": sum(1 for k in keys if is_plp((new.get(k) or (None,))[0])),
         "cases_causal_gained_plp": len(gained_cases),
         "surfaced": len(surfaced),
+        "surfaced_outside_the_ranked_list": surfaced_unlisted,
         "not_surfaced": missed,
         "changes": totals,
         "cases_with_any_change": cases_with_change,

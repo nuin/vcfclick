@@ -218,6 +218,11 @@ existed is compared on its listed variants only, with a note.
 `--format text` prints one line per change with its sources in brackets,
 `UNTRACED` when none.
 
+Validation ([BENCHMARK.md](BENCHMARK.md#case-reanalysis-m12)): 1,000
+held_out rank benchmark cases made on ClinVar 2025-12-15 and reanalyzed on
+2026-12-15. 52 cases had a causal variant that gained a P/LP record; the
+reanalysis surfaced all 52, and none of its 6,644 changes was untraced.
+
 ## Internal frequency
 
 `--internal-frequency` on `create` or `reanalyze` (reanalyze defaults to
