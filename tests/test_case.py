@@ -189,6 +189,17 @@ def test_the_state_is_the_fold_of_the_log(tmp_path):
     assert state.finalized is None
 
 
+def test_the_folded_acmg_names_the_run_it_was_computed_on(tmp_path):
+    p = tmp_path / "log.jsonl"
+    entries: list[dict] = []
+    after = {"points": 4, "class": "VUS"}
+    cs.append_entry(p, entries, _tag(criteria={"PM2": "not_met"}, acmg_after=after))
+    cs.append_entry(p, entries, _tag(run=2, note="no criteria"))
+    v = cs.fold(cs.read_log(p)).variants["chr1:1000:A:G"]
+    assert (v.acmg, v.acmg_run) == (after, 1)
+    assert v.as_dict()["acmg_run"] == 1
+
+
 # ───────────────────────────── pure: overrides ─────────────────────────────
 
 
@@ -247,6 +258,46 @@ def test_bad_criterion_options_are_refused(bad):
 
     with pytest.raises(click.BadParameter):
         ca.parse_criteria([bad])
+
+
+def _bp4_capped_by_the_rule():
+    # cli/acmg_insilico.py: a BP4_VeryStrong band is applied at Strong (-4)
+    bp4 = _crit("BP4", "benign", "met", "Strong", -4)
+    bp4["inputs"] = {"band": "BP4_VeryStrong", "capped_from": "Very Strong"}
+    return [bp4, _crit("PM2", "pathogenic", "met", "Supporting", 1)]
+
+
+def test_the_bp4_rule_cap_survives_an_override():
+    stored = _bp4_capped_by_the_rule()
+    same = ca.acmg_view(ca.apply_overrides(stored, {}))
+    assert (same["points"], same["class"]) == (-3, "LB")
+    view = ca.acmg_view(ca.apply_overrides(stored, {"PM2": "not_met"}))
+    assert (view["points"], view["class"]) == (-4, "LB")
+    assert "BP4_Strong" in view["met"]
+
+
+def test_no_override_gives_the_engine_points_for_every_stored_cap():
+    pm1 = _crit("PM1", "pathogenic", "not_met")
+    pm1["inputs"] = {"capped_from": "Moderate"}
+    pm4 = _crit("PM4", "pathogenic", "not_met")
+    pm4["inputs"] = {"capped_from": "Moderate", "subsumed_by": "PVS1"}
+    cases = [
+        (_bp4_capped_by_the_rule(), -3),
+        ([_crit("PP3", "pathogenic", "met", "Strong", 4), pm1], 4),
+        ([_crit("PVS1", "pathogenic", "met", "Very Strong", 8), pm4], 8),
+        (CRITERIA, 9),
+    ]
+    for stored, points in cases:
+        assert ca.acmg_view(ca.apply_overrides(stored, {}))["points"] == points
+
+
+def test_a_bare_pm2_met_is_supporting_as_the_engine_applies_it():
+    base = [_crit("PVS1", "pathogenic", "met", "Very Strong", 8),
+            _crit("PM2", "pathogenic", "not_met")]  # fmt: skip
+    view = ca.acmg_view(ca.apply_overrides(base, {"PM2": "met"}))
+    assert view["points"] == 9 and "PM2_Supporting" in view["met"]
+    assert ca.default_strength("PM2") == "Supporting"
+    assert ca.default_strength("PM1") == "Moderate"
 
 
 def test_criterion_values_are_normalised():
@@ -321,6 +372,80 @@ def test_markdown_escapes_table_cells(tmp_path):
     rows = [x for x in out.splitlines() if "pipe" in x]
     assert rows and all("\\| pipe" in r for r in rows)
     assert all("\n" not in r for r in rows)
+
+
+def test_markdown_escapes_markup(tmp_path):
+    case = _evil_case(tmp_path)
+    for text in ("<img src=x onerror=alert(1)>", "[open](javascript:alert(1))"):
+        cs.append_entry(
+            tmp_path / "log.jsonl", case.log, _tag(tag="reported", note=text)
+        )
+    out = cr.render(case, "md")
+    assert not re.search(r"(?<!\\)[<>\[\]`]", out)
+    assert "\\<img src=x onerror=alert(1)\\>" in out
+    assert "\\[open\\](javascript:alert(1))" in out
+
+
+def test_a_report_without_overrides_shows_the_engine_values(tmp_path):
+    case = _evil_case(tmp_path)
+    rec = case.doc["runs"][0]["evidence"]["variants"][0]
+    rec["acmg"] = {"criteria": _bp4_capped_by_the_rule(), "points": -3, "class": "LB"}
+    table = cr.report_model(case)["criteria_tables"][0]
+    assert table["variant"] == DE_NOVO and table["tag"] == "reported"
+    assert (table["curator_points"], table["curator_acmg_class"]) == (-3, "LB")
+    bp4 = next(r for r in table["criteria"] if r["code"] == "BP4")
+    assert (bp4["strength"], bp4["points"]) == ("Strong", -4)
+
+
+def test_overridden_rows_are_the_rows_combine_counted(tmp_path):
+    case = _evil_case(tmp_path)
+    pm1 = _crit("PM1", "pathogenic", "not_met")
+    pm1["inputs"] = {"capped_from": "Moderate"}
+    pp3 = _crit("PP3", "pathogenic", "met", "Strong", 4)
+    rec = case.doc["runs"][0]["evidence"]["variants"][0]
+    rec["acmg"] = {"criteria": [pp3, pm1], "points": 4, "class": "VUS"}
+    cs.append_entry(
+        tmp_path / "log.jsonl",
+        case.log,
+        _tag(tag="reported", criteria={"PM2": "met"}),
+    )
+    table = cr.report_model(case)["criteria_tables"][0]
+    assert table["curator_points"] == sum(r["points"] for r in table["criteria"])
+    assert table["curator_points"] == 5
+
+
+@pytest.mark.parametrize("sep", [" ", " ", "\x85"])
+def test_a_line_separator_in_a_note_keeps_the_log_readable(tmp_path, sep):
+    p = tmp_path / "log.jsonl"
+    entries: list[dict] = []
+    cs.append_entry(p, entries, _tag(note=f"a{sep}b", curator=f"x{sep}y"))
+    cs.append_entry(p, entries, _tag(note="next"))
+    got = cs.read_log(p)
+    assert [e["note"] for e in got] == [f"a{sep}b", "next"]
+
+
+@pytest.mark.parametrize("sep", [" ", " ", "\x85"])
+def test_line_separators_are_refused_in_note_and_curator(sep):
+    import click
+
+    from cli import db_case
+
+    with pytest.raises(click.BadParameter):
+        db_case._note(f"a{sep}b")
+    with pytest.raises(click.BadParameter):
+        db_case._curator(f"a{sep}b")
+    assert db_case._note("a\nb") == "a\nb"
+
+
+def test_a_torn_last_line_is_ignored_and_cut_by_the_next_append(tmp_path):
+    p = _log(tmp_path, n=2)
+    good = p.read_text()
+    p.write_text(good + '{"action": "tag", "seq": 3, "no')  # a crash mid-write
+    assert [e["seq"] for e in cs.read_log(p)] == [1, 2]
+    entries = cs.read_log(p)
+    cs.append_entry(p, entries, _tag(note="after"))
+    assert p.read_text().startswith(good)
+    assert [e["note"] for e in cs.read_log(p)] == ["n0", "n1", "after"]
 
 
 # ───────────────────────────── the cohort ─────────────────────────────
@@ -573,11 +698,14 @@ def _normalise(text: str, doc: dict) -> str:
     # the ingestion and load dates the evidence releases name (the day the
     # fixture was built)
     text = re.sub(r"(ingest g1 \(|loaded )\d{4}-\d{2}-\d{2}", r"\1<date>", text)
+    # files the fixture store builds per test (the HPO disease IC table)
+    text = re.sub(r'("file_sha256": )"[0-9a-f]{64}"', r'\1"<sha256>"', text)
     v = run["versions"]["vcfclick"]
     return (
         text.replace(f"vcfclick {v}", "vcfclick <version>")
         .replace(f'"vcfclick": "{v}"', '"vcfclick": "<version>"')
         .replace(f"vcfclick={v}", "vcfclick=<version>")
+        .replace(f'"loader_version": "{v}"', '"loader_version": "<version>"')
     )
 
 

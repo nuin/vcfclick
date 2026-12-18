@@ -33,11 +33,30 @@ def _db_exists(name: str) -> None:
         raise click.ClickException(f"db {name!r} does not exist.")
 
 
+# line separators other than LF (NEL, LS, PS): str.splitlines() and many
+# viewers break a line at them, so no log field may hold one
+_LINE_SEPARATORS = frozenset("\x85\u2028\u2029")
+
+
 def _curator(value: str) -> str:
     value = (value or "").strip()
-    if not value or len(value) > 200 or any(ord(c) < 32 for c in value):
+    if (
+        not value
+        or len(value) > 200
+        or any(ord(c) < 32 or 0x7F <= ord(c) <= 0x9F for c in value)
+        or any(c in _LINE_SEPARATORS for c in value)
+    ):
         raise click.BadParameter(
             "a curator name is 1-200 printable characters", param_hint="--curator"
+        )
+    return value
+
+
+def _note(value: str | None) -> str | None:
+    if value is not None and any(c in _LINE_SEPARATORS for c in value):
+        raise click.BadParameter(
+            "a note may not hold U+0085, U+2028 or U+2029 (use a newline)",
+            param_hint="--note",
         )
     return value
 
@@ -265,6 +284,7 @@ def case_tag(
     from cli import case_store as cs
 
     curator = _curator(curator)
+    note = _note(note)
     key = ca.key_text(ca.variant_key(variant))
     overrides = ca.parse_criteria(criteria)
     with cs.write_lock(name, case_name) as case:

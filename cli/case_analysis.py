@@ -36,6 +36,13 @@ _PREFIX_STRENGTH = (
     ("BS", "Strong"),
     ("BP", "Supporting"),
 )
+# codes the engine applies at another strength than their prefix gives:
+# PM2 is PM2_Supporting (ClinGen SVI 2020, SRC_PM2 in cli/acmg_population.py)
+_ENGINE_STRENGTH = {"PM2": "Supporting"}
+# the codes cli/acmg_points.apply_caps lowers, and lowers again in combine():
+# PP3 + PM1 (Pejaver 2022) and PM4 beside PVS1. A rule's own cap (BP4 Very
+# Strong to Strong, cli/acmg_insilico.py) is not reapplied, so it stays.
+_COMBINE_CAPPED = frozenset({"PP3", "PM1", "PM4"})
 _STRENGTH_WORDS = {
     "supporting": "Supporting",
     "moderate": "Moderate",
@@ -64,8 +71,24 @@ def key_text(key: Sequence) -> str:
 # ───────────────────────────── a run ─────────────────────────────
 
 
+SNAPSHOT_KEYS = (
+    "source",
+    "release",
+    "license_spdx",
+    "redistribution",
+    "file_sha256",
+    "loader_version",
+    "loaded_at",
+)
+
+
 def _snapshot() -> list[dict]:
-    """The annotation_sources rows now: source, release, licence, loaded_at."""
+    """The annotation_sources rows now: source, release, licence, file hash,
+    loader version, loaded_at. A store from before annotation_sources has
+    none; any other failure is an error, so a run never saves an empty
+    snapshot by accident."""
+    import duckdb
+
     from annotations.db import read_connection
     from annotations.sources import list_sources
 
@@ -73,12 +96,11 @@ def _snapshot() -> list[dict]:
     try:
         try:
             rows = list_sources(conn)
-        except Exception:  # noqa: BLE001 - a store from before annotation_sources
+        except duckdb.CatalogException:  # no annotation_sources table yet
             rows = []
     finally:
         conn.close()
-    keys = ("source", "release", "license_spdx", "redistribution", "loaded_at")
-    return [{k: r.get(k) for k in keys} for r in rows]
+    return [{k: r.get(k) for k in SNAPSHOT_KEYS} for r in rows]
 
 
 def preset_identity(preset: str | None) -> dict:
@@ -356,6 +378,10 @@ def parse_criteria(values: Sequence[str]) -> dict[str, str]:
 
 
 def default_strength(code: str) -> str:
+    """The strength a bare `CODE=met` sets: the engine's own strength for
+    the code, else the Richards 2015 strength of its prefix."""
+    if code in _ENGINE_STRENGTH:
+        return _ENGINE_STRENGTH[code]
     for prefix, strength in _PREFIX_STRENGTH:
         if code.startswith(prefix):
             return strength
@@ -393,13 +419,15 @@ def uncapped(c: Mapping) -> dict:
     """A stored criterion record as the rule gave it, before the combining
     caps (cli/acmg_points.apply_caps) lowered it: `inputs.capped_from`
     names the strength it had. combine() applies the caps again, so an
-    override of one member of a capped pair re-reads the other. A PP3 the
+    override of one member of a capped pair re-reads the other. Only the
+    caps combine() reapplies are undone (_COMBINE_CAPPED): BP4's Very
+    Strong to Strong cap is the rule's own and stays. A PP3 the
     Walker 2023 rule withdrew (`inputs.withdrawn_by`) keeps no strength and
     stays withdrawn."""
     from cli.acmg_points import strength_points
 
     inputs = dict(c.get("inputs") or {})
-    if "capped_from" not in inputs:
+    if "capped_from" not in inputs or c.get("code") not in _COMBINE_CAPPED:
         return dict(c)
     strength = inputs.pop("capped_from")
     if strength is None:
