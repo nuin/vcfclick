@@ -50,6 +50,7 @@ EXPECTED_TOOLS = {
     "segregate",
     "variant_evidence",
     "rank_candidates",
+    "case_show",
 }
 
 

@@ -8,6 +8,29 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `db case create|show|list|tag|finalize|report` (docs/CASE.md): a saved
+  case per proband under `$VCFCLICK_HOME/cases/<db>/<case>/`, outside the
+  cohort tables. A run stores the `db rank` list, the evidence and ACMG
+  criteria of every ranked variant, the resolved HPO terms with weights and
+  term check, the preset name and fingerprint, an annotation_sources
+  snapshot and the versions; a rerun adds a run. An append-only,
+  hash-chained classification log records tags, curator classes, criterion
+  overrides (points and class recomputed, before and after) and notes;
+  `finalize` makes the case read-only. `report --format md|html|json` is
+  template text, byte-stable for a given case. Read-only case pages in
+  `vcfclick web` and the MCP tool `case_show`.
+- `db case reanalyze` (docs/CASE.md): reruns a case's latest run on the
+  current annotation store and lists new top-10 entries, rank moves of
+  more than 5 places, top-10 candidates the rerun no longer lists, ACMG
+  points or class changes and ClinVar assertion changes. Each change is traced to the source releases that differ
+  between the two runs' annotation_sources snapshots; a change none
+  explains is reported as untraced. `--save` appends a run and refuses
+  on a finalized case. Every run now saves the proband's calls with a P/LP
+  ClinVar record (`clinvar_plp`), matched in any contig spelling.
+- `--internal-frequency` on `db case create` and `reanalyze`: the allele
+  frequency across the database's own ingestions, family left out, for
+  BA1 and BS1 at 1,000 or more individuals; below that it is reported as
+  not evaluable with the count.
 - `db rank` (docs/RANK.md): one ranked list of a proband's candidates
   from a plain VCF, singleton or trio, with HPO terms. Seven components
   (phenotype likelihood ratio, mode-of-inheritance fit, variant prior,

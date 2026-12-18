@@ -67,6 +67,10 @@ Stop the server with `Ctrl-C`.
   frequency; a value you type is always applied. The response carries the
   same `af_gate` as `db trio --format json`
   (see [TRIO.md](TRIO.md#cohort-derived-infoaf)).
+- **Cases** — `/cases` lists the saved cases of the database and
+  `/cases/<case>` shows one as its HTML report ([CASE.md](CASE.md));
+  `/api/cases` and `/api/cases/<case>` return the JSON. Read-only: the
+  pages read the case files and run no SQL.
 - **Combine** — paste two call sets and run the GATK3-style
   `CombineVariants` merge with `set=` provenance.
 

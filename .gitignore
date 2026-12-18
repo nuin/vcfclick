@@ -75,3 +75,7 @@ logs/
 
 # Private product/strategy working doc — never push
 workspace-*.md
+
+# Case files hold patient identifiers and phenotype terms (db case, docs/CASE.md)
+*.case.json
+cases/

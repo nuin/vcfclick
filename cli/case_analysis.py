@@ -1,0 +1,556 @@
+"""`db case` (M12): build a case run, record a curator's tag, finalize.
+
+A run is `db rank` on the proband plus the M5 evidence records, with
+ACMG criteria, of every variant the rank lists:
+
+- trio or duo: `evidence_document(variants=...)`, the `db evidence --acmg`
+  records of those variants (the family criteria included);
+- singleton: the parentless evidence items and ACMG engine of the rank
+  feature (`rank_analysis.parentless_records`), with the family criteria
+  kept (not_evaluable without a parent).
+
+A criterion override (`db case tag --criterion PM2=not_met`) rebuilds the
+variant's criterion records with the override and reads points and class
+from cli/acmg_points.combine (caps included), before and after.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+from collections.abc import Mapping, Sequence
+
+import click
+
+from cli import case_store as cs
+
+Key = tuple[str, int, str, str]
+
+# the default strength of a criterion an override sets met without naming a
+# strength, by code prefix (Richards 2015)
+_PREFIX_STRENGTH = (
+    ("PVS", "Very Strong"),
+    ("PS", "Strong"),
+    ("PM", "Moderate"),
+    ("PP", "Supporting"),
+    ("BA", "Stand-alone"),
+    ("BS", "Strong"),
+    ("BP", "Supporting"),
+)
+# codes the engine applies at another strength than their prefix gives:
+# PM2 is PM2_Supporting (ClinGen SVI 2020, SRC_PM2 in cli/acmg_population.py)
+_ENGINE_STRENGTH = {"PM2": "Supporting"}
+# the codes cli/acmg_points.apply_caps lowers, and lowers again in combine():
+# PP3 + PM1 (Pejaver 2022) and PM4 beside PVS1. A rule's own cap (BP4 Very
+# Strong to Strong, cli/acmg_insilico.py) is not reapplied, so it stays.
+_COMBINE_CAPPED = frozenset({"PP3", "PM1", "PM4"})
+_STRENGTH_WORDS = {
+    "supporting": "Supporting",
+    "moderate": "Moderate",
+    "strong": "Strong",
+    "verystrong": "Very Strong",
+    "very_strong": "Very Strong",
+    "very strong": "Very Strong",
+    "stand-alone": "Stand-alone",
+    "standalone": "Stand-alone",
+}
+
+
+def variant_key(text: str) -> Key:
+    if not cs.VARIANT_RE.fullmatch(text or ""):
+        raise click.BadParameter(
+            f"{text!r} is not CHROM:POS:REF:ALT (chr1:1000:A:G)", param_hint="VARIANT"
+        )
+    c, p, r, a = text.split(":")
+    return c, int(p), r, a
+
+
+def key_text(key: Sequence) -> str:
+    return ":".join(str(x) for x in key)
+
+
+# ───────────────────────────── a run ─────────────────────────────
+
+
+SNAPSHOT_KEYS = (
+    "source",
+    "release",
+    "license_spdx",
+    "redistribution",
+    "file_sha256",
+    "loader_version",
+    "loaded_at",
+)
+
+
+def _snapshot() -> list[dict]:
+    """The annotation_sources rows now: source, release, licence, file hash,
+    loader version, loaded_at. A store from before annotation_sources has
+    none; any other failure is an error, so a run never saves an empty
+    snapshot by accident."""
+    import duckdb
+
+    from annotations.db import read_connection
+    from annotations.sources import list_sources
+
+    conn = read_connection()
+    try:
+        try:
+            rows = list_sources(conn)
+        except duckdb.CatalogException:  # no annotation_sources table yet
+            rows = []
+    finally:
+        conn.close()
+    return [{k: r.get(k) for k in SNAPSHOT_KEYS} for r in rows]
+
+
+def preset_identity(preset: str | None) -> dict:
+    """{name, hash} of the preset the run used (the rank default without
+    --preset); hash is the preset fingerprint."""
+    from cli.presets import PresetError, locate
+    from cli.rank_analysis import DEFAULT_PRESET
+
+    try:
+        located = locate(preset or DEFAULT_PRESET)
+    except PresetError as e:
+        raise cs.CaseError(str(e)) from None
+    return {"name": located.preset.name, "hash": located.preset.fingerprint}
+
+
+def ranked_keys(rank: Mapping) -> list[Key]:
+    keys: dict[Key, None] = {}
+    for c in rank.get("candidates", []):
+        for v in c["variants"]:
+            keys[(v["chrom"], int(v["pos"]), v["ref"], v["alt"])] = None
+    return list(keys)
+
+
+def _parentless_evidence(proband: str, keys: list[Key], settings) -> dict:
+    from cli.evidence import SCHEMA_VERSION
+    from cli.evidence_analysis import consequence_entries
+    from cli.rank_analysis import family_of, parentless_records
+    from cli.trio_analysis import _sole_ingest_id
+    from storage import get_session
+
+    sess = get_session()
+    family = family_of(sess, _sole_ingest_id(None), proband)
+    entries = consequence_entries(sess, family.ingest_id, keys)
+    records = []
+    for key, genes, items, res in parentless_records(
+        sess, family, keys, entries, settings, skip_family=False
+    ):
+        c, p, r, a = key
+        records.append(
+            {
+                "chrom": c,
+                "pos": p,
+                "ref": r,
+                "alt": a,
+                "candidate": True,
+                "models": [],
+                "genes": list(genes),
+                "items": list(items.values()),
+                "acmg": res,
+            }
+        )
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "kind": "parentless",
+        "proband": proband,
+        "notes": [
+            "singleton: no parent, so the inheritance, parent call, parentage "
+            "and segregation items and the family criteria are not_evaluable"
+        ],
+        "variants": records,
+    }
+
+
+def build_run(
+    db: str,
+    proband: str,
+    *,
+    hpo: Sequence[str],
+    hpo_weight: Sequence[str],
+    hpo_exclude: Sequence[str],
+    mode: str,
+    preset: str | None,
+    fasta: str | None,
+    limit: int,
+    internal_frequency: bool = False,
+) -> tuple[dict, str]:
+    """(run entry without its number and time, ingest_id) for `proband` on
+    the active database `db`. With `internal_frequency` the run carries the
+    database's own allele frequencies and BA1 / BS1 read them at 1,000
+    individuals or more (cli/case_reanalysis.py)."""
+    from cli.evidence import SCHEMA_VERSION as EVIDENCE_SCHEMA
+    from cli.evidence_analysis import evidence_document
+    from cli.parentage import CACHE_FILE
+    from cli.rank_analysis import SCHEMA_VERSION as RANK_SCHEMA
+    from cli.rank_analysis import acmg_run_settings, run_rank
+    from cli.trio_analysis import _sole_ingest_id
+    from storage import db_path
+
+    preset_id = preset_identity(preset)
+    rank = run_rank(
+        proband,
+        hpo=tuple(hpo),
+        hpo_exclude=tuple(hpo_exclude),
+        hpo_weight=tuple(hpo_weight),
+        mode=mode,
+        preset=preset,
+        limit=limit,
+        fasta=fasta,
+        cache_path=db_path(db) / CACHE_FILE,
+    )
+    ingest_id = _sole_ingest_id(None)
+    keys = ranked_keys(rank)
+    settings = acmg_run_settings(fasta)
+    if not keys:
+        evidence = {"schema_version": EVIDENCE_SCHEMA, "variants": [], "notes": []}
+    elif rank["family"]["kind"] == "singleton":
+        evidence = _parentless_evidence(proband, keys, settings)
+    else:
+        evidence = evidence_document(
+            proband,
+            hpo=tuple(rank["hpo"].get("observed", [])),
+            cache_path=db_path(db) / CACHE_FILE,
+            acmg=settings,
+            variants=keys,
+        )
+        evidence["kind"] = "family"
+    from cli import case_reanalysis as cr
+    from storage import get_session
+
+    sess = get_session()
+    fam = rank["family"]
+    family = [s for s in (proband, fam.get("father"), fam.get("mother")) if s]
+    internal = None
+    if internal_frequency:
+        internal = cr.internal_frequency(sess, family, keys)
+        cr.apply_internal(evidence, internal)
+    h = rank["hpo"]
+    inputs = {
+        "proband": proband,
+        "mode": mode,
+        "preset": preset_id,
+        "limit": limit,
+        "fasta": fasta is not None,
+    }
+    if internal_frequency:
+        inputs["internal_frequency"] = True
+    run = {
+        "inputs": inputs,
+        "versions": {
+            "vcfclick": cs.vcfclick_version(),
+            "case_schema": cs.SCHEMA_VERSION,
+            "rank_schema": RANK_SCHEMA,
+            "evidence_schema": EVIDENCE_SCHEMA,
+        },
+        "annotation_sources": _snapshot(),
+        "hpo": hpo_block(h),
+        "rank": rank,
+        "evidence": evidence,
+        "clinvar_plp": cr.proband_plp(sess, ingest_id, proband),
+    }
+    if internal is not None:
+        run[cr.INTERNAL] = internal
+    return run, ingest_id
+
+
+def hpo_block(h: Mapping) -> dict:
+    """The resolved HPO terms with weights and the term check."""
+    weights = h.get("weights") or {}
+    return {
+        "terms": [
+            {"id": t, "weight": weights.get(t, 1.0)} for t in h.get("observed", [])
+        ],
+        "excluded": list(h.get("excluded", [])),
+        "unknown": list(h.get("unknown", [])),
+        "term_check": list(h.get("term_check", [])),
+        "hpo_release": h.get("hpo_release"),
+    }
+
+
+def _samples(rank: Mapping, terms: list[str]) -> list[dict]:
+    fam = rank["family"]
+    out = [
+        {
+            "sample": rank["proband"],
+            "label": "affected",
+            "group": None,
+            "role": "proband",
+            "hpo_terms": terms,
+        }
+    ]
+    for role in ("father", "mother"):
+        if fam.get(role):
+            out.append(
+                {
+                    "sample": fam[role],
+                    "label": "compare",
+                    "group": None,
+                    "role": role,
+                    "hpo_terms": [],
+                }
+            )
+    return out
+
+
+def new_case_doc(db: str, name: str, run: dict, ingest_id: str, at: str) -> dict:
+    doc = {
+        "version": cs.VERSION,
+        "name": name,
+        "db": db,
+        "ingest_id": ingest_id,
+        "calling": None,
+        "samples": [],
+        "filters": {"presets": [], "options": {}, "explicit": []},
+        "shortlist": [],
+        "provenance": {},
+        "created_at": at,
+        "runs": [],
+        "finalized": None,
+    }
+    return add_run(doc, run, at)
+
+
+def add_run(doc: dict, run: dict, at: str) -> dict:
+    """Append `run` as the next run of `doc` and point the case-level keys
+    (proband, mode, hpo, samples, filters, provenance) at it. Earlier runs
+    are not touched; unknown keys stay."""
+    runs = doc.setdefault("runs", [])
+    entry = {"run": len(runs) + 1, "at": at, **run}
+    runs.append(entry)
+    rank = run["rank"]
+    terms = [t["id"] for t in run["hpo"]["terms"]]
+    doc["proband"] = rank["proband"]
+    doc["mode"] = run["inputs"]["mode"]
+    doc["hpo"] = run["hpo"]
+    old = {s.get("sample"): s for s in doc.get("samples") or []}
+    samples = []
+    for s in _samples(rank, terms):
+        kept = dict(old.pop(s["sample"], {}))
+        kept.update(s)  # unknown keys of an existing sample entry survive
+        samples.append(kept)
+    doc["samples"] = samples + list(old.values())
+    filters = doc.setdefault("filters", {})
+    filters["presets"] = [run["inputs"]["preset"]]
+    filters["options"] = dict(rank.get("gates") or {})
+    filters.setdefault("explicit", [])
+    prov = doc.setdefault("provenance", {})
+    prov.update(
+        {
+            "vcfclick_version": run["versions"]["vcfclick"],
+            "schema_version": cs.SCHEMA_VERSION,
+            "annotation_releases": run["annotation_sources"],
+            "written_at": at,
+        }
+    )
+    return doc
+
+
+# ───────────────────────────── tags and overrides ─────────────────────────────
+
+
+def parse_criteria(values: Sequence[str]) -> dict[str, str]:
+    """{CODE: met | not_met | <strength>} from CODE=VALUE options. CODE is a
+    criterion of the engine; a strength sets the criterion met at it."""
+    from cli.acmg_criteria import load_rules
+
+    rules = load_rules()
+    out: dict[str, str] = {}
+    for raw in values:
+        code, sep, value = raw.partition("=")
+        code = code.strip().upper()
+        value = value.strip()
+        if not sep or not value:
+            raise click.BadParameter(
+                f"{raw!r} is not CODE=met|not_met|STRENGTH", param_hint="--criterion"
+            )
+        if code not in rules:
+            raise click.BadParameter(
+                f"{code!r} is not an ACMG criterion of the engine "
+                f"({', '.join(sorted(rules))})",
+                param_hint="--criterion",
+            )
+        low = value.lower()
+        if low in ("met", "not_met"):
+            norm = low
+        elif low in _STRENGTH_WORDS:
+            norm = _STRENGTH_WORDS[low]
+            if (norm == "Stand-alone") != (code == "BA1"):
+                raise click.BadParameter(
+                    f"{code}: Stand-alone is BA1's strength only",
+                    param_hint="--criterion",
+                )
+        else:
+            raise click.BadParameter(
+                f"{raw!r}: the value is met, not_met or a strength "
+                "(Supporting, Moderate, Strong, VeryStrong, Stand-alone)",
+                param_hint="--criterion",
+            )
+        if code in out and out[code] != norm:
+            raise click.BadParameter(
+                f"{code} is given twice with different values", param_hint="--criterion"
+            )
+        out[code] = norm
+    return out
+
+
+def default_strength(code: str) -> str:
+    """The strength a bare `CODE=met` sets: the engine's own strength for
+    the code, else the Richards 2015 strength of its prefix."""
+    if code in _ENGINE_STRENGTH:
+        return _ENGINE_STRENGTH[code]
+    for prefix, strength in _PREFIX_STRENGTH:
+        if code.startswith(prefix):
+            return strength
+    raise ValueError(code)
+
+
+def _record(code: str, base: Mapping | None, value: str, direction: str):
+    from cli.acmg_criteria import CriterionRecord
+    from cli.acmg_points import strength_points
+
+    was = (base or {}).get("met", "absent")
+    if value == "not_met":
+        met, strength = "not_met", None
+    elif value == "met":
+        met = "met"
+        strength = (base or {}).get("strength") if was == "met" else None
+        strength = strength or default_strength(code)
+    else:
+        met, strength = "met", value
+    return CriterionRecord(
+        code=code,
+        direction=(base or {}).get("direction") or direction,
+        met=met,
+        strength=strength,
+        points=strength_points(direction, strength) if met == "met" else 0,
+        inputs={**dict((base or {}).get("inputs") or {}), "override": value},
+        missing_input=None,
+        rule=(base or {}).get("rule") or "curator override",
+        source=(base or {}).get("source") or "curator override (db case tag)",
+        reason=f"curator override: {value} (engine: {was})",
+    )
+
+
+def uncapped(c: Mapping) -> dict:
+    """A stored criterion record as the rule gave it, before the combining
+    caps (cli/acmg_points.apply_caps) lowered it: `inputs.capped_from`
+    names the strength it had. combine() applies the caps again, so an
+    override of one member of a capped pair re-reads the other. Only the
+    caps combine() reapplies are undone (_COMBINE_CAPPED): BP4's Very
+    Strong to Strong cap is the rule's own and stays. A PP3 the
+    Walker 2023 rule withdrew (`inputs.withdrawn_by`) keeps no strength and
+    stays withdrawn."""
+    from cli.acmg_points import strength_points
+
+    inputs = dict(c.get("inputs") or {})
+    if "capped_from" not in inputs or c.get("code") not in _COMBINE_CAPPED:
+        return dict(c)
+    strength = inputs.pop("capped_from")
+    if strength is None:
+        return {**c, "inputs": inputs}
+    return {
+        **c,
+        "met": "met",
+        "strength": strength,
+        "points": strength_points(c["direction"], strength),
+        "missing_input": None,
+        "inputs": inputs,
+    }
+
+
+def apply_overrides(criteria: Sequence[Mapping], overrides: Mapping[str, str]) -> list:
+    """The criterion records of `criteria` (record dicts) with `overrides`
+    applied, as CriterionRecord objects; an overridden code the run did
+    not evaluate is added."""
+    from cli.acmg_criteria import CriterionRecord, load_rules
+
+    rules = load_rules()
+    out = []
+    seen = set()
+    for c in map(uncapped, criteria):
+        code = c["code"]
+        seen.add(code)
+        if code in overrides:
+            out.append(_record(code, c, overrides[code], c["direction"]))
+        else:
+            fields = (f.name for f in dataclasses.fields(CriterionRecord))
+            out.append(CriterionRecord(**{k: c[k] for k in fields}))
+    for code in sorted(set(overrides) - seen):
+        out.append(_record(code, None, overrides[code], rules[code].direction))
+    return out
+
+
+def acmg_view(records: Sequence) -> dict:
+    from cli.acmg_points import combine
+
+    res = combine(records)
+    return {
+        "points": res["points"],
+        "class": res["class"],
+        "override": res["override"],
+        "met": res["met"],
+        "acmg2015": res["acmg2015"]["class"],
+    }
+
+
+def evidence_record(run: Mapping, variant: str) -> dict | None:
+    for r in (run.get("evidence") or {}).get("variants", []):
+        if key_text((r["chrom"], r["pos"], r["ref"], r["alt"])) == variant:
+            return r
+    return None
+
+
+def in_run(run: Mapping, variant: str) -> bool:
+    if evidence_record(run, variant) is not None:
+        return True
+    return any(
+        key_text((v["chrom"], v["pos"], v["ref"], v["alt"])) == variant
+        for c in (run.get("rank") or {}).get("candidates", [])
+        for v in c["variants"]
+    )
+
+
+def tag_entry(
+    case: cs.Case,
+    variant: str,
+    *,
+    tag: str,
+    criteria: Mapping[str, str],
+    cls: str | None,
+    note: str | None,
+    curator: str,
+    at: str,
+) -> dict:
+    """The log entry of one `db case tag` (seq, prev and hash not yet set)."""
+    run = case.latest_run
+    if run is None:
+        raise cs.CaseError(f"case {case.name!r} has no run")
+    if not in_run(run, variant):
+        raise cs.CaseError(
+            f"{variant} is not a variant of run {run['run']} of case "
+            f"{case.name!r} (a ranked candidate or one of its evidence records)"
+        )
+    before = after = None
+    if criteria:
+        rec = evidence_record(run, variant)
+        base = list(((rec or {}).get("acmg") or {}).get("criteria") or [])
+        prior = case.state.variants.get(variant)
+        prior_over = dict(prior.overrides) if prior else {}
+        before = acmg_view(apply_overrides(base, prior_over))
+        after = acmg_view(apply_overrides(base, {**prior_over, **criteria}))
+    return {
+        "action": "tag",
+        "at": at,
+        "curator": curator,
+        "run": run["run"],
+        "variant": variant,
+        "tag": tag,
+        "class": cls,
+        "criteria": dict(criteria),
+        "acmg_before": before,
+        "acmg_after": after,
+        "note": note,
+    }

@@ -19,7 +19,11 @@ from cli.main import db
 
 
 def _command(command_id: str) -> click.Command | None:
-    return db.commands.get(command_id)
+    """The filter-bearing command, or None. `db case` is a group today (the
+    M12 case record); its filters belong to the set-logic subcommand the
+    family programme's Cs steps add, so a group takes none."""
+    cmd = db.commands.get(command_id)
+    return None if isinstance(cmd, click.Group) else cmd
 
 
 def _implemented() -> list[str]:
@@ -89,3 +93,60 @@ def test_every_rank_option_is_never_presettable():
     cmd = _command("rank")
     assert cmd is not None
     assert unaccounted_options(cmd, "rank") == []
+
+
+@pytest.mark.parametrize("sub", ["create", "reanalyze"])
+def test_every_case_run_option_is_never_presettable(sub):
+    """`db case create` and `reanalyze` run `db rank` (gates from --preset),
+    so none of their options is a filter: each must be in NEVER_PRESET,
+    `--internal-frequency` included."""
+    cmd = db.commands["case"].commands[sub]
+    assert unaccounted_options(cmd, "case") == []
+    assert "internal_frequency" in {p.name for p in cmd.params}
+
+
+# The options of each `db case` subcommand (M12). None is a trio filter: the
+# case runs `db rank` with a preset. A new option on a case subcommand fails
+# here until it is registered in cli/filter_registry.py (and the leaf checked
+# above) or added to this list as not a filter.
+CASE_OPTIONS = {
+    "create": {
+        "fasta",
+        "hpo",
+        "hpo_exclude",
+        "hpo_weight",
+        "internal_frequency",
+        "limit",
+        "mode",
+        "preset",
+        "proband",
+    },  # fmt: skip
+    "finalize": {"curator"},
+    "list": {"out_format"},
+    "reanalyze": {"fasta", "internal_frequency", "out_format", "save", "store"},
+    "report": {"out_format", "output", "save"},
+    "show": {"out_format"},
+    "tag": {"cls", "criteria", "curator", "note", "tag"},
+}
+
+
+def _case_leaf_options() -> dict[str, set[str]]:
+    group = db.commands["case"]
+    assert isinstance(group, click.Group)
+    return {
+        name: {p.name for p in cmd.params if isinstance(p, click.Option)} - {"help"}
+        for name, cmd in group.commands.items()
+    }
+
+
+def test_case_subcommands_take_only_their_listed_options():
+    leaves = _case_leaf_options()
+    assert set(leaves) == set(CASE_OPTIONS), "a db case subcommand was added"
+    for name, options in leaves.items():
+        assert options - CASE_OPTIONS[name] == set(), name
+
+
+def test_the_case_check_is_not_vacuous():
+    leaves = _case_leaf_options()
+    leaves["create"] = leaves["create"] | {"min_gq"}
+    assert leaves["create"] - CASE_OPTIONS["create"] == {"min_gq"}

@@ -624,3 +624,97 @@ def _parse_combined(text: str) -> dict:
             }
         )
     return {"samples": samples, "fields": fields, "records": records}
+
+
+# ───────────────────────────── cases (M12, read-only) ─────────────────────────────
+# Rendered from the case files under $VCFCLICK_HOME/cases/<db>/ (cli/case_store);
+# no cohort SQL runs here, so nothing reaches storage.sql_guard. There is no
+# write route: create, tag and finalize stay on the CLI.
+
+
+def _case_db() -> tuple[str | None, str | None]:
+    """(db, error)."""
+    from cli import case_store as cs
+
+    name = _db_name()
+    if not name:
+        return None, "no database selected"
+    problem = cs.db_name_problem(name)
+    return (None, problem) if problem else (name, None)
+
+
+def _load_case(case: str):
+    from cli import case_store as cs
+
+    db, error = _case_db()
+    if error:
+        return None, error
+    try:
+        return cs.load(db, case), None
+    except cs.CaseError as e:
+        return None, e.message
+    except Exception:
+        _log.exception("case read failed")
+        return None, "case read failed (details in the vcfclick web log)"
+
+
+def _case_rows() -> dict:
+    from cli import case_store as cs
+
+    db, error = _case_db()
+    if error:
+        return {"error": error}
+    return {"db": db, "cases": cs.summaries(db)}
+
+
+@app.get("/api/cases")
+def cases() -> dict:
+    return _case_rows()
+
+
+@app.get("/api/cases/{case}")
+def case_detail(case: str) -> dict:
+    from cli.db_case import show_document
+
+    loaded, error = _load_case(case)
+    return {"error": error} if error else show_document(loaded, all_runs=False)
+
+
+@app.get("/cases", response_class=HTMLResponse)
+def cases_page() -> str:
+    import html
+
+    doc = _case_rows()
+    if "error" in doc:
+        body = f"<p>{html.escape(doc['error'])}</p>"
+    else:
+        items = "".join(
+            f'<li><a href="/cases/{html.escape(c["name"], quote=True)}">'
+            f"{html.escape(c['name'])}</a>: "
+            + (
+                html.escape(c["error"])
+                if "error" in c
+                else f"proband {html.escape(str(c['proband']))}, {c['runs']} "
+                "run(s), " + ("finalized" if c["finalized"] else "open")
+            )
+            + "</li>"
+            for c in doc["cases"]
+        )
+        body = f"<ul>{items}</ul>" if items else "<p>No cases.</p>"
+    return (
+        '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
+        "<title>vcfclick cases</title></head><body><h1>Cases</h1>"
+        f"{body}</body></html>"
+    )
+
+
+@app.get("/cases/{case}", response_class=HTMLResponse)
+def case_page(case: str) -> str:
+    import html
+
+    from cli.case_report import render
+
+    loaded, error = _load_case(case)
+    if error:
+        return f"<!DOCTYPE html><html><body><p>{html.escape(error)}</p></body></html>"
+    return render(loaded, "html")

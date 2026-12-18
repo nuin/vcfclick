@@ -544,6 +544,32 @@ def rank_candidates(
 
 
 @mcp.tool()
+def case_show(name: str | None = None, all_runs: bool = False) -> dict:
+    """A saved case of the active database (`vcfclick db case create`): its
+    summary, the curator classifications (the fold of the hash-chained log,
+    verified on read), the log entries and the case file with every run's
+    rank list, evidence records and annotation releases. Without `name`,
+    the list of cases. The case file carries its latest run unless
+    `all_runs`. Reads the case files only; it runs no SQL and
+    writes nothing. Research preview, not clinical; show `banner` text from
+    the runs' rank documents with any result."""
+    import os
+
+    from cli import case_store as cs
+    from cli.db_case import show_document
+
+    db = os.environ.get("VCFCLICK_DB_NAME")
+    if not db:
+        return {"error": "no database selected"}
+    try:
+        if name is None:
+            return {"db": db, "cases": cs.summaries(db)}
+        return show_document(cs.load(db, name), all_runs=all_runs)
+    except cs.CaseError as e:
+        return {"error": e.format_message()}
+
+
+@mcp.tool()
 def position_for_gene(symbol: str) -> dict | None:
     """Translate an HGNC gene symbol to GRCh38 coordinates."""
     g = _position_for_gene(symbol)

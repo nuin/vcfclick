@@ -32,6 +32,7 @@ benchmark many callers at once, and track metrics across pipeline versions.
 - [Troubleshooting](#troubleshooting)
 - [Rank benchmark (`vcfclick benchmark-rank`)](#rank-benchmark)
 - [db rank (M11)](#db-rank-m11)
+- [Case reanalysis (M12)](#case-reanalysis-m12)
 - [ACMG criteria (`benchmark-acmg`)](#acmg-criteria-benchmark-acmg)
 
 ## Install
@@ -836,6 +837,106 @@ How to read them:
   The held-out split was scored after the weights, ablations and the
   restricted fit were frozen: once before the gene-disease leave-out fix
   and once after the refit.
+
+## Case reanalysis (M12)
+
+Does `db case reanalyze` ([CASE.md](CASE.md)) surface a causal variant that
+gained a P/LP ClinVar record between two releases, and can every change it
+lists be traced to a release that changed? Code:
+`scripts/m12_reanalysis_validation.py`.
+
+Setup:
+
+- Cases: the M4 file rebuilt from Phenopacket Store 0.1.27
+  (`all_phenopackets.zip`, sha256 `d0c70005bb09b87035087516252b6b539fbc0415be7c664b73c9cde7eedf205a`,
+  checked) with `benchmark-rank cases --fasta --gff` (GENCODE v45): 9,601
+  cases, 3,716 held_out, as in M4.
+- Sample: the 1,000 held_out cases of the M11 run, the gene-stratified
+  order of `m11.stratified` (218 genes); the script checks the M11 index
+  against it. The full held_out split has no M11 dump to rebuild from.
+- ClinVar: GRCh38 VCF of 2025-12-15 (archive_2.0, md5 checked, 4,132,693
+  rows loaded) and of 2026-12-15 (the current weekly, 4,623,846 rows).
+- Stores: two copies of the M11 store (data as listed under db rank
+  (M11)), ClinVar reloaded in each with `annotations load-clinvar --vcf`
+  (md5 `8569c7ded09f17d4704caee5ebb263cd` for 2025-12-15,
+  `829f5cbbca67480d313230ddd2aa627f` for 2026-12-15; the commands are in
+  the script's docstring). Only the `clinvar` release differs between them.
+- Background, reduced: no 1000 Genomes fetch. Each proband's calls are its
+  broad-first-pass singleton candidates from the M11 dump (`collect`
+  features), plus its causal variants (6 of 1,000 cases were missing one),
+  het or hom as the dumped model says, INFO/AF=0.001 on every record (each
+  passed the 0.01 ceiling in M11). Consequences from `db ingest --csq-gff`.
+  Singletons only (no parents), 50 probands per DuckDB database, the M11
+  batches.
+- Per case: `db case create` with the 2025-12-15 store, focused mode,
+  limit 50, the case's HPO terms; then `db case reanalyze --store` the
+  2026-12-15 store. No leave-publication-out: the rank is not measured
+  here.
+- Truth, independent of the reanalysis: each causal variant's CLNSIG is
+  read from the two raw ClinVar VCFs and classified by the script's own
+  exact match on the first term (`Pathogenic`, `Likely_pathogenic`,
+  `Pathogenic/Likely_pathogenic`, low penetrance folded in), not by
+  `cli.case_reanalysis.is_plp`. A case counts when a causal variant is
+  not P/LP in the old release and P/LP in the new one. A case counts as
+  surfaced when the reanalysis lists a `gained_plp` assertion for every
+  such variant.
+
+### Results (2026-12-18)
+
+Rerun after the review fixes (contig spelling, `dropped` kind, tracing
+without the catch-all), with the raw-VCF truth: the same numbers as the
+first run. The 5.2% gain rate and the counts of new top-10 entries, moves
+and dropped units are properties of this sample (gene-stratified order,
+reduced singleton background), not rates for a real cohort.
+
+| | |
+|---|---|
+| cases | 1,000 (218 genes) |
+| distinct causal variants | 798; P/LP in 2025-12-15: 493, in 2026-12-15: 518 |
+| cases whose causal variant gained P/LP | 52 |
+| of those, surfaced by the reanalysis | 52 (100%); all 52 causal variants were in the ranked list |
+| of those, with a `new_top10`, `move` or `acmg` change on the causal variant | 0: only the `assertion` kind surfaces them |
+| untraced changes | 0 |
+| new top-10 entries | 17 (in 17 cases) |
+| moves of more than 5 places | 21 |
+| top-10 units dropped from the list | 0 |
+| ACMG points or class changes | 76, all PVS1 (its ClinVar route) |
+| ClinVar assertion changes | 6,530 (every case had at least one): 234 gained P/LP (90 on calls outside the ranked list), 211 lost P/LP, 6,085 other (a record added or removed outside P/LP, another class outside P/LP, other review stars) |
+| review burden | 0.234 gained P/LP assertions per case, 52 of them on a causal variant |
+| time per case | 14.6 s mean (create plus reanalyze), 3 workers on a shared machine |
+
+The first 500 cases, run first, gave 24 of 24 surfaced, 0 untraced, 10
+new top-10 entries and 12 moves.
+
+How to read them:
+
+- Every change is traced to `clinvar`, the one release that differs. The
+  rank moves and new top-10 entries come from PVS1 in the rank's ACMG
+  feature: its ClinVar mechanism route counts P/LP truncating variants in
+  the gene, so a new P/LP record elsewhere in the gene changes the points.
+- None of the 52 causal variants changed ACMG points, class or rank
+  (crossing the 52 cases with their `acmg`, `new_top10` and `move`
+  changes). PP5 is off and the rank leaves it out, so the plan's three
+  kinds alone surface 0 of 52; the `assertion` kind surfaces all 52.
+  It lists every ClinVar difference on the proband's calls, so 100%
+  recall shows the store diff is read; the 234 gained P/LP assertions
+  (182 not causal) are what a reviewer reads to find the 52.
+- 0 untraced on a run where one source differs shows the tracing finds the
+  source; it does not show it would refuse a wrong one. The unit tests
+  cover that: identical snapshots with a changed result, and a change next
+  to an unrelated release, are reported untraced.
+- The gate in PLAN.md (100% surfaced, 0 untraced) is met on this sample.
+
+```bash
+M=data/m12
+uv run python scripts/m12_reanalysis_validation.py run --cases $M/cases.jsonl \
+    --m11 data/m11/held_out --old $M/stores/old.duckdb --new $M/stores/new.duckdb \
+    --gff $M/ref/gencode.v45.annotation.gff3.gz --fasta $M/ref/GRCh38.fa.gz \
+    --n 1000 --workers 3 -o $M/run
+uv run python scripts/m12_reanalysis_validation.py summary -o $M/run \
+    --cases $M/cases.jsonl --old $M/stores/old.duckdb --new $M/stores/new.duckdb \
+    --old-vcf clinvar_20251215.vcf.gz --new-vcf clinvar_20261215.vcf.gz
+```
 
 ## ACMG criteria (`benchmark-acmg`)
 

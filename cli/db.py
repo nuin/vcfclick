@@ -21,6 +21,7 @@ for _module in (
     "cli.db_segregate",
     "cli.db_evidence",
     "cli.db_rank",
+    "cli.db_case",
     "cli.db_qc",
     "cli.db_relatedness",
     "cli.db_gene",
