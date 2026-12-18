@@ -408,10 +408,18 @@ def annotations_hpo_check(terms: tuple[str, ...], fmt: str) -> None:
     )
 
     entries: list[tuple[str, str | None]] = []
-    for value in terms:
-        if not value.startswith("@"):
-            entries += parse_terms(value)
+    # consecutive plain arguments are one text, so `HP:0001250 Seizure`
+    # typed unquoted keeps its name
+    plain: list[str] = []
+    for value in [*terms, None]:
+        if value is not None and not value.startswith("@"):
+            plain.append(value)
             continue
+        if plain:
+            entries += parse_terms(" ".join(plain))
+            plain = []
+        if value is None:
+            break
         try:
             entries += parse_terms(Path(value[1:]).read_text("utf-8"))
         except (OSError, UnicodeDecodeError) as e:

@@ -16,8 +16,8 @@ load-hpo-ontology`), once per run, through `TermIndex`:
   unchecked      no hp.obo loaded: kept as typed, nothing is checked
 
 An alt_id wins over the obsolete stanza that hp.obo keeps for the same id
-(546 ids in the 2026-12-09 release; 25 of them name a consider id and no
-replaced_by). replaced_by and alt_id are followed until a live term; a
+(546 ids in the 2026-12-09 release: 521 replaced_by the alt_id's owner, 23
+with no replaced_by, 2 with a replaced_by that differs from the owner). replaced_by and alt_id are followed until a live term; a
 replaced_by that ends on two live terms leaves the term unresolved. The
 HP:0000118 test is made on the id the term maps to; it is skipped when the
 loaded graph lacks HP:0000118.

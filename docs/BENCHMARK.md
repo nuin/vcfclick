@@ -648,7 +648,9 @@ and left out of the query; now they are scored as their live ids. Held-out
 leave-out top-10: `resnik` 990 / 3716 (26.64%) both ways, `bma` 1173
 (31.57%) both ways, `lr` 1093 (29.41%) before and 1092 (29.39%) after: one
 case moves from rank 10 to 11. 10 of the 11 cases change rank under `lr`
-and `bma`, 9 under `resnik`. `--no-map-terms` reproduces the merged
+(4 better, 6 worse) and `bma`, 9 under `resnik`. None of the changed ids
+is one of the 25 alt_ids whose obsolete stanza disagrees with the alt_id,
+so the alt_id-first rule does not move these counts. `--no-map-terms` reproduces the merged
 numbers case for case. The Orphanet rows are a separate curation and need not come from
 the case paper, so that row is an upper bound on the leak.
 

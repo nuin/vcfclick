@@ -443,7 +443,9 @@ row.
 
 - alt_id and replaced_by are followed to a live term. An alt_id wins over
   the obsolete stanza hp.obo keeps for the same id (546 ids in the
-  2026-12-09 release). A replaced_by that ends on two live terms leaves the
+  2026-12-09 release: 521 point replaced_by at the same live term, 23 have
+  no replaced_by, 2 name another term). An unquoted name on the command
+  line (`hpo-check HP:0001250 Seizure`) stays with its id. A replaced_by that ends on two live terms leaves the
   term `obsolete` with both listed in `consider`.
 - The HP:0000118 test is made on the id the term maps to, and skipped when
   the loaded graph lacks HP:0000118.

@@ -355,3 +355,12 @@ def test_trio_scores_mapped_terms_as_their_live_ids(trio_world, method):
 def test_trio_refuses_when_every_term_is_dropped(trio_world):
     r = _trio(trio_world, "--hpo", "HP:0000006,HP:0009003", ok=False)
     assert "none of the --hpo terms is usable" in r.stderr
+
+
+def test_hpo_check_keeps_an_unquoted_name_with_its_id(store):
+    r = _cli("hpo-check", "HP:0007000", "Fits,", "HP:0001263")
+    rows = [line.split("\t") for line in r.stdout.splitlines()[1:]]
+    assert [(x[0], x[1], x[5]) for x in rows] == [
+        ("HP:0007000", "alt_id", "Fits"),
+        (GDD, "current", ""),
+    ]
