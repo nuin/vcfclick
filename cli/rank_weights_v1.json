@@ -1,0 +1,31 @@
+{
+  "schema": "vcfclick-rank-weights/1",
+  "name": "rank_weights_v1",
+  "variant": "prior",
+  "weights": {
+    "pheno_lr": 1.0,
+    "pheno_lse_gap": 0.3,
+    "moi_fit": 0.7,
+    "disease_gene": 0.5,
+    "csq_lof": 2.0,
+    "csq_missense": 1.0,
+    "csq_inframe": 0.8,
+    "csq_splice_region": 0.3,
+    "am": 2.0,
+    "faf_common": -1.0,
+    "revel": 0.0,
+    "seg_denovo": 2.0,
+    "seg_recessive": 1.0,
+    "seg_comphet": 1.0,
+    "seg_xlinked": 1.0,
+    "seg_dominant": 0.0,
+    "seg_hom": 0.5,
+    "seg_comphet_unphased": 0.3,
+    "parentage_fail": -2.0,
+    "call_fail": -1.5,
+    "acmg_points": 0.5
+  },
+  "fixed": {},
+  "fit": null,
+  "restricted_sources": []
+}

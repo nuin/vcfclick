@@ -602,6 +602,34 @@ def test_patched_view_equals_a_rebuild(seed):
             np.testing.assert_allclose(gp[k], gr[k], rtol=1e-9, atol=1e-9)
 
 
+@pytest.mark.parametrize("seed", range(6))
+def test_patched_many_equals_a_rebuild(seed):
+    """Leaving rows of several diseases out at once (a case disease and its
+    twins, one of them emptied) gives the numbers of a rebuilt corpus."""
+    from benchmark.rank.hpo_only import is_left_out
+
+    onto, rows, genes, rnd = _random_world(seed)
+    full = ps.Corpus(onto, ps.merge_rows(onto, (r[:4] for r in rows))[0])
+    diseases = sorted({r[0] for r in rows})
+    for _ in range(8):
+        x, *twins = rnd.sample(diseases, k=3)
+        keep_x = [r for r in rows if r[0] == x and not is_left_out(r[4], "PMID:1")]
+        reduced = [r for r in rows if r[0] not in (x, *twins)] + keep_x
+        merged = ps.merge_rows(onto, (r[:4] for r in keep_x))[0]
+        patch = {d: merged.get(d, ps.DiseaseRow()) for d in (x, *twins)}
+        view = full.patched_many(patch)
+        rebuilt = ps.Corpus(onto, ps.merge_rows(onto, (r[:4] for r in reduced))[0])
+        q = ps.make_query(onto, rnd.sample(onto.ids[2:], k=3))
+        sp, gp = _all_scores(view, genes, q)
+        sr, gr = _all_scores(rebuilt.view(), genes, q)
+        assert view.n == rebuilt.n
+        for i, d in enumerate(sr.disease_ids):
+            j = sp.disease_ids.index(d)
+            assert sp.log10_lr[j] == pytest.approx(sr.log10_lr[i], abs=1e-9)
+        for k in gp:
+            np.testing.assert_allclose(gp[k], gr[k], rtol=1e-9, atol=1e-9)
+
+
 def test_a_disease_the_corpus_lacks_can_be_patched_in():
     onto, rows, genes, _ = _random_world(3)
     base = [r for r in rows if r[0] != "ORPHA:9800000"]
