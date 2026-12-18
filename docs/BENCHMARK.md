@@ -637,7 +637,19 @@ an ad hoc script over the same store, not with `benchmark-rank hpo-only`):
 | rows of ORPHA twins reached by OMIM, MONDO, ORPHA exact matches | 178 of 565 | 19.21 | 20.91 | 20.91 |
 
 Dropping the twins costs every method, the baseline too; both margins fall
-to +1.70. The Orphanet rows are a separate curation and need not come from
+to +1.70.
+
+Term check (`--map-terms`, the default since the HPO term check; the table
+above ran without it, as `--no-map-terms` does). Against hp.obo
+2026-12-09, 11 held-out term occurrences in 11 cases change (10 alt_id, 1
+replaced; 8 distinct ids) and 25 train occurrences in 25 cases (all alt_id,
+6 ids); none is dropped. Before, those terms were unknown to the ontology
+and left out of the query; now they are scored as their live ids. Held-out
+leave-out top-10: `resnik` 990 / 3716 (26.64%) both ways, `bma` 1173
+(31.57%) both ways, `lr` 1093 (29.41%) before and 1092 (29.39%) after: one
+case moves from rank 10 to 11. 10 of the 11 cases change rank under `lr`
+and `bma`, 9 under `resnik`. `--no-map-terms` reproduces the merged
+numbers case for case. The Orphanet rows are a separate curation and need not come from
 the case paper, so that row is an upper bound on the leak.
 
 Held out, no leave-out:

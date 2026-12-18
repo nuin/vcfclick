@@ -14,7 +14,7 @@ Which JSON outputs are stable for scripts, and the few Python functions usable a
 - **Family / trio analysis** — [`db ped`](#db-ped) · [`db families`](#db-families) · [`db trio`](#db-trio) · [`db segregate`](#db-segregate) · [`db qc`](#db-qc) · [`db relatedness`](#db-relatedness)
 - **Filter presets** — [`preset list`](#preset-list) · [`preset show`](#preset-show) · [`preset save`](#preset-save) · [`preset set` / `unset` / `edit` / `rename` / `rm`](#preset-set-unset-edit-rename-rm) · [`preset export` / `import`](#preset-export-import) · [`preset validate`](#preset-validate) · [`preset path`](#preset-path)
 - **Benchmarking** — [`benchmark`](#benchmark) · [`benchmark-cohort`](#benchmark-cohort) · [`benchmark-rank`](#benchmark-rank) · [`benchmark-acmg`](#benchmark-acmg)
-- **Annotations** — [`annotations load`](#annotations-load) · [`annotations load-clinvar`](#annotations-load-clinvar) · [`annotations load-transcripts`](#annotations-load-transcripts) · [`annotations load-gnomad`](#annotations-load-gnomad) · [`annotations load-coverage`](#annotations-load-coverage) · [`annotations load-hgnc`](#annotations-load-hgnc) · [`annotations load-hpo`](#annotations-load-hpo) · [`annotations load-hpo-ontology`](#annotations-load-hpo-ontology) · [`annotations load-gene-disease`](#annotations-load-gene-disease) · [`annotations load-mondo-xref`](#annotations-load-mondo-xref) · [`annotations load-dosage`](#annotations-load-dosage) · [`annotations load-constraint`](#annotations-load-constraint) · [`annotations load-predictor`](#annotations-load-predictor) · [`annotations load-repeats`](#annotations-load-repeats) · [`annotations load-domains`](#annotations-load-domains) · [`annotations load-cspec`](#annotations-load-cspec) · [`annotations hpo-genes`](#annotations-hpo-genes) · [`annotations build-disease-ic`](#annotations-build-disease-ic) · [`annotations hpo-diseases`](#annotations-hpo-diseases) · [`annotations sources`](#annotations-sources)
+- **Annotations** — [`annotations load`](#annotations-load) · [`annotations load-clinvar`](#annotations-load-clinvar) · [`annotations load-transcripts`](#annotations-load-transcripts) · [`annotations load-gnomad`](#annotations-load-gnomad) · [`annotations load-coverage`](#annotations-load-coverage) · [`annotations load-hgnc`](#annotations-load-hgnc) · [`annotations load-hpo`](#annotations-load-hpo) · [`annotations load-hpo-ontology`](#annotations-load-hpo-ontology) · [`annotations load-gene-disease`](#annotations-load-gene-disease) · [`annotations load-mondo-xref`](#annotations-load-mondo-xref) · [`annotations load-dosage`](#annotations-load-dosage) · [`annotations load-constraint`](#annotations-load-constraint) · [`annotations load-predictor`](#annotations-load-predictor) · [`annotations load-repeats`](#annotations-load-repeats) · [`annotations load-domains`](#annotations-load-domains) · [`annotations load-cspec`](#annotations-load-cspec) · [`annotations hpo-genes`](#annotations-hpo-genes) · [`annotations hpo-check`](#annotations-hpo-check) · [`annotations build-disease-ic`](#annotations-build-disease-ic) · [`annotations hpo-diseases`](#annotations-hpo-diseases) · [`annotations sources`](#annotations-sources)
 - **Export & sharing** — [`db export`](#db-export) · [`db dump`](#db-dump) · [`db ingest-parquet`](#db-ingest-parquet) · [`db push`](#db-push) · [`db pull`](#db-pull)
 - **Interactive UIs** — [`tui`](#tui) · [`web`](#web)
 
@@ -2677,7 +2677,9 @@ Options:
 
 HPO-only gene ranking: the causal gene among every gene with a gene_disease
 row, from the case's terms alone, for the gene-level `ic` / `resnik` baseline
-and the disease-level `bma` / `lr`. Leave-publication-out by default. See
+and the disease-level `bma` / `lr`. Leave-publication-out by default. Case
+terms go through the HPO term check first (`--no-map-terms` turns it off);
+`summary.json` records `map_terms` and the `term_check` counts. See
 [BENCHMARK.md](BENCHMARK.md#hpo-only-ranking).
 
 ```bash
@@ -2706,6 +2708,11 @@ Options:
                                 rows that cite the case PMID or OMIM, and
                                 recompute IC, background and gene annotations.
                                 [default: leave-out]
+  --map-terms / --no-map-terms  Map each case term with the HPO term check
+                                (alt_id and obsolete ids to the live id; terms
+                                obsolete with no replacement, unknown or
+                                outside Phenotypic abnormality dropped), as
+                                `db trio --hpo` does.  [default: map-terms]
   -o, --out PATH                [required]
   --help                        Show this message and exit.
 ```
@@ -3110,7 +3117,10 @@ Options:
 Optional: the HPO term graph behind `--hpo-method resnik`. Pass `hp.obo` from
 the same Human Phenotype Ontology release as `phenotype_to_genes.txt`; nothing
 is fetched, and `hp.json` is not read. Obsolete terms are skipped; a load
-replaces the graph. See [PHENOTYPE.md](PHENOTYPE.md#ontology-aware-score---hpo-method-resnik).
+replaces the graph. The alt_id and obsolete ids (with replaced_by and
+consider) go to `hpo_term_map` for [`annotations hpo-check`](#annotations-hpo-check);
+reload hp.obo into a store made before that table existed. See
+[PHENOTYPE.md](PHENOTYPE.md#ontology-aware-score---hpo-method-resnik).
 
 ```bash
 vcfclick annotations load-hpo-ontology hp.obo
@@ -3123,10 +3133,12 @@ Usage: vcfclick annotations load-hpo-ontology [OPTIONS] FILE
 
   Load the HPO term graph for `--hpo-method resnik`.
 
-  Pass hp.obo from a Human Phenotype Ontology release (github.com/obophenotype
-  /human-phenotype-ontology/releases; nothing is downloaded; hp.json is not
-  read). The is_a edges of the non-obsolete terms replace any graph loaded
-  before. The release is the file's data-version.
+  Pass hp.obo from a Human Phenotype Ontology release
+  (github.com/obophenotype/human-phenotype-ontology/releases; nothing is
+  downloaded; hp.json is not read). The is_a edges of the non-obsolete terms
+  replace any graph loaded before. The alt_id, obsolete, replaced_by and
+  consider ids go to hpo_term_map, read by the term check of hpo-check, db
+  trio --hpo and hpo-diseases. The release is the file's data-version.
 
 Options:
   --help  Show this message and exit.
@@ -3536,6 +3548,48 @@ Options:
                              to a parent of a term; needs `annotations load-
                              hpo-ontology`).  [default: ic]
   --help                     Show this message and exit.
+```
+
+</details>
+
+### annotations hpo-check
+
+Check a patient's HPO terms against the loaded hp.obo: each term's status
+(current, alt_id, replaced, obsolete, unknown, not_phenotype, invalid,
+unchecked), the id it is scored as, its name and a summary. `db trio --hpo`,
+`hpo-diseases` and `benchmark-rank hpo-only` map terms the same way. Warnings
+on stderr, exit 0 always. See
+[PHENOTYPE.md](PHENOTYPE.md#6-checking-the-terms-annotations-hpo-check).
+
+```bash
+vcfclick annotations hpo-check @proband_terms.txt
+vcfclick annotations hpo-check "HP:0001250 Seizure, HP:0000480" --format json
+```
+
+<details><summary>options</summary>
+
+```
+Usage: vcfclick annotations hpo-check [OPTIONS] TERMS...
+
+  Check a patient's HPO terms against the loaded hp.obo before scoring.
+
+  TERMS: ids separated by commas, whitespace or newlines, each optionally
+  followed by its name (`HP:0001250 Seizure`), or @FILE with one term per
+  line. Each term gets a status: current, alt_id (mapped to the primary id),
+  replaced (obsolete, mapped to replaced_by), obsolete (no single replacement;
+  the consider ids are listed), unknown, not_phenotype (outside Phenotypic
+  abnormality HP:0000118, e.g. a mode of inheritance or an onset), invalid, or
+  unchecked (no hp.obo loaded). `db trio --hpo`, `hpo-diseases` and
+  `benchmark-rank hpo-only` apply the same mapping. Warnings go to stderr; the
+  exit status is 0 whatever the terms are.
+
+  See docs/PHENOTYPE.md#6-checking-the-terms-annotations-hpo-check.
+
+Options:
+  --format [tsv|json]  tsv: one row per input term, the summary on stderr;
+                       json: the terms and the summary in one document.
+                       [default: tsv]
+  --help               Show this message and exit.
 ```
 
 </details>

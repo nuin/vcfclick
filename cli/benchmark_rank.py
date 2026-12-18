@@ -342,6 +342,53 @@ _HPO_ONLY_SOURCES = (
 )
 
 
+def _map_case_terms(cases: list, conn) -> dict:
+    """Replace each case's terms by the ids the term check scores
+    (annotations/hpo_check.py), in place. One stderr warning per distinct
+    term mapped or dropped, with its case count. Returns the counts for
+    summary.json."""
+    from collections import Counter
+
+    from annotations.hpo_check import TermIndex, resolve, scored_terms, warning
+
+    index = TermIndex.from_conn(conn)
+    if index.loaded and not index.has_map:
+        click.echo(
+            "warning: the store has no alt_id or obsolete ids: reload hp.obo "
+            "(`annotations load-hpo-ontology`) to map them",
+            err=True,
+        )
+    seen: dict[str, object] = {}
+    occurrences: Counter = Counter()
+    cases_of: Counter = Counter()
+    changed_cases = 0
+    for c in cases:
+        checks = []
+        for t in c.hpo:
+            if t not in seen:
+                seen[t] = resolve(index, t)
+            checks.append(seen[t])
+        hit = [k for k in checks if k.changed]
+        for k in hit:
+            occurrences[k.status] += 1
+            cases_of[k.input] += 1
+        changed_cases += bool(hit)
+        c.hpo = scored_terms(checks)
+    terms: Counter = Counter()
+    for t, k in seen.items():
+        if k.changed:
+            terms[k.status] += 1
+            click.echo(
+                f"warning: {warning(k, index.release)} ({cases_of[t]} cases)",
+                err=True,
+            )
+    return {
+        "cases_changed": changed_cases,
+        "occurrences": dict(sorted(occurrences.items())),
+        "distinct_terms": dict(sorted(terms.items())),
+    }
+
+
 @benchmark_rank.command(name="hpo-only")
 @click.option("--cases", "cases_path", type=_FILE, required=True)
 @click.option(
@@ -364,9 +411,22 @@ _HPO_ONLY_SOURCES = (
     help="Leave out the case disease's disease_terms rows that cite the case "
     "PMID or OMIM, and recompute IC, background and gene annotations.",
 )
+@click.option(
+    "--map-terms/--no-map-terms",
+    default=True,
+    show_default=True,
+    help="Map each case term with the HPO term check (alt_id and obsolete ids "
+    "to the live id; terms obsolete with no replacement, unknown or outside "
+    "Phenotypic abnormality dropped), as `db trio --hpo` does.",
+)
 @click.option("-o", "--out", type=click.Path(path_type=Path), required=True)
 def hpo_only_cmd(
-    cases_path: Path, store: Path, split: str, leave_out: bool, out: Path
+    cases_path: Path,
+    store: Path,
+    split: str,
+    leave_out: bool,
+    map_terms: bool,
+    out: Path,
 ) -> None:
     """Rank each case's causal gene among every gene with a gene_disease row
     from its HPO terms only: gene-level ic and resnik (the M4 baseline) and
@@ -390,6 +450,7 @@ def hpo_only_cmd(
             if s["source"] in _HPO_ONLY_SOURCES
         }
         hp_release = ps.ontology_release(conn)
+        term_check = _map_case_terms(cases, conn) if map_terms else None
     finally:
         conn.close()
     t0 = time.monotonic()
@@ -411,6 +472,8 @@ def hpo_only_cmd(
         "genes": len(world.genes.genes),
         "diseases": world.corpus.n,
         "dropped_rows": world.dropped,
+        "map_terms": map_terms,
+        "term_check": term_check,
         "sources": sources,
         "seconds": round(time.monotonic() - t0, 1),
         "summary": summarize(results),

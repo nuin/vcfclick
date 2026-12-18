@@ -8,6 +8,21 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- HPO term check (`annotations/hpo_check.py`, docs/PHENOTYPE.md section 6).
+  `annotations load-hpo-ontology` also stores hp.obo's alt_id, obsolete,
+  replaced_by and consider ids in the new `hpo_term_map` table (additive;
+  same `hpo_ontology` provenance row; reload hp.obo to fill it in an older
+  store). `annotations hpo-check TERMS|@FILE [--format tsv|json]` gives each
+  term a status (current, alt_id, replaced, obsolete, unknown,
+  not_phenotype, invalid, unchecked), the id it is scored as, its name and a
+  summary; names may follow the ids; exit 0 always. `db trio --hpo` (every
+  method, with `--hpo-exclude` and `--hpo-weight`), `annotations
+  hpo-diseases` and `benchmark-rank hpo-only` map alt_id and replaced ids to
+  the live id and drop obsolete-without-replacement, unknown and
+  non-phenotype terms (mode of inheritance, onset), one stderr warning per
+  term; a `term_check` key appears in their JSON only when a term changed,
+  so the JSON of a query of current terms is byte-identical.
+  `benchmark-rank hpo-only --no-map-terms` turns the mapping off.
 - Disease-level phenotype similarity (`annotations/phenosim.py`,
   docs/PHENOTYPE.md section 5): information content over the diseases of
   `disease_terms`, a frequency-weighted Resnik best-match average and a

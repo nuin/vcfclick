@@ -1,0 +1,85 @@
+format-version: 1.2
+data-version: hp/releases/2026-11-01
+ontology: hp
+remark: synthetic ontology for the HPO term check; live ids as in hp_mini.obo, every alt_id and obsolete id invented
+
+[Term]
+id: HP:0000001
+name: All
+
+[Term]
+id: HP:0000118
+name: Phenotypic abnormality
+is_a: HP:0000001 ! All
+
+[Term]
+id: HP:0000005
+name: Mode of inheritance
+is_a: HP:0000001 ! All
+
+[Term]
+id: HP:0000006
+name: Autosomal dominant inheritance
+alt_id: HP:0007003
+is_a: HP:0000005 ! Mode of inheritance
+
+[Term]
+id: HP:0001250
+name: Seizure
+alt_id: HP:0007000
+is_a: HP:0000118 ! Phenotypic abnormality
+
+[Term]
+id: HP:0001263
+name: Global developmental delay
+is_a: HP:0000118 ! Phenotypic abnormality
+
+[Term]
+id: HP:0000252
+name: Microcephaly
+alt_id: HP:0007002
+alt_id: HP:0007001
+is_a: HP:0001263 ! Global developmental delay
+
+[Term]
+id: HP:0009001
+name: obsolete Developmental delay
+is_obsolete: true
+replaced_by: HP:0001263
+
+[Term]
+id: HP:0009002
+name: obsolete Fits
+is_obsolete: true
+consider: HP:0001250
+consider: HP:0007000
+
+[Term]
+id: HP:0009003
+name: obsolete Nothing to map
+is_obsolete: true
+
+[Term]
+id: HP:0009004
+name: obsolete Delay, older
+is_obsolete: true
+replaced_by: HP:0009001
+
+[Term]
+id: HP:0009005
+name: obsolete Seizure and delay
+is_obsolete: true
+replaced_by: HP:0001250
+replaced_by: HP:0001263
+
+[Term]
+id: HP:0007001
+name: obsolete Small head
+is_obsolete: true
+consider: HP:0001250
+
+[Term]
+id: HP:0009006
+name: obsolete Dominant
+is_obsolete: true
+replaced_by: HP:0000006
