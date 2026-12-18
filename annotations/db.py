@@ -211,6 +211,18 @@ CREATE TABLE IF NOT EXISTS disease_xref (
     release               VARCHAR
 );
 
+-- Optional (`vcfclick annotations build-disease-ic`): per HPO term, the
+-- information content and LIRICAL background frequency over the diseases of
+-- disease_terms (annotations/phenosim.py). Derived from hpoa, Orphanet
+-- product 4 and hp.obo; its annotation_sources row names their releases.
+CREATE TABLE IF NOT EXISTS disease_ic (
+    hpo_id      VARCHAR NOT NULL,   -- HP:0001250
+    n_diseases  INTEGER NOT NULL,   -- diseases annotated to the term or below
+    n_total     INTEGER NOT NULL,   -- diseases with any phenotypic-abnormality row
+    ic          DOUBLE NOT NULL,    -- -ln(n_diseases / n_total)
+    background  DOUBLE NOT NULL     -- mean over diseases of the term's frequency
+);
+
 -- One row per loader (annotations/sources.py): where its rows came from and
 -- under what licence. A reload replaces the source's row.
 CREATE TABLE IF NOT EXISTS annotation_sources (

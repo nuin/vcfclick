@@ -212,6 +212,148 @@ def load_phenotype(
     )
 
 
+@dataclass
+class DiseasePhenotype(Phenotype):
+    """`--hpo-method disease` (annotations/phenosim.py): a gene scores the
+    best log10 likelihood ratio of its diseases; equal scores are ordered by
+    the log10 sum of the gene's disease likelihood ratios. A hit is
+    (log10 LR, matched terms, best disease, unmatched terms, tie-break)."""
+
+    excluded: list[str] = field(default_factory=list)
+    weights: dict[str, float] = field(default_factory=dict)
+    disease_ic_release: str = ""
+    ranking: object | None = field(default=None, repr=False)
+
+    def gene(self, symbol: str) -> tuple:
+        key = symbol.upper()
+        hit = self.ranking.gene_hit(key)
+        if hit is None and key in self.aliases:
+            hit = self.ranking.gene_hit(self.aliases[key])
+        return hit or self.ranking.empty_hit()
+
+    def site(self, chrom: str, pos) -> tuple:
+        if not self.genes_loaded:
+            return self.ranking.empty_hit()
+        return super().site(chrom, pos)
+
+    def _site(self, chrom: str, pos: int) -> tuple:
+        if self._index is None:
+            from annotations.db import GeneIndex
+
+            self._index = GeneIndex()
+        best = None
+        for symbol in sorted({g.gene_symbol for g in self._index.at(chrom, pos)}):
+            hit = self.gene(symbol)
+            if best is None or (hit[0], hit[4]) > (best[0], best[4]):
+                best = hit
+        return best or self.ranking.empty_hit()
+
+    def rank_rows(self, rows: Iterable, site: Callable[[object], tuple]) -> list:
+        scored = [(self.site(*site(r)), r) for r in rows]
+        scored.sort(key=lambda hr: (-hr[0][0], -hr[0][4]))
+        return [r for _, r in scored]
+
+    def rank_genes(self, genes: Iterable[str]) -> list[str]:
+        return sorted(sorted(genes), key=lambda g: (-self.gene(g)[0], -self.gene(g)[4]))
+
+    def keys(self, hit: tuple) -> dict:
+        score, matched, best, unmatched, _ = hit
+        return {
+            "phenotype_score": round(score, SCORE_DECIMALS),
+            "phenotype_terms": list(matched),
+            "best_disease": best,
+            "matched_terms": list(matched),
+            "unmatched_terms": list(unmatched),
+        }
+
+    def document(self) -> dict:
+        from annotations.phenosim import attribution
+
+        return {
+            "terms": list(self.terms),
+            "unknown_terms": list(self.unknown),
+            "hpo_release": self.release,
+            "min_score": self.min_score,
+            "method": self.method,
+            "hp_obo_release": self.ontology_release,
+            "excluded_terms": list(self.excluded),
+            "weights": dict(self.weights),
+            "disease_ic": self.disease_ic_release,
+            "score": "log10 likelihood ratio of the gene's best disease",
+            "attribution": attribution(self.ontology_release or ""),
+        }
+
+    def text(self, hit: tuple) -> str:
+        score, matched, best, _, _ = hit
+        out = f"  phenotype={score:.3f}"
+        if best:
+            out += f" {best}"
+        return out + (f" [{','.join(matched)}]" if matched else "")
+
+
+def load_disease_phenotype(
+    values: tuple[str, ...],
+    excluded: tuple[str, ...] = (),
+    weights: tuple[str, ...] = (),
+) -> DiseasePhenotype:
+    """--hpo-method disease: every gene's best disease for the query.
+    Raises ClickException when the store lacks the HPO graph, the disease
+    phenotypes or a current disease_ic, or no term is usable."""
+    from annotations import phenosim as ps
+    from annotations.db import AnnotationStoreUnavailable, read_connection
+    from annotations.loaders.hpo import alias_map
+    from cli.annotations import hpo_query, load_phenosim_session
+
+    terms, negated, w = hpo_query(values, excluded, weights)
+    session = load_phenosim_session()
+    ranking = ps.rank(session, terms, negated, w)
+    if not ranking.query.terms:
+        raise click.ClickException(
+            "none of the --hpo terms is usable: unknown to hp.obo, outside "
+            "Phenotypic abnormality, or weighted 0"
+        )
+    try:
+        conn = read_connection()
+    except AnnotationStoreUnavailable as e:
+        raise click.ClickException(str(e)) from None
+    try:
+        aliases = alias_map(conn)
+        genes_loaded = (
+            conn.execute("SELECT count(*) FROM refseq_genes").fetchone()[0] > 0
+        )
+    finally:
+        conn.close()
+    unknown = list(ranking.query.unknown)
+    if unknown:
+        click.echo(
+            "note: --hpo terms not in hp.obo or outside Phenotypic abnormality, "
+            f"ignored: {', '.join(unknown)}",
+            err=True,
+        )
+    if not genes_loaded:
+        click.echo(
+            "note: no gene table loaded (`vcfclick annotations load`): variant "
+            "candidates have no gene and score as a gene with no disease",
+            err=True,
+        )
+    click.echo(ps.attribution(session.hp_release), err=True)
+    return DiseasePhenotype(
+        terms,
+        unknown,
+        session.hpoa_release,
+        None,
+        {},
+        genes_loaded,
+        "disease",
+        session.hp_release,
+        {k.upper(): v for k, v in aliases.items()},
+        excluded=negated,
+        weights=w,
+        disease_ic_release=session.disease_ic_release,
+        ranking=ranking,
+    )
+
+
 def _phenotype_candidate(out: dict, row: list, model: str, render) -> dict:
     """`phenotype_score` and `phenotype_terms` of the candidate's gene, under
     --hpo only. Registered when `db trio` imports this module, after the other

@@ -9,7 +9,7 @@ table; `vcfclick annotations sources` lists them ([CLI.md](CLI.md#annotations-so
 
 | Column | Type | Meaning |
 |---|---|---|
-| `source` | VARCHAR, key | The loader: `clinvar`, `gnomad`, `gnomad_coverage`, `gencode_genes`, `gencode_transcripts`, `hgnc_aliases`, `hpo`, `hpo_ontology`; for gene-disease, one per file: `hpoa`, `hpo_genes_to_disease`, `gencc`, `clingen_validity`, `orphanet_genes`, `orphanet_phenotypes`, `mondo_sssom`; `clingen_dosage`, `gnomad_constraint`; predictors: `alphamissense`, `revel`, `bayesdel`, `cadd`, `spliceai`; `repeats`, `domains` |
+| `source` | VARCHAR, key | The loader: `clinvar`, `gnomad`, `gnomad_coverage`, `gencode_genes`, `gencode_transcripts`, `hgnc_aliases`, `hpo`, `hpo_ontology`; for gene-disease, one per file: `hpoa`, `hpo_genes_to_disease`, `gencc`, `clingen_validity`, `orphanet_genes`, `orphanet_phenotypes`, `mondo_sssom`; `disease_ic` (derived, `annotations build-disease-ic`); `clingen_dosage`, `gnomad_constraint`; predictors: `alphamissense`, `revel`, `bayesdel`, `cadd`, `spliceai`; `repeats`, `domains` |
 | `release` | VARCHAR | The source's release, read as the table below says. NULL when the file names none. |
 | `license_spdx` | VARCHAR | An [SPDX](https://spdx.org/licenses/) id, or `LicenseRef-...` for a licence SPDX does not list |
 | `redistribution` | VARCHAR | `allowed`, `attribution` or `no` (below) |
@@ -57,6 +57,7 @@ annotation store today: `db push` bundles hold only cohort tables (`variants`,
 | Orphadata genes (`orphanet_genes`) | `CC-BY-4.0` | `attribution` | the JDBOR `date` attribute | `annotations load-gene-disease --source orphanet` downloads `en_product6.xml`, or `--file` |
 | Orphadata HPO frequencies (`orphanet_phenotypes`) | `CC-BY-4.0` | `attribution` | the JDBOR `date` attribute | the same command, `en_product4.xml` |
 | MONDO mappings (`mondo_sssom`) | `CC-BY-4.0` | `attribution` | a date in the file name, else the load date | `annotations load-mondo-xref` downloads `mondo.sssom.tsv`, or `--file` |
+| Disease IC (`disease_ic`) | `LicenseRef-HPO-license` | `no` | the releases of its inputs, `hpoa=...;orphanet_phenotypes=...;hpo_ontology=...`; `file_sha256` hashes their releases, file hashes and load times, so any reload makes it stale | `annotations build-disease-ic`, derived in the store from `hpoa`, `orphanet_phenotypes` and `hpo_ontology`; nothing is fetched |
 | ClinGen dosage sensitivity (`clingen_dosage`) | `CC0-1.0` | `attribution` | the date line of the file (`#14 Dec,2026` is `2026-12-14`), else NULL | `annotations load-dosage` downloads the GRCh38 gene list from the ClinGen FTP site, or `--file` a local copy |
 | gnomAD gene constraint (`gnomad_constraint`) | `LicenseRef-gnomAD-terms` | `attribution` | file name (`gnomad.v4.1.2.constraint_metrics...` is `v4.1.2`), else NULL | `annotations load-constraint --file <tsv>`, the constraint metrics TSV from the gnomAD downloads page; nothing is fetched |
 | AlphaMissense (`alphamissense`) | `CC-BY-4.0` | `attribution` | `Zenodo 10813168` when the sha256 is the pinned one, else NULL or `--release` | `annotations load-predictor --source alphamissense` downloads the hg38 TSV from Zenodo 10813168 and checks its sha256, or `--file` |

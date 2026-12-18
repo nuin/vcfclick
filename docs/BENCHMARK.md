@@ -542,6 +542,154 @@ What the numbers mean:
   (GT-only background). `xlinked` was reported blocked in 22 trios whose
   proband has unknown sex (12 AD, 10 AR cases; it ran in every XLR case).
 
+## HPO-only ranking
+
+`benchmark-rank hpo-only` ranks each rank-benchmark case's causal gene among
+every gene with a `gene_disease` row, from the case's HPO terms alone (no
+variants, no VCF). Code: `benchmark/rank/hpo_only.py`; the scores are those of
+[PHENOTYPE.md section 5](PHENOTYPE.md#5-disease-method-hpo-method-disease).
+
+```bash
+vcfclick annotations load-hpo-ontology hp.obo            # into a scratch store
+vcfclick annotations load-hgnc hgnc_complete_set.txt
+vcfclick annotations load-gene-disease --source hpoa --file phenotype.hpoa --file genes_to_disease.txt
+vcfclick annotations load-gene-disease --source gencc --file gencc-submissions.tsv
+vcfclick annotations load-gene-disease --source clingen --file clingen-gene-validity.csv
+vcfclick annotations load-gene-disease --source orphanet --file en_product6.xml --file en_product4.xml
+vcfclick annotations load-mondo-xref --file mondo.sssom.tsv
+vcfclick benchmark-rank hpo-only --cases cases.jsonl --store store.duckdb \
+    --split held_out -o out/held_out_leaveout          # --no-leave-out for the full table
+```
+
+Methods, one gene universe (6,591 genes, every `gene_disease` source),
+pessimistic ties (rank = 1 + the genes scoring at least as high), a gene
+outside the universe a miss:
+
+| method | score |
+|---|---|
+| `ic` | gene-level IC of `--hpo-method ic` |
+| `resnik` | gene-level Resnik of `--hpo-method resnik`: the M4 baseline |
+| `resnik_all` | the same with gene links from every source |
+| `bma` | disease-level Resnik best-match average, gene = best disease |
+| `lr` | disease-level LIRICAL-style log10 LR, gene = best disease, ties by the log10 sum of the gene's disease LRs (what `--hpo-method disease` ranks by) |
+
+The gene-level methods read gene annotations built from `disease_terms`: a
+gene carries a term when one of its diseases does, propagated up is_a. So a
+leave-out changes the baseline and the disease methods alike. `ic` and
+`resnik` link genes through the hpoa rows of `gene_disease`
+(genes_to_disease.txt), which is how HPO builds `phenotype_to_genes.txt`, the
+M4 input. Check, every third train case, no leave-out: top-10 72.53% with
+those links, 72.68% with M4's own `phenotype_to_genes.txt` resnik, 71.66%
+with every source's links. The baseline is the first.
+
+Leave-publication-out: for a case of disease X from publication P, every
+`disease_terms` row of X whose `reference` (split on `;`) holds P or any
+`OMIM:` id is removed; IC, background frequencies and the gene annotations
+are recomputed from the reduced table. Cases are grouped by (X, P) and each
+group reads `Corpus.patched`, which changes X's row and the per-term sums;
+`tests/test_phenosim.py::test_patched_view_equals_a_rebuild` proves it equal
+to a rebuild on random worlds (a disease emptied, N changing, a disease
+added). Two kinds of row stay, so the leave-out is partial: rows of other
+diseases that cite P, and every row of the ORPHA, MONDO or DECIPHER twin of
+an OMIM case disease (Orphanet rows cite `ORPHA:` references, not P). See
+the sensitivity rows below.
+
+### Results (2026-12-17)
+
+Data: hpoa and genes_to_disease v2026-12-09, hp.obo v2026-12-09, GenCC
+2026-12-17, ClinGen validity 2026-12-14, Orphadata products 4 and 6
+2026-06-23, MONDO SSSOM read 2026-12-17, HGNC complete set (no release in
+the file name); 12,884 diseases (374 rows on obsolete or non-P terms left
+out). Cases: the M4 file (Phenopacket Store), frozen gene split, all 3,716
+held-out cases (the M4 500-case cap is not applied) and 5,885 train cases.
+Public literature cases, not diagnostic yield. Cells are top-1 / top-5 /
+top-10 %.
+
+Held out, leave-publication-out (the M10 gate):
+
+| stratum | n | ic | resnik | resnik_all | bma | lr |
+|---|---|---|---|---|---|---|
+| all | 3716 | 8.1 / 18.5 / 24.9 | 8.9 / 19.4 / 26.6 | 8.6 / 19.6 / 26.2 | 7.8 / 22.8 / 31.6 | 9.6 / 21.2 / 29.4 |
+| MOI AD | 2539 | 7.1 / 18.9 / 26.7 | 7.6 / 20.5 / 29.3 | 7.5 / 19.9 / 27.9 | 7.0 / 24.3 / 35.0 | 9.3 / 22.9 / 33.4 |
+| MOI AR | 1112 | 10.7 / 18.2 / 21.7 | 12.1 / 17.6 / 21.7 | 11.5 / 19.8 / 23.4 | 9.9 / 20.3 / 25.3 | 10.7 / 18.4 / 21.8 |
+| MOI XLR | 65 | 3.1 / 6.2 / 6.2 | 6.2 / 6.2 / 7.7 | 4.6 / 6.2 / 7.7 | 3.1 / 6.2 / 6.2 | 3.1 / 3.1 / 3.1 |
+| <5 terms | 1042 | 3.1 / 8.9 / 12.3 | 3.3 / 11.7 / 17.4 | 3.4 / 11.8 / 16.3 | 6.5 / 22.0 / 30.1 | 8.8 / 22.2 / 33.2 |
+| >=5 terms | 2674 | 10.1 / 22.2 / 29.8 | 11.1 / 22.4 / 30.2 | 10.7 / 22.7 / 30.0 | 8.3 / 23.1 / 32.1 | 9.9 / 20.9 / 27.9 |
+| X keeps no row | 775 | 1.0 / 2.3 / 3.2 | 0.7 / 3.9 / 5.9 | 1.0 / 4.3 / 5.9 | 2.5 / 9.0 / 13.9 | 2.5 / 9.2 / 11.7 |
+| X keeps rows | 2941 | 10.0 / 22.7 / 30.6 | 11.1 / 23.5 / 32.1 | 10.6 / 23.7 / 31.5 | 9.2 / 26.4 / 36.2 | 11.5 / 24.4 / 34.1 |
+
+Gate: `lr` top-10 29.41% against `resnik` 26.64%, +2.77 points; the gate
+asks for +5. Not met. `bma` reaches 31.57%, +4.93, also short (and `lr` was
+the method fixed on train before the held-out run).
+
+The universe is the 6,591 genes with a `gene_disease` row, not the genome,
+and it differs by store. The M4 variant-pool figure (Resnik top-10 652 of
+700) ranks among the genes of a case's candidate variants, so its absolute
+numbers do not compare with these.
+
+Sensitivity of the held-out leave-out top-10 (computed in the PR review with
+an ad hoc script over the same store, not with `benchmark-rank hpo-only`):
+
+| leave-out also drops | groups | resnik | lr | bma |
+|---|---|---|---|---|
+| (as above) | 0 | 26.64 | 29.41 | 31.57 |
+| rows of any disease citing P | 27 of 565 | 26.61 | 29.41 | 31.40 |
+| rows of ORPHA twins reached by OMIM, MONDO, ORPHA exact matches | 178 of 565 | 19.21 | 20.91 | 20.91 |
+
+Dropping the twins costs every method, the baseline too; both margins fall
+to +1.70. The Orphanet rows are a separate curation and need not come from
+the case paper, so that row is an upper bound on the leak.
+
+Held out, no leave-out:
+
+| stratum | n | ic | resnik | resnik_all | bma | lr |
+|---|---|---|---|---|---|---|
+| all | 3716 | 39.4 / 55.6 / 62.9 | 39.7 / 55.0 / 62.8 | 37.8 / 54.7 / 62.1 | 38.1 / 60.7 / 69.0 | 46.1 / 63.8 / 69.8 |
+| <5 terms | 1042 | 18.3 / 34.4 / 41.1 | 18.2 / 34.5 / 41.6 | 17.0 / 33.7 / 40.6 | 26.7 / 47.4 / 55.0 | 31.1 / 54.5 / 61.7 |
+| >=5 terms | 2674 | 47.6 / 63.9 / 71.5 | 48.0 / 62.9 / 71.0 | 45.9 / 62.8 / 70.5 | 42.6 / 65.8 / 74.4 | 52.0 / 67.4 / 73.0 |
+
+Held out, store loaded with `--exclude-omim-derived` (6,380 genes, 4,402
+diseases; every case disease is an OMIM id, so it is absent and the leave-out
+removes nothing; 43 causal genes have no gene_disease row left and count as
+misses for every method). No retained disease cites any held-out case PMID
+here, so this is the setting with the least leak. Top-10 margins over
+`resnik`: `lr` +4.61, `bma` +6.41.
+
+| stratum | n | ic | resnik | resnik_all | bma | lr |
+|---|---|---|---|---|---|---|
+| all | 3716 | 11.4 / 20.4 / 27.4 | 12.1 / 22.5 / 29.5 | 11.9 / 21.4 / 28.6 | 15.2 / 28.9 / 35.9 | 16.7 / 26.0 / 34.1 |
+| <5 terms | 1042 | 1.8 / 8.2 / 11.6 | 2.4 / 11.5 / 16.8 | 2.7 / 11.0 / 16.6 | 13.2 / 27.5 / 31.4 | 13.2 / 23.9 / 37.0 |
+| >=5 terms | 2674 | 15.2 / 25.2 / 33.5 | 15.9 / 26.8 / 34.4 | 15.4 / 25.5 / 33.2 | 15.9 / 29.4 / 37.7 | 18.1 / 26.8 / 33.0 |
+
+Train (the dev split):
+
+| run | n | ic | resnik | resnik_all | bma | lr |
+|---|---|---|---|---|---|---|
+| leave-out | 5885 | 11.1 / 21.1 / 27.2 | 11.6 / 21.5 / 28.0 | 10.1 / 20.3 / 26.2 | 8.2 / 21.2 / 30.0 | 15.0 / 24.8 / 30.6 |
+| no leave-out | 5885 | 51.0 / 67.4 / 73.7 | 51.0 / 67.2 / 73.3 | 49.4 / 65.7 / 72.0 | 46.2 / 69.3 / 77.9 | 62.6 / 76.2 / 80.4 |
+| `--exclude-omim-derived` | 5885 | 9.2 / 17.4 / 23.6 | 10.0 / 18.3 / 24.7 | 9.8 / 17.5 / 23.5 | 11.4 / 21.5 / 28.3 | 15.7 / 24.5 / 29.4 |
+
+### What was tuned, on train only
+
+- No constant moved from LIRICAL v2.4.2 or phenol v2.1.6. Tried on train
+  leave-out, each within 1.2 points of top-10 28.36% (`lr`, gene = best
+  disease, no tie-break): phenol cohort 50 (28.24), no-match LR 1/1000 or
+  1/20 (28.45, 28.41), induced-graph decay 4 or 2 (28.05, 27.19), merging
+  OMIM and ORPHA ids of one MONDO concept (29.01), a one-sided BMA (25.85
+  against 29.96 symmetric).
+- Kept: the tie-break of `lr` by the log10 sum of a gene's disease LRs
+  (train top-10 28.36 to 30.54, top-1 10.26 to 15.00). Genes sharing one
+  best disease (a gene list of a syndrome, a GenCC disease listed under
+  several genes) tie under the maximum, and pessimistic ties put the causal
+  gene last among them.
+- Why the gap stays: under leave-out 27% of train cases (1,593 of 5,885)
+  keep no row of their disease, and every method finds 11-12% of those. In
+  81 of 88 misses (every third train case) where `resnik_all` ranked the gene in the top 10 and
+  `lr` did not, the gene's best disease was not the case disease: the
+  gene-level score pools terms across the gene's diseases, the disease
+  score takes one. Summing over diseases outright (`lr` ranked by the
+  tie-break alone) reached 30.65 on train, still +2.6.
+
 ## ACMG criteria (`benchmark-acmg`)
 
 `vcfclick benchmark-acmg` measures an ACMG criteria classifier against

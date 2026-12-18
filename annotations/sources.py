@@ -51,6 +51,8 @@ LICENCES: dict[str, SourceLicence] = {
     "orphanet_genes": SourceLicence("CC-BY-4.0", "attribution"),
     "orphanet_phenotypes": SourceLicence("CC-BY-4.0", "attribution"),
     "mondo_sssom": SourceLicence("CC-BY-4.0", "attribution"),
+    # derived from hpoa, Orphanet product 4 and hp.obo (annotations/phenosim.py)
+    "disease_ic": SourceLicence("LicenseRef-HPO-license", "no"),
     "clingen_dosage": SourceLicence("CC0-1.0", "attribution"),
     # CC0 covers gnomAD's primary data only; constraint is derived data
     "gnomad_constraint": SourceLicence("LicenseRef-gnomAD-terms", "attribution"),

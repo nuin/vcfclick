@@ -1,0 +1,636 @@
+{
+  "trio": {
+    "ingest_id": "g1",
+    "proband": "CHILD",
+    "father": "FATHER",
+    "mother": "MOTHER",
+    "family_id": "FAM1",
+    "kind": "trio",
+    "siblings": []
+  },
+  "keep_reference": true,
+  "gates": {
+    "min_gq": 20,
+    "min_dp": 10,
+    "max_af": 0.01,
+    "min_ab": 0.25,
+    "max_ab": 0.75,
+    "gnomad_max_af": null,
+    "af_gate": "applied",
+    "min_male_x_dp": 5,
+    "max_af_x": 0.001,
+    "min_hemi_ab": 0.75,
+    "max_parent_alt_reads": 1,
+    "af_gate_x": "applied"
+  },
+  "annotations": {
+    "genes": true,
+    "clinvar": false,
+    "gnomad": false
+  },
+  "models": {
+    "denovo": {
+      "count": 6,
+      "blocked": false,
+      "blocked_reason": null,
+      "truncated": false,
+      "candidates": [
+        {
+          "chrom": "chr7",
+          "pos": 30000,
+          "ref": "A",
+          "alt": "G",
+          "proband_gt": 1,
+          "father_gt": 0,
+          "mother_gt": 0,
+          "af": 0.0005,
+          "genes": [
+            "C19orf12"
+          ],
+          "gnomad_popmax": null,
+          "clinvar": null,
+          "phenotype_score": 1.0,
+          "phenotype_terms": [
+            "HP:0000252",
+            "HP:0001250"
+          ]
+        },
+        {
+          "chrom": "chr7",
+          "pos": 40000,
+          "ref": "A",
+          "alt": "G",
+          "proband_gt": 1,
+          "father_gt": 0,
+          "mother_gt": 0,
+          "af": 0.0005,
+          "genes": [
+            "C19orf12"
+          ],
+          "gnomad_popmax": null,
+          "clinvar": null,
+          "phenotype_score": 1.0,
+          "phenotype_terms": [
+            "HP:0000252",
+            "HP:0001250"
+          ]
+        },
+        {
+          "chrom": "chr7",
+          "pos": 15000,
+          "ref": "A",
+          "alt": "G",
+          "proband_gt": 1,
+          "father_gt": 0,
+          "mother_gt": 0,
+          "af": 0.0005,
+          "genes": [
+            "C9orf72"
+          ],
+          "gnomad_popmax": null,
+          "clinvar": null,
+          "phenotype_score": 0.121765,
+          "phenotype_terms": [
+            "HP:0001250"
+          ]
+        },
+        {
+          "chrom": "chr7",
+          "pos": 75000,
+          "ref": "A",
+          "alt": "G",
+          "proband_gt": 1,
+          "father_gt": 0,
+          "mother_gt": 0,
+          "af": 0.0005,
+          "genes": [
+            "OTHER1"
+          ],
+          "gnomad_popmax": null,
+          "clinvar": null,
+          "phenotype_score": 0.121765,
+          "phenotype_terms": [
+            "HP:0001250"
+          ]
+        },
+        {
+          "chrom": "chr7",
+          "pos": 29999,
+          "ref": "A",
+          "alt": "G",
+          "proband_gt": 1,
+          "father_gt": 0,
+          "mother_gt": 0,
+          "af": 0.0005,
+          "genes": [],
+          "gnomad_popmax": null,
+          "clinvar": null,
+          "phenotype_score": 0.0,
+          "phenotype_terms": []
+        },
+        {
+          "chrom": "chr7",
+          "pos": 40001,
+          "ref": "A",
+          "alt": "G",
+          "proband_gt": 1,
+          "father_gt": 0,
+          "mother_gt": 0,
+          "af": 0.0005,
+          "genes": [],
+          "gnomad_popmax": null,
+          "clinvar": null,
+          "phenotype_score": 0.0,
+          "phenotype_terms": []
+        }
+      ],
+      "x_guard_excluded": 0
+    },
+    "recessive": {
+      "count": 2,
+      "blocked": false,
+      "blocked_reason": null,
+      "truncated": false,
+      "candidates": [
+        {
+          "chrom": "chr7",
+          "pos": 52000,
+          "ref": "A",
+          "alt": "G",
+          "proband_gt": 2,
+          "father_gt": 1,
+          "mother_gt": 1,
+          "af": 0.0005,
+          "genes": [
+            "C12orf57"
+          ],
+          "gnomad_popmax": null,
+          "clinvar": null,
+          "phenotype_score": 0.0,
+          "phenotype_terms": []
+        },
+        {
+          "chrom": "chr7",
+          "pos": 90000,
+          "ref": "A",
+          "alt": "G",
+          "proband_gt": 2,
+          "father_gt": 1,
+          "mother_gt": 1,
+          "af": 0.0005,
+          "genes": [],
+          "gnomad_popmax": null,
+          "clinvar": null,
+          "phenotype_score": 0.0,
+          "phenotype_terms": []
+        }
+      ],
+      "x_guard_excluded": 0
+    },
+    "dominant": {
+      "count": 10,
+      "blocked": false,
+      "blocked_reason": null,
+      "truncated": false,
+      "candidates": [
+        {
+          "chrom": "chr7",
+          "pos": 32000,
+          "ref": "A",
+          "alt": "G",
+          "proband_gt": 1,
+          "father_gt": 1,
+          "mother_gt": 0,
+          "af": 0.0005,
+          "genes": [
+            "C19orf12"
+          ],
+          "gnomad_popmax": null,
+          "clinvar": null,
+          "phenotype_score": 1.0,
+          "phenotype_terms": [
+            "HP:0000252",
+            "HP:0001250"
+          ]
+        },
+        {
+          "chrom": "chr7",
+          "pos": 35500,
+          "ref": "A",
+          "alt": "G",
+          "proband_gt": 1,
+          "father_gt": 1,
+          "mother_gt": 0,
+          "af": 0.0005,
+          "genes": [
+            "C19orf12",
+            "OVL1"
+          ],
+          "gnomad_popmax": null,
+          "clinvar": null,
+          "phenotype_score": 1.0,
+          "phenotype_terms": [
+            "HP:0000252",
+            "HP:0001250"
+          ]
+        },
+        {
+          "chrom": "chr7",
+          "pos": 35800,
+          "ref": "A",
+          "alt": "G",
+          "proband_gt": 1,
+          "father_gt": 0,
+          "mother_gt": 1,
+          "af": 0.0005,
+          "genes": [
+            "C19orf12",
+            "OVL1"
+          ],
+          "gnomad_popmax": null,
+          "clinvar": null,
+          "phenotype_score": 1.0,
+          "phenotype_terms": [
+            "HP:0000252",
+            "HP:0001250"
+          ]
+        },
+        {
+          "chrom": "chr7",
+          "pos": 38000,
+          "ref": "A",
+          "alt": "G",
+          "proband_gt": 1,
+          "father_gt": 0,
+          "mother_gt": 1,
+          "af": 0.0005,
+          "genes": [
+            "C19orf12"
+          ],
+          "gnomad_popmax": null,
+          "clinvar": null,
+          "phenotype_score": 1.0,
+          "phenotype_terms": [
+            "HP:0000252",
+            "HP:0001250"
+          ]
+        },
+        {
+          "chrom": "chr7",
+          "pos": 18000,
+          "ref": "A",
+          "alt": "G",
+          "proband_gt": 1,
+          "father_gt": 1,
+          "mother_gt": 0,
+          "af": 0.0005,
+          "genes": [
+            "C9orf72"
+          ],
+          "gnomad_popmax": null,
+          "clinvar": null,
+          "phenotype_score": 0.121765,
+          "phenotype_terms": [
+            "HP:0001250"
+          ]
+        },
+        {
+          "chrom": "chr7",
+          "pos": 72000,
+          "ref": "A",
+          "alt": "G",
+          "proband_gt": 1,
+          "father_gt": 1,
+          "mother_gt": 0,
+          "af": 0.0005,
+          "genes": [
+            "OTHER1"
+          ],
+          "gnomad_popmax": null,
+          "clinvar": null,
+          "phenotype_score": 0.121765,
+          "phenotype_terms": [
+            "HP:0001250"
+          ]
+        },
+        {
+          "chrom": "chr7",
+          "pos": 78000,
+          "ref": "A",
+          "alt": "G",
+          "proband_gt": 1,
+          "father_gt": 0,
+          "mother_gt": 1,
+          "af": 0.0005,
+          "genes": [
+            "OTHER1"
+          ],
+          "gnomad_popmax": null,
+          "clinvar": null,
+          "phenotype_score": 0.121765,
+          "phenotype_terms": [
+            "HP:0001250"
+          ]
+        },
+        {
+          "chrom": "chr7",
+          "pos": 55000,
+          "ref": "A",
+          "alt": "G",
+          "proband_gt": 1,
+          "father_gt": 1,
+          "mother_gt": 0,
+          "af": 0.0005,
+          "genes": [
+            "C12orf57"
+          ],
+          "gnomad_popmax": null,
+          "clinvar": null,
+          "phenotype_score": 0.0,
+          "phenotype_terms": []
+        },
+        {
+          "chrom": "chr7",
+          "pos": 59000,
+          "ref": "A",
+          "alt": "G",
+          "proband_gt": 1,
+          "father_gt": 0,
+          "mother_gt": 1,
+          "af": 0.0005,
+          "genes": [
+            "C12orf57"
+          ],
+          "gnomad_popmax": null,
+          "clinvar": null,
+          "phenotype_score": 0.0,
+          "phenotype_terms": []
+        },
+        {
+          "chrom": "chr7",
+          "pos": 85000,
+          "ref": "A",
+          "alt": "G",
+          "proband_gt": 1,
+          "father_gt": 1,
+          "mother_gt": 0,
+          "af": 0.0005,
+          "genes": [],
+          "gnomad_popmax": null,
+          "clinvar": null,
+          "phenotype_score": 0.0,
+          "phenotype_terms": []
+        }
+      ],
+      "x_guard_excluded": 0
+    },
+    "comphet": {
+      "count": 4,
+      "blocked": false,
+      "blocked_reason": null,
+      "needs_genes": false,
+      "truncated": false,
+      "genes": [
+        {
+          "gene": "C19orf12",
+          "paternal": [
+            {
+              "chrom": "chr7",
+              "pos": 32000,
+              "ref": "A",
+              "alt": "G",
+              "af": 0.0005
+            },
+            {
+              "chrom": "chr7",
+              "pos": 35500,
+              "ref": "A",
+              "alt": "G",
+              "af": 0.0005
+            }
+          ],
+          "maternal": [
+            {
+              "chrom": "chr7",
+              "pos": 35800,
+              "ref": "A",
+              "alt": "G",
+              "af": 0.0005
+            },
+            {
+              "chrom": "chr7",
+              "pos": 38000,
+              "ref": "A",
+              "alt": "G",
+              "af": 0.0005
+            }
+          ],
+          "phenotype_score": 1.0,
+          "phenotype_terms": [
+            "HP:0000252",
+            "HP:0001250"
+          ]
+        },
+        {
+          "gene": "OTHER1",
+          "paternal": [
+            {
+              "chrom": "chr7",
+              "pos": 72000,
+              "ref": "A",
+              "alt": "G",
+              "af": 0.0005
+            }
+          ],
+          "maternal": [
+            {
+              "chrom": "chr7",
+              "pos": 78000,
+              "ref": "A",
+              "alt": "G",
+              "af": 0.0005
+            }
+          ],
+          "phenotype_score": 0.121765,
+          "phenotype_terms": [
+            "HP:0001250"
+          ]
+        },
+        {
+          "gene": "C12orf57",
+          "paternal": [
+            {
+              "chrom": "chr7",
+              "pos": 55000,
+              "ref": "A",
+              "alt": "G",
+              "af": 0.0005
+            }
+          ],
+          "maternal": [
+            {
+              "chrom": "chr7",
+              "pos": 59000,
+              "ref": "A",
+              "alt": "G",
+              "af": 0.0005
+            }
+          ],
+          "phenotype_score": 0.0,
+          "phenotype_terms": []
+        },
+        {
+          "gene": "OVL1",
+          "paternal": [
+            {
+              "chrom": "chr7",
+              "pos": 35500,
+              "ref": "A",
+              "alt": "G",
+              "af": 0.0005
+            }
+          ],
+          "maternal": [
+            {
+              "chrom": "chr7",
+              "pos": 35800,
+              "ref": "A",
+              "alt": "G",
+              "af": 0.0005
+            }
+          ],
+          "phenotype_score": 0.0,
+          "phenotype_terms": []
+        }
+      ],
+      "x_guard_excluded": 0
+    },
+    "xlinked": {
+      "count": 2,
+      "blocked": false,
+      "blocked_reason": null,
+      "truncated": false,
+      "needs_genes": false,
+      "context": {
+        "build": "unknown",
+        "build_source": "unknown",
+        "proband_sex": "male",
+        "proband_sex_source": "pedigree",
+        "father_sex": "male",
+        "father_sex_source": "pedigree",
+        "mother_sex": "female",
+        "mother_sex_source": "pedigree",
+        "warnings": [
+          {
+            "code": "build_unknown",
+            "level": "warning",
+            "key": null,
+            "message": "0 proband alt calls in 2,699,521-2,781,479 / 154,931,044-155,260,560 left unclassified; pass --build"
+          }
+        ],
+        "excluded": {
+          "male_het_calls": 0,
+          "father_het_calls": 0,
+          "ambiguous_band": 0,
+          "mendel_consistent_unpatterned": 0,
+          "mendel_error_other": 0
+        }
+      },
+      "modes": {
+        "recessive": {
+          "applicable": true,
+          "count": 2,
+          "blocked": false,
+          "blocked_reason": null
+        },
+        "dominant": {
+          "applicable": false,
+          "count": 0,
+          "blocked": false,
+          "blocked_reason": null
+        },
+        "female_het": {
+          "applicable": false,
+          "count": 0,
+          "blocked": false,
+          "blocked_reason": null
+        },
+        "denovo": {
+          "applicable": true,
+          "count": 0,
+          "blocked": false,
+          "blocked_reason": null
+        },
+        "comphet": {
+          "applicable": false,
+          "count": 0,
+          "blocked": false,
+          "blocked_reason": null
+        }
+      },
+      "candidates": [
+        {
+          "chrom": "chrX",
+          "pos": 50050000,
+          "ref": "A",
+          "alt": "G",
+          "proband_gt": 2,
+          "father_gt": 0,
+          "mother_gt": 1,
+          "af": 0.0005,
+          "genes": [
+            "XGENE1"
+          ],
+          "gnomad_popmax": null,
+          "clinvar": null,
+          "mode": "recessive",
+          "pattern": "xlr_son",
+          "hemizygous": [
+            "proband",
+            "father"
+          ],
+          "father_flag": null,
+          "parent_affected": false,
+          "phenotype_score": 0.0,
+          "phenotype_terms": []
+        },
+        {
+          "chrom": "chrX",
+          "pos": 60000000,
+          "ref": "A",
+          "alt": "G",
+          "proband_gt": 2,
+          "father_gt": 0,
+          "mother_gt": 1,
+          "af": 0.0005,
+          "genes": [
+            "XOTHER1"
+          ],
+          "gnomad_popmax": null,
+          "clinvar": null,
+          "mode": "recessive",
+          "pattern": "xlr_son",
+          "hemizygous": [
+            "proband",
+            "father"
+          ],
+          "father_flag": null,
+          "parent_affected": false,
+          "phenotype_score": 0.0,
+          "phenotype_terms": []
+        }
+      ],
+      "genes": []
+    }
+  },
+  "x_guard": true,
+  "phenotype": {
+    "terms": [
+      "HP:0000252",
+      "HP:0001250"
+    ],
+    "unknown_terms": [],
+    "hpo_release": "2026-01-01",
+    "min_score": null
+  }
+}

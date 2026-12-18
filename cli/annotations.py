@@ -468,6 +468,213 @@ def annotations_hpo_genes(
         click.echo("no genes pass --min-terms", err=True)
 
 
+def hpo_weights(values: tuple[str, ...]) -> dict[str, float]:
+    """--hpo-weight HP:0001250=2 (repeatable, comma lists): {term: weight}.
+    A weight is a number >= 0; 0 leaves the term out. Raises
+    click.BadParameter."""
+    from annotations.loaders.hpo import HPO_ID
+
+    out: dict[str, float] = {}
+    for value in values:
+        for item in value.replace(",", " ").split():
+            term, sep, raw = item.partition("=")
+            try:
+                weight = float(raw) if sep else None
+            except ValueError:
+                weight = None
+            if (
+                not HPO_ID.fullmatch(term)
+                or weight is None
+                or not weight >= 0
+                or weight == float("inf")
+            ):
+                raise click.BadParameter(
+                    f"{item!r}: expected HP:nnnnnnn=WEIGHT with a weight >= 0 "
+                    "(e.g. HP:0001250=2; =0 leaves the term out)",
+                    param_hint="--hpo-weight",
+                )
+            if term in out and out[term] != weight:
+                raise click.BadParameter(
+                    f"{term} is given two weights", param_hint="--hpo-weight"
+                )
+            out[term] = weight
+    return out
+
+
+def hpo_query(
+    observed: tuple[str, ...], excluded: tuple[str, ...], weights: tuple[str, ...]
+) -> tuple[list[str], list[str], dict[str, float]]:
+    """The observed terms, the --hpo-exclude terms and the weights, checked:
+    a term is not both observed and excluded, and every weighted term is in
+    the query. Raises ClickException."""
+    terms = _hpo_terms(observed)
+    negated = _hpo_terms(excluded) if excluded else []
+    both = [t for t in negated if t in terms]
+    if both:
+        raise click.ClickException(f"observed and excluded at once: {', '.join(both)}")
+    w = hpo_weights(weights)
+    stray = [t for t in w if t not in terms and t not in negated]
+    if stray:
+        raise click.ClickException(
+            f"--hpo-weight names terms that are not in the query: {', '.join(stray)}"
+        )
+    return terms, negated, w
+
+
+def load_phenosim_session():
+    """annotations.phenosim.Session from the store. Raises ClickException."""
+    from annotations import phenosim as ps
+    from annotations.db import AnnotationStoreUnavailable, read_connection
+
+    try:
+        conn = read_connection()
+    except AnnotationStoreUnavailable as e:
+        raise click.ClickException(str(e)) from None
+    try:
+        return ps.load_session(conn)
+    except ps.PhenosimUnavailable as e:
+        raise click.ClickException(str(e)) from None
+    finally:
+        conn.close()
+
+
+@annotations.command(name="build-disease-ic")
+def annotations_build_disease_ic() -> None:
+    """Compute disease_ic: for every HPO term, its information content and
+    LIRICAL background frequency over the diseases of disease_terms. Needs
+    `load-hpo-ontology` and `load-gene-disease --source hpoa` (or
+    orphanet). Rerun after either changes; `hpo-diseases` and `db trio
+    --hpo-method disease` refuse a stale table."""
+    from annotations import phenosim as ps
+    from annotations.db import AnnotationStoreUnavailable
+    from annotations.loaders import store_transaction
+
+    try:
+        with store_transaction() as conn:
+            terms, diseases, release = ps.build_disease_ic(conn)
+            hp = ps.ontology_release(conn)
+    except AnnotationStoreUnavailable as e:
+        raise click.ClickException(str(e)) from None
+    except ValueError as e:
+        raise click.ClickException(str(e)) from None
+    click.echo(
+        f"built    disease_ic: {terms:,} HPO terms over {diseases:,} diseases "
+        f"({release})"
+    )
+    click.echo(ps.attribution(hp), err=True)
+
+
+@annotations.command(name="hpo-diseases")
+@click.argument("terms", nargs=-1, required=True)
+@click.option(
+    "--hpo-weight",
+    "hpo_weight",
+    multiple=True,
+    help="HP:nnnnnnn=W (repeatable): multiply that term's log10 LR and its "
+    "best-match weight by W; W=0 leaves the term out.",
+)
+@click.option(
+    "--hpo-exclude",
+    "hpo_exclude",
+    multiple=True,
+    help="A term the patient was shown NOT to have (repeatable, comma lists, "
+    "@FILE). A disease annotated to it is penalised.",
+)
+@click.option(
+    "--limit",
+    type=click.IntRange(min=1),
+    default=20,
+    show_default=True,
+    help="At most this many diseases.",
+)
+@click.option(
+    "--format",
+    "fmt",
+    type=click.Choice(["tsv", "json"]),
+    default="tsv",
+    show_default=True,
+)
+def annotations_hpo_diseases(
+    terms: tuple[str, ...],
+    hpo_weight: tuple[str, ...],
+    hpo_exclude: tuple[str, ...],
+    limit: int,
+    fmt: str,
+) -> None:
+    """Diseases ranked by a LIRICAL-style likelihood ratio for the patient's
+    HPO terms (TERMS: comma lists, repeated, or @FILE), with the Resnik
+    best-match average, the matched and unmatched terms and the disease's
+    genes. Needs `annotations build-disease-ic`.
+
+    \b
+    See docs/PHENOTYPE.md#5-disease-method-hpo-method-disease."""
+    from annotations import phenosim as ps
+
+    observed, negated, weights = hpo_query(terms, hpo_exclude, hpo_weight)
+    session = load_phenosim_session()
+    ranking = ps.rank(session, observed, negated, weights)
+    q = ranking.query
+    if not q.terms:
+        raise click.ClickException(
+            "no usable term: every term is unknown to hp.obo, outside Phenotypic "
+            "abnormality, or weighted 0"
+        )
+    if q.unknown:
+        click.echo(
+            "note: terms not in hp.obo or outside Phenotypic abnormality, "
+            f"ignored: {', '.join(q.unknown)}",
+            err=True,
+        )
+    genes_of: dict[str, list[str]] = {}
+    for g, ds in session.genes.diseases.items():
+        for d in ds:
+            genes_of.setdefault(d, []).append(g)
+    s = ranking.scores
+    rows = []
+    for n, i in enumerate(ranking.disease_order()[:limit], 1):
+        hit, miss = s.matched(i)
+        did = s.disease_ids[i]
+        rows.append(
+            {
+                "rank": n,
+                "disease_id": did,
+                "disease_name": session.names.get(did),
+                "log10_lr": round(float(s.log10_lr[i]), 6),
+                "bma": round(float(s.bma[i]), 6),
+                "matched_terms": hit,
+                "unmatched_terms": miss,
+                "genes": sorted(genes_of.get(did, [])),
+            }
+        )
+    note = ps.attribution(session.hp_release)
+    if fmt == "json":
+        doc = {
+            "terms": observed,
+            "excluded_terms": negated,
+            "weights": weights,
+            "unknown_terms": q.unknown,
+            "hp_obo_release": session.hp_release,
+            "hpoa_release": session.hpoa_release,
+            "disease_ic": session.disease_ic_release,
+            "attribution": note,
+            "diseases": rows,
+        }
+        click.echo(json.dumps(doc, indent=2))
+    else:
+        click.echo(
+            "rank\tdisease_id\tdisease_name\tlog10_lr\tbma\tmatched_terms\t"
+            "unmatched_terms\tgenes"
+        )
+        for r in rows:
+            click.echo(
+                f"{r['rank']}\t{r['disease_id']}\t{r['disease_name'] or ''}\t"
+                f"{r['log10_lr']:.4f}\t{r['bma']:.4f}\t"
+                f"{','.join(r['matched_terms'])}\t{','.join(r['unmatched_terms'])}\t"
+                f"{','.join(r['genes'])}"
+            )
+    click.echo(note, err=True)
+
+
 @annotations.command(name="load-transcripts")
 @click.option(
     "--gff",

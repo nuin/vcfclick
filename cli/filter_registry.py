@@ -198,7 +198,7 @@ NEVER_PRESET: dict[str, str] = {
     ),
     **dict.fromkeys(("attest_affected", "attest_affected_from_pedigree"), _ATTEST),
     **dict.fromkeys(
-        ("hpo", "hpo_min_score", "hpo_method"),
+        ("hpo", "hpo_min_score", "hpo_method", "hpo_weight", "hpo_exclude"),
         "a patient's phenotype (HPO terms) and the cut on its score; a preset "
         "is shared between patients",
     ),
