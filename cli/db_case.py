@@ -474,7 +474,9 @@ def _reanalyze(name: str, case, internal_frequency, fasta, *, save: bool) -> dic
     if internal_frequency is None:
         internal_frequency = bool(inputs.get("internal_frequency"))
     hpo = old.get("hpo") or {}
-    terms = [t["id"] for t in hpo.get("terms", [])]
+    # a term the old hp.obo did not know is offered again: a newer release
+    # may know it
+    terms = [t["id"] for t in hpo.get("terms", [])] + list(hpo.get("unknown", []))
     weights = [
         f"{t['id']}={t['weight']:g}" for t in hpo.get("terms", []) if t["weight"] != 1.0
     ]

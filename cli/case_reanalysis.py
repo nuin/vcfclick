@@ -216,47 +216,56 @@ def internal_evaluable(individuals: int) -> bool:
 
 def internal_frequency(sess, family: Sequence[str], keys: Sequence) -> dict:
     """The DB's own allele frequency of `keys` across every ingest_id of
-    this database (never another database), the case's family left out.
+    this database (never another database).
 
-    individuals  distinct sample ids of the database, less the family
-    AC           per key, the summed alt-allele count of those samples
-                 (one call per sample: the largest of its ingestions)
-    AN           2 x (individuals - those with a no-call at the key)
+    individuals          distinct sample ids of the database, family
+                         included: the count the 1,000 floor reads
+    counted_individuals  the same less the case's family (proband and
+                         declared parents), whose calls AC and AN leave out
+    AC                   per key, the summed alt-allele count of the
+                         counted individuals (one call per sample: the
+                         largest of its ingestions)
+    AN                   2 x (counted individuals - those with a no-call
+                         at the key)
 
     Below MIN_INTERNAL individuals the block is `evaluable: false` with the
     count and no per-variant numbers: BA1 and BS1 do not read it."""
     from storage import query_rows
     from storage.sql import sql_quote_str
 
-    fam = ", ".join(sql_quote_str(s) for s in sorted(set(family))) or "''"
+    fam_ids = sorted(set(family))
+    fam = ", ".join(sql_quote_str(s) for s in fam_ids) or "''"
     ingest_ids = [
         r[0]
         for r in query_rows(
             sess, "SELECT DISTINCT ingest_id FROM samples ORDER BY ingest_id"
         )
     ]
-    n = int(
-        query_rows(
+    total, n = (
+        int(x)
+        for x in query_rows(
             sess,
-            "SELECT CAST(count(DISTINCT sample_id) AS BIGINT) FROM samples "
-            f"WHERE sample_id NOT IN ({fam})",
-        )[0][0]
+            "SELECT CAST(count(DISTINCT sample_id) AS BIGINT), "
+            "CAST(count(DISTINCT CASE WHEN sample_id NOT IN "
+            f"({fam}) THEN sample_id END) AS BIGINT) FROM samples",
+        )[0]
     )
     block = {
         "requested": True,
-        "evaluable": internal_evaluable(n),
-        "individuals": n,
+        "evaluable": internal_evaluable(total),
+        "individuals": total,
+        "counted_individuals": n,
         "minimum_individuals": MIN_INTERNAL,
         "ingest_ids": ingest_ids,
-        "excluded_samples": sorted(set(family)),
+        "excluded_samples": fam_ids,
         "variants": {},
         "applied": [],
         "notes": [],
     }
     if not block["evaluable"]:
         block["notes"].append(
-            f"not evaluable: the database holds {n:,} individuals outside the "
-            f"family, below {MIN_INTERNAL:,}; BA1 and BS1 read gnomAD only"
+            f"not evaluable: the database holds {total:,} individuals, below "
+            f"{MIN_INTERNAL:,}; BA1 and BS1 read gnomAD only"
         )
         return block
     block["notes"].append(
@@ -370,12 +379,13 @@ def _set(r, met, strength, freq, block, why):
             "internal_frequency": {
                 **freq,
                 "individuals": block["individuals"],
+                "counted_individuals": block.get("counted_individuals"),
                 "ingest_ids": block["ingest_ids"],
             },
         },
         reason=(
-            f"{why} ({freq['ac']}/{freq['an']} alleles, {block['individuals']:,} "
-            "individuals of this database)"
+            f"{why} ({freq['ac']}/{freq['an']} alleles of this database's "
+            f"{block['individuals']:,} individuals, the family left out)"
         ),
     )
 
@@ -429,6 +439,11 @@ def input_changes(old: Mapping, new: Mapping) -> list[dict]:
     nw = (new.get("rank") or {}).get("weights")
     if ow != nw:
         out.append({"input": "weights", "old": ow, "new": nw})
+    # the pedigree: a parent declared or removed between the runs
+    of = (old.get("rank") or {}).get("family")
+    nf = (new.get("rank") or {}).get("family")
+    if of != nf:
+        out.append({"input": "family", "old": of, "new": nf})
     return out
 
 
@@ -439,7 +454,7 @@ def _differing(sources: list[dict], inputs: list[dict]) -> set[str]:
         out.add(ENGINE)
     if names & {INTERNAL, "internal_individuals"}:
         out.add(INTERNAL)
-    if names & {"preset", "mode", "limit", "fasta", "proband"}:
+    if names & {"preset", "mode", "limit", "fasta", "proband", "family"}:
         out.add(INPUTS)
     return out
 

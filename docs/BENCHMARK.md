@@ -884,11 +884,12 @@ Setup:
 | distinct causal variants | 798; P/LP in 2025-12-15: 493, in 2026-12-15: 518 |
 | cases whose causal variant gained P/LP | 52 |
 | of those, surfaced by the reanalysis | 52 (100%); all 52 causal variants were in the ranked list |
+| of those, with a `new_top10`, `move` or `acmg` change on the causal variant | 0: only the `assertion` kind surfaces them |
 | untraced changes | 0 |
 | new top-10 entries | 17 (in 17 cases) |
 | moves of more than 5 places | 21 |
 | ACMG points or class changes | 76, all PVS1 (its ClinVar route) |
-| ClinVar assertion changes | 6,530: 234 gained P/LP (90 on calls outside the ranked list), 211 lost P/LP, 6,085 other (class wording, stars) |
+| ClinVar assertion changes | 6,530: 234 gained P/LP (90 on calls outside the ranked list), 211 lost P/LP, 6,085 other (a record added or removed outside P/LP, another class outside P/LP, other review stars) |
 | time per case | 15.3 s mean; median create 7.3 s, reanalyze 7.3 s; 3 workers on a shared machine |
 
 The first 500 cases, run first, gave 24 of 24 surfaced, 0 untraced, 10
@@ -900,9 +901,10 @@ How to read them:
   rank moves and new top-10 entries come from PVS1 in the rank's ACMG
   feature: its ClinVar mechanism route counts P/LP truncating variants in
   the gene, so a new P/LP record elsewhere in the gene changes the points.
-- No causal variant changed points or rank by its own new record: PP5 is
-  off and the rank leaves it out. The `assertion` kind is what surfaces
-  them.
+- None of the 52 causal variants changed ACMG points, class or rank
+  (crossing the 52 cases with their `acmg`, `new_top10` and `move`
+  changes). PP5 is off and the rank leaves it out, so the plan's three
+  kinds alone surface 0 of 52; the `assertion` kind surfaces all 52.
 - 0 untraced on a run where one source differs shows the tracing finds the
   source; it does not show it would refuse a wrong one. The unit tests
   cover that: identical snapshots with a changed result, and a change next

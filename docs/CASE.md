@@ -169,7 +169,8 @@ vcfclick db case reanalyze DB CASE [--store PATH] [--format text|json] [--save]
 
 `reanalyze` reruns `db rank` and the evidence of the case's latest run with
 that run's inputs (proband, HPO terms and weights, excluded terms, mode,
-preset by name, limit) on the current annotation store, `--store PATH` or
+preset by name, limit; a term the old hp.obo did not know is offered
+again) on the current annotation store, `--store PATH` or
 `VCFCLICK_ANNOTATIONS_DB`, and compares the two runs. A run made with
 `--fasta` needs `--fasta` again. A database that now holds a different
 ingestion is refused. Without `--save` nothing is written, finalized or
@@ -207,7 +208,8 @@ Every change carries `traced_to`, the source releases that explain it:
    features it has and the candidates that crossed it.
 3. `traced_to` is (2) intersected with (1). `vcfclick` (another engine
    version or weights) and `inputs` (another preset fingerprint, mode,
-   limit) explain any change when they differ (`inputs_changed`).
+   limit, or a parent declared or removed in the pedigree) explain any
+   change when they differ (`inputs_changed`).
 
 A change with an empty `traced_to` has `untraced: true`: the result moved
 and no differing release explains it (a store reloaded with other data
@@ -230,13 +232,15 @@ what the compared run did) adds the database's own allele frequency to
 BA1 and BS1:
 
 - individuals: the distinct sample ids of every ingestion of this database,
-  less the case's family (proband and declared parents). Never another
-  database: chDB holds one database per process.
-- AC: per variant, the summed alt-allele count of those samples (a sample
-  in two ingestions counts once). AN: 2 x (individuals - samples with a
-  no-call at the variant). Every individual counts as diploid, chrX and
-  chrY included, and a sample absent from an ingestion's calls counts as
-  reference.
+  the family included. This is the count the 1,000 floor reads. Never
+  another database: chDB holds one database per process.
+- counted individuals: the same less the case's family (proband and
+  declared parents); AC and AN leave the family's calls out.
+- AC: per variant, the summed alt-allele count of the counted individuals
+  (a sample in two ingestions counts once, with its largest call). AN:
+  2 x (counted individuals - those with a no-call at the variant). Every
+  individual counts as diploid, chrX and chrY included, and a sample
+  absent from an ingestion's calls counts as reference.
 - With 1,000 or more individuals: BA1 is met (Stand-alone) when the
   internal AF is above the rule's own threshold (gene-aware, 5% by
   default) and the variant is not on the BA1 exception list; BS1 is met
@@ -244,13 +248,20 @@ BA1 and BS1:
   kept when it already meets them. PM2 is then not met, so PM2 and BS1
   never stand together. Points and class are recomputed with the caps.
   The changed criteria carry `inputs.internal_frequency` (AC, AN, AF,
-  individuals, ingest ids).
+  individuals, counted individuals, ingest ids), and the report's criteria
+  table names the internal frequency as their evidence.
 - Below 1,000: `internal_frequency.evaluable` is false with the count and a
   note; no criterion changes.
 
-The run keeps the block (`individuals`, `ingest_ids`, `excluded_samples`,
-`variants`, `applied`, `notes`) and `inputs.internal_frequency: true`. The
-`db rank` list itself is not changed: the rank's ACMG feature reads gnomAD.
+The run keeps the block (`individuals`, `counted_individuals`,
+`ingest_ids`, `excluded_samples`, `variants`, `applied`, `notes`) and
+`inputs.internal_frequency: true`. The `db rank` list itself is not
+changed: the rank's ACMG feature reads gnomAD.
+
+One limit today: `db rank`, and so `db case`, refuses a database with more
+than one ingestion. The frequency reads every ingestion of the database
+(tested on a two-ingestion database), but a case can only be made on a
+database of one, so in practice it counts that ingestion's samples.
 
 ## Not yet
 

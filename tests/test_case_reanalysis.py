@@ -495,8 +495,9 @@ def test_save_refuses_on_a_finalized_case(world):
 def test_internal_frequency_below_1000_is_reported_not_evaluable(world):
     d = _reanalyze(world, "--internal-frequency", st="old")
     block = d["internal_frequency"]
-    # FATHER, MOTHER and CHILD are the family: SIB is the one other sample
-    assert block["evaluable"] is False and block["individuals"] == 1
+    # FATHER, MOTHER and CHILD are the family: SIB is the one counted sample
+    assert block["evaluable"] is False and block["individuals"] == 4
+    assert block["counted_individuals"] == 1
     assert block["ingest_ids"] == ["g1"] and block["applied"] == []
     assert "below 1,000" in block["notes"][0]
     assert {"input": "internal_frequency", "old": False, "new": True} in d[
@@ -507,25 +508,35 @@ def test_internal_frequency_below_1000_is_reported_not_evaluable(world):
 # ───────────────────────── internal frequency at 999 and 1,000 ─────────────────
 
 
-def _big_vcf(path: Path, n_others: int) -> Path:
-    """CHILD plus `n_others` unrelated samples; chr1:2000:C:T is het in 60
-    of them (AF 0.03 at 1,000 individuals), chr1:1000:A:G in CHILD only."""
-    others = [f"S{i:04d}" for i in range(n_others)]
+def _vcf(path: Path, samples: list[str], rows: list[tuple[int, str, str, list[str]]]):
     lines = [
         "##fileformat=VCFv4.2",
         "##contig=<ID=chr1,length=100000>",
         '##INFO=<ID=AF,Number=A,Type=Float,Description="AF">',
         '##FORMAT=<ID=GT,Number=1,Type=String,Description="GT">',
-        "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tCHILD\t"
-        + "\t".join(others),
+        "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\t" + "\t".join(samples),
     ]
-    het = ["0/1" if i < 60 else "0/0" for i in range(n_others)]
-    lines.append("chr1\t1000\t.\tA\tG\t50\tPASS\tAF=0.0001\tGT\t0/1\t" + "\t".join(
-        ["0/0"] * n_others))  # fmt: skip
-    lines.append("chr1\t2000\t.\tC\tT\t50\tPASS\tAF=0.0001\tGT\t0/1\t" + "\t".join(het))
+    for pos, ref, alt, gts in rows:
+        lines.append(
+            f"chr1\t{pos}\t.\t{ref}\t{alt}\t50\tPASS\tAF=0.0001\tGT\t" + "\t".join(gts)
+        )
     plain = path.with_suffix("")
     plain.write_text("\n".join(lines) + "\n")
     return bgzip_vcf(plain, path)
+
+
+def _big_vcf(path: Path, n_total: int) -> Path:
+    """CHILD plus n_total - 1 unrelated samples; chr1:2000:C:T is het in 60
+    of the others (AF 60 / 1,998 = 0.03 at 1,000 individuals), chr1:1000:A:G
+    in CHILD only."""
+    others = [f"S{i:04d}" for i in range(n_total - 1)]
+    het = ["0/1" if i < 60 else "0/0" for i in range(len(others))]
+    return _vcf(
+        path,
+        ["CHILD", *others],
+        [(1000, "A", "G", ["0/1"] + ["0/0"] * len(others)),
+         (2000, "C", "T", ["0/1", *het])],
+    )  # fmt: skip
 
 
 @pytest.mark.parametrize("backend", BACKENDS)
@@ -533,6 +544,8 @@ def _big_vcf(path: Path, n_others: int) -> Path:
 def test_internal_frequency_on_a_database_of_999_and_1000(
     backend, n, evaluable, stores, tmp_path
 ):
+    """The floor reads the database's individuals, the family included; AC
+    and AN leave the family out."""
     home = tmp_path / "home"
     home.mkdir()
     w = (home, backend, stores)
@@ -544,16 +557,80 @@ def test_internal_frequency_on_a_database_of_999_and_1000(
     run = json.loads((home / "cases/big/c1/case.json").read_text())["runs"][-1]
     block = run["internal_frequency"]
     assert run["inputs"]["internal_frequency"] is True
-    assert block["individuals"] == n and block["evaluable"] is evaluable
+    assert block["individuals"] == n and block["counted_individuals"] == n - 1
+    assert block["evaluable"] is evaluable
     recs = {cr._vkey(r): r for r in run["evidence"]["variants"]}
     assert HOM in recs
     crit = {c["code"]: c for c in recs[HOM]["acmg"]["criteria"]}
     if evaluable:
-        assert block["variants"][HOM] == {"ac": 60, "an": 2000, "af": 0.03}
+        assert block["variants"][HOM] == {"ac": 60, "an": 1998, "af": 0.03003}
         assert crit["BS1"]["met"] == "met"
-        assert "internal AF 0.03 > 0.01" in crit["BS1"]["reason"]
+        assert "internal AF 0.03003 > 0.01" in crit["BS1"]["reason"]
         assert [a["variant"] for a in block["applied"]] == [HOM]
+        # the report names the internal frequency as the BS1 evidence
+        _cli(w, "db", "case", "tag", "big", "c1", HOM, "--tag", "candidate",
+             "--curator", "ana")  # fmt: skip
+        rep = json.loads(
+            _cli(w, "db", "case", "report", "big", "c1", "--format", "json").stdout
+        )
+        (table,) = [t for t in rep["criteria_tables"] if t["variant"] == HOM]
+        bs1 = next(r for r in table["criteria"] if r["code"] == "BS1")
+        assert bs1["evidence"].startswith("internal frequency: AC 60 / AN 1998")
     else:
         assert block["variants"] == {} and block["applied"] == []
         assert crit["BS1"]["met"] != "met"
         assert "999 individuals" in block["notes"][0]
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_internal_frequency_reads_every_ingestion_of_the_database(
+    backend, stores, tmp_path, run_python
+):
+    """Two ingestions in one database: a sample in both counts once (its
+    largest call), a variant of one ingestion counts there, a no-call
+    lowers AN. `db rank` (so `db case`) needs one ingestion; the function
+    is read directly, the floor lowered to 1 in the subprocess."""
+    home = tmp_path / "home"
+    home.mkdir()
+    w = (home, backend, stores)
+    g1 = _vcf(tmp_path / "g1.vcf.gz", ["CHILD", "S1", "S2"],
+              [(2000, "C", "T", ["0/1", "0/1", "1/1"])])  # fmt: skip
+    g2 = _vcf(tmp_path / "g2.vcf.gz", ["S2", "S3"],
+              [(2000, "C", "T", ["1/1", "0/1"]),
+               (3000, "G", "A", ["./.", "0/1"])])  # fmt: skip
+    _cli(w, "db", "create", "multi")
+    _cli(w, "db", "ingest", "multi", str(g1), "--ingest-id", "g1", "--serial")
+    _cli(w, "db", "ingest", "multi", str(g2), "--ingest-id", "g2", "--serial")
+    code = (
+        "import json\n"
+        "from cli import case_reanalysis as cr\n"
+        "from storage import get_session\n"
+        "cr.MIN_INTERNAL = 1\n"
+        "b = cr.internal_frequency(get_session('multi'), ['CHILD'],\n"
+        "    [('chr1', 2000, 'C', 'T'), ('chr1', 3000, 'G', 'A')])\n"
+        "print(json.dumps(b))\n"
+    )
+    b = json.loads(run_python(home, code, VCFCLICK_BACKEND=backend))
+    assert b["ingest_ids"] == ["g1", "g2"]
+    assert b["individuals"] == 4 and b["counted_individuals"] == 3
+    # S1 het + S2 hom (counted once) + S3 het; AN 2 x 3
+    assert b["variants"]["chr1:2000:C:T"] == {"ac": 4, "an": 6, "af": 0.666667}
+    # S3 het; S2 has a no-call: AN 2 x 2
+    assert b["variants"]["chr1:3000:G:A"] == {"ac": 1, "an": 4, "af": 0.25}
+    r = _cli(w, "db", "case", "create", "multi", "c1", "--proband", "CHILD",
+             "--internal-frequency", ok=False)  # fmt: skip
+    assert r.returncode != 0 and "ingestion" in r.stderr
+
+
+def test_a_pedigree_change_is_an_input_change():
+    """A parent declared between the runs: the change traces to `inputs`,
+    not to a release and not untraced."""
+    same = [("clinvar", "a")]
+    old = _run(1, same, [], plp={})
+    new = _run(2, same, [], plp={DE_NOVO: ["Pathogenic", 2]})
+    old["rank"]["family"] = {"kind": "singleton", "father": None}
+    new["rank"]["family"] = {"kind": "duo", "father": "DAD"}
+    d = cr.compare(old, new)
+    assert [i["input"] for i in d["inputs_changed"]] == ["family"]
+    (a,) = d["changes"]
+    assert a["traced_to"] == ["inputs"] and not a["untraced"]
