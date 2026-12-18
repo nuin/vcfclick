@@ -95,6 +95,16 @@ def test_every_rank_option_is_never_presettable():
     assert unaccounted_options(cmd, "rank") == []
 
 
+@pytest.mark.parametrize("sub", ["create", "reanalyze"])
+def test_every_case_run_option_is_never_presettable(sub):
+    """`db case create` and `reanalyze` run `db rank` (gates from --preset),
+    so none of their options is a filter: each must be in NEVER_PRESET,
+    `--internal-frequency` included."""
+    cmd = db.commands["case"].commands[sub]
+    assert unaccounted_options(cmd, "case") == []
+    assert "internal_frequency" in {p.name for p in cmd.params}
+
+
 # The options of each `db case` subcommand (M12). None is a trio filter: the
 # case runs `db rank` with a preset. A new option on a case subcommand fails
 # here until it is registered in cli/filter_registry.py (and the leaf checked
@@ -105,6 +115,7 @@ CASE_OPTIONS = {
         "hpo",
         "hpo_exclude",
         "hpo_weight",
+        "internal_frequency",
         "limit",
         "mode",
         "preset",
@@ -112,6 +123,7 @@ CASE_OPTIONS = {
     },  # fmt: skip
     "finalize": {"curator"},
     "list": {"out_format"},
+    "reanalyze": {"fasta", "internal_frequency", "out_format", "save", "store"},
     "report": {"out_format", "output", "save"},
     "show": {"out_format"},
     "tag": {"cls", "criteria", "curator", "note", "tag"},

@@ -51,6 +51,14 @@ def _evidence_source(rec: Mapping, items: Mapping[str, Mapping]) -> str:
     inputs = rec.get("inputs") or {}
     if "override" in inputs:
         return "curator override (classification log)"
+    internal = inputs.get("internal_frequency")
+    if isinstance(internal, dict):
+        # BA1 / BS1 met, or PM2 not met, from this database's own counts
+        return (
+            f"internal frequency: AC {internal.get('ac')} / AN {internal.get('an')} "
+            f"of {internal.get('individuals')} individuals, ingestions "
+            + ", ".join(internal.get("ingest_ids") or [])
+        )
     used = [items[c] for c in CRITERION_ITEMS.get(rec["code"], ()) if c in items]
     if not used:
         return NO_ITEM

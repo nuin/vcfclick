@@ -647,12 +647,15 @@ WRITES = [
     ("report", "--save"),
     ("report", "--save", "--format", "html"),
     ("report", "--save", "--format", "json"),
+    ("reanalyze", "--save"),
+    ("reanalyze", "--save", "--internal-frequency", "--format", "json"),
 ]
 
 
 # The subcommands that only read; every other one writes and must be in
 # WRITES. A new subcommand fails here until it is classified.
-READS = {"show", "list", "report"}  # report writes only with --save
+# report and reanalyze write only with --save
+READS = {"show", "list", "report", "reanalyze"}
 
 
 def test_every_subcommand_is_classified():
@@ -660,8 +663,9 @@ def test_every_subcommand_is_classified():
 
     writes = {w[0] for w in WRITES}
     assert set(db_case.commands) == READS | writes
-    save = {p.name for p in db_case.commands["report"].params}
-    assert "save" in save and ("report", "--save") in WRITES
+    for cmd in ("report", "reanalyze"):
+        save = {p.name for p in db_case.commands[cmd].params}
+        assert "save" in save and (cmd, "--save") in WRITES
 
 
 def test_a_finalized_case_refuses_every_write(world):
