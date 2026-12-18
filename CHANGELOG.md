@@ -18,10 +18,14 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   entry, and an evidence graph per candidate with source and release on
   each edge. MCP tool `rank_candidates`. `benchmark-rank collect`,
   `features`, `fit` and `score` run its benchmark (docs/BENCHMARK.md
-  "db rank (M11)"): held-out top-10 91.1% singleton and 99.4% trio
+  "db rank (M11)"): held-out top-10 88.9% singleton and 99.3% trio
   against 35.8% / 36.2% for the M4 gene-level Resnik baseline (1,000
-  gene-stratified cases, leave-publication-out with exactMatch twins;
-  public literature cases, not diagnostic yield).
+  gene-stratified cases, leave-publication-out with exactMatch twins on
+  the phenotype and the gene-disease features; public literature cases,
+  not diagnostic yield). The X-linked model's female compound hets rank
+  as `xlinked_comphet` against the X-linked modes. Evidence-graph edges
+  always carry a string release, and a disease reached through an
+  exactMatch twin keeps its gene edge (`via`).
 - `Corpus.patched_many` and `World.twins`: the leave-out can also drop
   the MONDO and ORPHA exactMatch twins of the case disease.
 - Disease-level phenotype similarity (`annotations/phenosim.py`,
