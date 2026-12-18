@@ -156,6 +156,7 @@ def test_identical_snapshots_with_a_changed_result_is_untraced():
     assert d["counts"] == {
         "new_top10": 0,
         "move": 0,
+        "dropped": 0,
         "acmg": 1,
         "assertion": 1,
         "untraced": 2,
@@ -213,6 +214,82 @@ def test_rank_moves_trace_to_own_features_or_to_who_crossed():
     assert d["counts"]["move"] == 0  # the others moved one place
     # G12 rises 11 places: a move too when it was listed both times, but a
     # new top-10 entry is reported once, as that
+
+
+def test_a_points_change_with_no_label_change_is_read_from_the_evidence():
+    """The unit's acmg_points moved and no met label did. With no criterion
+    of the variant's evidence changed it has no source: an unrelated
+    ClinVar release does not explain it. A BS1 change in the evidence
+    traces it to gnomAD."""
+    keys = [f"chr1:{1000 * i}:A:G" for i in range(1, 13)]
+    old_c = [_cand(i, f"G{i}", keys[i - 1], acmg_points=0.0) for i in range(1, 13)]
+    new_c = [_cand(1, "G12", keys[11], acmg_points=3.0)] + [
+        _cand(i + 1, f"G{i}", keys[i - 1], acmg_points=0.0) for i in range(1, 12)
+    ]
+    old = _run(1, [("clinvar", "a"), ("gnomad", "v3")], [], old_c, plp={})
+    new = _run(2, [("clinvar", "b"), ("gnomad", "v3")], [], new_c, plp={})
+    (top,) = [c for c in cr.compare(old, new)["changes"] if c["kind"] == "new_top10"]
+    assert top["changed"] == ["acmg_points (points)"]
+    assert top["untraced"] and top["traced_to"] == []
+
+    old["evidence"]["variants"] = [_rec(keys[11], [_crit("BS1", "met", "Strong", -4)])]
+    new["evidence"]["variants"] = [_rec(keys[11], [_crit("BS1", "not_met")])]
+    new["annotation_sources"][1]["release"] = "v4"
+    (top,) = [c for c in cr.compare(old, new)["changes"] if c["kind"] == "new_top10"]
+    assert top["changed"] == ["acmg_points (BS1)"]
+    assert top["traced_to"] == ["gnomad"] and not top["untraced"]
+
+
+@pytest.mark.parametrize("evaluable", [False, True])
+def test_the_internal_count_traces_a_change_only_when_a_run_read_it(evaluable):
+    """Both runs asked for the internal frequency on a database that grew
+    from 20 to 25 individuals (or 1,000 to 1,005). Below 1,000 no rule read
+    it, so a PM2 change is untraced; at 1,000 it is the explanation."""
+    same = [("gnomad", "v4")]
+    n0, n1 = (1000, 1005) if evaluable else (20, 25)
+    old = _run(1, same, [_rec(HOM, [_crit("PM2", "met", "Supporting", 1)], points=1)])
+    new = _run(2, same, [_rec(HOM, [_crit("PM2", "not_met")])])
+    for r, n in ((old, n0), (new, n1)):
+        r["inputs"]["internal_frequency"] = True
+        r["internal_frequency"] = {"individuals": n, "evaluable": evaluable}
+    d = cr.compare(old, new)
+    assert d["inputs_changed"] == [
+        {"input": "internal_individuals", "old": n0, "new": n1, "evaluable": evaluable}
+    ]
+    (a,) = d["changes"]
+    assert a["traced_to"] == (["internal_frequency"] if evaluable else [])
+    assert a["untraced"] is not evaluable
+
+
+def test_a_top10_unit_the_new_run_does_not_list_is_dropped():
+    """G3 (rank 3) gets a benign ClinVar record and leaves the list; it is
+    reported as dropped, traced through its own ACMG points to ClinVar.
+    A unit ranked 11 that leaves the list is not reported."""
+    keys = [f"chr1:{1000 * i}:A:G" for i in range(1, 13)]
+    old_c = [_cand(i, f"G{i}", keys[i - 1], acmg_points=0.0) for i in range(1, 13)]
+    new_c = [
+        _cand(j + 1, c["gene"], keys[int(c["gene"][1:]) - 1], acmg_points=0.0)
+        for j, c in enumerate(x for x in old_c if x["gene"] not in ("G3", "G11"))
+    ]
+    old_c[2]["variants"][0]["acmg"] = {"met": ["PP5_Supporting"]}
+    old_c[2]["features"]["acmg_points"] = 1.0
+    old = _run(1, [("clinvar", "a")], [], old_c, plp={})
+    new = _run(2, [("clinvar", "b")], [], new_c, plp={})
+    d = cr.compare(old, new)
+    (gone,) = [c for c in d["changes"] if c["kind"] == "dropped"]
+    assert gone["gene"] == "G3" and gone["old_rank"] == 3 and gone["new_rank"] is None
+    assert gone["basis"] == "listed_once" and gone["traced_to"] == ["clinvar"]
+    assert d["counts"]["dropped"] == 1 and d["counts"]["move"] == 0
+    assert not [c for c in d["changes"] if c.get("gene") == "G11"]
+    text = "\n".join(cr.text_lines(cr.document(_Case(), old, new, T0, None)))
+    assert "dropped from the top 10 1" in text
+    assert f"dropped: G3 denovo {keys[2]} rank 3 -> None [clinvar]" in text
+
+
+class _Case:
+    name = "c"
+    db = "t"
+    doc = {"proband": "P"}
 
 
 def test_internal_frequency_threshold_is_1000():
@@ -367,13 +444,15 @@ def test_the_rerun_reuses_the_saved_inputs(world):
     """Same store, saved: the HPO weights, mode and limit of run 1 come back
     and the rank list is the same, score for score."""
     _cli(world, "db", "case", "create", "t", "c5", "--proband", "CHILD", "--hpo",
-         SEIZURE, "--hpo-weight", f"{SEIZURE}=3", "--mode", "discovery",
+         SEIZURE, "--hpo-weight", f"{SEIZURE}=0.1234567", "--mode", "discovery",
          "--limit", "7")  # fmt: skip
     home, _, stores = world
     _cli(world, "db", "case", "reanalyze", "t", "c5", "--store", str(stores["old"]),
          "--save")  # fmt: skip
     one, two = _case(world, "c5")["runs"]
-    assert two["hpo"] == one["hpo"] and two["hpo"]["terms"][0]["weight"] == 3.0
+    # every digit of the weight comes back (`:g` kept six: 0.123457)
+    assert two["hpo"] == one["hpo"]
+    assert two["hpo"]["terms"][0]["weight"] == 0.1234567
     assert two["inputs"] == one["inputs"]
     scores = [[(c["gene"], c["model"], c["score"]) for c in r["rank"]["candidates"]]
               for r in (one, two)]  # fmt: skip
@@ -500,9 +579,14 @@ def test_internal_frequency_below_1000_is_reported_not_evaluable(world):
     assert block["counted_individuals"] == 1
     assert block["ingest_ids"] == ["g1"] and block["applied"] == []
     assert "below 1,000" in block["notes"][0]
-    assert {"input": "internal_frequency", "old": False, "new": True} in d[
-        "inputs_changed"
-    ]
+    assert {
+        "input": "internal_frequency",
+        "old": False,
+        "new": True,
+        "evaluable": False,
+    } in d["inputs_changed"]
+    # a block no rule read explains nothing
+    assert all("internal_frequency" not in c["traced_to"] for c in d["changes"])
 
 
 # ───────────────────────── internal frequency at 999 and 1,000 ─────────────────
@@ -634,3 +718,30 @@ def test_a_pedigree_change_is_an_input_change():
     assert [i["input"] for i in d["inputs_changed"]] == ["family"]
     (a,) = d["changes"]
     assert a["traced_to"] == ["inputs"] and not a["untraced"]
+
+
+def test_an_unprefixed_cohort_finds_the_chr_prefixed_clinvar_records(world, tmp_path):
+    """The cohort spells chr1 as `1`, the store `chr1` (the ClinVar loader
+    writes canonical names). The P/LP list of the proband matches across
+    spellings, keyed as the cohort spells it, and the gain is surfaced."""
+    plain = tmp_path / "u.vcf"
+    plain.write_text((FIXTURES / "evidence_trio.vcf").read_text().replace("chr1", "1"))
+    vcf = bgzip_vcf(plain, tmp_path / "u.vcf.gz")
+    home, _, stores = world
+    _cli(world, "db", "create", "u")
+    _cli(world, "db", "ingest", "u", str(vcf), "--ingest-id", "g1", "--serial",
+         "--keep-reference")  # fmt: skip
+    _cli(world, "db", "ped", "u", str(FIXTURES / "evidence_trio.ped"))
+    _cli(world, "db", "case", "create", "u", "c1", "--proband", "CHILD", "--hpo",
+         SEIZURE)  # fmt: skip
+    r = _cli(world, "db", "case", "reanalyze", "u", "c1", "--store",
+             str(stores["new"]), "--save", "--format", "json")  # fmt: skip
+    d = json.loads(r.stdout)
+    doc = json.loads((home / "cases/u/c1/case.json").read_text())
+    assert doc["runs"][0]["clinvar_plp"]["variants"] == {}
+    assert doc["runs"][1]["clinvar_plp"]["variants"] == {
+        "1:1000:A:G": ["Pathogenic", 2]
+    }
+    gained = [c for c in d["changes"] if c["kind"] == "assertion" and c["gained_plp"]]
+    assert [c["variant"] for c in gained] == ["1:1000:A:G"]
+    assert gained[0]["traced_to"] == ["clinvar"]

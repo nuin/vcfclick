@@ -497,8 +497,11 @@ def _reanalyze(name: str, case, internal_frequency, fasta, *, save: bool) -> dic
     # a term the old hp.obo did not know is offered again: a newer release
     # may know it
     terms = [t["id"] for t in hpo.get("terms", [])] + list(hpo.get("unknown", []))
+    # repr keeps every digit of the saved weight (:g would round to 6)
     weights = [
-        f"{t['id']}={t['weight']:g}" for t in hpo.get("terms", []) if t["weight"] != 1.0
+        f"{t['id']}={float(t['weight'])!r}"
+        for t in hpo.get("terms", [])
+        if t["weight"] != 1.0
     ]
     _set_db(name)
     run, ingest_id = ca.build_run(

@@ -9,6 +9,7 @@ limit) and compares the two runs. It lists four kinds of change:
               that was below 10 or not listed before
   move        a unit listed in both runs whose rank moved more than
               MOVE places
+  dropped     a unit in the old top 10 that the new run does not list
   acmg        a variant in both runs' evidence whose ACMG points or class
               changed
   assertion   a ClinVar record of the proband's that changed: the CLINVAR
@@ -33,6 +34,7 @@ result moved and no recorded release explains it.
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Iterable, Mapping, Sequence
 
@@ -162,9 +164,10 @@ def is_plp(clin_sig: str | None) -> bool:
 def proband_plp(sess, ingest_id: str, proband: str) -> dict:
     """{release, calls, variants: {CHROM:POS:REF:ALT: [clin_sig, stars]}}:
     every non-reference call of `proband` with a P/LP ClinVar record in the
-    store. The cohort keys go to the annotation store as an Arrow table;
-    nothing crosses databases."""
-    from annotations.db import read_connection
+    store, the cohort's contig spelling matched to the store's in any form
+    (`chr1` or `1`, annotations.db.clinvar_many). The cohort keys go to the
+    annotation store as an Arrow table; nothing crosses databases."""
+    from annotations.db import clinvar_many, read_connection
     from storage.db import query_arrow
     from storage.sql import sql_quote_str
 
@@ -174,25 +177,21 @@ def proband_plp(sess, ingest_id: str, proband: str) -> dict:
         f"AND sample_id = {sql_quote_str(proband)} AND gt > 0",
         sess,
     )
+    cols = keys.to_pydict()
+    alleles = list(zip(cols["chrom"], cols["pos"], cols["ref"], cols["alt"]))
     conn = read_connection()
     try:
         release = _clinvar_release(conn)
-        try:
-            conn.register("case_proband_keys", keys)
-            rows = conn.execute(
-                "SELECT k.chrom, k.pos, k.ref, k.alt, c.clin_sig, c.stars "
-                "FROM case_proband_keys k JOIN clinvar_variants c ON "
-                "c.chrom = k.chrom AND c.pos = k.pos AND c.ref = k.ref "
-                "AND c.alt = k.alt"
-            ).fetchall()
-        finally:
-            conn.unregister("case_proband_keys")
+        found_records = clinvar_many(alleles, conn)
     finally:
         conn.close()
     found = {
-        key_text(r[:4]): [r[4], r[5]]
-        for r in sorted(rows, key=lambda r: (r[0], int(r[1]), r[2], r[3]))
-        if is_plp(r[4])
+        key_text(k): [r.clin_sig, r.stars]
+        for k, r in sorted(
+            found_records.items(),
+            key=lambda x: (x[0][0], int(x[0][1]), x[0][2], x[0][3]),
+        )
+        if is_plp(r.clin_sig)
     }
     return {"release": release, "calls": keys.num_rows, "variants": found}
 
@@ -418,19 +417,30 @@ def input_changes(old: Mapping, new: Mapping) -> list[dict]:
     op, np_ = oi.get("preset") or {}, ni.get("preset") or {}
     if op.get("hash") != np_.get("hash"):
         out.append({"input": "preset", "old": op, "new": np_})
+    # the internal frequency can explain a change only when a run read it:
+    # a block below MIN_INTERNAL individuals feeds no rule
+    evaluable = any((r.get(INTERNAL) or {}).get("evaluable") for r in (old, new))
     if bool(oi.get("internal_frequency")) != bool(ni.get("internal_frequency")):
         out.append(
             {
                 "input": INTERNAL,
                 "old": bool(oi.get("internal_frequency")),
                 "new": bool(ni.get("internal_frequency")),
+                "evaluable": evaluable,
             }
         )
     else:
         on = (old.get(INTERNAL) or {}).get("individuals")
         nn = (new.get(INTERNAL) or {}).get("individuals")
         if on != nn:
-            out.append({"input": "internal_individuals", "old": on, "new": nn})
+            out.append(
+                {
+                    "input": "internal_individuals",
+                    "old": on,
+                    "new": nn,
+                    "evaluable": evaluable,
+                }
+            )
     ov = (old.get("versions") or {}).get("vcfclick")
     nv = (new.get("versions") or {}).get("vcfclick")
     if ov != nv:
@@ -452,7 +462,10 @@ def _differing(sources: list[dict], inputs: list[dict]) -> set[str]:
     names = {i["input"] for i in inputs}
     if ENGINE in names or "weights" in names:
         out.add(ENGINE)
-    if names & {INTERNAL, "internal_individuals"}:
+    if any(
+        i["input"] in (INTERNAL, "internal_individuals") and i.get("evaluable")
+        for i in inputs
+    ):
         out.add(INTERNAL)
     if names & {"preset", "mode", "limit", "fasta", "proband", "family"}:
         out.add(INPUTS)
@@ -531,11 +544,17 @@ def _candidates(run: Mapping) -> dict[str, tuple[int, Mapping]]:
 
 
 def _unit_own(
-    old: Mapping | None, new: Mapping | None
+    old: Mapping | None,
+    new: Mapping | None,
+    oe: Mapping[str, Mapping] | None = None,
+    ne: Mapping[str, Mapping] | None = None,
 ) -> tuple[set[str], str, list[str]]:
     """(candidate sources, basis, what changed) of one unit's own change.
     A unit listed in one run only is read from the features it has (its
-    other side is not stored), basis `listed_once`."""
+    other side is not stored), basis `listed_once`. An `acmg_points` change
+    with no met label changed is read from the criteria of the variants'
+    evidence records (`oe`, `ne`); with none changed there either it has
+    no annotation source, so only the engine or the inputs can trace it."""
     if old is not None and new is not None:
         fo, fn = old.get("features") or {}, new.get("features") or {}
         changed = sorted(k for k in set(fo) | set(fn) if fo.get(k) != fn.get(k))
@@ -546,11 +565,16 @@ def _unit_own(
                 codes = set()
                 for vo, vn in zip(old["variants"], new["variants"], strict=False):
                     codes.update(_met_changed(vo.get("acmg"), vn.get("acmg")))
-                srcs |= (
-                    _codes_sources(codes)
-                    if codes
-                    else _codes_sources(CRITERION_SOURCES)
-                )
+                if not codes:
+                    for v in new["variants"]:
+                        k = _vkey(v)
+                        codes.update(
+                            _criteria_changed(
+                                ((oe or {}).get(k) or {}).get("acmg"),
+                                ((ne or {}).get(k) or {}).get("acmg"),
+                            )
+                        )
+                srcs |= _codes_sources(codes) if codes else set()
                 what.append(f"acmg_points ({', '.join(sorted(codes)) or 'points'})")
             elif f.startswith("seg_"):
                 what.append(f)
@@ -587,13 +611,15 @@ def compare(old: Mapping, new: Mapping) -> dict:
     differing = _differing(sources, inputs)
     changes: list[dict] = []
 
+    oe, ne = _evidence_by_key(old), _evidence_by_key(new)
+
     # ── the rank ──
     oc, nc = _candidates(old), _candidates(new)
     own: dict[str, tuple[set[str], str, list[str]]] = {}
     for uid in set(oc) | set(nc):
         o = oc.get(uid, (None, None))[1]
         n = nc.get(uid, (None, None))[1]
-        srcs, basis, what = _unit_own(o, n)
+        srcs, basis, what = _unit_own(o, n, oe, ne)
         moved_self = o is None or n is None or bool(what)
         own[uid] = (srcs if moved_self else set(), basis, what if moved_self else [])
 
@@ -602,17 +628,14 @@ def compare(old: Mapping, new: Mapping) -> dict:
         if what and basis != "listed_once":
             return _trace(srcs, differing), basis, what, []
         # no change of its own, or one side not stored: the units that
-        # crossed it, with their own sources
-        ro, rn = oc.get(uid, (None,))[0], nc.get(uid, (None,))[0]
+        # crossed it, with their own sources; a unit a run does not list
+        # ranks last in it
+        ro, rn = _rank(oc, uid), _rank(nc, uid)
         crossed = []
         for other in set(oc) | set(nc):
             if other == uid or not own[other][2]:
                 continue
-            a = oc.get(other, (None,))[0]
-            b = nc.get(other, (None,))[0]
-            above_old = a is not None and ro is not None and a < ro
-            above_new = b is not None and rn is not None and b < rn
-            if above_old != above_new:
+            if (_rank(oc, other) < ro) != (_rank(nc, other) < rn):
                 crossed.append(other)
         if crossed:
             srcs = srcs | set().union(*(own[c][0] for c in crossed))
@@ -636,8 +659,14 @@ def compare(old: Mapping, new: Mapping) -> dict:
                 _unit_change("move", uid, c, ro, rn, traced, basis, what, crossed)
             )
 
+    for uid, (ro, c) in sorted(oc.items(), key=lambda x: x[1][0]):
+        if ro <= TOP and uid not in nc:
+            traced, basis, what, crossed = trace_unit(uid)
+            changes.append(
+                _unit_change("dropped", uid, c, ro, None, traced, basis, what, crossed)
+            )
+
     # ── ACMG of the evidence records ──
-    oe, ne = _evidence_by_key(old), _evidence_by_key(new)
     for k in sorted(set(oe) & set(ne)):
         a, b = oe[k].get("acmg") or {}, ne[k].get("acmg") or {}
         if (a.get("points"), a.get("class")) == (b.get("points"), b.get("class")):
@@ -671,7 +700,7 @@ def compare(old: Mapping, new: Mapping) -> dict:
     changes.extend(_assertions(old, new, oe, ne, differing))
     counts = {
         k: sum(1 for c in changes if c["kind"] == k)
-        for k in ("new_top10", "move", "acmg", "assertion")
+        for k in ("new_top10", "move", "dropped", "acmg", "assertion")
     }
     counts["untraced"] = sum(1 for c in changes if c["untraced"])
     return {
@@ -680,6 +709,10 @@ def compare(old: Mapping, new: Mapping) -> dict:
         "changes": changes,
         "counts": counts,
     }
+
+
+def _rank(cands: Mapping[str, tuple[int, Mapping]], uid: str) -> float:
+    return cands[uid][0] if uid in cands else math.inf
 
 
 def _unit_change(kind, uid, c, ro, rn, traced, basis, what, crossed) -> dict:
@@ -783,7 +816,8 @@ def text_lines(doc: Mapping) -> list[str]:
             else ", not saved"
         ),
         f"new top-{TOP} entries {c['new_top10']}, moves > {MOVE} places "
-        f"{c['move']}, ACMG changes {c['acmg']}, ClinVar assertion changes "
+        f"{c['move']}, dropped from the top {TOP} {c.get('dropped', 0)}, "
+        f"ACMG changes {c['acmg']}, ClinVar assertion changes "
         f"{c['assertion']}, untraced {c['untraced']}",
     ]
     if doc["sources_changed"]:
@@ -797,7 +831,7 @@ def text_lines(doc: Mapping) -> list[str]:
         lines.append(f"input changed: {i['input']}: {i['old']} -> {i['new']}")
     for ch in doc["changes"]:
         why = ", ".join(ch["traced_to"]) or "UNTRACED"
-        if ch["kind"] in ("new_top10", "move"):
+        if ch["kind"] in ("new_top10", "move", "dropped"):
             lines.append(
                 f"{ch['kind']}: {ch['gene']} {ch['model']} "
                 f"{' '.join(ch['variants'])} rank {ch['old_rank']} -> "
