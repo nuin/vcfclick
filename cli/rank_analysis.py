@@ -1509,7 +1509,14 @@ def hpo_ranking(hpo: Sequence[str], excluded: Sequence[str], weights: Sequence[s
     block = {
         "observed": [q.hpo_id for q in ranking.query.terms if not q.negated],
         "excluded": [q.hpo_id for q in ranking.query.terms if q.negated],
-        "unknown": list(ranking.query.unknown),
+        # terms the term check dropped (unknown, obsolete without a
+        # replacement, outside Phenotypic abnormality) and any the scorer
+        # could not use
+        "unknown": list(
+            dict.fromkeys(
+                [c.input for c in checked if not c.scored] + list(ranking.query.unknown)
+            )
+        ),
         "zero_weight": list(ranking.query.zero),
         "weights": dict(w),
         "hpo_release": session.hp_release,
