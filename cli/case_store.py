@@ -225,12 +225,19 @@ def entry_hash(entry: dict) -> str:
 def read_log(path: Path) -> list[dict]:
     """The entries of a log, the hash chain verified. A missing log is an
     empty one. CaseError for a line that is not JSON, a gap in `seq`, a
-    `prev` that does not name the entry before, or a changed entry."""
+    `prev` that does not name the entry before, or a changed entry.
+
+    Lines end at a newline (LF) only: a note may hold U+2028 or U+0085,
+    which str.splitlines() would also split at. A last line with no LF is an
+    entry still being written, or one a crash cut short; its command never
+    finished, so it is not part of the log (the next append removes it)."""
     if not path.exists():
         return []
     entries: list[dict] = []
     prev = GENESIS
-    for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+    text = path.read_text(encoding="utf-8")
+    lines = text.split("\n")[:-1]  # the part after the last "\n" is unfinished
+    for n, line in enumerate(lines, 1):
         if not line.strip():
             continue
         try:
@@ -271,12 +278,28 @@ def append_entry(path: Path, entries: list[dict], entry: dict) -> dict:
     }
     full["hash"] = entry_hash(full)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "a", encoding="utf-8") as fh:
-        fh.write(json.dumps(full, ensure_ascii=False, sort_keys=True) + "\n")
-        fh.flush()
-        os.fsync(fh.fileno())
+    data = (json.dumps(full, ensure_ascii=False, sort_keys=True) + "\n").encode()
+    _drop_unfinished_tail(path)
+    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+    try:
+        while data:  # one write in practice; the LF goes last either way
+            data = data[os.write(fd, data) :]
+        os.fsync(fd)
+    finally:
+        os.close(fd)
     entries.append(full)
     return full
+
+
+def _drop_unfinished_tail(path: Path) -> None:
+    """Cut a last line with no LF (an append a crash cut short), which
+    read_log already ignores. Called under the case's write lock."""
+    try:
+        data = path.read_bytes()
+    except FileNotFoundError:
+        return
+    if data and not data.endswith(b"\n"):
+        os.truncate(path, data.rfind(b"\n") + 1)
 
 
 @dataclass
@@ -286,6 +309,7 @@ class VariantState:
     curator_class: str | None = None
     overrides: dict[str, str] = field(default_factory=dict)
     acmg: dict | None = None  # the latest recomputed points and class
+    acmg_run: int | None = None  # the run `acmg` was computed against
     notes: list[dict] = field(default_factory=list)
     entries: int = 0
     last_at: str | None = None
@@ -298,6 +322,7 @@ class VariantState:
             "curator_class": self.curator_class,
             "overrides": dict(sorted(self.overrides.items())),
             "acmg": self.acmg,
+            "acmg_run": self.acmg_run,
             "notes": self.notes,
             "entries": self.entries,
             "last_at": self.last_at,
@@ -337,6 +362,7 @@ def fold(entries: list[dict]) -> CaseState:
         v.overrides.update(e.get("criteria") or {})
         if e.get("acmg_after") is not None:
             v.acmg = e["acmg_after"]
+            v.acmg_run = e.get("run")
         if e.get("note"):
             v.notes.append(
                 {"at": e.get("at"), "curator": e.get("curator"), "note": e["note"]}

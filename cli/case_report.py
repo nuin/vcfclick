@@ -3,7 +3,9 @@
 No LLM and no network: every value comes from the case file (the latest
 run) and the verified log, so the same case gives the same bytes. Times
 are the case's own timestamps. HTML escapes every value it interpolates;
-Markdown escapes the table separators.
+Markdown puts a backslash before every character a value could use for
+markup (raw HTML, links, code spans, emphasis, table cells) and turns line
+breaks into spaces.
 """
 
 from __future__ import annotations
@@ -70,18 +72,31 @@ def _criteria_rows(
     rec: Mapping | None, overrides: Mapping[str, str]
 ) -> tuple[list[dict], dict | None]:
     """(table rows, points and class) of the latest run's criteria with the
-    curator overrides applied and the caps read again."""
+    curator overrides applied and the caps read again. A variant with no
+    override shows the engine's stored criteria, points and class as they
+    are: nothing is recomputed for it."""
+    from cli.acmg_points import apply_caps
     from cli.case_analysis import acmg_view
 
     if rec is None:
         return [], None
     items = {i["code"]: i for i in rec.get("items", [])}
-    criteria = ((rec.get("acmg") or {}).get("criteria")) or []
-    records = apply_overrides(criteria, overrides)
-    view = acmg_view(records) if records else None
+    acmg = rec.get("acmg") or {}
+    criteria = acmg.get("criteria") or []
+    if not overrides:
+        dicts = [dict(c) for c in criteria]
+        view = (
+            {"points": acmg.get("points"), "class": acmg.get("class")}
+            if criteria
+            else None
+        )
+    else:
+        records = apply_overrides(criteria, overrides)
+        view = acmg_view(records) if records else None
+        # the rows as combine() counted them, the caps applied
+        dicts = [r.to_dict() for r in apply_caps(records)]
     rows = []
-    for r in records:
-        d = r.to_dict()
+    for d in dicts:
         rows.append(
             {
                 "code": d["code"],
@@ -237,14 +252,22 @@ def _s(v) -> str:
     return str(v)
 
 
+# CommonMark punctuation a value could use for markup: inline HTML, links,
+# images, code spans, emphasis and table cells. Each gets a backslash.
+_MD_SPECIAL = frozenset("\\`*_[]<>&|!")
+_LINE_BREAKS = frozenset("\n\r\x0b\x0c\x1c\x1d\x1e\x85  ")
+
+
 def _md(v) -> str:
-    return (
-        _s(v)
-        .replace("\\", "\\\\")
-        .replace("|", "\\|")
-        .replace("\n", " ")
-        .replace("\r", " ")
-    )
+    out = []
+    for ch in _s(v):
+        if ch in _LINE_BREAKS:
+            out.append(" ")
+        elif ch in _MD_SPECIAL:
+            out.append("\\" + ch)
+        else:
+            out.append(ch)
+    return "".join(out)
 
 
 def _sections(m: Mapping) -> list[tuple[str, list[str], list[list]]]:
@@ -331,6 +354,7 @@ def _sections(m: Mapping) -> list[tuple[str, list[str], list[list]]]:
                 "overrides",
                 "points",
                 "ACMG class",
+                "of run",
                 "curator",
                 "at",
             ],
@@ -342,6 +366,7 @@ def _sections(m: Mapping) -> list[tuple[str, list[str], list[list]]]:
                     c["overrides"],
                     (c["acmg"] or {}).get("points"),
                     (c["acmg"] or {}).get("class"),
+                    c["acmg_run"],
                     c["last_curator"],
                     c["last_at"],
                 ]

@@ -440,6 +440,7 @@
         "override": null,
         "points": 0
       },
+      "acmg_run": 1,
       "notes": [
         {
           "at": "2026-12-18T10:00:00Z",
@@ -474,6 +475,8 @@
       "release": null,
       "license_spdx": "CC0-1.0",
       "redistribution": "attribution",
+      "file_sha256": "<sha256>",
+      "loader_version": "<version>",
       "loaded_at": "<loaded_at>"
     },
     {
@@ -481,6 +484,8 @@
       "release": "2026-12-07",
       "license_spdx": "LicenseRef-NCBI-public-domain",
       "redistribution": "attribution",
+      "file_sha256": "<sha256>",
+      "loader_version": "<version>",
       "loaded_at": "<loaded_at>"
     },
     {
@@ -488,6 +493,8 @@
       "release": "hpoa=oracle;orphanet_phenotypes=-;hpo_ontology=v2026-10-01",
       "license_spdx": "LicenseRef-HPO-license",
       "redistribution": "no",
+      "file_sha256": "<sha256>",
+      "loader_version": "<version>",
       "loaded_at": "<loaded_at>"
     },
     {
@@ -495,6 +502,8 @@
       "release": "2026-12-01",
       "license_spdx": "CC0-1.0",
       "redistribution": "attribution",
+      "file_sha256": "<sha256>",
+      "loader_version": "<version>",
       "loaded_at": "<loaded_at>"
     },
     {
@@ -502,6 +511,8 @@
       "release": "v45",
       "license_spdx": "LicenseRef-EMBL-EBI-terms-of-use",
       "redistribution": "attribution",
+      "file_sha256": "<sha256>",
+      "loader_version": "<version>",
       "loaded_at": "<loaded_at>"
     },
     {
@@ -509,6 +520,8 @@
       "release": "v4.1",
       "license_spdx": "CC0-1.0",
       "redistribution": "attribution",
+      "file_sha256": "<sha256>",
+      "loader_version": "<version>",
       "loaded_at": "<loaded_at>"
     },
     {
@@ -516,6 +529,8 @@
       "release": "v4.1.2",
       "license_spdx": "LicenseRef-gnomAD-terms",
       "redistribution": "attribution",
+      "file_sha256": "<sha256>",
+      "loader_version": "<version>",
       "loaded_at": "<loaded_at>"
     },
     {
@@ -523,6 +538,8 @@
       "release": "v4.0",
       "license_spdx": "CC0-1.0",
       "redistribution": "attribution",
+      "file_sha256": "<sha256>",
+      "loader_version": "<version>",
       "loaded_at": "<loaded_at>"
     },
     {
@@ -530,6 +547,8 @@
       "release": "v2026-12-09",
       "license_spdx": "LicenseRef-HPO-license",
       "redistribution": "no",
+      "file_sha256": "<sha256>",
+      "loader_version": "<version>",
       "loaded_at": "<loaded_at>"
     },
     {
@@ -537,6 +556,8 @@
       "release": "v2026-12-09",
       "license_spdx": "LicenseRef-HPO-license",
       "redistribution": "no",
+      "file_sha256": "<sha256>",
+      "loader_version": "<version>",
       "loaded_at": "<loaded_at>"
     },
     {
@@ -544,6 +565,8 @@
       "release": "v2026-10-01",
       "license_spdx": "LicenseRef-HPO-license",
       "redistribution": "no",
+      "file_sha256": "<sha256>",
+      "loader_version": "<version>",
       "loaded_at": "<loaded_at>"
     },
     {
@@ -551,6 +574,8 @@
       "release": "oracle",
       "license_spdx": "LicenseRef-HPO-license",
       "redistribution": "no",
+      "file_sha256": "<sha256>",
+      "loader_version": "<version>",
       "loaded_at": "<loaded_at>"
     },
     {
@@ -558,6 +583,8 @@
       "release": "2026-11-01",
       "license_spdx": "CC-BY-4.0",
       "redistribution": "attribution",
+      "file_sha256": "<sha256>",
+      "loader_version": "<version>",
       "loaded_at": "<loaded_at>"
     }
   ],

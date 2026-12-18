@@ -61,7 +61,7 @@ different proband or ingestion is refused.
 | `provenance` | `vcfclick_version`, `schema_version` (the case document version), `annotation_releases`, `written_at` |
 | `proband`, `mode`, `hpo` | the latest run's inputs; `hpo.terms` holds each resolved term with its weight, plus `excluded`, `unknown`, `term_check` and `hpo_release` |
 | `created_at` | time of run 1 |
-| `runs` | one entry per run: `run`, `at`, `inputs`, `versions` (vcfclick, case, rank and evidence document versions), `annotation_sources` (source, release, licence, redistribution, loaded_at), `hpo`, `rank` (the `db rank` JSON), `evidence` (records with `acmg.criteria`), `clinvar_plp` (the proband's calls with a P/LP ClinVar record: `release`, `calls`, `variants`), and with `--internal-frequency` an `internal_frequency` block; a run saved by `reanalyze --save` also has `reanalysis` (`compared_with`, `counts`) |
+| `runs` | one entry per run: `run`, `at`, `inputs`, `versions` (vcfclick, case, rank and evidence document versions), `annotation_sources` (source, release, licence, redistribution, file_sha256, loader_version, loaded_at), `hpo`, `rank` (the `db rank` JSON), `evidence` (records with `acmg.criteria`), `clinvar_plp` (the proband's calls with a P/LP ClinVar record: `release`, `calls`, `variants`), and with `--internal-frequency` an `internal_frequency` block; a run saved by `reanalyze --save` also has `reanalysis` (`compared_with`, `counts`) |
 | `finalized` | `null`, or `at`, `curator` and the log `seq` of the finalize entry |
 
 The cohort has no schema version number; `versions` records the case, rank
@@ -81,8 +81,11 @@ appends one JSON line. Options:
 - `--criterion CODE=met|not_met|STRENGTH` (repeatable) overrides one ACMG
   criterion. A strength (`Supporting`, `Moderate`, `Strong`, `VeryStrong`,
   `Stand-alone` for BA1 only) sets it met at that strength; `met` keeps the
-  engine's strength or takes the code's default (PVS Very Strong, PS Strong,
-  PM Moderate, PP Supporting, BS Strong, BP Supporting).
+  engine's strength or takes the code's default: the strength the engine
+  applies it at (PM2 Supporting, ClinGen SVI 2020), else by prefix (PVS
+  Very Strong, PS Strong, PM Moderate, PP Supporting, BS Strong, BP
+  Supporting).
+- `--note` and `--curator` refuse U+0085, U+2028 and U+2029.
 - `--class P|LP|VUS|LB|B` records the curator's class.
 - `--note TEXT`, `--curator NAME` (required).
 
@@ -93,7 +96,8 @@ run's criteria with every earlier override of the variant applied, and the
 entry records `acmg_before` and `acmg_after`. The stored criteria are read
 as the rules gave them before the combining caps (`inputs.capped_from`),
 and the caps are applied again, so overriding one member of the capped
-PP3 + PM1 pair re-reads the other. A splice PP3 that the Walker 2023 rule
+PP3 + PM1 pair (or PM4 beside PVS1) re-reads the other. BP4's Very Strong
+to Strong cap belongs to the in-silico rule itself and is kept as stored. A splice PP3 that the Walker 2023 rule
 withdrew beside PVS1 keeps no strength: overriding PVS1 to not_met does not
 bring it back (override PP3 as well).
 
@@ -103,11 +107,15 @@ Each entry has `seq`, `at`, `curator`, `action` (`tag` or `finalize`), `run`,
 without `hash`; `prev` is the previous entry's hash (64 zeros for the
 first). Every read verifies the chain: an edited, removed or reordered
 entry stops `show`, `report`, `tag` and the web and MCP views with
-"the log is broken".
+"the log is broken". Lines end at LF only. A last line with no LF is an
+append still in progress or one a crash cut short: reads ignore it and the
+next append removes it. Each entry is written with one `write` to an
+append-only descriptor.
 
 The current state of a variant is the fold of its entries: the latest tag
 and class, the overrides merged (a later value wins), the latest
-recomputed points and class, and every note.
+recomputed points and class with the run it was computed on (`acmg_run`;
+the report's classifications table shows it as "of run"), and every note.
 
 ## Finalize
 
@@ -133,8 +141,12 @@ met / not met / not evaluable, points, and the source and release of the
 evidence items each criterion reads (a rule that reads the annotation store
 or user input directly points to the releases table); the curator classifications, the log, the releases
 table from the run's annotation snapshot, and the attribution lines of the
-rank and evidence documents. HTML escapes every value; Markdown escapes
-`|` and line breaks in table cells.
+rank and evidence documents. HTML escapes every value. Markdown puts a
+backslash before `` \ ` * _ [ ] < > & | ! `` and turns line breaks into
+spaces, so no value becomes raw HTML, a link or emphasis. A criteria table
+of a variant with no override shows the engine's stored criteria, points
+and class; with overrides it shows the recomputed criteria after the caps,
+the same records the points add up.
 
 Two ACMG classes appear. The rank's `acmg_class` comes from the parentless
 rank feature, which leaves the family criteria out. The criteria tables
