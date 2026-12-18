@@ -153,9 +153,12 @@ def build_run(
     preset: str | None,
     fasta: str | None,
     limit: int,
+    internal_frequency: bool = False,
 ) -> tuple[dict, str]:
     """(run entry without its number and time, ingest_id) for `proband` on
-    the active database `db`."""
+    the active database `db`. With `internal_frequency` the run carries the
+    database's own allele frequencies and BA1 / BS1 read them at 1,000
+    individuals or more (cli/case_reanalysis.py)."""
     from cli.evidence import SCHEMA_VERSION as EVIDENCE_SCHEMA
     from cli.evidence_analysis import evidence_document
     from cli.parentage import CACHE_FILE
@@ -192,15 +195,28 @@ def build_run(
             variants=keys,
         )
         evidence["kind"] = "family"
+    from cli import case_reanalysis as cr
+    from storage import get_session
+
+    sess = get_session()
+    fam = rank["family"]
+    family = [s for s in (proband, fam.get("father"), fam.get("mother")) if s]
+    internal = None
+    if internal_frequency:
+        internal = cr.internal_frequency(sess, family, keys)
+        cr.apply_internal(evidence, internal)
     h = rank["hpo"]
+    inputs = {
+        "proband": proband,
+        "mode": mode,
+        "preset": preset_id,
+        "limit": limit,
+        "fasta": fasta is not None,
+    }
+    if internal_frequency:
+        inputs["internal_frequency"] = True
     run = {
-        "inputs": {
-            "proband": proband,
-            "mode": mode,
-            "preset": preset_id,
-            "limit": limit,
-            "fasta": fasta is not None,
-        },
+        "inputs": inputs,
         "versions": {
             "vcfclick": cs.vcfclick_version(),
             "case_schema": cs.SCHEMA_VERSION,
@@ -211,7 +227,10 @@ def build_run(
         "hpo": hpo_block(h),
         "rank": rank,
         "evidence": evidence,
+        "clinvar_plp": cr.proband_plp(sess, ingest_id, proband),
     }
+    if internal is not None:
+        run[cr.INTERNAL] = internal
     return run, ingest_id
 
 

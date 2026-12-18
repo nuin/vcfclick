@@ -93,3 +93,13 @@ def test_every_rank_option_is_never_presettable():
     cmd = _command("rank")
     assert cmd is not None
     assert unaccounted_options(cmd, "rank") == []
+
+
+@pytest.mark.parametrize("sub", ["create", "reanalyze"])
+def test_every_case_run_option_is_never_presettable(sub):
+    """`db case create` and `reanalyze` run `db rank` (gates from --preset),
+    so none of their options is a filter: each must be in NEVER_PRESET,
+    `--internal-frequency` included."""
+    cmd = db.commands["case"].commands[sub]
+    assert unaccounted_options(cmd, "case") == []
+    assert "internal_frequency" in {p.name for p in cmd.params}

@@ -6,6 +6,7 @@
     vcfclick db case tag fam1 c1 chr1:1000:A:G --tag reported --class LP \\
         --criterion PM2=not_met --curator ana
     vcfclick db case report fam1 c1 --format html -o c1.html
+    vcfclick db case reanalyze fam1 c1 --store new.duckdb --save
     vcfclick db case finalize fam1 c1 --curator ana
 
 The case lives under $VCFCLICK_HOME/cases/<db>/<case>/ (cli/case_store.py),
@@ -94,6 +95,14 @@ def db_case() -> None:
     show_default=True,
     help="Rank at most this many candidates; their variants get evidence.",
 )
+@click.option(
+    "--internal-frequency",
+    "internal_frequency",
+    is_flag=True,
+    help="Also read the allele frequency across this database's ingestions "
+    "(the family left out) for BA1 and BS1; used only at 1,000 or more "
+    "individuals, else reported as not evaluable with the count.",
+)
 def case_create(
     name: str,
     case_name: str,
@@ -105,6 +114,7 @@ def case_create(
     preset: str | None,
     fasta: str | None,
     limit: int,
+    internal_frequency: bool,
 ) -> None:
     """Rank the proband (`db rank`), collect the evidence and ACMG criteria
     of every ranked variant and save them as a case run. On an existing
@@ -131,6 +141,7 @@ def case_create(
             preset=preset,
             fasta=fasta,
             limit=limit,
+            internal_frequency=internal_frequency,
         )
         at = cs.now()
         if case is None:
@@ -369,3 +380,130 @@ def case_report(
         write_text_atomic(output, text)
     else:
         click.echo(text, nl=False)
+
+
+@db_case.command(name="reanalyze")
+@click.argument("name")
+@click.argument("case_name", metavar="CASE")
+@click.option(
+    "--store",
+    type=click.Path(exists=True, dir_okay=False),
+    default=None,
+    help="The annotation store to rerun on (default: VCFCLICK_ANNOTATIONS_DB, "
+    "else the bundled store).",
+)
+@click.option(
+    "--format",
+    "out_format",
+    type=click.Choice(["text", "json"]),
+    default="text",
+    show_default=True,
+)
+@click.option(
+    "--save",
+    is_flag=True,
+    help="Append the rerun to the case as a new run (a write to the case: a "
+    "finalized case refuses).",
+)
+@click.option(
+    "--internal-frequency/--no-internal-frequency",
+    "internal_frequency",
+    default=None,
+    help="Read this database's own allele frequency for BA1 and BS1 (1,000 "
+    "or more individuals). Default: what the compared run did.",
+)
+@click.option(
+    "--fasta",
+    type=click.Path(exists=True, dir_okay=False),
+    default=None,
+    help="Indexed reference FASTA; required when the compared run used one.",
+)
+def case_reanalyze(
+    name: str,
+    case_name: str,
+    store: str | None,
+    out_format: str,
+    save: bool,
+    internal_frequency: bool | None,
+    fasta: str | None,
+) -> None:
+    """Rerun `db rank` and the evidence of the case's latest run, with that
+    run's inputs, on the current annotation store, and list what changed:
+    new top-10 entries, rank moves of more than 5 places, ACMG points or
+    class changes and ClinVar assertion changes. Each change names the
+    source releases that differ between the two runs and explain it; a
+    change no differing release explains is reported as untraced."""
+    import os
+
+    from cli import case_reanalysis as cr
+    from cli import case_store as cs
+
+    _db_exists(name)
+    if store is not None:
+        # read on every annotation connection of this process
+        os.environ["VCFCLICK_ANNOTATIONS_DB"] = str(Path(store).resolve())
+    if save:
+        with cs.write_lock(name, case_name) as case:
+            doc = _reanalyze(name, case, internal_frequency, fasta, save=True)
+    else:
+        doc = _reanalyze(
+            name, cs.load(name, case_name), internal_frequency, fasta, save=False
+        )
+    if out_format == "json":
+        click.echo(json.dumps(doc, indent=2, ensure_ascii=False))
+    else:
+        click.echo("\n".join(cr.text_lines(doc)))
+
+
+def _reanalyze(name: str, case, internal_frequency, fasta, *, save: bool) -> dict:
+    """The reanalysis document of `case`; with `save` the rerun is appended
+    as a run (the caller holds the write lock)."""
+    from cli import case_analysis as ca
+    from cli import case_reanalysis as cr
+    from cli import case_store as cs
+
+    old = case.latest_run
+    if old is None:
+        raise cs.CaseError(f"case {case.name!r} has no run to compare with")
+    inputs = old.get("inputs") or {}
+    if inputs.get("fasta") and fasta is None:
+        raise cs.CaseError(
+            f"run {old['run']} of case {case.name!r} used --fasta; pass the "
+            "same FASTA with --fasta"
+        )
+    if internal_frequency is None:
+        internal_frequency = bool(inputs.get("internal_frequency"))
+    hpo = old.get("hpo") or {}
+    terms = [t["id"] for t in hpo.get("terms", [])]
+    weights = [
+        f"{t['id']}={t['weight']:g}" for t in hpo.get("terms", []) if t["weight"] != 1.0
+    ]
+    _set_db(name)
+    run, ingest_id = ca.build_run(
+        name,
+        inputs.get("proband") or case.doc["proband"],
+        hpo=terms,
+        hpo_weight=weights,
+        hpo_exclude=list(hpo.get("excluded", [])),
+        mode=inputs.get("mode") or case.doc.get("mode") or "focused",
+        preset=(inputs.get("preset") or {}).get("name"),
+        fasta=fasta,
+        limit=int(inputs.get("limit") or 50),
+        internal_frequency=internal_frequency,
+    )
+    if case.doc.get("ingest_id") not in (None, ingest_id):
+        raise cs.CaseError(
+            f"case {case.name!r} was made on ingestion {case.doc['ingest_id']!r}; "
+            f"the database now holds {ingest_id!r}"
+        )
+    at = cs.now()
+    new = {"run": None, "at": at, **run}
+    saved = None
+    if save:
+        diff = cr.compare(old, new)
+        run["reanalysis"] = {"compared_with": old["run"], "counts": diff["counts"]}
+        doc = ca.add_run(case.doc, run, at)
+        cs.write_case_file(case.dir / cs.CASE_FILE, doc)
+        saved = doc["runs"][-1]["run"]
+        new = doc["runs"][-1]
+    return cr.document(case, old, new, at, saved)

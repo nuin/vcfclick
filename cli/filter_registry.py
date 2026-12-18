@@ -233,6 +233,12 @@ NEVER_PRESET: dict[str, str] = {
     # `db rank` (M11)
     "mode": _OUTPUT + " (focused or discovery: which genes `db rank` lists)",
     "weights": _ENVIRONMENT + " (a `db rank` weights file read from a user path)",
+    # `db case` (M12)
+    "store": _ENVIRONMENT + " (the annotation store `db case reanalyze` reruns on)",
+    "save": _OUTPUT + " (it writes the result into the case store)",
+    "internal_frequency": _EVIDENCE
+    + " (it reads this database's own allele counts for BA1 and BS1; a choice "
+    "of evidence source, per case)",
 }
 
 
