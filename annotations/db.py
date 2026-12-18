@@ -168,6 +168,17 @@ CREATE TABLE IF NOT EXISTS hpo_ontology_meta (
     loaded_on VARCHAR NOT NULL
 );
 
+-- Filled by the same `load-hpo-ontology` (provenance: the hpo_ontology
+-- source row): the ids hp.obo retired, for `annotations/hpo_check.py`. A
+-- store loaded before this table existed has it empty until hp.obo is
+-- reloaded.
+CREATE TABLE IF NOT EXISTS hpo_term_map (
+    hpo_id    VARCHAR NOT NULL,      -- an alt_id or an obsolete term's id
+    kind      VARCHAR NOT NULL,      -- alt_id | obsolete | replaced_by | consider
+    target    VARCHAR,               -- the primary id (alt_id), the named id (replaced_by, consider), NULL (obsolete)
+    name      VARCHAR                -- the term's name on an obsolete row, else NULL
+);
+
 -- Optional (`vcfclick annotations load-gene-disease --source ...`): gene-disease
 -- assertions from HPO genes_to_disease.txt, GenCC, ClinGen validity and
 -- Orphadata product 6. A load replaces the rows of its own source only.

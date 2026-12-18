@@ -910,3 +910,23 @@ def test_trio_ic_method_has_no_disease_keys(trio_world):
     """The store here has no hpo_gene_terms: ic still asks for load-hpo."""
     r = _trio(trio_world, "--hpo", GDD, ok=False)
     assert "load-hpo" in r.stderr
+
+
+# ───────────────────────────── term check ─────────────────────────────
+
+
+def test_hpo_diseases_drops_a_non_phenotype_term(built):
+    r = _cli("hpo-diseases", f"{GDD},HP:0000005", "--format", "json")
+    doc = json.loads(r.stdout)
+    assert doc["terms"] == [GDD] and doc["unknown_terms"] == []
+    assert [(c["input"], c["status"]) for c in doc["term_check"]] == [
+        ("HP:0000005", "not_phenotype")
+    ]
+    assert "warning: --hpo HP:0000005" in r.stderr
+
+
+def test_trio_disease_method_drops_a_non_phenotype_term(trio_world):
+    r = _trio(trio_world, "--hpo", f"{GDD},HP:0000005", "--hpo-method", "disease")
+    doc = json.loads(r.stdout)["phenotype"]
+    assert doc["terms"] == [GDD] and doc["unknown_terms"] == []
+    assert [c["status"] for c in doc["term_check"]] == ["not_phenotype"]

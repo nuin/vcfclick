@@ -1498,7 +1498,7 @@ def hpo_ranking(hpo: Sequence[str], excluded: Sequence[str], weights: Sequence[s
     from annotations.loaders.hpo import alias_map
     from cli.annotations import hpo_query, load_phenosim_session
 
-    terms, negated, w = hpo_query(tuple(hpo), tuple(excluded), tuple(weights))
+    terms, negated, w, checked = hpo_query(tuple(hpo), tuple(excluded), tuple(weights))
     session = load_phenosim_session()
     ranking = ps.rank(session, terms, negated, w)
     conn = read_connection()
@@ -1513,6 +1513,7 @@ def hpo_ranking(hpo: Sequence[str], excluded: Sequence[str], weights: Sequence[s
         "zero_weight": list(ranking.query.zero),
         "weights": dict(w),
         "hpo_release": session.hp_release,
+        **({"term_check": [c.as_dict() for c in checked]} if checked else {}),
         "disease_ic_release": session.disease_ic_release,
     }
     if not ranking.query.terms:
