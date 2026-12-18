@@ -484,6 +484,22 @@ def variant_evidence(
         return {"error": e.format_message()}
 
 
+def _rank_input_problem(
+    hpo: list[str] | None, hpo_exclude: list[str] | None, preset: str | None
+) -> str | None:
+    """Why the MCP caller's input would read a local file, or None. The CLI
+    takes `@FILE` term lists and a preset path; a tool caller may not, so
+    no file content can come back in a tool result."""
+    for term in (*(hpo or ()), *(hpo_exclude or ())):
+        if str(term).lstrip().startswith("@"):
+            return "hpo terms are given inline; @FILE is not read through MCP"
+    from cli.presets import looks_like_path
+
+    if preset is not None and looks_like_path(preset):
+        return "preset must be a preset name, not a path"
+    return None
+
+
 @mcp.tool()
 def rank_candidates(
     proband: str,
@@ -504,11 +520,15 @@ def rank_candidates(
     Orphanet disease link) or `discovery` (every gene). Each candidate carries
     an evidence graph with source and release per edge; show `banner` and
     `attribution` with any result. Research preview, not a diagnosis. Reads
-    only. Same JSON as `vcfclick db rank --format json`."""
+    only. Same JSON as `vcfclick db rank --format json`. `preset` is a preset
+    name, never a path; HPO terms are given inline, never as @FILE."""
     import click
 
     from cli.rank_analysis import run_rank
 
+    problem = _rank_input_problem(hpo, hpo_exclude, preset)
+    if problem:
+        return {"error": problem}
     try:
         return run_rank(
             proband,

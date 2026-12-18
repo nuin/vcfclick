@@ -20,7 +20,12 @@ The MCP tool `rank_candidates` returns the same JSON ([MCP.md](MCP.md)).
 
 A proband with a declared father or mother runs every `db trio` model
 (`denovo`, `dominant`, `recessive`, `comphet`, `xlinked`) through the same
-SQL as `db trio`. A proband with no declared parent (no PED, or a PED row
+SQL as `db trio`. A variant is a single-variant entry of a model only when
+that model lists it under `candidates`. The X-linked model's female compound
+hets (`models.xlinked.genes`) are entries of model `xlinked_comphet`, read
+against the X-linked modes (XL, XLR, XLD) and the `seg_xlinked` feature. A
+gene that both `comphet` and the X model pair is the X model's: it reads
+the sexes and non-PAR X. A proband with no declared parent (no PED, or a PED row
 with `0 0`) runs three singleton models over its non-reference calls:
 
 | Model | Rows |
@@ -29,9 +34,13 @@ with `0 0`) runs three singleton models over its non-reference calls:
 | `hom` | homozygous alternate calls |
 | `comphet_unphased` | two or more het calls in one gene, unphased |
 
-The gates are the `db trio` defaults (GQ 20, DP 10, allele balance 0.25 to
-0.75, max AF 0.01), or those of `--preset NAME`. A preset's category and
-scope keys are not applied; the document's `gates.notes` says so.
+The default gates are the built-in preset `broad-first-pass` (revision 2),
+the gates the shipped weights were fit under: GQ at least 15, DP at least 8,
+allele balance 0.20 to 0.80 for proband hets, INFO/AF and gnomAD popmax at
+most 0.01. `--preset NAME` replaces them. A preset's category and scope keys
+are not applied; `notes` says so. `db trio` with no preset uses stricter
+defaults, so pass `--preset broad-first-pass` to `db trio` to reproduce the
+candidates of a `db rank` run.
 
 One entry is one (gene, MANE transcript, model). A variant in two genes
 gives two entries. A compound-het pair is one entry: for a phased pair the
@@ -46,7 +55,7 @@ Each entry adds seven components, each a sum of weighted features:
 | --- | --- | --- |
 | phenotype | `pheno_lr`: the log10 likelihood ratio of the gene's best disease (as `db trio --hpo-method disease`); `pheno_lse_gap`: how much the gene's other diseases add | HPO annotations, `disease_ic` |
 | moi_fit | `moi_fit`: +1 when the model fits a mode of inheritance of the gene's diseases, -1 when the gene has modes and none fits, 0 with none known; `disease_gene`: the gene has a disease | `gene_disease` |
-| variant_prior | consequence class (`csq_lof`, `csq_missense`, `csq_inframe`, `csq_splice_region`) of the MANE entry; `am` AlphaMissense minus 0.5 on a missense or unannotated variant; `faf_common` 0 at or below gnomAD faf95 1e-4, one unit per tenfold above; `revel` (restricted, 0 in the shipped weights) | consequences, `predictor_scores`, `gnomad_af` |
+| variant_prior | consequence class (`csq_lof`, `csq_missense`, `csq_inframe`, `csq_splice_region`) of the MANE entry (else the canonical, else the most severe entry on the gene; the entry then names the transcript scored); `am` AlphaMissense minus 0.5 on a missense or unannotated variant; `faf_common` 0 at or below gnomAD faf95 1e-4, one unit per tenfold above (popmax for a gnomAD record without faf95; the output prints `faf95` null and `popmax` apart); `revel` (restricted, 0 in the shipped weights) | consequences, `predictor_scores`, `gnomad_af` |
 | segregation | one indicator per model | the cohort |
 | parentage | `parentage_fail`: the trio's parentage check fails | the cohort |
 | call_quality | `call_fail`: the proband call fails GQ, DP or allele balance | the cohort |
@@ -76,8 +85,18 @@ transcript, model, variants, `components` (each component's contribution),
 `features`, `acmg_class` and `evidence_graph`.
 
 The evidence graph has nodes of type variant, gene, disease, moi, hpo and
-criterion. Each edge carries the `source` and `release` it rests on, from
-`annotation_sources` (or `cohort` and the ingest id for a call).
+criterion. Each edge carries a `source` and a string `release`: an
+annotation source's release from `annotation_sources` (`unrecorded` when the
+store has no row for it), the cohort ingestion (`ingest <id> (<date>)`) for
+the call, its segregation and its consequence annotation (the annotator,
+such as BCSQ or VEP, is the edge's `annotator`), and the vcfclick version
+for an ACMG criterion. A disease node always has an edge from the gene:
+when the best disease is an exactMatch twin of the gene's gene_disease row
+(a MONDO row, an OMIM best disease), the edge's `via` names that row.
+
+A predictor score the output carries whose licence forbids redistribution
+(REVEL, CADD, SpliceAI, BayesDel) adds a non-commercial notice to
+`attribution`, whether or not the weights read it.
 
 TSV: the banner and attribution as `#` lines, then one row per candidate
 with each component's contribution.
@@ -107,7 +126,7 @@ FILE` reads one you fit yourself.
 
 Read the fitted weights with their training data in mind:
 
-- `seg_dominant` is about -8. The benchmark spikes every AD case de novo,
+- `seg_dominant` is about -8.7. The benchmark spikes every AD case de novo,
   so an inherited heterozygous variant was never causal in training. In a
   real trio with an affected parent, a dominant variant inherited from that
   parent ranks low. Check the `dominant` entries by hand in such a family.
@@ -135,9 +154,9 @@ about 70 s on this machine.
 
 ## Benchmark
 
-Held out, 1,000 gene-stratified cases, leave-publication-out, top-1 / top-5
-/ top-10 %: singleton 64.3 / 85.8 / 91.1 against the M4 baseline 12.4 /
-27.3 / 35.8; trio 96.0 / 99.3 / 99.4 (high by construction: dominant cases
-are spiked de novo). Public literature cases spiked into 1000 Genomes
+Held out, 1,000 gene-stratified cases, leave-publication-out (phenotype
+and gene-disease features), top-1 / top-5 / top-10 %: singleton 60.2 / 83.1
+/ 88.9 against the M4 baseline 12.4 / 27.3 / 35.8; trio 95.0 / 99.1 / 99.3
+(high by construction: dominant cases are spiked de novo). Public literature cases spiked into 1000 Genomes
 backgrounds, not diagnostic yield. Details, ablations and caveats:
 [BENCHMARK.md](BENCHMARK.md#db-rank-m11).

@@ -155,9 +155,23 @@ def test_evidence_graph_edges_carry_source_and_release(trio):
     types = {n["type"] for n in graph["nodes"]}
     assert {"variant", "gene", "disease", "moi", "hpo"} <= types
     assert graph["edges"]
-    assert all("source" in e and "release" in e for e in graph["edges"])
+    assert all(
+        e["source"] and isinstance(e["release"], str) and e["release"]
+        for e in graph["edges"]
+    )
+    relations = {e["relation"]: e for e in graph["edges"]}
+    assert {"affects", "segregates_as", "associated_with", "has_phenotype"} <= set(
+        relations
+    )
+    assert relations["associated_with"]["source"] == "gencc"
+    assert relations["has_phenotype"]["source"] == "hpoa"
+    assert relations["segregates_as"]["release"].startswith("ingest g1")
     ids = {n["id"] for n in graph["nodes"]}
     assert all(e["from"] in ids and e["to"] in ids for e in graph["edges"])
+    # the compound het's graph holds both variants
+    pair = next(c for c in doc["candidates"] if c["model"] == "comphet")
+    pg = pair["evidence_graph"]
+    assert sum(n["type"] == "variant" for n in pg["nodes"]) == 2
 
 
 def test_tsv_has_the_banner_and_one_row_per_candidate(trio):
@@ -189,6 +203,71 @@ def test_unknown_proband_and_bad_weights_are_refused(trio, tmp_path):
     assert "weights" in r.stderr.lower()
 
 
+# ───────────────────────────── an X-linked daughter ─────────────────────────────
+
+
+@pytest.fixture(scope="module", params=BACKENDS)
+def xfam(request, tmp_path_factory):
+    """tests/fixtures/xlinked.vcf (make_xlinked_vcf.py): XDAU is a daughter
+    with a paternal (X:50000001) and a maternal (X:50100001) het in XCH1,
+    which both `comphet` and the X model pair; XCH1 is X-linked recessive."""
+    from annotations.db import get_connection
+
+    tmp = tmp_path_factory.mktemp(f"rank-x-{request.param}")
+    home = tmp / "home"
+    home.mkdir()
+    ann = tmp / "ann.duckdb"
+    with mock.patch.dict(os.environ, {"VCFCLICK_ANNOTATIONS_DB": str(ann)}):
+        conn = get_connection()  # in-process DuckDB, never a chDB session
+        for sym, start, end in (
+            ("XCH1", 50_000_000, 50_999_999),
+            ("XCH2", 51_000_000, 51_999_999),
+            ("XCH3", 52_000_000, 52_999_999),
+        ):
+            conn.execute(
+                "INSERT INTO refseq_genes VALUES "
+                "(?, 'chrX', ?, ?, '+', 'id', 'protein_coding')",
+                [sym, start, end],
+            )
+        conn.execute(
+            "INSERT INTO gene_disease (gene_symbol, disease_id, disease_name, moi, "
+            "validity, source, release) VALUES ('XCH1', 'OMIM:300999', "
+            "'X disease', 'XLR', 'Definitive', 'gencc', '2026-12-01')"
+        )
+        conn.close()
+        b = request.param
+        run_cli(home, b, "db", "create", "x")
+        run_cli(
+            home, b, "db", "ingest", "x", str(FIXTURES / "xlinked.vcf"),
+            "--ingest-id", "i1", "--serial", "--keep-reference",
+        )  # fmt: skip
+        run_cli(home, b, "db", "ped", "x", str(FIXTURES / "xlinked.ped"))
+    return home, b, ann
+
+
+def test_an_x_compound_het_is_one_x_linked_unit(xfam):
+    doc = _doc(xfam, "x", "XDAU", "--mode", "discovery")
+    pairs = [
+        c for c in doc["candidates"] if c["gene"] == "XCH1" and c["unit_variants"] > 1
+    ]
+    assert len(pairs) == 1
+    (pair,) = pairs
+    assert pair["model"] == ra.X_PAIR_MODEL
+    assert sorted(v["pos"] for v in pair["variants"]) == [50_000_001, 50_100_001]
+    assert {v["side"] for v in pair["variants"]} == {"paternal", "maternal"}
+    assert pair["features"]["moi_fit"] == 1.0  # XLR fits the X model
+    assert pair["features"]["seg_xlinked"] == 1.0
+    assert pair["features"]["seg_comphet"] == 0.0
+    # both halves are X-model candidates themselves (female_het rows)
+    singles = {
+        v["pos"]
+        for c in doc["candidates"]
+        if c["gene"] == "XCH1" and c["model"] == "xlinked"
+        for v in c["variants"]
+    }
+    assert {50_000_001, 50_100_001} <= singles
+
+
 # ───────────────────────────── the singleton ─────────────────────────────
 
 
@@ -196,8 +275,18 @@ def test_singleton_runs_the_parentless_models(solo):
     doc = _doc(solo, "s", "SOLO", "--hpo", SEIZURE, "--mode", "discovery")
     assert doc["family"]["kind"] == "singleton"
     models = {c["model"] for c in doc["candidates"]}
-    assert models <= set(ra.SINGLETON_MODELS)
-    assert "comphet_unphased" in models
+    assert models == set(ra.SINGLETON_MODELS)
+    by = {(c["gene"], c["model"]): c for c in doc["candidates"]}
+    pair = by[("GENEC", "comphet_unphased")]
+    assert sorted(v["pos"] for v in pair["variants"]) == [6000, 7000]
+    assert pair["unit_variants"] == 2
+    assert pair["features"]["seg_comphet_unphased"] == 1.0
+    assert pair["features"]["moi_fit"] == 1.0  # GENEC is AR
+    assert by[("GENEC", "het")]["features"]["moi_fit"] == -1.0
+    assert by[("GENEA", "het")]["features"]["moi_fit"] == 1.0  # GENEA is AD
+    hom = by[("GENEB", "hom")]
+    assert hom["features"]["seg_hom"] == 1.0
+    assert hom["features"]["moi_fit"] == 0.0  # GENEB has no mode of inheritance
     positions = {v["pos"] for c in doc["candidates"] for v in c["variants"]}
     assert 8700 not in positions  # GQ 5: below the default gate
     assert any("consequence" in n for n in doc["notes"])
@@ -219,12 +308,14 @@ def test_unknown_hpo_terms_are_listed_not_fatal(solo):
     doc = _doc(solo, "s", "SOLO", "--hpo", f"{SEIZURE},HP:0099999")
     assert doc["hpo"]["unknown"] == ["HP:0099999"]
     assert any("HP:0099999" in n for n in doc["notes"])
+    genea = next(c for c in doc["candidates"] if c["gene"] == "GENEA")
+    assert genea["components"]["phenotype"] > 0  # the known term still scores
 
 
 def test_no_hpo_ranks_without_the_phenotype(solo):
     doc = _doc(solo, "s", "SOLO")
     assert doc["candidates"]
-    assert all(c["components"].get("phenotype", 0) == 0 for c in doc["candidates"])
+    assert all(c["components"]["phenotype"] == 0 for c in doc["candidates"])
     assert any("no usable HPO term" in n for n in doc["notes"])
 
 

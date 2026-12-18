@@ -1897,7 +1897,8 @@ Options:
 ### db rank
 
 One ranked list of a proband's candidate variants. A trio or duo (PED
-loaded) runs every `db trio` model; a proband with no declared parent runs
+loaded) runs every `db trio` model (the X model's female compound hets as
+`xlinked_comphet`); a proband with no declared parent runs
 the singleton models (`het`, `hom`, `comphet_unphased`). Each entry is one
 (gene, MANE transcript, model); a compound-het pair is one entry. The score
 adds seven components with fitted weights: phenotype likelihood ratio
@@ -1917,8 +1918,10 @@ vcfclick db rank fam1 --proband CHILD --hpo HP:0001250 --preset broad-first-pass
 `--mode focused` (default) lists genes with a ClinGen or GenCC validity of
 Moderate or better, or an HPO annotation or Orphanet link; `--mode
 discovery` lists every gene and marks one with no known disease
-`unknown_disease_gene`. `--preset` takes the `db trio` gates from a preset
-(category and scope keys are not applied). `--weights FILE` replaces the
+`unknown_disease_gene`. The default gates are `broad-first-pass` (GQ 15,
+DP 8, allele balance 0.20-0.80, INFO/AF and gnomAD popmax 0.01), the gates
+the weights were fit under; `--preset` replaces them (category and scope
+keys are not applied). `--weights FILE` replaces the
 shipped `rank_weights_v1.json`. JSON carries a research-preview banner, the
 attribution lines (HPO, AlphaMissense CC BY 4.0, Orphanet, MONDO) and an
 evidence graph per candidate; the TSV prints them as `#` lines. The MCP
@@ -1935,6 +1938,7 @@ tool `rank_candidates` returns the same JSON.
 --hpo-exclude TEXT          A term the proband does not have.
 --mode [focused|discovery]  [default: focused]
 --preset NAME|PATH          The `db trio` gates of this preset.
+                            [default: broad-first-pass]
 --weights FILE              A weights file. Default: rank_weights_v1.json.
 --fasta FILE                Indexed FASTA for the ACMG feature (PVS1, PS1, PM5).
 --format [json|tsv]         [default: json]
@@ -2771,7 +2775,12 @@ singleton and trio mode, and removes the batch database; a rerun resumes.
 `fit` fits the weights on train only (open-only, each component left out,
 and with `--restricted-store` a REVEL fit that is never shipped). `score`
 ranks the causal gene with the baseline and every weight set under the same
-leave-out, candidates and pessimistic ties.
+leave-out, candidates and pessimistic ties, and logs each run in
+FEATURES/scored.jsonl (a second run of the same weights on a split warns).
+`fit` and `score` take `--gene-disease-leave-out emptied|strict|none`
+(default `emptied`): which gene_disease rows the leave-out takes from
+`moi_fit`, `disease_gene` and the focused mask. Both record the sha256 of
+each source file and of the case-id list.
 
 ```bash
 vcfclick benchmark-rank collect --cases cases.jsonl --pool pool.tsv \

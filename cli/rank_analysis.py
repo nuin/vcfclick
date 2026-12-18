@@ -85,12 +85,18 @@ UNIT_FEATURES = tuple(f for f in FEATURES if f not in MEMBER_FEATURES)
 # modes each fits: SD (semidominant) fits both, XL fits any X-linked.
 TRIO_MODELS = ("denovo", "dominant", "recessive", "comphet", "xlinked")
 SINGLETON_MODELS = ("het", "hom", "comphet_unphased")
+# The X-linked model's female compound hets (`models.xlinked.genes`): a pair
+# unit of its own, read against the X-linked modes.
+X_PAIR_MODEL = "xlinked_comphet"
+# the models whose candidates read the parents (a parentage failure counts)
+PARENT_MODELS = (*TRIO_MODELS, X_PAIR_MODEL)
 MODEL_MOI: dict[str, frozenset[str]] = {
     "denovo": frozenset({"AD", "SD", "XLD", "XL"}),
     "dominant": frozenset({"AD", "SD"}),
     "recessive": frozenset({"AR", "SD"}),
     "comphet": frozenset({"AR", "SD"}),
     "xlinked": frozenset({"XL", "XLD", "XLR"}),
+    X_PAIR_MODEL: frozenset({"XL", "XLD", "XLR"}),
     "het": frozenset({"AD", "SD", "XLD", "XL"}),
     "hom": frozenset({"AR", "SD", "XL", "XLR", "XLD"}),
     "comphet_unphased": frozenset({"AR", "SD"}),
@@ -100,11 +106,14 @@ SEG_FEATURE = {
     "recessive": "seg_recessive",
     "comphet": "seg_comphet",
     "xlinked": "seg_xlinked",
+    X_PAIR_MODEL: "seg_xlinked",
     "dominant": "seg_dominant",
     "hom": "seg_hom",
     "comphet_unphased": "seg_comphet_unphased",
 }
-PAIR_MODELS = ("comphet", "comphet_unphased")
+PAIR_MODELS = ("comphet", X_PAIR_MODEL, "comphet_unphased")
+# a phased pair reads its best paternal and best maternal variant
+PHASED_PAIR_MODELS = ("comphet", X_PAIR_MODEL)
 # The criteria the ACMG feature leaves out: the family and phenotype criteria
 # (segregation and phenotype are their own components) and PP5 / BP6.
 ACMG_FAMILY = ("PS2", "PM6", "PM3", "PP1", "BS4", "PP4", "PP5", "BP6")
@@ -258,7 +267,8 @@ class Facts:
     genes: list[str] = field(default_factory=list)
     call: dict | None = None  # gq, dp, ab, status (met | not_met | not_evaluable)
     csq: dict[str, list] = field(default_factory=dict)  # gene -> entry rows
-    faf95: float | None = None
+    faf95: float | None = None  # gnomAD faf95 (grpmax); None when not recorded
+    popmax: float | None = None  # gnomAD popmax allele frequency
     gnomad_found: bool = False
     scores: dict[str, float] = field(default_factory=dict)
     acmg: dict | None = None
@@ -270,15 +280,18 @@ class Collected:
     family: Family
     mode: str  # trio | duo | singleton
     facts: dict[Key, Facts]
-    # model -> keys (comphet: gene -> {"paternal": [...], "maternal": [...]})
+    # model -> keys of its single-variant candidates
     rows: dict[str, list[Key]]
-    comphet: dict[str, dict[str, list[Key]]]
+    # (pair model, gene) -> {"paternal": [...], "maternal": [...]} or
+    # {"unphased": [...]}
+    comphet: dict[tuple[str, str], dict[str, list[Key]]]
     blocked: dict[str, str | None]
     parentage: dict | None
     gates: dict
     notes: list[str]
     sources: list[dict]
     mane: dict[str, str | None]
+    cohort_release: str = "unrecorded"  # the ingestion the calls come from
 
 
 def _singleton_rows(sess, family: Family, gates, gnomad_max_af) -> list:
@@ -343,7 +356,6 @@ def collect(
     """The candidates of the proband and their facts. `singleton` ignores the
     declared parents (the benchmark runs both modes on one database).
     `facts_cache` ({key: Facts}) is shared between the modes of one proband."""
-    from cli.evidence_analysis import variants_from_trio
     from cli.family_checks import trio_af_gate
 
     notes: list[str] = list(gate_set_.notes)
@@ -355,7 +367,7 @@ def collect(
     gates = gate_set_.gates(af_gate)
     run_family = family if not singleton else Family(family.ingest_id, family.proband)
     rows: dict[str, list[Key]] = {}
-    comphet: dict[str, dict[str, list[Key]]] = {}
+    comphet: dict[tuple[str, str], dict[str, list[Key]]] = {}
     blocked: dict[str, str | None] = {}
     parent_block = None
     gt_of: dict[Key, int] = {}
@@ -378,21 +390,7 @@ def collect(
                 blocked[m] = obj.get("blocked_reason") or "blocked"
             if obj.get("truncated"):
                 notes.append(f"the {m} model was cut at {limit} candidates")
-        found = variants_from_trio(doc)
-        for k, v in found.items():
-            af_of[k] = v.af
-            posterior[k] = v.denovo_posterior
-            for m in v.models:
-                if m in ("comphet",):
-                    continue
-                rows.setdefault(m, []).append(k)
-        for m in ("comphet", "xlinked"):
-            for entry in (doc.get("models") or {}).get(m, {}).get("genes") or []:
-                sides = {
-                    side: [_k(h) for h in entry.get(side) or []]
-                    for side in ("paternal", "maternal")
-                }
-                comphet[entry["gene"]] = sides
+        rows, comphet, af_of, posterior = trio_candidates(doc)
         if parentage and (run_family.father or run_family.mother):
             parent_block = _parentage(sess, run_family, parentage, cache_path)
     keys = sorted({k for ks in rows.values() for k in ks} | _comphet_keys(comphet))
@@ -411,7 +409,10 @@ def collect(
         if posterior.get(k) is not None:
             f.denovo_posterior = posterior[k]
     if mode == "singleton":
-        comphet = _unphased_pairs(rows.get("het", []), facts)
+        comphet = {
+            ("comphet_unphased", g): sides
+            for g, sides in _unphased_pairs(rows.get("het", []), facts).items()
+        }
     from annotations.db import read_connection
     from annotations.sources import list_sources
 
@@ -436,11 +437,59 @@ def collect(
         notes,
         sources,
         mane,
+        _cohort_release(sess, family.ingest_id),
     )
+
+
+def _cohort_release(sess, ingest_id: str) -> str:
+    from cli.evidence_analysis import cohort_release
+
+    try:
+        return cohort_release(sess, ingest_id)
+    except Exception:  # noqa: BLE001 - a database without the ingestions table
+        return f"ingest {ingest_id}"
 
 
 def _k(d: Mapping) -> Key:
     return (d["chrom"], int(d["pos"]), d["ref"], d["alt"])
+
+
+def trio_candidates(doc: Mapping) -> tuple[dict, dict, dict, dict]:
+    """(rows, pairs, af, de novo posterior) of a `db trio --format json`
+    document. `rows` maps a row model to the keys its `candidates` list: a
+    compound-het half is a single-variant candidate only where a model lists
+    it. `pairs` maps (pair model, gene) to the phased sides: `comphet` from
+    the classic model, `xlinked_comphet` from the X-linked model's female
+    pairs. A gene both models pair is the X model's: it reads the sexes and
+    non-PAR X, the classic model reads neither."""
+    from cli.evidence_analysis import ROW_MODELS, variants_from_trio
+
+    models = doc.get("models") or {}
+    found = variants_from_trio(doc)
+    af = {k: v.af for k, v in found.items()}
+    posterior = {k: v.denovo_posterior for k, v in found.items()}
+    rows: dict[str, list[Key]] = {}
+    for m in ROW_MODELS:
+        listed = {_k(c) for c in (models.get(m) or {}).get("candidates") or []}
+        keys = [k for k in found if k in listed]  # document order
+        if keys:
+            rows[m] = keys
+    pairs: dict[tuple[str, str], dict[str, list[Key]]] = {}
+    x_genes = set()
+    for entry in (models.get("xlinked") or {}).get("genes") or []:
+        x_genes.add(entry["gene"])
+        pairs[(X_PAIR_MODEL, entry["gene"])] = _sides(entry)
+    for entry in (models.get("comphet") or {}).get("genes") or []:
+        if entry["gene"] not in x_genes:
+            pairs[("comphet", entry["gene"])] = _sides(entry)
+    return rows, pairs, af, posterior
+
+
+def _sides(entry: Mapping) -> dict[str, list[Key]]:
+    return {
+        side: [_k(h) for h in entry.get(side) or []]
+        for side in ("paternal", "maternal")
+    }
 
 
 def _comphet_keys(comphet: Mapping) -> set[Key]:
@@ -560,7 +609,8 @@ def _facts(
         rec = gnomad.get(k)
         if rec is not None:
             f.gnomad_found = True
-            f.faf95 = rec.faf95_grpmax if rec.faf95_grpmax is not None else rec.popmax
+            f.faf95 = rec.faf95_grpmax
+            f.popmax = rec.popmax
         for source, found in (predicted.get(k) or {}).items():
             if found.score is not None:
                 f.scores[source] = float(found.score)
@@ -703,6 +753,8 @@ class Unit:
     best_disease: dict | None = None
     matched_terms: tuple = ()
     disease_rows: list = field(default_factory=list)
+    # the gene_disease rows that reach best_disease (GeneKnowledge.links)
+    disease_links: list = field(default_factory=list)
     # filled by score_units
     score: float = 0.0
     contributions: dict[str, float] = field(default_factory=dict)
@@ -766,7 +818,10 @@ def member_features(facts: Facts, entry: dict | None) -> dict[str, float]:
     revel = facts.scores.get("revel")
     if revel is not None and cls in (None, "missense"):
         out["revel"] = revel - 0.5
-    out["faf_common"] = faf_common(facts.faf95)
+    # faf95, else popmax for a record without one (the fit read the same)
+    out["faf_common"] = faf_common(
+        facts.faf95 if facts.faf95 is not None else facts.popmax
+    )
     if facts.call is not None and facts.call.get("status") == "not_met":
         out["call_fail"] = 1.0
     if facts.acmg is not None:
@@ -780,6 +835,23 @@ class GeneKnowledge:
 
     rows: dict[str, list[dict]]
     aliases: dict[str, str]
+    # disease_xref exactMatch, subject -> objects (a MONDO id -> its OMIM,
+    # ORPHA and DECIPHER ids), as phenosim.read_gene_map links them
+    xref: dict[str, set[str]] = field(default_factory=dict)
+
+    def links(self, gene: str | None, disease: str) -> list[dict]:
+        """The gene's gene_disease rows that reach `disease`: the rows of that
+        id, else the rows whose id is an exactMatch subject of it (`via` the
+        row's own id). phenosim links a gene to both."""
+        rows = self.of(gene)
+        direct = [{**r, "via": None} for r in rows if r["disease_id"] == disease]
+        if direct:
+            return direct
+        return [
+            {**r, "via": r["disease_id"]}
+            for r in rows
+            if disease in self.xref.get(r["disease_id"], ())
+        ]
 
     def of(self, gene: str | None) -> list[dict]:
         if not gene:
@@ -816,7 +888,17 @@ def gene_knowledge(conn=None) -> GeneKnowledge:
                     "release": release,
                 }
             )
-        return GeneKnowledge(rows, aliases)
+        xref: dict[str, set[str]] = {}
+        try:
+            pairs = conn.execute(
+                "SELECT subject_id, object_id FROM disease_xref "
+                "WHERE predicate_id = 'skos:exactMatch'"
+            ).fetchall()
+        except Exception:  # noqa: BLE001 - a store without disease_xref
+            pairs = []
+        for a, b in pairs:
+            xref.setdefault(a, set()).add(b)
+        return GeneKnowledge(rows, aliases, xref)
     finally:
         if own:
             conn.close()
@@ -860,9 +942,13 @@ def build_units(col: Collected, knowledge: GeneKnowledge) -> list[Unit]:
         seg = SEG_FEATURE.get(model)
         if seg:
             feats[seg] = 1.0
-        if parent_fail and model in TRIO_MODELS:
+        if parent_fail and model in PARENT_MODELS:
             feats["parentage_fail"] = 1.0
-        u = Unit(gene, col.mane.get(gene) if gene else None, model, members, feats)
+        tx = col.mane.get(gene) if gene else None
+        if members and members[0].csq and not members[0].csq.get("mane"):
+            # no entry on the MANE transcript: name the transcript scored
+            tx = members[0].csq.get("feature") or tx
+        u = Unit(gene, tx, model, members, feats)
         u.disease_rows = rows
         return u
 
@@ -871,8 +957,7 @@ def build_units(col: Collected, knowledge: GeneKnowledge) -> list[Unit]:
             genes = col.facts[k].genes or [None]
             for g in genes:
                 units.append(unit(g, model, [member(k, g, None)]))
-    pair_model = "comphet_unphased" if col.mode == "singleton" else "comphet"
-    for gene, sides in sorted(col.comphet.items()):
+    for (pair_model, gene), sides in sorted(col.comphet.items()):
         members = [member(k, gene, side) for side, ks in sides.items() for k in ks]
         units.append(unit(gene, pair_model, members))
     return units
@@ -937,7 +1022,11 @@ def phenotype_hits(ranking, aliases: Mapping[str, str]) -> PhenotypeHits:
     return PhenotypeHits(hit, float(s.empty_log10_lr), dict(aliases))
 
 
-def add_phenotype(units: Iterable[Unit], hits: PhenotypeHits | None) -> None:
+def add_phenotype(
+    units: Iterable[Unit],
+    hits: PhenotypeHits | None,
+    knowledge: GeneKnowledge | None = None,
+) -> None:
     for u in units:
         if hits is None:
             u.features["pheno_lr"] = 0.0
@@ -949,15 +1038,24 @@ def add_phenotype(units: Iterable[Unit], hits: PhenotypeHits | None) -> None:
         )
         u.matched_terms = matched
         if disease is not None:
-            name = next(
-                (
-                    r["disease_name"]
+            if knowledge is not None:
+                u.disease_links = knowledge.links(u.gene, disease)
+            else:
+                u.disease_links = [
+                    {**r, "via": None}
                     for r in u.disease_rows
                     if r["disease_id"] == disease
-                ),
+                ]
+            name = next(
+                (r["disease_name"] for r in u.disease_links if r["disease_name"]),
                 None,
             )
-            u.best_disease = {"id": disease, "name": name, "log10_lr": round(lr, 4)}
+            u.best_disease = {
+                "id": disease,
+                "name": name,
+                "log10_lr": round(lr, 4),
+                "via": sorted({r["via"] for r in u.disease_links if r["via"]}),
+            }
 
 
 # ───────────────────────────── scoring ─────────────────────────────
@@ -974,7 +1072,7 @@ def pick_members(u: Unit, weights: Mapping[str, float]) -> list[Member]:
     if u.model not in PAIR_MODELS:
         return u.members[:1]
     ranked = sorted(u.members, key=lambda m: (-member_score(m, weights), m.key))
-    if u.model == "comphet":
+    if u.model in PHASED_PAIR_MODELS:
         out = [
             next(m for m in ranked if m.side == side)
             for side in ("paternal", "maternal")
@@ -1023,13 +1121,6 @@ def shares(units: Sequence[Unit]) -> list[float]:
 # ───────────────────────────── the document ─────────────────────────────
 
 
-def _release(sources: Sequence[dict], name: str) -> str | None:
-    for s in sources:
-        if s.get("source") == name:
-            return s.get("release")
-    return None
-
-
 GD_SOURCE = {
     "hpoa": "hpo_genes_to_disease",
     "gencc": "gencc",
@@ -1038,11 +1129,26 @@ GD_SOURCE = {
 }
 
 
+def _engine_release() -> str:
+    from importlib.metadata import PackageNotFoundError, version
+
+    try:
+        return f"vcfclick {version('vcfclick')}"
+    except PackageNotFoundError:
+        return "vcfclick (version unrecorded)"
+
+
 def evidence_graph(u: Unit, col: Collected, hpo: Sequence[str], sources) -> dict:
-    """Nodes (variant, gene, disease, MOI, HPO term, criterion) and edges, each
-    edge with the source and release it rests on."""
-    rel = {s["source"]: s.get("release") for s in sources}
-    cohort = "cohort"
+    """Nodes (variant, gene, disease, MOI, HPO term, criterion) and edges.
+    Every edge has a `source` and a string `release`: an annotation source's
+    release from annotation_sources (`Provenance.release`: `unrecorded` when
+    the store has no row for it), the cohort ingestion for what the calls
+    and their consequence annotation say, the vcfclick version for an ACMG
+    criterion. A disease node always has an edge from the gene."""
+    from cli.evidence_analysis import Provenance
+
+    prov = Provenance(list(sources), col.cohort_release)
+    cohort = col.cohort_release
     nodes: list[dict] = []
     edges: list[dict] = []
     gid = f"gene:{u.gene}" if u.gene else None
@@ -1050,6 +1156,7 @@ def evidence_graph(u: Unit, col: Collected, hpo: Sequence[str], sources) -> dict
         nodes.append(
             {"id": gid, "type": "gene", "label": u.gene, "transcript": u.transcript}
         )
+    engine = _engine_release()
     for k in u.chosen:
         vid = "variant:" + ":".join(str(x) for x in k)
         f = col.facts[k]
@@ -1057,14 +1164,24 @@ def evidence_graph(u: Unit, col: Collected, hpo: Sequence[str], sources) -> dict
         if gid:
             m = next((m for m in u.members if m.key == k), None)
             csq = (m.csq or {}) if m else {}
+            if csq:
+                edge = {
+                    "source": "consequences",
+                    "annotator": csq.get("source"),
+                    "release": cohort,
+                }
+            else:
+                edge = {
+                    "source": "gencode_genes",
+                    "release": prov.release("gencode_genes"),
+                }
             edges.append(
                 {
                     "from": vid,
                     "to": gid,
                     "relation": "affects",
                     "detail": csq.get("term"),
-                    "source": "consequences" if csq else "gencode_genes",
-                    "release": csq.get("source") if csq else rel.get("gencode_genes"),
+                    **edge,
                 }
             )
         mid = f"moi:{u.model}"
@@ -1073,8 +1190,8 @@ def evidence_graph(u: Unit, col: Collected, hpo: Sequence[str], sources) -> dict
                 "from": vid,
                 "to": mid,
                 "relation": "segregates_as",
-                "source": cohort,
-                "release": col.family.ingest_id,
+                "source": "cohort",
+                "release": cohort,
             }
         )
         for code in (f.acmg or {}).get("met", []):
@@ -1087,7 +1204,7 @@ def evidence_graph(u: Unit, col: Collected, hpo: Sequence[str], sources) -> dict
                     "to": cid,
                     "relation": "meets",
                     "source": "acmg_engine",
-                    "release": "vcfclick",
+                    "release": engine,
                 }
             )
     nodes.append({"id": f"moi:{u.model}", "type": "moi", "label": u.model})
@@ -1096,9 +1213,7 @@ def evidence_graph(u: Unit, col: Collected, hpo: Sequence[str], sources) -> dict
         nodes.append(
             {"id": did, "type": "disease", "label": u.best_disease.get("name") or did}
         )
-        for r in u.disease_rows:
-            if r["disease_id"] != u.best_disease["id"]:
-                continue
+        for r in u.disease_links:
             src = GD_SOURCE.get(r["source"], r["source"])
             edges.append(
                 {
@@ -1107,8 +1222,24 @@ def evidence_graph(u: Unit, col: Collected, hpo: Sequence[str], sources) -> dict
                     "relation": "associated_with",
                     "moi": r["moi"],
                     "validity": r["validity"],
+                    "via": r["via"],
                     "source": src,
-                    "release": r.get("release") or rel.get(src),
+                    "release": str(r.get("release") or prov.release(src)),
+                }
+            )
+        if not u.disease_links:
+            # phenosim linked the gene to the disease, but no gene_disease
+            # row of this gene spells the id (an alias or a new xref)
+            edges.append(
+                {
+                    "from": gid,
+                    "to": did,
+                    "relation": "associated_with",
+                    "moi": None,
+                    "validity": None,
+                    "via": "phenotype_gene_map",
+                    "source": "gene_disease",
+                    "release": prov.release("hpo_genes_to_disease"),
                 }
             )
         for t in u.matched_terms:
@@ -1120,14 +1251,20 @@ def evidence_graph(u: Unit, col: Collected, hpo: Sequence[str], sources) -> dict
                     "to": tid,
                     "relation": "has_phenotype",
                     "source": "hpoa",
-                    "release": rel.get("hpoa"),
+                    "release": prov.release("hpoa"),
                 }
             )
     return {"nodes": nodes, "edges": edges}
 
 
-def attribution(sources: Sequence[dict], weights_doc: Mapping) -> list[str]:
-    """The notices a rank report prints (PLAN.md section 2)."""
+def attribution(
+    sources: Sequence[dict], weights_doc: Mapping, shown_scores: Iterable[str] = ()
+) -> list[str]:
+    """The notices a rank report prints (PLAN.md section 2). A predictor the
+    output carries whose licence forbids redistribution (REVEL, CADD, ...)
+    gets a non-commercial notice, whether or not the weights read it."""
+    from annotations.sources import LICENCES
+
     rel = {s["source"]: s.get("release") for s in sources}
     hpo = rel.get("hpo_ontology") or rel.get("hpoa") or "unknown"
     lines = [
@@ -1143,8 +1280,13 @@ def attribution(sources: Sequence[dict], weights_doc: Mapping) -> list[str]:
         lines.append(
             "Disease identifiers from the Mondo Disease Ontology (MONDO), CC BY 4.0."
         )
-    restricted = [s for s in weights_doc.get("restricted_sources", ()) if s in rel]
-    for s in restricted:
+    restricted = {s for s in weights_doc.get("restricted_sources", ()) if s in rel}
+    restricted |= {
+        s
+        for s in shown_scores
+        if (lic := LICENCES.get(s)) is not None and lic.redistribution == "no"
+    }
+    for s in sorted(restricted):
         lines.append(
             f"{s} scores are for non-commercial use only; do not redistribute them."
         )
@@ -1247,7 +1389,11 @@ def rank_document(
             {k: s.get(k) for k in ("source", "release", "license_spdx")}
             for s in col.sources
         ],
-        "attribution": attribution(col.sources, weights_doc),
+        "attribution": attribution(
+            col.sources,
+            weights_doc,
+            {src for c in candidates for v in c["variants"] for src in v["scores"]},
+        ),
         "notes": col.notes,
     }
 
@@ -1265,8 +1411,10 @@ def _variant_json(f: Facts, m: Member) -> dict:
         "consequence": csq.get("term"),
         "hgvsc": csq.get("hgvsc"),
         "hgvsp": csq.get("hgvsp"),
+        "transcript": csq.get("feature"),
         "on_mane": csq.get("mane"),
         "faf95": f.faf95,
+        "popmax": f.popmax,
         "scores": f.scores,
         "acmg": f.acmg,
         "call": f.call,
@@ -1458,7 +1606,7 @@ def run_rank(
     col = collect(sess, family, gates, acmg_settings=settings, cache_path=cache_path)
     knowledge = gene_knowledge()
     units = build_units(col, knowledge)
-    add_phenotype(units, hits)
+    add_phenotype(units, hits, knowledge)
     if hits is None:
         col.notes.append(
             "no usable HPO term: the phenotype component is 0 for every candidate"
