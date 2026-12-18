@@ -1955,7 +1955,12 @@ the HPO terms, preset fingerprint and annotation releases under
 `$VCFCLICK_HOME/cases/<db>/<case>/`. `tag` appends to a hash-chained
 classification log (tag, class, criterion overrides that recompute points
 and class, note, curator). `finalize` makes the case read-only. `report`
-prints template text (md, html, json). See [CASE.md](CASE.md).
+prints template text (md, html, json). `reanalyze` reruns the latest run
+on the current store and lists new top-10 entries, moves of more than 5
+places, ACMG changes and ClinVar assertion changes, each traced to the
+source releases that differ; `--internal-frequency` adds the database's
+own allele frequency to BA1 and BS1 at 1,000 or more individuals. See
+[CASE.md](CASE.md).
 
 ```bash
 vcfclick db case create fam1 c1 --proband CHILD --hpo HP:0001250
@@ -1963,6 +1968,7 @@ vcfclick db case show fam1 c1 --format json
 vcfclick db case list fam1
 vcfclick db case tag fam1 c1 chr1:1000:A:G --tag reported --class LP --criterion PM2=not_met --curator ana
 vcfclick db case report fam1 c1 --format html -o c1.html
+vcfclick db case reanalyze fam1 c1 --store new.duckdb --format json
 vcfclick db case finalize fam1 c1 --curator ana
 ```
 
@@ -1972,7 +1978,7 @@ vcfclick db case finalize fam1 c1 --curator ana
 ```
 create DB CASE --proband ID [--hpo TERMS|@FILE] [--hpo-weight HP:n=W]
        [--hpo-exclude TERMS] [--mode focused|discovery] [--preset NAME|PATH]
-       [--fasta FILE] [--limit N (50)]
+       [--fasta FILE] [--limit N (50)] [--internal-frequency]
 show DB CASE [--format text|json]
 list DB [--format tsv|json]
 tag DB CASE VARIANT --tag candidate|reported|secondary_finding|excluded
@@ -1980,6 +1986,8 @@ tag DB CASE VARIANT --tag candidate|reported|secondary_finding|excluded
        [--note TEXT] --curator NAME
 finalize DB CASE --curator NAME
 report DB CASE [--format md|html|json] [-o FILE] [--save]
+reanalyze DB CASE [--store PATH] [--format text|json] [--save]
+       [--internal-frequency/--no-internal-frequency] [--fasta FILE]
 ```
 
 </details>
