@@ -1957,7 +1957,8 @@ classification log (tag, class, criterion overrides that recompute points
 and class, note, curator). `finalize` makes the case read-only. `report`
 prints template text (md, html, json). `reanalyze` reruns the latest run
 on the current store and lists new top-10 entries, moves of more than 5
-places, ACMG changes and ClinVar assertion changes, each traced to the
+places, top-10 candidates no longer listed, ACMG changes and ClinVar
+assertion changes, each traced to the
 source releases that differ; `--internal-frequency` adds the database's
 own allele frequency to BA1 and BS1 at 1,000 or more individuals. See
 [CASE.md](CASE.md).

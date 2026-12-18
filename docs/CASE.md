@@ -189,20 +189,23 @@ ingestion is refused. Without `--save` nothing is written, finalized or
 not; `--save` appends the rerun as a run (with `reanalysis.compared_with`
 and the counts) and refuses on a finalized case.
 
-It lists four kinds of change:
+It lists five kinds of change:
 
 | kind | what |
 |---|---|
 | `new_top10` | a candidate (gene, model, variants) in the new top 10 that was below 10 or not listed |
 | `move` | a candidate listed in both runs whose rank moved more than 5 places |
+| `dropped` | a candidate in the old top 10 that the new run does not list (`new_rank` null) |
 | `acmg` | a variant in both runs' evidence whose ACMG points or class changed, with the criteria and evidence items that changed |
 | `assertion` | a ClinVar record that changed: the CLINVAR item of a listed variant, or a P/LP record of any of the proband's calls (`clinvar_plp`); `gained_plp`, `lost_plp`, `listed` |
 
-The fourth kind is there because PP5 is off by default and the rank's ACMG
+The `assertion` kind is there because PP5 is off by default and the rank's ACMG
 feature leaves it out: a variant that gains a P/LP record usually changes
 no points, no class and no rank. P/LP means `Pathogenic`,
 `Likely_pathogenic` or both, with or without `,_low_penetrance` or a
 `|`-joined secondary term; conflicting interpretations are not P/LP.
+`clinvar_plp` matches the cohort's contig spelling to the store's in any
+form (`1` or `chr1`) and keys each call as the cohort spells it.
 
 Every change carries `traced_to`, the source releases that explain it:
 
@@ -214,14 +217,19 @@ Every change carries `traced_to`, the source releases that explain it:
    criteria whose state changed (the tables each rule reads, plus `cspec`)
    and the rank features whose value changed (`pheno_*` the HPO sources,
    `moi_fit` and `disease_gene` the gene-disease sources, `am` AlphaMissense,
-   `faf_common` gnomAD, `acmg_points` the criteria that changed). A
-   candidate with no change of its own is traced through the candidates
-   that crossed it. A candidate listed in one run only is read from the
-   features it has and the candidates that crossed it.
+   `faf_common` gnomAD, `acmg_points` the criteria whose met label
+   changed, else the criteria that changed in the variants' evidence
+   records, else no source). A candidate with no change of its own is
+   traced through the candidates that crossed it; a candidate a run does
+   not list ranks last in that run. A candidate listed in one run only is
+   read from the features it has and the candidates that crossed it.
 3. `traced_to` is (2) intersected with (1). `vcfclick` (another engine
    version or weights) and `inputs` (another preset fingerprint, mode,
    limit, or a parent declared or removed in the pedigree) explain any
-   change when they differ (`inputs_changed`).
+   change when they differ (`inputs_changed`). `internal_frequency`
+   explains a change only when the flag or the database's individual
+   count differs and at least one run's block is evaluable (1,000 or
+   more individuals); a block no rule read explains nothing.
 
 A change with an empty `traced_to` has `untraced: true`: the result moved
 and no differing release explains it (a store reloaded with other data

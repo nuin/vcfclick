@@ -21,12 +21,12 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   `vcfclick web` and the MCP tool `case_show`.
 - `db case reanalyze` (docs/CASE.md): reruns a case's latest run on the
   current annotation store and lists new top-10 entries, rank moves of
-  more than 5 places, ACMG points or class changes and ClinVar assertion
-  changes. Each change is traced to the source releases that differ
+  more than 5 places, top-10 candidates the rerun no longer lists, ACMG
+  points or class changes and ClinVar assertion changes. Each change is traced to the source releases that differ
   between the two runs' annotation_sources snapshots; a change none
   explains is reported as untraced. `--save` appends a run and refuses
   on a finalized case. Every run now saves the proband's calls with a P/LP
-  ClinVar record (`clinvar_plp`).
+  ClinVar record (`clinvar_plp`), matched in any contig spelling.
 - `--internal-frequency` on `db case create` and `reanalyze`: the allele
   frequency across the database's own ingestions, family left out, for
   BA1 and BS1 at 1,000 or more individuals; below that it is reported as
