@@ -105,7 +105,39 @@ A second fit adds REVEL (`benchmark-rank fit --restricted-store`). REVEL is
 free for non-commercial use only, so that fit is never shipped; `--weights
 FILE` reads one you fit yourself.
 
+Read the fitted weights with their training data in mind:
+
+- `seg_dominant` is about -8. The benchmark spikes every AD case de novo,
+  so an inherited heterozygous variant was never causal in training. In a
+  real trio with an affected parent, a dominant variant inherited from that
+  parent ranks low. Check the `dominant` entries by hand in such a family.
+- The fit's ACMG feature ran without PS1, PM5 and PVS1's ClinVar route (the
+  cases' variants are in ClinVar). `db rank` runs them, so a ClinVar-listed
+  variant scores higher than in training.
+- `faf_common` is near 0: the benchmark store holds a partial gnomAD slice,
+  so rarity came from the broad-first-pass gate, not the weight.
+
+## Inputs for a real VCF
+
+- Consequences: annotate with VEP, SnpEff or `bcftools csq`, or ingest with
+  `--csq-gff gencode.gff3`. Without them the consequence features are 0
+  (a note says so) and the variant prior rests on AlphaMissense alone.
+- gnomAD for the VCF's sites (`annotations load-gnomad`). A single-sample
+  VCF has no usable INFO/AF, so the gnomAD cap of broad-first-pass is the
+  only rarity gate, and it passes a variant gnomAD has no record of. When
+  fewer than half the candidates have a record, a note says so.
+- HPO (`annotations load-hpo-ontology`, `load-gene-disease`,
+  `build-disease-ic`), AlphaMissense (`annotations load-predictor`) and a
+  reference FASTA (`--fasta`) for the ACMG feature.
+
+A 33,674-variant single-sample exome VCF (GT only, no annotation) ranks in
+about 70 s on this machine.
+
 ## Benchmark
 
-See [BENCHMARK.md](BENCHMARK.md#db-rank-m11). The numbers are on public
-literature cases spiked into 1000 Genomes backgrounds, not diagnostic yield.
+Held out, 1,000 gene-stratified cases, leave-publication-out, top-1 / top-5
+/ top-10 %: singleton 64.3 / 85.8 / 91.1 against the M4 baseline 12.4 /
+27.3 / 35.8; trio 96.0 / 99.3 / 99.4 (high by construction: dominant cases
+are spiked de novo). Public literature cases spiked into 1000 Genomes
+backgrounds, not diagnostic yield. Details, ablations and caveats:
+[BENCHMARK.md](BENCHMARK.md#db-rank-m11).

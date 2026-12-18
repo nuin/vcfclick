@@ -18,7 +18,12 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   entry, and an evidence graph per candidate with source and release on
   each edge. MCP tool `rank_candidates`. `benchmark-rank collect`,
   `features`, `fit` and `score` run its benchmark (docs/BENCHMARK.md
-  "db rank (M11)").
+  "db rank (M11)"): held-out top-10 91.1% singleton and 99.4% trio
+  against 35.8% / 36.2% for the M4 gene-level Resnik baseline (1,000
+  gene-stratified cases, leave-publication-out with exactMatch twins;
+  public literature cases, not diagnostic yield).
+- `Corpus.patched_many` and `World.twins`: the leave-out can also drop
+  the MONDO and ORPHA exactMatch twins of the case disease.
 - Disease-level phenotype similarity (`annotations/phenosim.py`,
   docs/PHENOTYPE.md section 5): information content over the diseases of
   `disease_terms`, a frequency-weighted Resnik best-match average and a
