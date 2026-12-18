@@ -7,9 +7,13 @@ rerun it with `db case reanalyze --store` on a store holding the current
 one, and count:
 
 - cases whose causal variant gained a P/LP ClinVar record between the two
-  releases (read from the two stores, not from the reanalysis);
+  releases, read from the raw ClinVar VCFs (CLNSIG) with this script's own
+  classifier (`_raw_plp`), not with cli.case_reanalysis.is_plp, so the
+  truth set does not share code with the reanalysis it checks;
 - how many of those the reanalysis lists as a gained P/LP assertion;
-- untraced changes, new top-10 entries, moves, ACMG and assertion changes.
+- untraced changes, new top-10 entries, moves, units dropped from the top
+  10, ACMG and assertion changes, and the gained P/LP assertions of all the
+  proband's calls (the review burden next to the causal hits).
 
 The background is reduced, and logged as such: each proband's calls are
 the broad-first-pass singleton candidates M11 dumped for it
@@ -17,12 +21,25 @@ the broad-first-pass singleton candidates M11 dumped for it
 with INFO/AF=0.001 on every record (all of them passed the 0.01 ceiling
 in M11). Consequences come from `db ingest --csq-gff`. No parents.
 
+The two stores are copies of the M11 store with only ClinVar reloaded
+(NCBI GRCh38 weekly VCFs, md5 from the NCBI .md5 files):
+
+    clinvar_20251215.vcf.gz  8569c7ded09f17d4704caee5ebb263cd
+    clinvar_20261215.vcf.gz  829f5cbbca67480d313230ddd2aa627f
+
+    cp m11/store.duckdb old.duckdb; cp m11/store.duckdb new.duckdb
+    VCFCLICK_ANNOTATIONS_DB=old.duckdb vcfclick annotations load-clinvar \\
+        --vcf clinvar_20251215.vcf.gz     # 4,132,693 rows, release 2025-12-15
+    VCFCLICK_ANNOTATIONS_DB=new.duckdb vcfclick annotations load-clinvar \\
+        --vcf clinvar_20261215.vcf.gz     # 4,623,846 rows, release 2026-12-15
+
     uv run python scripts/m12_reanalysis_validation.py run \\
         --cases cases.jsonl --m11 m11/held_out --old old.duckdb \\
         --new new.duckdb --gff gencode.v45.annotation.gff3.gz \\
         --fasta GRCh38.fa.gz --n 500 --workers 3 -o m12/run
     uv run python scripts/m12_reanalysis_validation.py summary -o m12/run \\
-        --cases cases.jsonl --old old.duckdb --new new.duckdb
+        --cases cases.jsonl --old old.duckdb --new new.duckdb \\
+        --old-vcf clinvar_20251215.vcf.gz --new-vcf clinvar_20261215.vcf.gz
 
 Resumable: a case with a reanalysis file is skipped.
 """
@@ -46,7 +63,6 @@ sys.path.insert(0, str(ROOT))
 
 from benchmark.rank.cases import CHROMS, read_cases  # noqa: E402
 from benchmark.rank.m11 import stratified  # noqa: E402
-from cli.case_reanalysis import is_plp  # noqa: E402
 
 EXE = str(ROOT / ".venv" / "bin" / "vcfclick")
 GT = {"heterozygous": "0/1", "homozygous": "1/1", "hemizygous": "1/1"}
@@ -201,23 +217,49 @@ def run(args) -> None:
     log("run done")
 
 
-def _clinvar(store: Path, keys: set[tuple]) -> dict[tuple, tuple]:
+def _release(store: Path) -> str:
     import duckdb
 
     conn = duckdb.connect(str(store), read_only=True)
-    rows = conn.execute(
-        "SELECT chrom, pos, ref, alt, clin_sig, stars FROM clinvar_variants"
-    ).fetchall()
     rel = conn.execute(
         "SELECT release FROM annotation_sources WHERE source = 'clinvar'"
     ).fetchone()[0]
     conn.close()
-    out = {
-        (r[0], int(r[1]), r[2], r[3]): (r[4], r[5])
-        for r in rows
-        if (r[0], int(r[1]), r[2], r[3]) in keys
-    }
-    return out | {("release",): rel}
+    return rel
+
+
+_RAW_PLP = {"Pathogenic", "Likely_pathogenic", "Pathogenic/Likely_pathogenic"}
+
+
+def _raw_plp(clnsig: str | None) -> bool:
+    """P/LP from a raw CLNSIG string by exact match of its first term, low
+    penetrance folded in. Written apart from cli.case_reanalysis.is_plp."""
+    if not clnsig:
+        return False
+    return clnsig.split("|")[0].replace(",_low_penetrance", "") in _RAW_PLP
+
+
+def _bare(chrom: str) -> str:
+    return chrom[3:] if chrom.startswith("chr") else chrom
+
+
+def _raw_clinvar(vcf: Path, keys: set[tuple]) -> dict[tuple, str | None]:
+    """{(chrom, pos, ref, alt) as in `keys`: CLNSIG} read from the raw VCF;
+    the VCF spells contigs `1`, the cases `chr1`."""
+    want = {(_bare(c), int(p), r, a): (c, p, r, a) for c, p, r, a in keys}
+    out: dict[tuple, str | None] = {}
+    with gzip.open(vcf, "rt", encoding="utf-8") as fh:
+        for line in fh:
+            if line.startswith("#"):
+                continue
+            f = line.split("\t", 8)
+            k = (_bare(f[0]), int(f[1]), f[3], f[4])
+            if k in want:
+                sig = next(
+                    (x[7:] for x in f[7].split(";") if x.startswith("CLNSIG=")), None
+                )
+                out[want[k]] = sig
+    return out
 
 
 def summary(args) -> None:
@@ -225,8 +267,16 @@ def summary(args) -> None:
     files = sorted((args.out / "reanalysis").glob("*.json"))
     docs = {f.stem: json.loads(f.read_text()) for f in files}
     keys = {(v.chrom, v.pos, v.ref, v.alt) for cid in docs for v in cases[cid].variants}
-    old, new = _clinvar(args.old, keys), _clinvar(args.new, keys)
-    totals = {"new_top10": 0, "move": 0, "acmg": 0, "assertion": 0, "untraced": 0}
+    old = _raw_clinvar(args.old_vcf, keys)
+    new = _raw_clinvar(args.new_vcf, keys)
+    totals = {
+        "new_top10": 0,
+        "move": 0,
+        "dropped": 0,
+        "acmg": 0,
+        "assertion": 0,
+        "untraced": 0,
+    }
     gained_cases, surfaced, missed = [], [], []
     surfaced_unlisted = 0
     gained_assertions = 0
@@ -234,7 +284,7 @@ def summary(args) -> None:
     cases_with_change = 0
     for cid, d in sorted(docs.items()):
         for k in totals:
-            totals[k] += d["counts"][k]
+            totals[k] += d["counts"].get(k, 0)
         cases_with_change += bool(d["changes"])
         for ch in d["changes"]:
             if ch["kind"] == "assertion" and ch["gained_plp"]:
@@ -242,10 +292,7 @@ def summary(args) -> None:
                 gained_unlisted += not ch["listed"]
         causal = [(v.chrom, v.pos, v.ref, v.alt) for v in cases[cid].variants]
         gained = [
-            k
-            for k in causal
-            if not is_plp((old.get(k) or (None,))[0])
-            and is_plp((new.get(k) or (None,))[0])
+            k for k in causal if not _raw_plp(old.get(k)) and _raw_plp(new.get(k))
         ]
         if not gained:
             continue
@@ -267,11 +314,12 @@ def summary(args) -> None:
     ]
     s = {
         "cases": len(docs),
-        "clinvar_old": old[("release",)],
-        "clinvar_new": new[("release",)],
+        "clinvar_old": _release(args.old),
+        "clinvar_new": _release(args.new),
+        "truth": "raw ClinVar VCF CLNSIG, _raw_plp",
         "causal_variants": len(keys),
-        "causal_plp_old": sum(1 for k in keys if is_plp((old.get(k) or (None,))[0])),
-        "causal_plp_new": sum(1 for k in keys if is_plp((new.get(k) or (None,))[0])),
+        "causal_plp_old": sum(1 for k in keys if _raw_plp(old.get(k))),
+        "causal_plp_new": sum(1 for k in keys if _raw_plp(new.get(k))),
         "cases_causal_gained_plp": len(gained_cases),
         "surfaced": len(surfaced),
         "surfaced_outside_the_ranked_list": surfaced_unlisted,
@@ -279,6 +327,7 @@ def summary(args) -> None:
         "changes": totals,
         "cases_with_any_change": cases_with_change,
         "gained_plp_assertions": gained_assertions,
+        "gained_plp_assertions_per_case": round(gained_assertions / len(docs), 3),
         "gained_plp_assertions_unlisted": gained_unlisted,
         "seconds_per_case": round(
             sum(t["create_s"] + t["reanalyze_s"] for t in timing) / max(len(timing), 1),
@@ -307,6 +356,8 @@ def main() -> None:
     s.add_argument("--cases", type=Path, required=True)
     s.add_argument("--old", type=Path, required=True)
     s.add_argument("--new", type=Path, required=True)
+    s.add_argument("--old-vcf", type=Path, required=True)
+    s.add_argument("--new-vcf", type=Path, required=True)
     s.add_argument("-o", "--out", type=Path, required=True)
     a = ap.parse_args()
     (run if a.cmd == "run" else summary)(a)
