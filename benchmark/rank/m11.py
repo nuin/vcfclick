@@ -245,6 +245,7 @@ def vector(weights: dict) -> np.ndarray:
 class CasePhenotype:
     lr: np.ndarray  # per world gene
     lse: np.ndarray
+    has_disease: np.ndarray
     empty: float
     resnik: np.ndarray
     removed: int
@@ -261,11 +262,11 @@ def case_phenotype(world, case, view_cache: dict) -> CasePhenotype:
     s = ps.disease_scores(view, q)
     pairs = world.pairs(view)
     ng = len(world.genes.genes)
-    lr, _ = ps.gene_max(s.log10_lr, pairs, ng, s.empty_log10_lr)
+    lr, best = ps.gene_max(s.log10_lr, pairs, ng, s.empty_log10_lr)
     lse = ps.gene_logsumexp(s.log10_lr, pairs, ng, s.empty_log10_lr)
     base = world.pairs(view, baseline=True)
     resnik = ps.gene_level_scores(view, world.baseline_genes, base, q, "resnik")
-    return CasePhenotype(lr, lse, float(s.empty_log10_lr), resnik, removed)
+    return CasePhenotype(lr, lse, best >= 0, float(s.empty_log10_lr), resnik, removed)
 
 
 def causal_of(
@@ -292,8 +293,12 @@ def build_group(rec: dict, case, world, ph: CasePhenotype, causal, knowledge) ->
     for r, (gene, model, ufeats, members) in enumerate(rec["units"]):
         uf[r, dumped] = ufeats
         gi = world.gene_of(gene) if gene else None
-        lr = float(ph.lr[gi]) if gi is not None else ph.empty
-        gap = max(0.0, float(ph.lse[gi]) - lr) if gi is not None else 0.0
+        if gi is not None:
+            lr, gap = ra.pheno_features(
+                float(ph.lr[gi]), float(ph.lse[gi]), bool(ph.has_disease[gi])
+            )
+        else:
+            lr, gap = ra.pheno_features(ph.empty, ph.empty, False)
         uf[r, ui["pheno_lr"]] = lr
         uf[r, ui["pheno_lse_gap"]] = gap
         mm = np.array([m[2] for m in members], dtype=float)

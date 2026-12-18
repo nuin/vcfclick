@@ -906,6 +906,21 @@ class PhenotypeHits:
         )
 
 
+PHENO_FLOOR = -2.0
+PHENO_CAP = 10.0
+
+
+def pheno_features(lr: float, lse: float, has_disease: bool) -> tuple[float, float]:
+    """(pheno_lr, pheno_lse_gap) of a gene: its best disease's log10 LR held
+    to [-2, 10], and what its other diseases add (log-sum-exp minus best).
+    A gene with no disease gets 0 and 0: `disease_gene` carries that, and
+    the empty LR (a per-term floor that grows with the number of terms)
+    would swamp the linear weight."""
+    if not has_disease:
+        return 0.0, 0.0
+    return max(PHENO_FLOOR, min(PHENO_CAP, lr)), max(0.0, lse - lr)
+
+
 def phenotype_hits(ranking, aliases: Mapping[str, str]) -> PhenotypeHits:
     """PhenotypeHits from a phenosim Ranking (`db trio --hpo-method disease`)."""
     s = ranking.scores
@@ -929,8 +944,9 @@ def add_phenotype(units: Iterable[Unit], hits: PhenotypeHits | None) -> None:
             u.features["pheno_lse_gap"] = 0.0
             continue
         lr, gap, disease, matched = hits.of(u.gene)
-        u.features["pheno_lr"] = lr
-        u.features["pheno_lse_gap"] = gap
+        u.features["pheno_lr"], u.features["pheno_lse_gap"] = pheno_features(
+            lr, lr + gap, disease is not None
+        )
         u.matched_terms = matched
         if disease is not None:
             name = next(

@@ -8,6 +8,17 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `db rank` (docs/RANK.md): one ranked list of a proband's candidates
+  from a plain VCF, singleton or trio, with HPO terms. Seven components
+  (phenotype likelihood ratio, mode-of-inheritance fit, variant prior,
+  segregation, parentage, call quality, ACMG points) combined with the
+  shipped open-source weights `cli/rank_weights_v1.json`, fit on the
+  train split of the rank benchmark. Tiers (1-10 `most_likely`, 11-50
+  `candidates`), `--mode focused|discovery`, compound-het pairs as one
+  entry, and an evidence graph per candidate with source and release on
+  each edge. MCP tool `rank_candidates`. `benchmark-rank collect`,
+  `features`, `fit` and `score` run its benchmark (docs/BENCHMARK.md
+  "db rank (M11)").
 - Disease-level phenotype similarity (`annotations/phenosim.py`,
   docs/PHENOTYPE.md section 5): information content over the diseases of
   `disease_terms`, a frequency-weighted Resnik best-match average and a
