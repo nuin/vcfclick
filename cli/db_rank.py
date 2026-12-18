@@ -54,7 +54,9 @@ from cli.main import _set_db, db
     default=None,
     metavar="NAME|PATH",
     help="Take the `db trio` gates (GQ, DP, allele balance, AF, gnomAD) from "
-    "this preset; without it the `db trio` defaults apply.",
+    "this preset. Default: broad-first-pass (GQ 15, DP 8, allele balance "
+    "0.2-0.8, AF and gnomAD AF 0.01), the gates the shipped weights were fit "
+    "under.",
 )
 @click.option(
     "--weights",

@@ -1393,6 +1393,26 @@ def acmg_run_settings(fasta: str | None = None, leak_free: bool = False):
     return settings
 
 
+# the gates the shipped weights were fit under (docs/RANK.md)
+DEFAULT_PRESET = "broad-first-pass"
+
+
+def rarity_note(col: Collected) -> str | None:
+    """A note when no rarity gate narrowed the candidates: no usable INFO/AF
+    and a gnomAD record for under half of them (the gnomAD cap passes a
+    variant it has no record of)."""
+    if not col.facts or col.gates.get("af_gate") == "applied":
+        return None
+    found = sum(1 for f in col.facts.values() if f.gnomad_found)
+    if found * 2 >= len(col.facts):
+        return None
+    return (
+        f"{found} of {len(col.facts)} candidates have a gnomAD record and the "
+        "VCF has no usable INFO/AF: common variants are not removed. Load "
+        "gnomAD for these sites (`annotations load-gnomad`)"
+    )
+
+
 def run_rank(
     proband: str,
     *,
@@ -1429,7 +1449,7 @@ def run_rank(
         )
     sess = get_readonly_session() if readonly else get_session()
     family = family_of(sess, ingest_id, proband)
-    gates = gate_set(preset)
+    gates = gate_set(preset or DEFAULT_PRESET)
     hits, hpo_block = hpo_ranking(hpo, hpo_exclude, hpo_weight)
     try:
         settings = acmg_run_settings(fasta)
@@ -1453,6 +1473,9 @@ def run_rank(
             "no consequence entries (CSQ, ANN, BCSQ or --csq-gff at ingest): the "
             "consequence features are 0"
         )
+    rarity = rarity_note(col)
+    if rarity:
+        col.notes.append(rarity)
     ordered = score_units(units, weights_doc["weights"])
     return rank_document(
         col,

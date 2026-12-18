@@ -23,7 +23,7 @@ import pytest
 
 from cli import rank_analysis as ra
 from cli import rank_weights as rw
-from tests.conftest import FIXTURES, bgzip_vcf, run_cli
+from tests.conftest import FIXTURES, _run_python, bgzip_vcf, run_cli
 from tests.test_evidence import seed_store
 
 BACKENDS = ("chdb", "duckdb")
@@ -201,6 +201,9 @@ def test_singleton_runs_the_parentless_models(solo):
     positions = {v["pos"] for c in doc["candidates"] for v in c["variants"]}
     assert 8700 not in positions  # GQ 5: below the default gate
     assert any("consequence" in n for n in doc["notes"])
+    # no INFO/AF and one gnomAD record (chr1:2000) among five candidates
+    assert any("1 of 5 candidates have a gnomAD record" in n for n in doc["notes"])
+    assert doc["gates"]["preset"] == "broad-first-pass"
 
 
 def test_focused_hides_genes_without_a_disease_and_discovery_labels_them(solo):
@@ -355,3 +358,37 @@ def test_world_twins_follow_exact_match_both_ways():
     assert w.twins("OMIM:1") == ["MONDO:1", "ORPHA:1"]
     assert w.twins("OMIM:2") == ["MONDO:2"]
     assert w.twins("OMIM:9") == []
+
+
+def test_pheno_features_hold_the_lr_and_zero_a_gene_without_disease():
+    assert ra.pheno_features(-30.0, -30.0, False) == (0.0, 0.0)
+    assert ra.pheno_features(-30.0, -29.0, True) == (-2.0, 1.0)
+    assert ra.pheno_features(14.0, 14.5, True) == (10.0, 0.5)
+    assert ra.pheno_features(3.0, 2.9, True) == (3.0, 0.0)
+
+
+MCP_CALL = """
+import asyncio, json, sys
+from cli.main import _set_db
+from vcfclick_mcp.server import mcp
+_set_db("t")
+args = json.loads(sys.argv[1])
+loop = asyncio.new_event_loop()
+content = loop.run_until_complete(mcp.call_tool("rank_candidates", args))
+print(content[0].text)
+"""
+
+
+def test_mcp_rank_candidates_is_the_cli_json(trio):
+    home, backend, store = trio
+    env = {"VCFCLICK_BACKEND": backend, "VCFCLICK_ANNOTATIONS_DB": str(store)}
+    args = {"proband": "CHILD", "hpo": [SEIZURE, FOCAL], "limit": 5}
+    got = json.loads(_run_python(home, MCP_CALL, json.dumps(args), **env))
+    want = _doc(trio, "t", "CHILD", "--hpo", f"{SEIZURE},{FOCAL}", "--limit", "5")
+    assert [(c["gene"], c["model"], c["score"]) for c in got["candidates"]] == [
+        (c["gene"], c["model"], c["score"]) for c in want["candidates"]
+    ]
+    bad = json.loads(
+        _run_python(home, MCP_CALL, json.dumps({"proband": "NOBODY"}), **env)
+    )
+    assert set(bad) == {"error"} and "NOBODY" in bad["error"]
