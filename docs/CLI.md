@@ -3558,7 +3558,8 @@ Check a patient's HPO terms against the loaded hp.obo: each term's status
 (current, alt_id, replaced, obsolete, unknown, not_phenotype, invalid,
 unchecked), the id it is scored as, its name and a summary. `db trio --hpo`,
 `hpo-diseases` and `benchmark-rank hpo-only` map terms the same way. Warnings
-on stderr, exit 0 always. See
+on stderr. Exit 0 for any terms; non-zero only when the annotation store
+cannot be opened. See
 [PHENOTYPE.md](PHENOTYPE.md#6-checking-the-terms-annotations-hpo-check).
 
 ```bash
@@ -3581,7 +3582,8 @@ Usage: vcfclick annotations hpo-check [OPTIONS] TERMS...
   abnormality HP:0000118, e.g. a mode of inheritance or an onset), invalid, or
   unchecked (no hp.obo loaded). `db trio --hpo`, `hpo-diseases` and
   `benchmark-rank hpo-only` apply the same mapping. Warnings go to stderr; the
-  exit status is 0 whatever the terms are.
+  exit status is 0 whatever the terms are, and non-zero only when the
+  annotation store cannot be opened.
 
   See docs/PHENOTYPE.md#6-checking-the-terms-annotations-hpo-check.
 

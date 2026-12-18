@@ -44,8 +44,9 @@ STATUSES = (
 )
 
 _ID = re.compile(r"(?<![A-Za-z0-9])HP[:_](\d{7})(?!\d)", re.IGNORECASE)
-# a token that was meant as an id: HP:12, HP_x, HP0001250, 0001250
-_ID_LIKE = re.compile(r"^(HP[:_]\S*|HP\d+|\d{5,8})$", re.IGNORECASE)
+# a token that was meant as an id: HP:12, HP_x, HP0001250, 0001250 (seven
+# bare digits); any other number after an id is part of its typed name
+_ID_LIKE = re.compile(r"^(HP[:_]\S*|HP\d+|\d{7})$", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -234,7 +235,8 @@ def parse_terms(text: str) -> list[tuple[str, str | None]]:
     (`HP:0001250 Seizure`). `#` starts a comment. `HP_0001250` and lower case
     are read as HP:0001250. A token that looks like a malformed id (`HP:12`,
     `0001250`) is its own entry, so it is reported invalid; other words after an
-    id are its name, and words before any id are invalid entries."""
+    id are its name (`Seizure 12345` included), and words before any id are
+    invalid entries."""
     out: list[tuple[str, str | None]] = []
     for line in text.splitlines():
         line = line.split("#", 1)[0]

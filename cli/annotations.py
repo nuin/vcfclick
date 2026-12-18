@@ -393,7 +393,8 @@ def annotations_hpo_check(terms: tuple[str, ...], fmt: str) -> None:
     (outside Phenotypic abnormality HP:0000118, e.g. a mode of inheritance
     or an onset), invalid, or unchecked (no hp.obo loaded). `db trio --hpo`,
     `hpo-diseases` and `benchmark-rank hpo-only` apply the same mapping.
-    Warnings go to stderr; the exit status is 0 whatever the terms are.
+    Warnings go to stderr; the exit status is 0 whatever the terms are, and
+    non-zero only when the annotation store cannot be opened.
 
     \b
     See docs/PHENOTYPE.md#6-checking-the-terms-annotations-hpo-check."""
@@ -409,15 +410,16 @@ def annotations_hpo_check(terms: tuple[str, ...], fmt: str) -> None:
 
     entries: list[tuple[str, str | None]] = []
     # consecutive plain arguments are one text, so `HP:0001250 Seizure`
-    # typed unquoted keeps its name
-    plain: list[str] = []
+    # typed unquoted keeps its name; an argument with a `#` comment ends its
+    # line, so the comment does not swallow the arguments after it
+    plain = ""
     for value in [*terms, None]:
         if value is not None and not value.startswith("@"):
-            plain.append(value)
+            plain += value + ("\n" if "#" in value else " ")
             continue
         if plain:
-            entries += parse_terms(" ".join(plain))
-            plain = []
+            entries += parse_terms(plain)
+            plain = ""
         if value is None:
             break
         try:

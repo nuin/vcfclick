@@ -454,7 +454,9 @@ row.
   JSON holds `hp_obo_release`, `terms` and `summary` (`status` counts,
   `mapped`, `dropped`, `scored_terms`).
 - Every mapped or dropped term is a `warning:` line on stderr. The exit
-  status is 0 whatever the terms are, an unreadable `@FILE` included.
+  status is 0 whatever the terms are, an unreadable `@FILE` included. It is
+  non-zero only when the annotation store cannot be opened (another process
+  is writing it, for example during `annotations load-hpo-ontology`).
 - The map lives in `hpo_term_map`, filled by `annotations load-hpo-ontology`.
   A store loaded before it existed has the table empty: alt_id and obsolete
   ids read as `unknown` until hp.obo is reloaded (the command warns).

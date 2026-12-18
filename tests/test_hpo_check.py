@@ -176,6 +176,8 @@ def test_old_store_without_the_map_table(tmp_path):
         ("Seizure HP:0001250", [("Seizure", None), (SEIZ, None)]),
         ("HP:0001250 Trisomy 21  # a comment", [(SEIZ, "Trisomy 21")]),
         ("HP:0001250 x 0001263", [(SEIZ, "x"), ("0001263", None)]),
+        ("HP:0001250 Seizure 12345", [(SEIZ, "Seizure 12345")]),
+        ("12345 HP:0001250", [("12345", None), (SEIZ, None)]),
         ("hp_0001250", [("hp_0001250", None)]),
         ("", []),
     ],
@@ -364,3 +366,10 @@ def test_hpo_check_keeps_an_unquoted_name_with_its_id(store):
         ("HP:0007000", "alt_id", "Fits"),
         (GDD, "current", ""),
     ]
+
+
+def test_hpo_check_comment_in_one_argument_keeps_the_next(store):
+    r = _cli("hpo-check", "HP:0001250 # seizure", "HP:0001263")
+    rows = [line.split("\t")[:2] for line in r.stdout.splitlines()[1:]]
+    assert rows == [[SEIZ, "current"], [GDD, "current"]]
+    assert "summary: 2 terms" in r.stderr
