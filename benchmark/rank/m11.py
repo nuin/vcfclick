@@ -19,6 +19,14 @@ rows citing the case PMID or an OMIM reference, and every row of its
 exactMatch twins, are removed before IC, background and gene annotations are
 computed. The baseline (`db trio` broad-first-pass candidates, gene-level
 Resnik, the M4 method) and `db rank` read the same reduced view.
+
+The gene-disease features (`moi_fit`, `disease_gene`) and the focused mask
+are recomputed per case from the gene_disease rows the leave-out keeps
+(`kept_rows`); the dump's values read the full store. Rule `emptied` (the
+default) drops a row when every disease it links to with phenotype rows
+(its own id and its exactMatch objects, as phenosim.read_gene_map) is left
+with none, so a gene loses its disease exactly when the phenotype does.
+Rule `strict` drops every row of the case disease and its twins.
 """
 
 from __future__ import annotations
@@ -36,6 +44,7 @@ import numpy as np
 
 from annotations import phenosim as ps
 from benchmark.rank import rank_features as rf
+from benchmark.rank.hpo_only import is_left_out
 from cli import rank_analysis as ra
 
 PRESET = "broad-first-pass"
@@ -47,6 +56,7 @@ MF = ra.MEMBER_FEATURES
 # priors, documented in docs/RANK.md
 FIXED = {"parentage_fail": -2.0, "call_fail": -1.5}
 RESTRICTED = ("revel",)
+GENE_DISEASE_RULES = ("emptied", "strict", "none")
 
 
 # ───────────────────────────── case selection ─────────────────────────────
@@ -198,7 +208,7 @@ def _pair_mf(
     (rank_analysis.pick_members, then the weaker one)."""
     s = members @ wm
     order = np.lexsort((np.arange(len(s)), -s))
-    if model == "comphet":
+    if model in ra.PHASED_PAIR_MODELS:
         chosen = []
         for side in ("paternal", "maternal"):
             idx = [j for j in order if sides[j] == side]
@@ -280,8 +290,64 @@ def causal_of(
     return (match[:1] or site), {v.key() for v in case.variants}
 
 
-def build_group(rec: dict, case, world, ph: CasePhenotype, causal, knowledge) -> Group:
+def left_out_diseases(world, case, rule: str = "emptied") -> frozenset[str]:
+    """The disease ids the leave-out takes from gene_disease for `case`.
+    `emptied`: the case disease when no phenotype row of it is left, and
+    every twin with phenotype rows (all of a twin's rows go). `strict`: the
+    case disease and every twin. `none`: nothing (the full store)."""
+    if rule not in GENE_DISEASE_RULES:
+        raise ValueError(f"unknown gene-disease leave-out rule {rule!r}")
+    disease = case.disease
+    if rule == "none" or not disease:
+        return frozenset()
+    twins = world.twins(disease)
+    if rule == "strict":
+        return frozenset({disease, *twins})
+    gone = {t for t in twins if t in world.rows_by_disease}
+    rows = world.rows_by_disease.get(disease, [])
+    if rows and all(is_left_out(r[4], case.pmid) for r in rows):
+        gone.add(disease)
+    return frozenset(gone)
+
+
+def kept_rows(
+    rows: Sequence[dict],
+    gone: frozenset[str],
+    xref: dict[str, set[str]],
+    annotated,
+    rule: str = "emptied",
+) -> list[dict]:
+    """The gene_disease rows of a gene that the leave-out keeps. `annotated`:
+    the disease ids with phenotype rows in the full store."""
+    if not gone:
+        return list(rows)
+    out = []
+    for r in rows:
+        d = r["disease_id"]
+        if rule == "strict":
+            if d in gone:
+                continue
+        else:
+            slots = {d, *xref.get(d, ())} & annotated.keys()
+            if slots and slots <= gone:
+                continue
+        out.append(r)
+    return out
+
+
+def build_group(
+    rec: dict,
+    case,
+    world,
+    ph: CasePhenotype,
+    causal,
+    knowledge,
+    rule: str = "emptied",
+) -> Group:
     genes_ranked, causal_keys = causal
+    gone = left_out_diseases(world, case, rule)
+    xref = getattr(knowledge, "xref", {}) or {}
+    rows_of: dict[str | None, list[dict]] = {}
     n = len(rec["units"])
     uf = np.zeros((n, len(UF)))
     mf = np.zeros((n, len(MF)))
@@ -301,6 +367,13 @@ def build_group(rec: dict, case, world, ph: CasePhenotype, causal, knowledge) ->
             lr, gap = ra.pheno_features(ph.empty, ph.empty, False)
         uf[r, ui["pheno_lr"]] = lr
         uf[r, ui["pheno_lse_gap"]] = gap
+        if gene not in rows_of:
+            rows_of[gene] = kept_rows(
+                knowledge.of(gene), gone, xref, world.rows_by_disease, rule
+            )
+        rows = rows_of[gene]
+        uf[r, ui["moi_fit"]] = ra.moi_fit(model, rows)
+        uf[r, ui["disease_gene"]] = 1.0 if rows else 0.0
         mm = np.array([m[2] for m in members], dtype=float)
         mf[r] = mm[0]
         if model in ra.PAIR_MODELS:
@@ -310,7 +383,7 @@ def build_group(rec: dict, case, world, ph: CasePhenotype, causal, knowledge) ->
         genes.append(gene)
         models.append(model)
         keys.append(ks)
-        foc[r] = ra.is_focused(knowledge.of(gene))
+        foc[r] = ra.is_focused(rows)
         pos[r] = gene in genes_ranked and bool(set(ks) & causal_keys)
         if model in ra.PAIR_MODELS:
             pos[r] = pos[r] and len(set(ks) & causal_keys) >= min(2, len(causal_keys))
@@ -327,6 +400,12 @@ def build_group(rec: dict, case, world, ph: CasePhenotype, causal, knowledge) ->
         causal_keys <= seen,
         genes_ranked,
         foc,
+        {
+            "left_out_diseases": sorted(gone),
+            "causal_disease_gene": any(
+                bool(rows_of.get(gn)) for gn in genes_ranked if gn in rows_of
+            ),
+        },
     )
 
 
@@ -339,10 +418,12 @@ def iter_groups(
     split: str | None,
     restricted: dict | None = None,
     log: Callable[[str], None] = lambda _m: None,
+    rule: str = "emptied",
 ) -> Iterable[tuple[Group, CasePhenotype, object]]:
-    """Every (case, mode) group of the collected features, phenotype filled
-    under leave-out. `restricted` ({variant key: revel}) fills the restricted
-    feature."""
+    """Every (case, mode) group of the collected features, phenotype and
+    gene-disease features filled under leave-out (`rule`, see
+    `left_out_diseases`). `restricted` ({variant key: revel}) fills the
+    restricted feature."""
     index = [json.loads(x) for x in (out / "index.jsonl").read_text().splitlines() if x]
     by_batch: dict[str, dict[str, str]] = {}
     for row in index:
@@ -368,7 +449,13 @@ def iter_groups(
                         if v is not None and m[2][miss_i] == 1.0:
                             m[2][revel_i] = v - 0.5
             g = build_group(
-                rec, case, world, phen[cid], causal_of(case, genes_at), knowledge
+                rec,
+                case,
+                world,
+                phen[cid],
+                causal_of(case, genes_at),
+                knowledge,
+                rule,
             )
             yield g, phen[cid], case
         log(f"groups: batch {n}/{len(by_batch)}")
@@ -529,6 +616,9 @@ def score_groups(groups: Iterable, world, vectors: dict[str, np.ndarray]) -> lis
             )
         r["ranks"][g.mode] = ranks
         r["candidate_genes"][g.mode] = len({x for x in g.genes if x})
+        if g.extra:
+            r["left_out_diseases"] = g.extra.get("left_out_diseases", [])
+            r["causal_disease_gene"] = g.extra.get("causal_disease_gene")
     return sorted(results.values(), key=lambda r: r["case_id"])
 
 

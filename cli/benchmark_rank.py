@@ -503,11 +503,9 @@ def _m11_world(store: Path):
 
     conn = duckdb.connect(str(store), read_only=True)
     try:
-        sources = {
-            s["source"]: s["release"]
-            for s in list_sources(conn)
-            if s["source"] in _M11_SOURCES
-        }
+        rows = [s for s in list_sources(conn) if s["source"] in _M11_SOURCES]
+        sources = {s["source"]: s["release"] for s in rows}
+        hashes = {s["source"]: s.get("file_sha256") for s in rows}
         knowledge = gene_knowledge(conn)
         index = GeneIndex(conn)
     finally:
@@ -517,7 +515,28 @@ def _m11_world(store: Path):
     def genes_at(chrom: str, pos: int) -> list[str]:
         return sorted({g.gene_symbol for g in index.at(chrom, int(pos))})
 
-    return World.from_store(store), knowledge, genes_at, sources
+    return World.from_store(store), knowledge, genes_at, sources, hashes
+
+
+def _sha256_file(path: Path) -> str | None:
+    import hashlib
+
+    if not path.exists():
+        return None
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+_GD_RULE = click.option(
+    "--gene-disease-leave-out",
+    "gd_rule",
+    type=click.Choice(["emptied", "strict", "none"]),
+    default="emptied",
+    show_default=True,
+    help="Which gene_disease rows the leave-out takes from moi_fit, "
+    "disease_gene and the focused mask (benchmark/rank/m11.left_out_diseases): "
+    "emptied = a disease left with no phenotype row; strict = the case disease "
+    "and its twins; none = the full store (leaks).",
+)
 
 
 @benchmark_rank.command(name="collect")
@@ -597,11 +616,18 @@ def collect_cmd(
     )
 
 
-def _m11_groups(features: Path, cases_path: Path, store: Path, split: str, revel):
+def _m11_groups(
+    features: Path,
+    cases_path: Path,
+    store: Path,
+    split: str,
+    revel,
+    rule: str = "emptied",
+):
     from benchmark.rank.cases import read_cases
     from benchmark.rank.m11 import iter_groups
 
-    world, knowledge, genes_at, sources = _m11_world(store)
+    world, knowledge, genes_at, sources, hashes = _m11_world(store)
     by_id = {c.case_id: c for c in read_cases(cases_path)}
     groups = iter_groups(
         features,
@@ -612,8 +638,9 @@ def _m11_groups(features: Path, cases_path: Path, store: Path, split: str, revel
         split,
         revel,
         log=lambda m: click.echo(m, err=True),
+        rule=rule,
     )
-    return world, sources, groups
+    return world, sources, hashes, groups
 
 
 _DIR = click.Path(exists=True, file_okay=False, path_type=Path)
@@ -632,6 +659,7 @@ _DIR = click.Path(exists=True, file_okay=False, path_type=Path)
     help="A store with REVEL loaded: also fit the restricted weights (never shipped).",
 )
 @click.option("--l2", type=click.FloatRange(min=0), default=1.0, show_default=True)
+@_GD_RULE
 @click.option("-o", "--out", type=click.Path(path_type=Path), required=True)
 def fit_cmd(
     cases_path: Path,
@@ -639,6 +667,7 @@ def fit_cmd(
     features: Path,
     restricted_store: Path | None,
     l2: float,
+    gd_rule: str,
     out: Path,
 ) -> None:
     """M11 step 2: fit the `db rank` weights on train cases only: open-only
@@ -655,7 +684,9 @@ def fit_cmd(
     if restricted_store is not None:
         revel = m11.revel_lookup(restricted_store, m11.dumped_keys(features))
         click.echo(f"restricted: REVEL for {len(revel)} variants", err=True)
-    _world, sources, it = _m11_groups(features, cases_path, store, "train", revel)
+    _world, sources, hashes, it = _m11_groups(
+        features, cases_path, store, "train", revel, gd_rule
+    )
     groups = [g for g, _ph, _c in it]
     start = {**load_weights()["weights"], **m11.FIXED, "revel": 0.0}
     out.mkdir(parents=True, exist_ok=True)
@@ -664,11 +695,14 @@ def fit_cmd(
         "cases": len({g.case_id for g in groups}),
         "leave_out": "case PMID and OMIM references on the case disease, and "
         "every row of its exactMatch twins (MONDO, ORPHA)",
+        "gene_disease_leave_out": gd_rule,
         "acmg_feature": "no family or phenotype criteria; PVS1 ClinVar "
         "mechanism route closed, PS1 and PM5 skipped (the cases' variants are "
         "in ClinVar)",
         "preset": m11.PRESET,
         "data_versions": sources,
+        "data_sha256": hashes,
+        "selected_sha256": _sha256_file(features / "selected_train.txt"),
         "date": datetime.date.today().isoformat(),
         "l2": l2,
     }
@@ -747,6 +781,7 @@ def fit_cmd(
     default="held_out",
     show_default=True,
 )
+@_GD_RULE
 @click.option("-o", "--out", type=click.Path(path_type=Path), required=True)
 def score_cmd(
     cases_path: Path,
@@ -755,13 +790,16 @@ def score_cmd(
     weights_dir: Path,
     restricted_store: Path | None,
     split: str,
+    gd_rule: str,
     out: Path,
 ) -> None:
     """M11 step 3: rank each case's causal gene with the baseline (gene-level
     Resnik over the `db trio` broad-first-pass candidates, the M4 method) and
     with `db rank` (open weights, each ablation, the restricted weights when
     fit), under the same leave-out, candidates and pessimistic ties. Writes
-    OUT/results.jsonl and OUT/summary.json."""
+    OUT/results.jsonl and OUT/summary.json. Each run of a weights file on a
+    split is logged in FEATURES/scored.jsonl; a second run warns (the held-out
+    split is scored once, after the weights are frozen)."""
     from benchmark.rank import m11
     from cli.rank_weights import load_weights
 
@@ -777,7 +815,26 @@ def score_cmd(
         methods["rank_restricted"] = load_weights(rpath)
         revel = m11.revel_lookup(restricted_store, m11.dumped_keys(features))
     vectors = {m: m11.vector(d["weights"]) for m, d in methods.items()}
-    world, sources, it = _m11_groups(features, cases_path, store, split, revel)
+    weights_sha = _sha256_file(weights_dir / "rank_weights_open.json")
+    log_path = features / "scored.jsonl"
+    earlier = []
+    if log_path.exists():
+        earlier = [
+            json.loads(x) for x in log_path.read_text().splitlines() if x.strip()
+        ]
+    if any(
+        e.get("weights_sha256") == weights_sha
+        and e.get("split") == split
+        and e.get("gene_disease_leave_out") == gd_rule
+        for e in earlier
+    ):
+        click.echo(
+            f"warning: these weights were already scored on {split} (see {log_path})",
+            err=True,
+        )
+    world, sources, hashes, it = _m11_groups(
+        features, cases_path, store, split, revel, gd_rule
+    )
     rows = m11.score_groups(it, world, vectors)
     out.mkdir(parents=True, exist_ok=True)
     with open(out / "results.jsonl", "w", encoding="utf-8") as fh:
@@ -788,6 +845,10 @@ def score_cmd(
         "split": split,
         "cases": len(rows),
         "data_versions": sources,
+        "data_sha256": hashes,
+        "selected_sha256": _sha256_file(features / f"selected_{split}.txt"),
+        "weights_sha256": weights_sha,
+        "gene_disease_leave_out": gd_rule,
         "weights_fit": {
             m: (d.get("fit") or {}).get("date") for m, d in methods.items()
         },
@@ -795,6 +856,19 @@ def score_cmd(
         "summary": m11.summarise(rows),
     }
     (out / "summary.json").write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n")
+    with open(log_path, "a", encoding="utf-8") as fh:
+        fh.write(
+            json.dumps(
+                {
+                    "split": split,
+                    "weights_sha256": weights_sha,
+                    "gene_disease_leave_out": gd_rule,
+                    "out": str(out),
+                    "date": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                }
+            )
+            + "\n"
+        )
     for mode, by_method in sorted(doc["summary"].items()):
         for method, by_moi in sorted(by_method.items()):
             s = by_moi["all"]
