@@ -11,7 +11,7 @@ Which JSON outputs are stable for scripts, and the few Python functions usable a
 - **Databases** — [`db create`](#db-create) · [`db list`](#db-list) · [`db info`](#db-info) · [`db path`](#db-path) · [`db rm`](#db-rm) · [`db query`](#db-query) · [`db stats`](#db-stats) · [`db diff`](#db-diff) · [`db gene`](#db-gene) · [`db optimize`](#db-optimize)
 - **Ingesting variants** — [`db ingest`](#db-ingest) · [`db ingest-batch`](#db-ingest-batch) · [`merge`](#merge) · [`combine`](#combine) · [`discover`](#discover)
 - **Population genetics** — [`db panel`](#db-panel) · [`db popgen`](#db-popgen) ([`summary`](#db-popgen-summary) · [`sfs`](#db-popgen-sfs) · [`fst`](#db-popgen-fst) · [`windows`](#db-popgen-windows) · [`pca`](#db-popgen-pca))
-- **Family / trio analysis** — [`db ped`](#db-ped) · [`db families`](#db-families) · [`db trio`](#db-trio) · [`db segregate`](#db-segregate) · [`db rank`](#db-rank) · [`db qc`](#db-qc) · [`db relatedness`](#db-relatedness)
+- **Family / trio analysis** — [`db ped`](#db-ped) · [`db families`](#db-families) · [`db trio`](#db-trio) · [`db segregate`](#db-segregate) · [`db rank`](#db-rank) · [`db case`](#db-case) · [`db qc`](#db-qc) · [`db relatedness`](#db-relatedness)
 - **Filter presets** — [`preset list`](#preset-list) · [`preset show`](#preset-show) · [`preset save`](#preset-save) · [`preset set` / `unset` / `edit` / `rename` / `rm`](#preset-set-unset-edit-rename-rm) · [`preset export` / `import`](#preset-export-import) · [`preset validate`](#preset-validate) · [`preset path`](#preset-path)
 - **Benchmarking** — [`benchmark`](#benchmark) · [`benchmark-cohort`](#benchmark-cohort) · [`benchmark-rank`](#benchmark-rank) · [`benchmark-acmg`](#benchmark-acmg)
 - **Annotations** — [`annotations load`](#annotations-load) · [`annotations load-clinvar`](#annotations-load-clinvar) · [`annotations load-transcripts`](#annotations-load-transcripts) · [`annotations load-gnomad`](#annotations-load-gnomad) · [`annotations load-coverage`](#annotations-load-coverage) · [`annotations load-hgnc`](#annotations-load-hgnc) · [`annotations load-hpo`](#annotations-load-hpo) · [`annotations load-hpo-ontology`](#annotations-load-hpo-ontology) · [`annotations load-gene-disease`](#annotations-load-gene-disease) · [`annotations load-mondo-xref`](#annotations-load-mondo-xref) · [`annotations load-dosage`](#annotations-load-dosage) · [`annotations load-constraint`](#annotations-load-constraint) · [`annotations load-predictor`](#annotations-load-predictor) · [`annotations load-repeats`](#annotations-load-repeats) · [`annotations load-domains`](#annotations-load-domains) · [`annotations load-cspec`](#annotations-load-cspec) · [`annotations hpo-genes`](#annotations-hpo-genes) · [`annotations hpo-check`](#annotations-hpo-check) · [`annotations build-disease-ic`](#annotations-build-disease-ic) · [`annotations hpo-diseases`](#annotations-hpo-diseases) · [`annotations sources`](#annotations-sources)
@@ -1943,6 +1943,43 @@ tool `rank_candidates` returns the same JSON.
 --fasta FILE                Indexed FASTA for the ACMG feature (PVS1, PS1, PM5).
 --format [json|tsv]         [default: json]
 --limit INTEGER RANGE       [default: 50; x>=1]
+```
+
+</details>
+
+### db case
+
+A saved case for one proband: `create` runs `db rank` and collects the
+evidence and ACMG criteria of every ranked variant, and stores them with
+the HPO terms, preset fingerprint and annotation releases under
+`$VCFCLICK_HOME/cases/<db>/<case>/`. `tag` appends to a hash-chained
+classification log (tag, class, criterion overrides that recompute points
+and class, note, curator). `finalize` makes the case read-only. `report`
+prints template text (md, html, json). See [CASE.md](CASE.md).
+
+```bash
+vcfclick db case create fam1 c1 --proband CHILD --hpo HP:0001250
+vcfclick db case show fam1 c1 --format json
+vcfclick db case list fam1
+vcfclick db case tag fam1 c1 chr1:1000:A:G --tag reported --class LP --criterion PM2=not_met --curator ana
+vcfclick db case report fam1 c1 --format html -o c1.html
+vcfclick db case finalize fam1 c1 --curator ana
+```
+
+<details>
+<summary>All options</summary>
+
+```
+create DB CASE --proband ID [--hpo TERMS|@FILE] [--hpo-weight HP:n=W]
+       [--hpo-exclude TERMS] [--mode focused|discovery] [--preset NAME|PATH]
+       [--fasta FILE] [--limit N (50)]
+show DB CASE [--format text|json]
+list DB [--format tsv|json]
+tag DB CASE VARIANT --tag candidate|reported|secondary_finding|excluded
+       [--criterion CODE=met|not_met|STRENGTH ...] [--class P|LP|VUS|LB|B]
+       [--note TEXT] --curator NAME
+finalize DB CASE --curator NAME
+report DB CASE [--format md|html|json] [-o FILE] [--save]
 ```
 
 </details>

@@ -8,6 +8,17 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `db case create|show|list|tag|finalize|report` (docs/CASE.md): a saved
+  case per proband under `$VCFCLICK_HOME/cases/<db>/<case>/`, outside the
+  cohort tables. A run stores the `db rank` list, the evidence and ACMG
+  criteria of every ranked variant, the resolved HPO terms with weights and
+  term check, the preset name and fingerprint, an annotation_sources
+  snapshot and the versions; a rerun adds a run. An append-only,
+  hash-chained classification log records tags, curator classes, criterion
+  overrides (points and class recomputed, before and after) and notes;
+  `finalize` makes the case read-only. `report --format md|html|json` is
+  template text, byte-stable for a given case. Read-only case pages in
+  `vcfclick web` and the MCP tool `case_show`.
 - `db rank` (docs/RANK.md): one ranked list of a proband's candidates
   from a plain VCF, singleton or trio, with HPO terms. Seven components
   (phenotype likelihood ratio, mode-of-inheritance fit, variant prior,
