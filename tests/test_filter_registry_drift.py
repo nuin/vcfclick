@@ -19,7 +19,11 @@ from cli.main import db
 
 
 def _command(command_id: str) -> click.Command | None:
-    return db.commands.get(command_id)
+    """The filter-bearing command, or None. `db case` is a group today (the
+    M12 case record); its filters belong to the set-logic subcommand the
+    family programme's Cs steps add, so a group takes none."""
+    cmd = db.commands.get(command_id)
+    return None if isinstance(cmd, click.Group) else cmd
 
 
 def _implemented() -> list[str]:

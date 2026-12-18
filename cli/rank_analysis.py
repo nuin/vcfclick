@@ -625,6 +625,21 @@ def acmg_points(sess, family: Family, keys: list[Key], entries, settings) -> dic
     """{key: {points, class, met}}: the ACMG engine on each variant with no
     family (AcmgRun without parents) and without the criteria in ACMG_FAMILY,
     so the feature does not count segregation or phenotype a second time."""
+    return {
+        key: {"points": res["points"], "class": res["class"], "met": list(res["met"])}
+        for key, _genes, _items, res in parentless_records(
+            sess, family, keys, entries, settings
+        )
+    }
+
+
+def parentless_records(
+    sess, family: Family, keys: list[Key], entries, settings, *, skip_family=True
+) -> list[tuple]:
+    """(key, genes, evidence items by code, ACMG result) per key: the M5
+    evidence items read with no parent and the ACMG engine on them.
+    `skip_family` leaves out the criteria in ACMG_FAMILY (the rank feature);
+    `db case` keeps them for a singleton, where they are not_evaluable."""
     import dataclasses
 
     from cli.acmg_analysis import classify
@@ -658,7 +673,10 @@ def acmg_points(sess, family: Family, keys: list[Key], entries, settings) -> dic
     )
     from cli.predictor_values import predictor_values
 
-    skip = sorted(set(settings.inputs.get("skip_criteria") or ()) | set(ACMG_FAMILY))
+    skip = sorted(
+        set(settings.inputs.get("skip_criteria") or ())
+        | (set(ACMG_FAMILY) if skip_family else set())
+    )
     settings = dataclasses.replace(
         settings, inputs={**settings.inputs, "skip_criteria": skip}
     )
@@ -710,7 +728,7 @@ def acmg_points(sess, family: Family, keys: list[Key], entries, settings) -> dic
         records.append((v.key, genes, {i.code: i.to_dict() for i in items}))
     run = AcmgRun(ingest_id=family.ingest_id, proband=family.proband)
     extra = prepare(run, keys, settings)
-    out = {}
+    out = []
     for key, genes, items in records:
         res = classify(
             AcmgContext(
@@ -722,11 +740,7 @@ def acmg_points(sess, family: Family, keys: list[Key], entries, settings) -> dic
                 extra=extra.get(key, {}),
             )
         )
-        out[key] = {
-            "points": res["points"],
-            "class": res["class"],
-            "met": list(res["met"]),
-        }
+        out.append((key, genes, items, res))
     return out
 
 

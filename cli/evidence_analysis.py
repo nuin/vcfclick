@@ -1390,13 +1390,16 @@ def evidence_document(
     cache_path=None,
     predictor: str = "alphamissense",
     acmg=None,
+    variants: Sequence[Key] | None = None,
 ) -> dict:
     """The evidence document of `proband` on the active database. Raises
     click.ClickException for a refusal (no single ingestion, unknown proband,
     a --variant the database lacks). `predictor` is the primary in silico
     predictor of the INSILICO items (annotations/predictors.py PRIMARY).
     `acmg` (an AcmgSettings) adds the ACMG criteria, points and class of
-    each variant (cli/acmg_analysis.py)."""
+    each variant (cli/acmg_analysis.py). `variants` (a list of keys, not
+    with `variant`) keeps the records of those keys only, in that order,
+    each a non-candidate record when no model lists it (`db case`)."""
     from annotations.predictors import PRIMARY
 
     from cli.trio_analysis import _sole_ingest_id
@@ -1427,6 +1430,15 @@ def evidence_document(
             hit = Variant(wanted, candidate=False)
             hit.af = _variant_row(sess, ingest_id, wanted)
         found = {wanted: hit}
+    if variants is not None:
+        kept = {}
+        for k in dict.fromkeys(tuple(k) for k in variants):
+            hit = found.get(k)
+            if hit is None:
+                hit = Variant(k, candidate=False)
+                hit.af = _variant_row(sess, ingest_id, k)
+            kept[k] = hit
+        found = kept
     variants = list(found.values())
     keys = [v.key for v in variants]
 

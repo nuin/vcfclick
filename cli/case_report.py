@@ -1,0 +1,524 @@
+"""`db case report`: template text from the case file and its log.
+
+No LLM and no network: every value comes from the case file (the latest
+run) and the verified log, so the same case gives the same bytes. Times
+are the case's own timestamps. HTML escapes every value it interpolates;
+Markdown escapes the table separators.
+"""
+
+from __future__ import annotations
+
+import html
+import json
+from collections.abc import Mapping
+
+from cli import case_store as cs
+from cli.case_analysis import apply_overrides, key_text
+
+REPORT_VERSION = "1.0"
+TOP = 10
+# The evidence items an ACMG criterion reads, for the source and release
+# column of the criteria table (cli/evidence.py CODES).
+CRITERION_ITEMS = {
+    "PVS1": ("CSQ_CANONICAL", "CLINVAR", "GENE_DOSAGE"),
+    "PS1": ("CLINVAR",),
+    "PS2": ("INH_DENOVO", "PARENTAGE"),
+    "PS3": (),
+    "PS4": (),
+    "PM1": ("CSQ_CANONICAL",),
+    "PM2": ("POP_GNOMAD", "POP_COVERAGE"),
+    "PM3": ("INH_COMPHET",),
+    "PM4": ("CSQ_CANONICAL",),
+    "PM5": ("CLINVAR",),
+    "PM6": ("INH_DENOVO",),
+    "PP1": ("SEGREGATION",),
+    "PP2": ("GENE_CONSTRAINT",),
+    "PP3": ("INSILICO_PATHOGENIC",),
+    "PP4": ("PHENOTYPE",),
+    "PP5": ("CLINVAR",),
+    "BA1": ("POP_GNOMAD",),
+    "BS1": ("POP_GNOMAD",),
+    "BS2": ("POP_GNOMAD", "GENE_MOI"),
+    "BS3": (),
+    "BS4": ("SEGREGATION",),
+    "BP1": ("GENE_CONSTRAINT",),
+    "BP3": ("CSQ_CANONICAL",),
+    "BP4": ("INSILICO_BENIGN",),
+    "BP6": ("CLINVAR",),
+    "BP7": ("CSQ_CANONICAL", "INSILICO_BENIGN"),
+}
+MET_WORDS = {"met": "met", "not_met": "not met", "not_evaluable": "not evaluable"}
+
+
+def _evidence_source(rec: Mapping, items: Mapping[str, Mapping]) -> str:
+    inputs = rec.get("inputs") or {}
+    if "override" in inputs:
+        return "curator override (classification log)"
+    used = [items[c] for c in CRITERION_ITEMS.get(rec["code"], ()) if c in items]
+    if not used:
+        return "user evidence or engine only"
+    return "; ".join(
+        f"{i['source_table']} {i['source_release']}"
+        for i in {(i["source_table"], i["source_release"]): i for i in used}.values()
+    )
+
+
+def _criteria_rows(rec: Mapping | None, overrides: Mapping[str, str]) -> list[dict]:
+    if rec is None:
+        return []
+    items = {i["code"]: i for i in rec.get("items", [])}
+    criteria = ((rec.get("acmg") or {}).get("criteria")) or []
+    rows = []
+    for r in apply_overrides(criteria, overrides):
+        d = r.to_dict()
+        rows.append(
+            {
+                "code": d["code"],
+                "direction": d["direction"],
+                "strength": d["strength"],
+                "met": d["met"],
+                "points": d["points"],
+                "evidence": _evidence_source(d, items),
+                "rule_source": d["source"],
+            }
+        )
+    return rows
+
+
+def report_model(case: cs.Case) -> dict:
+    """The report as data: what every format renders."""
+    from cli.rank_analysis import BANNER
+
+    doc, run, state = case.doc, case.latest_run, case.state
+    if run is None:
+        raise cs.CaseError(f"case {case.name!r} has no run")
+    rank = run["rank"]
+    states = {k: v.as_dict() for k, v in sorted(state.variants.items())}
+    top = []
+    for c in rank.get("candidates", [])[:TOP]:
+        variants = [
+            {
+                "variant": key_text((v["chrom"], v["pos"], v["ref"], v["alt"])),
+                "gt": v.get("gt"),
+                "consequence": v.get("consequence"),
+                "hgvsp": v.get("hgvsp"),
+            }
+            for v in c["variants"]
+        ]
+        top.append(
+            {
+                "rank": c["rank"],
+                "tier": c["tier"],
+                "gene": c.get("gene"),
+                "model": c.get("model"),
+                "score": c.get("score"),
+                "disease": (c.get("best_disease") or {}).get("name"),
+                "rank_acmg_class": c.get("acmg_class"),
+                "variants": variants,
+                "curator_tags": [
+                    states[v["variant"]]["tag"]
+                    for v in variants
+                    if v["variant"] in states and states[v["variant"]]["tag"]
+                ],
+            }
+        )
+    tagged = [k for k, s in states.items() if s["tag"] in ("reported", "candidate")]
+    if tagged:
+        chosen, basis = tagged, "variants tagged reported or candidate"
+    else:
+        chosen = list(
+            dict.fromkeys(
+                v["variant"]
+                for t in top
+                if t["tier"] == "most_likely"
+                for v in t["variants"]
+            )
+        )
+        basis = "no variant tagged reported or candidate yet: the most_likely tier"
+    records = {
+        key_text((r["chrom"], r["pos"], r["ref"], r["alt"])): r
+        for r in (run.get("evidence") or {}).get("variants", [])
+    }
+    tables = []
+    for k in chosen:
+        rec = records.get(k)
+        over = (states.get(k) or {}).get("overrides") or {}
+        engine = (rec or {}).get("acmg") or {}
+        tables.append(
+            {
+                "variant": k,
+                "tag": (states.get(k) or {}).get("tag"),
+                "engine_points": engine.get("points"),
+                "engine_class": engine.get("class"),
+                "curator_points": ((states.get(k) or {}).get("acmg") or {}).get(
+                    "points"
+                ),
+                "curator_acmg_class": ((states.get(k) or {}).get("acmg") or {}).get(
+                    "class"
+                ),
+                "criteria": _criteria_rows(rec, over),
+                "note": None if rec else "no evidence record in this run",
+            }
+        )
+    attribution = list(
+        dict.fromkeys(
+            [
+                *rank.get("attribution", []),
+                *(run.get("evidence") or {}).get("attribution", []),
+            ]
+        )
+    )
+    return {
+        "report_version": REPORT_VERSION,
+        "banner": BANNER,
+        "case": doc.get("name"),
+        "db": doc.get("db"),
+        "ingest_id": doc.get("ingest_id"),
+        "proband": rank.get("proband"),
+        "family": rank.get("family"),
+        "mode": run["inputs"].get("mode"),
+        "preset": run["inputs"].get("preset"),
+        "run": {"run": run["run"], "at": run["at"], "of": len(doc.get("runs", []))},
+        "created_at": doc.get("created_at"),
+        "finalized": case.finalized,
+        "versions": run.get("versions"),
+        "hpo": run.get("hpo"),
+        "top_candidates": top,
+        "criteria_basis": basis,
+        "criteria_tables": tables,
+        "classifications": list(states.values()),
+        "log": [
+            {
+                k: e.get(k)
+                for k in (
+                    "seq",
+                    "at",
+                    "curator",
+                    "action",
+                    "variant",
+                    "tag",
+                    "class",
+                    "criteria",
+                    "note",
+                )
+            }
+            | {"hash": (e.get("hash") or "")[:12]}
+            for e in case.log
+        ],
+        "releases": run.get("annotation_sources", []),
+        "attribution": attribution,
+    }
+
+
+def render_json(model: Mapping) -> str:
+    return json.dumps(model, indent=2, ensure_ascii=False) + "\n"
+
+
+# ───────────────────────────── text helpers ─────────────────────────────
+
+
+def _s(v) -> str:
+    if v is None:
+        return "-"
+    if isinstance(v, float):
+        return f"{v:g}"
+    if isinstance(v, dict):
+        return ", ".join(f"{k}={_s(x)}" for k, x in v.items()) or "-"
+    if isinstance(v, list | tuple):
+        return ", ".join(_s(x) for x in v) or "-"
+    return str(v)
+
+
+def _md(v) -> str:
+    return (
+        _s(v)
+        .replace("\\", "\\\\")
+        .replace("|", "\\|")
+        .replace("\n", " ")
+        .replace("\r", " ")
+    )
+
+
+def _sections(m: Mapping) -> list[tuple[str, list[str], list[list]]]:
+    """(heading, column names, rows) of every table, in report order."""
+    hpo = m.get("hpo") or {}
+    checks = {}
+    for c in hpo.get("term_check", []):
+        checks[c.get("input")] = c
+        if c.get("hpo_id"):
+            checks[c["hpo_id"]] = c
+
+    def check(term: str) -> str:
+        c = checks.get(term)
+        if c is None:
+            return "current"
+        given = f" (given {c['input']})" if c.get("input") != term else ""
+        return f"{c.get('status')}{given}"
+
+    out = [
+        (
+            "HPO terms",
+            ["term", "weight", "term check"],
+            [[t["id"], t["weight"], check(t["id"])] for t in hpo.get("terms", [])]
+            + [[t, "excluded", None] for t in hpo.get("excluded", [])]
+            + [[t, "ignored", check(t)] for t in hpo.get("unknown", [])],
+        ),
+        (
+            "Top candidates",
+            [
+                "rank",
+                "tier",
+                "gene",
+                "model",
+                "score",
+                "variants",
+                "disease",
+                "rank ACMG class",
+                "curator tag",
+            ],
+            [
+                [
+                    t["rank"],
+                    t["tier"],
+                    t["gene"],
+                    t["model"],
+                    t["score"],
+                    [v["variant"] for v in t["variants"]],
+                    t["disease"],
+                    t["rank_acmg_class"],
+                    t["curator_tags"],
+                ]
+                for t in m["top_candidates"]
+            ],
+        ),
+    ]
+    for t in m["criteria_tables"]:
+        out.append(
+            (
+                f"Criteria: {t['variant']} (tag {_s(t['tag'])}; engine "
+                f"{_s(t['engine_points'])} points, {_s(t['engine_class'])}; after "
+                f"curator overrides {_s(t['curator_points'])} points, "
+                f"{_s(t['curator_acmg_class'])})",
+                ["code", "strength", "status", "points", "evidence source and release"],
+                [
+                    [
+                        r["code"],
+                        r["strength"],
+                        MET_WORDS.get(r["met"], r["met"]),
+                        r["points"],
+                        r["evidence"],
+                    ]
+                    for r in t["criteria"]
+                ]
+                or [[t["note"] or "no criteria", None, None, None, None]],
+            )
+        )
+    out.append(
+        (
+            "Curator classifications",
+            [
+                "variant",
+                "tag",
+                "class",
+                "overrides",
+                "points",
+                "ACMG class",
+                "curator",
+                "at",
+            ],
+            [
+                [
+                    c["variant"],
+                    c["tag"],
+                    c["curator_class"],
+                    c["overrides"],
+                    (c["acmg"] or {}).get("points"),
+                    (c["acmg"] or {}).get("class"),
+                    c["last_curator"],
+                    c["last_at"],
+                ]
+                for c in m["classifications"]
+            ],
+        )
+    )
+    out.append(
+        (
+            "Classification log",
+            [
+                "seq",
+                "at",
+                "curator",
+                "action",
+                "variant",
+                "tag",
+                "class",
+                "criteria",
+                "note",
+                "hash",
+            ],
+            [
+                [
+                    e["seq"],
+                    e["at"],
+                    e["curator"],
+                    e["action"],
+                    e["variant"],
+                    e["tag"],
+                    e["class"],
+                    e["criteria"],
+                    e["note"],
+                    e["hash"],
+                ]
+                for e in m["log"]
+            ],
+        )
+    )
+    out.append(
+        (
+            "Releases",
+            ["source", "release", "licence", "loaded at"],
+            [
+                [
+                    r.get("source"),
+                    r.get("release"),
+                    r.get("license_spdx"),
+                    r.get("loaded_at"),
+                ]
+                for r in m["releases"]
+            ],
+        )
+    )
+    return out
+
+
+def _facts(m: Mapping) -> list[tuple[str, object]]:
+    fam = m.get("family") or {}
+    preset = m.get("preset") or {}
+    fin = m.get("finalized")
+    run = m["run"]
+    return [
+        ("Case", m["case"]),
+        ("Database", f"{m['db']} (ingest {m['ingest_id']})"),
+        ("Proband", m["proband"]),
+        (
+            "Family",
+            f"{fam.get('kind')}; father {_s(fam.get('father'))}; mother {_s(fam.get('mother'))}",
+        ),
+        ("Mode", m["mode"]),
+        ("Preset", f"{preset.get('name')} ({_s(preset.get('hash'))})"),
+        ("Run", f"{run['run']} of {run['of']}, {run['at']}"),
+        ("Versions", m.get("versions")),
+        ("Status", f"finalized by {fin['curator']} at {fin['at']}" if fin else "open"),
+        ("Criteria shown for", m["criteria_basis"]),
+    ]
+
+
+def render_md(m: Mapping) -> str:
+    lines = [f"# Case report: {_md(m['case'])}", "", f"**{_md(m['banner'])}**", ""]
+    lines += [f"- {k}: {_md(v)}" for k, v in _facts(m)]
+    for title, cols, rows in _sections(m):
+        lines += ["", f"## {_md(title)}", ""]
+        if not rows:
+            lines.append("None.")
+            continue
+        lines.append("| " + " | ".join(cols) + " |")
+        lines.append("|" + "---|" * len(cols))
+        lines += ["| " + " | ".join(_md(c) for c in row) + " |" for row in rows]
+    lines += ["", "## Attribution", ""]
+    lines += [f"- {_md(a)}" for a in m["attribution"]]
+    lines += ["", f"**{_md(m['banner'])}**", ""]
+    return "\n".join(lines)
+
+
+def _h(v) -> str:
+    return html.escape(_s(v), quote=True)
+
+
+def render_html(m: Mapping) -> str:
+    out = [
+        "<!DOCTYPE html>",
+        '<html lang="en"><head><meta charset="utf-8">',
+        f"<title>Case report: {_h(m['case'])}</title>",
+        "<style>body{font-family:system-ui,sans-serif;margin:2em;max-width:72em}"
+        "table{border-collapse:collapse;margin:.5em 0}"
+        "td,th{border:1px solid #bbb;padding:.2em .5em;text-align:left;vertical-align:top}"
+        ".banner{background:#fde8e8;border:1px solid #c33;padding:.5em;font-weight:bold}"
+        "</style></head><body>",
+        f"<h1>Case report: {_h(m['case'])}</h1>",
+        f'<p class="banner">{_h(m["banner"])}</p>',
+        "<ul>",
+    ]
+    out += [f"<li>{_h(k)}: {_h(v)}</li>" for k, v in _facts(m)]
+    out.append("</ul>")
+    for title, cols, rows in _sections(m):
+        out.append(f"<h2>{_h(title)}</h2>")
+        if not rows:
+            out.append("<p>None.</p>")
+            continue
+        out.append("<table><tr>" + "".join(f"<th>{_h(c)}</th>" for c in cols) + "</tr>")
+        out += [
+            "<tr>" + "".join(f"<td>{_h(c)}</td>" for c in row) + "</tr>" for row in rows
+        ]
+        out.append("</table>")
+    out.append("<h2>Attribution</h2><ul>")
+    out += [f"<li>{_h(a)}</li>" for a in m["attribution"]]
+    out += ["</ul>", f'<p class="banner">{_h(m["banner"])}</p>', "</body></html>", ""]
+    return "\n".join(out)
+
+
+RENDERERS = {"json": render_json, "md": render_md, "html": render_html}
+
+
+def render(case: cs.Case, fmt: str) -> str:
+    return RENDERERS[fmt](report_model(case))
+
+
+def summary(case: cs.Case) -> dict:
+    """The `db case list` row and the head of `db case show`."""
+    run = case.latest_run or {}
+    rank = run.get("rank") or {}
+    state = case.state
+    return {
+        "name": case.name,
+        "proband": case.doc.get("proband"),
+        "mode": case.doc.get("mode"),
+        "runs": len(case.doc.get("runs", [])),
+        "created_at": case.doc.get("created_at"),
+        "last_run_at": run.get("at"),
+        "candidates": len(rank.get("candidates", [])),
+        "tagged_variants": len(state.variants),
+        "log_entries": state.entries,
+        "finalized": case.finalized,
+    }
+
+
+def show_lines(case: cs.Case) -> list[str]:
+    s = summary(case)
+    m = report_model(case)
+    fin = s["finalized"]
+    lines = [
+        m["banner"],
+        f"case {s['name']}  db {case.db}  proband {s['proband']}  mode {s['mode']}",
+        f"runs {s['runs']} (latest {s['last_run_at']})  candidates {s['candidates']}  "
+        f"log entries {s['log_entries']}  "
+        + (f"finalized by {fin['curator']} at {fin['at']}" if fin else "open"),
+        "hpo: "
+        + (
+            ", ".join(
+                f"{t['id']}={t['weight']:g}" for t in (m["hpo"] or {}).get("terms", [])
+            )
+            or "-"
+        ),
+    ]
+    for t in m["top_candidates"]:
+        lines.append(
+            f"  {t['rank']:>3} {t['tier']:<12} {_s(t['gene']):<10} {_s(t['model']):<12} "
+            f"{_s(t['score']):>8}  {', '.join(v['variant'] for v in t['variants'])}"
+            + (f"  [{', '.join(t['curator_tags'])}]" if t["curator_tags"] else "")
+        )
+    for c in m["classifications"]:
+        lines.append(
+            f"  tag {c['variant']}: {_s(c['tag'])} class {_s(c['curator_class'])} "
+            f"overrides {_s(c['overrides'])} by {c['last_curator']} at {c['last_at']}"
+        )
+    return lines

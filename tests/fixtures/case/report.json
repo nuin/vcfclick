@@ -1,0 +1,575 @@
+{
+  "report_version": "1.0",
+  "banner": "RESEARCH PREVIEW, NOT FOR CLINICAL USE. A ranked list of candidates from stored data and public literature weights; it is not a diagnosis and not a variant classification.",
+  "case": "gold",
+  "db": "t",
+  "ingest_id": "g1",
+  "proband": "CHILD",
+  "family": {
+    "kind": "trio",
+    "father": "FATHER",
+    "mother": "MOTHER",
+    "family_id": "FAM1"
+  },
+  "mode": "focused",
+  "preset": {
+    "name": "broad-first-pass",
+    "hash": "cd3726cc3853"
+  },
+  "run": {
+    "run": 1,
+    "at": "2026-12-18T10:00:00Z",
+    "of": 1
+  },
+  "created_at": "2026-12-18T10:00:00Z",
+  "finalized": null,
+  "versions": {
+    "vcfclick": "<version>",
+    "case_schema": "1.0",
+    "rank_schema": "1.0",
+    "evidence_schema": "1.7"
+  },
+  "hpo": {
+    "terms": [
+      {
+        "id": "HP:0001250",
+        "weight": 1.0
+      }
+    ],
+    "excluded": [],
+    "unknown": [],
+    "term_check": [],
+    "hpo_release": "v2026-10-01"
+  },
+  "top_candidates": [
+    {
+      "rank": 1,
+      "tier": "most_likely",
+      "gene": "GENEA",
+      "model": "denovo",
+      "score": 13.0905,
+      "disease": "Disease one",
+      "rank_acmg_class": "VUS",
+      "variants": [
+        {
+          "variant": "chr1:1000:A:G",
+          "gt": 1,
+          "consequence": "missense_variant",
+          "hgvsp": "ENSP1:p.Lys4Glu"
+        }
+      ],
+      "curator_tags": [
+        "reported"
+      ]
+    },
+    {
+      "rank": 2,
+      "tier": "most_likely",
+      "gene": "GENEB",
+      "model": "recessive",
+      "score": 10.9265,
+      "disease": null,
+      "rank_acmg_class": "VUS",
+      "variants": [
+        {
+          "variant": "chr1:2000:C:T",
+          "gt": 2,
+          "consequence": "stop_gained",
+          "hgvsp": "ENSP2:p.Gln7Ter"
+        }
+      ],
+      "curator_tags": []
+    },
+    {
+      "rank": 3,
+      "tier": "most_likely",
+      "gene": "GENEA",
+      "model": "recessive",
+      "score": 4.6025,
+      "disease": "Disease one",
+      "rank_acmg_class": "VUS",
+      "variants": [
+        {
+          "variant": "chr1:2000:C:T",
+          "gt": 2,
+          "consequence": null,
+          "hgvsp": null
+        }
+      ],
+      "curator_tags": []
+    },
+    {
+      "rank": 4,
+      "tier": "most_likely",
+      "gene": "GENEC",
+      "model": "comphet",
+      "score": 1.9041,
+      "disease": "Disease five",
+      "rank_acmg_class": "VUS",
+      "variants": [
+        {
+          "variant": "chr1:6000:G:C",
+          "gt": 1,
+          "consequence": null,
+          "hgvsp": null
+        },
+        {
+          "variant": "chr1:7000:C:G",
+          "gt": 1,
+          "consequence": null,
+          "hgvsp": null
+        }
+      ],
+      "curator_tags": []
+    },
+    {
+      "rank": 5,
+      "tier": "most_likely",
+      "gene": "GENEA",
+      "model": "dominant",
+      "score": -4.2545,
+      "disease": "Disease one",
+      "rank_acmg_class": "VUS",
+      "variants": [
+        {
+          "variant": "chr1:3000:G:A",
+          "gt": 1,
+          "consequence": "synonymous_variant",
+          "hgvsp": "ENSP1:p.Leu10="
+        }
+      ],
+      "curator_tags": []
+    },
+    {
+      "rank": 6,
+      "tier": "most_likely",
+      "gene": "GENEC",
+      "model": "dominant",
+      "score": -8.3341,
+      "disease": "Disease five",
+      "rank_acmg_class": "VUS",
+      "variants": [
+        {
+          "variant": "chr1:6000:G:C",
+          "gt": 1,
+          "consequence": null,
+          "hgvsp": null
+        }
+      ],
+      "curator_tags": []
+    },
+    {
+      "rank": 7,
+      "tier": "most_likely",
+      "gene": "GENEC",
+      "model": "dominant",
+      "score": -8.3341,
+      "disease": "Disease five",
+      "rank_acmg_class": "VUS",
+      "variants": [
+        {
+          "variant": "chr1:7000:C:G",
+          "gt": 1,
+          "consequence": null,
+          "hgvsp": null
+        }
+      ],
+      "curator_tags": []
+    }
+  ],
+  "criteria_basis": "variants tagged reported or candidate",
+  "criteria_tables": [
+    {
+      "variant": "chr1:1000:A:G",
+      "tag": "reported",
+      "engine_points": 1,
+      "engine_class": "VUS",
+      "curator_points": 0,
+      "curator_acmg_class": "VUS",
+      "criteria": [
+        {
+          "code": "BA1",
+          "direction": "benign",
+          "strength": null,
+          "met": "not_met",
+          "points": 0,
+          "evidence": "gnomad_af v4.1",
+          "rule_source": "Ghosh 2018 Hum Mutat 39:1525 (ClinGen SVI BA1 recommendation, 2018; exception list v2018-07-30)"
+        },
+        {
+          "code": "BS1",
+          "direction": "benign",
+          "strength": null,
+          "met": "not_met",
+          "points": 0,
+          "evidence": "gnomad_af v4.1",
+          "rule_source": "Richards 2015 Genet Med 17:405 (BS1); Whiffin 2017 Genet Med 19:1151 (maximum credible AF)"
+        },
+        {
+          "code": "PM2",
+          "direction": "pathogenic",
+          "strength": null,
+          "met": "not_met",
+          "points": 0,
+          "evidence": "curator override (classification log)",
+          "rule_source": "ClinGen SVI Recommendation for Absence/Rarity Criterion PM2, Version 1.0 (2020-09-04): PM2_Supporting; Richards 2015 Genet Med 17:405"
+        },
+        {
+          "code": "BS2",
+          "direction": "benign",
+          "strength": null,
+          "met": "not_evaluable",
+          "points": 0,
+          "evidence": "gnomad_af v4.1; gene_disease gencc 2026-12-01; hpo_genes_to_disease v2026-12-09",
+          "rule_source": "Richards 2015 Genet Med 17:405 (BS2); Ghosh 2018 Hum Mutat 39:1525"
+        },
+        {
+          "code": "PP3",
+          "direction": "pathogenic",
+          "strength": null,
+          "met": "not_evaluable",
+          "points": 0,
+          "evidence": "predictor_scores not loaded",
+          "rule_source": "Pejaver 2022 AJHG 109:2163 (ClinGen SVI PP3/BP4 calibration); Bergquist 2025 Genet Med 27:101402 (AlphaMissense)"
+        },
+        {
+          "code": "BP4",
+          "direction": "benign",
+          "strength": null,
+          "met": "not_evaluable",
+          "points": 0,
+          "evidence": "predictor_scores not loaded",
+          "rule_source": "Pejaver 2022 AJHG 109:2163 (ClinGen SVI PP3/BP4 calibration); Bergquist 2025 Genet Med 27:101402 (AlphaMissense)"
+        },
+        {
+          "code": "PP5",
+          "direction": "pathogenic",
+          "strength": null,
+          "met": "not_evaluable",
+          "points": 0,
+          "evidence": "clinvar_variants 2026-12-07",
+          "rule_source": "Richards 2015 Genet Med 17:405 (PP5/BP6); ClinGen SVI recommends against their use: Biesecker 2018 Genet Med 20:1687 (doi:10.1038/gim.2018.42)"
+        },
+        {
+          "code": "BP6",
+          "direction": "benign",
+          "strength": null,
+          "met": "not_evaluable",
+          "points": 0,
+          "evidence": "clinvar_variants 2026-12-07",
+          "rule_source": "Richards 2015 Genet Med 17:405 (PP5/BP6); ClinGen SVI recommends against their use: Biesecker 2018 Genet Med 20:1687 (doi:10.1038/gim.2018.42)"
+        },
+        {
+          "code": "PS2",
+          "direction": "pathogenic",
+          "strength": null,
+          "met": "not_evaluable",
+          "points": 0,
+          "evidence": "genotypes ingest g1 (<date>)",
+          "rule_source": "ClinGen SVI Recommendation for de novo Criteria (PS2 & PM6) v1.1 (2018-03-18, updated 2021-05-05), Tables 1-2; Richards 2015 Genet Med 17:405"
+        },
+        {
+          "code": "PM6",
+          "direction": "pathogenic",
+          "strength": null,
+          "met": "not_evaluable",
+          "points": 0,
+          "evidence": "genotypes ingest g1 (<date>)",
+          "rule_source": "ClinGen SVI Recommendation for de novo Criteria (PS2 & PM6) v1.1 (2018-03-18, updated 2021-05-05), Tables 1-2; Richards 2015 Genet Med 17:405"
+        },
+        {
+          "code": "PM3",
+          "direction": "pathogenic",
+          "strength": null,
+          "met": "not_met",
+          "points": 0,
+          "evidence": "genotypes ingest g1 (<date>)",
+          "rule_source": "ClinGen SVI Recommendation for in trans Criterion (PM3) v1.0 (2019-05-02), Tables 1-2; Richards 2015 Genet Med 17:405"
+        },
+        {
+          "code": "PP1",
+          "direction": "pathogenic",
+          "strength": null,
+          "met": "not_met",
+          "points": 0,
+          "evidence": "genotypes ingest g1 (<date>)",
+          "rule_source": "Jarvik and Browning 2016 Am J Hum Genet 98:1077 (doi:10.1016/j.ajhg.2016.04.003), Table 1; Richards 2015 Genet Med 17:405"
+        },
+        {
+          "code": "BS4",
+          "direction": "benign",
+          "strength": null,
+          "met": "not_evaluable",
+          "points": 0,
+          "evidence": "genotypes ingest g1 (<date>)",
+          "rule_source": "Jarvik and Browning 2016 Am J Hum Genet 98:1077 (doi:10.1016/j.ajhg.2016.04.003), Table 1; Richards 2015 Genet Med 17:405"
+        },
+        {
+          "code": "PVS1",
+          "direction": "pathogenic",
+          "strength": null,
+          "met": "not_evaluable",
+          "points": 0,
+          "evidence": "consequences ingest g1 (<date>); clinvar_variants 2026-12-07; gene_dosage unversioned (loaded <date>)",
+          "rule_source": "Abou Tayoun 2018 Hum Mutat 39:1517 (ClinGen SVI PVS1 decision tree, Figure 1; doi:10.1002/humu.23626)"
+        },
+        {
+          "code": "BP7",
+          "direction": "benign",
+          "strength": null,
+          "met": "not_evaluable",
+          "points": 0,
+          "evidence": "consequences ingest g1 (<date>); predictor_scores not loaded",
+          "rule_source": "Richards 2015 Genet Med 17:405 (BP7); Walker 2023 AJHG 110:1046 (ClinGen SVI Splicing Subgroup: intronic at or beyond +7/-21, no conservation filter; doi:10.1016/j.ajhg.2023.06.002)"
+        },
+        {
+          "code": "PS1",
+          "direction": "pathogenic",
+          "strength": null,
+          "met": "not_evaluable",
+          "points": 0,
+          "evidence": "clinvar_variants 2026-12-07",
+          "rule_source": "Richards 2015 Genet Med 17:405 Table 3 (PS1 and its splicing caveat); Walker 2023 AJHG 110:1046 (ClinGen SVI splicing: SpliceAI >= 0.2 predicts a splice impact); PS1_Moderate for a Likely pathogenic comparator: vcfclick's reading of the 61 of 122 released ClinGen CSpecs (cspec.genome.network, 2026-12-17) that write it"
+        },
+        {
+          "code": "PM5",
+          "direction": "pathogenic",
+          "strength": null,
+          "met": "not_evaluable",
+          "points": 0,
+          "evidence": "clinvar_variants 2026-12-07",
+          "rule_source": "Richards 2015 Genet Med 17:405 Table 3 (PM5 and its splicing caveat); Walker 2023 AJHG 110:1046 (SpliceAI >= 0.2 predicts a splice impact); PM5_Supporting for a Likely pathogenic comparator: vcfclick's reading of the 71 of 122 released ClinGen CSpecs (cspec.genome.network, 2026-12-17) that write it"
+        },
+        {
+          "code": "PM4",
+          "direction": "pathogenic",
+          "strength": null,
+          "met": "not_met",
+          "points": 0,
+          "evidence": "consequences ingest g1 (<date>)",
+          "rule_source": "Richards 2015 Genet Med 17:405 Table 3 (PM4); not combined with PVS1: Abou Tayoun 2018 Hum Mutat 39:1517"
+        },
+        {
+          "code": "BP3",
+          "direction": "benign",
+          "strength": null,
+          "met": "not_met",
+          "points": 0,
+          "evidence": "consequences ingest g1 (<date>)",
+          "rule_source": "Richards 2015 Genet Med 17:405 Table 3 (BP3)"
+        },
+        {
+          "code": "PM1",
+          "direction": "pathogenic",
+          "strength": null,
+          "met": "not_evaluable",
+          "points": 0,
+          "evidence": "consequences ingest g1 (<date>)",
+          "rule_source": "Richards 2015 Genet Med 17:405 Table 3 (PM1), from a ClinGen VCEP CSpec hotspot or the user's domain BED only; PP3 + PM1 at most 4 points: Pejaver 2022 AJHG 109:2163"
+        },
+        {
+          "code": "PP2",
+          "direction": "pathogenic",
+          "strength": null,
+          "met": "not_evaluable",
+          "points": 0,
+          "evidence": "gene_constraint v4.1.2",
+          "rule_source": "Richards 2015 Genet Med 17:405 Table 3 (PP2); only where a ClinGen VCEP CSpec enables it"
+        },
+        {
+          "code": "BP1",
+          "direction": "benign",
+          "strength": null,
+          "met": "not_evaluable",
+          "points": 0,
+          "evidence": "gene_constraint v4.1.2",
+          "rule_source": "Richards 2015 Genet Med 17:405 Table 3 (BP1); only where a ClinGen VCEP CSpec enables it"
+        },
+        {
+          "code": "PS3",
+          "direction": "pathogenic",
+          "strength": null,
+          "met": "not_evaluable",
+          "points": 0,
+          "evidence": "user evidence or engine only",
+          "rule_source": "Brnich 2020 Genome Med 12:3, Table 3 (ClinGen SVI PS3/BS3 recommendation; doi:10.1186/s13073-019-0690-2)"
+        },
+        {
+          "code": "BS3",
+          "direction": "benign",
+          "strength": null,
+          "met": "not_evaluable",
+          "points": 0,
+          "evidence": "user evidence or engine only",
+          "rule_source": "Brnich 2020 Genome Med 12:3, Table 3 (ClinGen SVI PS3/BS3 recommendation; doi:10.1186/s13073-019-0690-2)"
+        },
+        {
+          "code": "PS4",
+          "direction": "pathogenic",
+          "strength": null,
+          "met": "not_evaluable",
+          "points": 0,
+          "evidence": "user evidence or engine only",
+          "rule_source": "Richards 2015 Genet Med 17:405, Table 3 PS4 notes 1-2 (doi:10.1038/gim.2015.30)"
+        },
+        {
+          "code": "PP4",
+          "direction": "pathogenic",
+          "strength": null,
+          "met": "not_evaluable",
+          "points": 0,
+          "evidence": "hpo_gene_terms v2026-12-09",
+          "rule_source": "Richards 2015 Genet Med 17:405, Table 3 PP4 (doi:10.1038/gim.2015.30); context: Biesecker 2024 AJHG 111:24, Table 2 (ClinGen SVI PP1/BS4 and PP4; doi:10.1016/j.ajhg.2023.11.009)"
+        }
+      ],
+      "note": null
+    }
+  ],
+  "classifications": [
+    {
+      "variant": "chr1:1000:A:G",
+      "tag": "reported",
+      "curator_class": "LP",
+      "overrides": {
+        "PM2": "not_met"
+      },
+      "acmg": {
+        "acmg2015": "VUS",
+        "class": "VUS",
+        "met": [],
+        "override": null,
+        "points": 0
+      },
+      "notes": [
+        {
+          "at": "2026-12-18T10:00:00Z",
+          "curator": "ana",
+          "note": "de novo <confirmed>"
+        }
+      ],
+      "entries": 1,
+      "last_at": "2026-12-18T10:00:00Z",
+      "last_curator": "ana"
+    }
+  ],
+  "log": [
+    {
+      "seq": 1,
+      "at": "2026-12-18T10:00:00Z",
+      "curator": "ana",
+      "action": "tag",
+      "variant": "chr1:1000:A:G",
+      "tag": "reported",
+      "class": "LP",
+      "criteria": {
+        "PM2": "not_met"
+      },
+      "note": "de novo <confirmed>",
+      "hash": "2964a4dd5716"
+    }
+  ],
+  "releases": [
+    {
+      "source": "clingen_dosage",
+      "release": null,
+      "license_spdx": "CC0-1.0",
+      "redistribution": "attribution",
+      "loaded_at": "<loaded_at>"
+    },
+    {
+      "source": "clinvar",
+      "release": "2026-12-07",
+      "license_spdx": "LicenseRef-NCBI-public-domain",
+      "redistribution": "attribution",
+      "loaded_at": "<loaded_at>"
+    },
+    {
+      "source": "disease_ic",
+      "release": "hpoa=oracle;orphanet_phenotypes=-;hpo_ontology=v2026-10-01",
+      "license_spdx": "LicenseRef-HPO-license",
+      "redistribution": "no",
+      "loaded_at": "<loaded_at>"
+    },
+    {
+      "source": "gencc",
+      "release": "2026-12-01",
+      "license_spdx": "CC0-1.0",
+      "redistribution": "attribution",
+      "loaded_at": "<loaded_at>"
+    },
+    {
+      "source": "gencode_genes",
+      "release": "v45",
+      "license_spdx": "LicenseRef-EMBL-EBI-terms-of-use",
+      "redistribution": "attribution",
+      "loaded_at": "<loaded_at>"
+    },
+    {
+      "source": "gnomad",
+      "release": "v4.1",
+      "license_spdx": "CC0-1.0",
+      "redistribution": "attribution",
+      "loaded_at": "<loaded_at>"
+    },
+    {
+      "source": "gnomad_constraint",
+      "release": "v4.1.2",
+      "license_spdx": "LicenseRef-gnomAD-terms",
+      "redistribution": "attribution",
+      "loaded_at": "<loaded_at>"
+    },
+    {
+      "source": "gnomad_coverage",
+      "release": "v4.0",
+      "license_spdx": "CC0-1.0",
+      "redistribution": "attribution",
+      "loaded_at": "<loaded_at>"
+    },
+    {
+      "source": "hpo",
+      "release": "v2026-12-09",
+      "license_spdx": "LicenseRef-HPO-license",
+      "redistribution": "no",
+      "loaded_at": "<loaded_at>"
+    },
+    {
+      "source": "hpo_genes_to_disease",
+      "release": "v2026-12-09",
+      "license_spdx": "LicenseRef-HPO-license",
+      "redistribution": "no",
+      "loaded_at": "<loaded_at>"
+    },
+    {
+      "source": "hpo_ontology",
+      "release": "v2026-10-01",
+      "license_spdx": "LicenseRef-HPO-license",
+      "redistribution": "no",
+      "loaded_at": "<loaded_at>"
+    },
+    {
+      "source": "hpoa",
+      "release": "oracle",
+      "license_spdx": "LicenseRef-HPO-license",
+      "redistribution": "no",
+      "loaded_at": "<loaded_at>"
+    },
+    {
+      "source": "orphanet_genes",
+      "release": "2026-11-01",
+      "license_spdx": "CC-BY-4.0",
+      "redistribution": "attribution",
+      "loaded_at": "<loaded_at>"
+    }
+  ],
+  "attribution": [
+    "This service/product is using the Human Phenotype Ontology (version v2026-10-01).",
+    "AlphaMissense predictions (Cheng et al. 2023, Science 381:eadg7492), CC BY 4.0, not loaded.",
+    "Orphanet: Orphadata Science (products 4 and 6), CC BY 4.0, www.orphadata.com.",
+    "This service/product is using the Human Phenotype Ontology (version v2026-12-09).",
+    "GenCC (thegencc.org) and its contributing sources, 2026-12-01.",
+    "Clinical Genome Resource (www.clinicalgenome.org): clingen_dosage unversioned (loaded <date>).",
+    "This tool includes data from the gnomAD v4.0, v4.1, v4.1.2 releases.",
+    "ClinVar (NCBI), release 2026-12-07.",
+    "GENCODE gene annotation, v45."
+  ]
+}
