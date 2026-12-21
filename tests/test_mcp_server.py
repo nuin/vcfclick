@@ -106,8 +106,9 @@ def test_tool_argument_schemas_match_signatures():
     assert set(sg) == {
         "family", "father", "mother", "category", "min_gq", "min_dp", "max_af",
         "absent", "allow_unresolved", "max_unaffected_carriers", "limit", "build",
-        "preset",
+        "preset", "require_bound",
     }  # fmt: skip
+    assert sg["require_bound"]["default"] is None
     # a filter left out takes the preset's value, else the default: optional
     assert {"type": "integer"} in sg["min_gq"]["anyOf"]
     assert {"type": "null"} in sg["min_gq"]["anyOf"]
