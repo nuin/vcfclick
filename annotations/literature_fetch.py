@@ -229,6 +229,16 @@ def export_url(pmids: list[int]) -> str:
     )
 
 
+def _shaped(client: Client, url: str, kind: type):
+    """The JSON at `url` when it is a `kind` (list or dict). An error
+    payload of another shape is a failure, never an empty answer: an empty
+    answer would be cached as `not_found`."""
+    doc = client.get_json(url)
+    if not isinstance(doc, kind):
+        raise FetchError(f"unexpected response from {url}: {type(doc).__name__}")
+    return doc
+
+
 def _pick_gene(symbol: str, rows: list) -> dict | None:
     """The autocomplete row whose name is the symbol: exact spelling first,
     then any case. PubTator3 lists the human gene under the HGNC spelling."""
@@ -241,7 +251,7 @@ def _pick_gene(symbol: str, rows: list) -> dict | None:
 
 
 def fetch_gene(client: Client, symbol: str, max_n: int) -> QueryResult:
-    hit = _pick_gene(symbol, client.get_json(gene_autocomplete_url(symbol)))
+    hit = _pick_gene(symbol, _shaped(client, gene_autocomplete_url(symbol), list))
     if hit is None:
         return QueryResult("gene", symbol, "pubtator3", "not_found")
     entity = hit["_id"]
@@ -250,7 +260,7 @@ def fetch_gene(client: Client, symbol: str, max_n: int) -> QueryResult:
     total = None
     page = 1
     while len(cites) < max_n:
-        doc = client.get_json(gene_search_url(entity, page))
+        doc = _shaped(client, gene_search_url(entity, page), dict)
         total = doc.get("count", total)
         results = doc.get("results") or []
         for r in results:
@@ -292,21 +302,21 @@ def fetch_variant(
     max_n: int,
     announce: Callable[[str, list[int]], None] = lambda text, pmids: None,
 ) -> QueryResult:
-    hit = _pick_variant(text, client.get_json(variant_autocomplete_url(text)))
+    hit = _pick_variant(text, _shaped(client, variant_autocomplete_url(text), list))
     if hit is None:
         return QueryResult("variant", text, "litvar2", "not_found")
     vid = hit["_id"]
     mapping = {
         k: hit.get(k) for k in ("_id", "rsid", "gene", "name", "hgvs") if k in hit
     }
-    pubs = client.get_json(variant_publications_url(vid)) or {}
+    pubs = _shaped(client, variant_publications_url(vid), dict)
     pmids = sorted({int(p) for p in pubs.get("pmids") or []}, reverse=True)[:max_n]
     total = pubs.get("pmids_count", len(pubs.get("pmids") or []))
     meta: dict[int, Citation] = {}
     for i in range(0, len(pmids), EXPORT_BATCH):
         batch = pmids[i : i + EXPORT_BATCH]
         announce(text, batch)
-        doc = client.get_json(export_url(batch)) or {}
+        doc = _shaped(client, export_url(batch), dict)
         for d in doc.get("PubTator3") or []:
             pmid = d.get("pmid")
             if pmid is None:
@@ -420,6 +430,8 @@ def run(
                 rep.fetched.append(fetch_variant(client, q, max_per_query, announce))
         except FetchError as e:
             rep.failed.append((kind, q, str(e)))
+        except (KeyError, TypeError, ValueError, AttributeError) as e:
+            rep.failed.append((kind, q, f"unexpected response: {e!r}"))
     rep.requests = len(client.sent)
     rep.retries = client.retries
     if rep.fetched:

@@ -582,3 +582,18 @@ def test_mcp_fetch_citations_reads_the_cache_only(
     assert g["PTEN"]["status"] == "not_fetched"
     assert doc["variants"][0]["status"] == "cached"
     assert "nothing fetched" in doc["note"]
+
+
+def test_an_error_payload_is_a_failure_not_a_miss(isolated_annotation_db, monkeypatch):
+    """A 200 whose body is not the expected shape is not cached as
+    `not_found`: the query stays `not_fetched`."""
+    from annotations.literature import cached_citations
+
+    def odd(req, timeout=None, context=None):
+        return io.BytesIO(b'{"detail": "service paused"}')
+
+    monkeypatch.setattr(urllib.request, "urlopen", odd)
+    r = _cli("--genes", "BRCA1", ok=False)
+    assert r.exit_code == 1
+    assert "unexpected response" in r.output
+    assert cached_citations(["BRCA1"])["genes"][0]["status"] == "not_fetched"
