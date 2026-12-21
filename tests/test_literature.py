@@ -330,7 +330,7 @@ def test_a_fetch_records_its_sources(isolated_annotation_db, net):
     assert "PMIDs cached" in r.output
     conn = read_connection()
     try:
-        rows = {s["source"]: s for s in list_sources(conn)}
+        rows = {s["source"]: s for s in list_sources(conn, fetched=True)}
     finally:
         conn.close()
     assert set(rows) == {"litvar2", "pubtator3"}
@@ -473,6 +473,8 @@ def _case(home: Path) -> None:
                             "gene": "GENEX",
                             "variants": [{"hgvsc": None, "hgvsp": None}],
                         },
+                        # a gene field that is no symbol is skipped, not sent
+                        {"rank": 3, "gene": "HP:0001250", "variants": []},
                     ],
                 },
             }
@@ -521,10 +523,13 @@ def test_from_case_with_variants_sends_hgvs_and_nothing_private(
 
 def test_case_identifiers_reshape_hgvs(vcfclick_home):
     _case(vcfclick_home)
-    genes, variants = lf.case_identifiers("cohort", "case-secret", with_variants=True)
-    assert genes == ["BRCA1", "GENEX"]
-    assert variants == ["BRCA1 c.5266dupC"]
-    assert lf.case_identifiers("cohort", "case-secret", with_variants=False)[1] == []
+    ids = lf.case_identifiers("cohort", "case-secret", with_variants=True)
+    assert ids.genes == ["BRCA1", "GENEX"]
+    assert ids.variants == ["BRCA1 c.5266dupC"]
+    assert ids.no_hgvs == 1
+    assert ids.skipped_genes == ["HP:0001250"]
+    no_var = lf.case_identifiers("cohort", "case-secret", with_variants=False)
+    assert no_var.variants == []
     assert lf._hgvs_query("G", "ENSP1:p.Lys4%3D") == "G p.Lys4="
 
 
@@ -597,3 +602,88 @@ def test_an_error_payload_is_a_failure_not_a_miss(isolated_annotation_db, monkey
     assert r.exit_code == 1
     assert "unexpected response" in r.output
     assert cached_citations(["BRCA1"])["genes"][0]["status"] == "not_fetched"
+
+
+# ───────────────────────────── byte stability ─────────────────────────────
+
+
+@pytest.mark.parametrize("backend", ["chdb", "duckdb"])
+def test_a_fetch_leaves_rank_evidence_and_case_sources_unchanged(
+    backend, tmp_path, monkeypatch
+):
+    """The literature tables and their annotation_sources rows feed no rank,
+    evidence or case value: `db rank` and `db evidence` JSON are the same
+    bytes before and after a fetch, and a case snapshot leaves them out."""
+    from tests.conftest import bgzip_vcf, run_cli
+    from tests.test_rank import SEIZURE, build_store
+
+    (tmp_path / "store").mkdir()
+    ann = build_store(tmp_path / "store")
+    monkeypatch.setenv("VCFCLICK_ANNOTATIONS_DB", str(ann))
+    home = tmp_path / "home"
+    home.mkdir()
+    vcf = bgzip_vcf(FIXTURES / "evidence_trio.vcf", tmp_path / "t.vcf.gz")
+    run_cli(home, backend, "db", "create", "t")
+    run_cli(
+        home, backend, "db", "ingest", "t", str(vcf),
+        "--ingest-id", "g1", "--serial", "--keep-reference",
+    )  # fmt: skip
+    run_cli(home, backend, "db", "ped", "t", str(FIXTURES / "evidence_trio.ped"))
+
+    def docs() -> tuple[str, str]:
+        rank = run_cli(
+            home, backend, "db", "rank", "t", "--proband", "CHILD",
+            "--hpo", SEIZURE, "--format", "json",
+        ).stdout  # fmt: skip
+        ev = run_cli(
+            home, backend, "db", "evidence", "t", "--proband", "CHILD",
+            "--format", "json",
+        ).stdout  # fmt: skip
+        return rank, ev
+
+    before = docs()
+    monkeypatch.setattr(urllib.request, "urlopen", Net())
+    rep = lf.run(lf.build_plan(["BRCA1"], ["rs80357906"]), echo=lambda s: None)
+    assert rep.rows == 40
+    after = docs()
+    assert after == before
+    assert "pubtator3" not in after[0] and "litvar2" not in after[1]
+
+    from cli.case_analysis import _snapshot
+
+    names = {r["source"] for r in _snapshot()}
+    assert names and not names & {"pubtator3", "litvar2"}
+
+
+@pytest.mark.parametrize(
+    "text, row, kept",
+    [
+        ("BRCA1 c.5266dupC", {"gene": ["BRCA1"], "hgvs": "c.5266dupC"}, True),
+        ("BRCA1 c.5266dupC", {"gene": ["TP53"], "hgvs": "c.5266dupC"}, False),
+        ("BRCA1 c.5266dupC", {"gene": ["BRCA1"], "hgvs": "c.5265G>A"}, False),
+        ("GALT c.563A>G", {"gene": ["GALT"], "hgvs": "p.Q188R"}, True),
+        ("rs1", {"rsid": "rs2", "gene": ["X"]}, False),
+        ("RS1", {"rsid": "rs1", "gene": ["X"]}, True),
+    ],
+)
+def test_a_variant_hit_must_agree_with_the_query(text, row, kept):
+    hit = lf._pick_variant(lf.normalise("variant", text), [{"_id": "v", **row}])
+    assert (hit is not None) == kept
+
+
+def test_an_interrupted_run_keeps_what_arrived(isolated_annotation_db, monkeypatch):
+    from annotations.literature import cached_citations
+
+    n = Net()
+
+    def stop_at_the_variant(req, timeout=None, context=None):
+        if "litvar2" in req.full_url:
+            raise KeyboardInterrupt
+        return n(req, timeout, context)
+
+    monkeypatch.setattr(urllib.request, "urlopen", stop_at_the_variant)
+    with pytest.raises(KeyboardInterrupt):
+        lf.run(lf.build_plan(["BRCA1"], ["rs80357906"]), echo=lambda s: None)
+    doc = cached_citations(["BRCA1"], ["rs80357906"])
+    assert doc["genes"][0]["status"] == "cached"
+    assert doc["variants"][0]["status"] == "not_fetched"

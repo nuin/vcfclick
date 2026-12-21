@@ -44,9 +44,15 @@ example an HPO id, a file path, a genotype or a `CHROM:POS:REF:ALT` key,
 stops the run with exit code 2 and nothing sent.
 
 Never sent: sample ids, case names, database names, HPO terms, genotypes,
-zygosity, coordinates. `--from-case` reads the case file only, takes the
-gene symbols (and, with bare `--variants`, the HGVS of each candidate
-variant with the transcript accession dropped) and opens no database.
+zygosity, `CHROM:POS:REF:ALT` keys. A `g.` HGVS string you type is sent as
+typed, and it names a genomic position. `--from-case` reads the case file
+only and opens no database. It takes the gene symbols and, with bare
+`--variants`, the HGVS of each candidate variant with the transcript
+accession dropped (`ENST00000357654.9:c.5266dupC` is sent as
+`BRCA1 c.5266dupC`; `p.` when the variant has no `c.`). A gene field that
+is not a symbol's shape is skipped and printed. A variant with no HGVS is
+not sent: a `bcftools csq` ingest (`db ingest --csq-gff`) writes no HGVS,
+so on those cases `--variants` sends nothing.
 
 Requests go to `https://www.ncbi.nlm.nih.gov/research/pubtator3-api` and
 `https://www.ncbi.nlm.nih.gov/research/litvar2-api` with the User-Agent
@@ -64,12 +70,33 @@ Requests go to `https://www.ncbi.nlm.nih.gov/research/pubtator3-api` and
 - A 404 or other 4xx response is not retried.
 - A query that still fails after its retries writes nothing to the cache.
   It stays a miss, the command prints `failed`, and it exits with code 1
-  after writing the queries that succeeded.
+  after writing the queries that succeeded. A response of the wrong shape
+  (an error object where a list is expected) counts as a failure, never as
+  "nothing found".
+- Results are written every 10 queries and when the run ends, so an
+  interrupted run (Ctrl-C) keeps the queries that already arrived.
 
 Each gene costs 1 lookup request plus 1 search request per 10 PMIDs
 (PubTator3 returns 10 per page). Each variant costs 2 LitVar2 requests plus
 1 PubTator3 export request per 100 PMIDs. 20 genes at the default 20 PMIDs
-take 60 requests, about 20 s.
+take 60 requests, about 20 to 30 s. NCBI asks that a series of more than
+100 requests run on weekends or between 9 pm and 5 am Eastern time on
+weekdays.
+
+## How a match is chosen
+
+- Gene: the PubTator3 entity whose name is the symbol, same spelling
+  first, then any case. A symbol PubTator3 does not know (a renamed gene,
+  such as `VMA12` in December 2026) is cached as `not_found`.
+- rsID: the LitVar2 entry with that rsID.
+- HGVS with a gene: the first LitVar2 entry that names the gene and, when
+  it spells a `c.` change, spells the one asked. An entry LitVar2 gives as
+  `p.` (its own normalisation of the variant) is accepted on the gene.
+  `literature_queries.id_mapping` stores what matched, so each hit can be
+  checked. Anything else is cached as `not_found`.
+
+On 20 HGVS strings from public Phenopacket Store held-out cases
+(`GENE c.` form), LitVar2 matched 14 and had no entry for 6.
 
 ## Cache and offline runs
 
@@ -121,7 +148,10 @@ Each fetch writes an `annotation_sources` row (`annotations sources`) for
 `pubtator3`, and for `litvar2` when variants were fetched: release = the
 UTC date of the fetch, licence `LicenseRef-NCBI-public-domain`,
 redistribution `attribution`, no file hash. A later fetch replaces the
-row; each cached row keeps its own `fetched_at`. NCBI "places no
+row; each cached row keeps its own `fetched_at`. These two rows show in
+`annotations sources` only: the source lists of `db rank`, `db evidence`
+and a case run leave them out, so a fetch changes none of those documents
+and `db case reanalyze` reports no source change for it. NCBI "places no
 restrictions on the use or distribution of the data" and asks for NLM to
 be acknowledged. NLM does not claim copyright on PubMed abstracts, but
 publishers may, which is why no abstract is stored. See

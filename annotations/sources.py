@@ -248,14 +248,21 @@ def record_fetch(conn, source: str, fetched_at: datetime.datetime) -> None:
     )
 
 
-def list_sources(conn) -> list[dict]:
-    """Every row, by source name. `loaded_at` as ISO-8601 UTC with a `Z`."""
+def list_sources(conn, *, fetched: bool = False) -> list[dict]:
+    """Every row, by source name. `loaded_at` as ISO-8601 UTC with a `Z`.
+
+    The FETCHED sources (the literature cache) are left out unless
+    `fetched`: no rank, evidence or case value reads them, so a literature
+    fetch leaves the `db rank`, `db evidence` and case documents unchanged
+    and `db case reanalyze` reports no source change for it."""
     rows = conn.execute(
         f"SELECT {', '.join(COLUMNS)} FROM annotation_sources ORDER BY source"
     ).fetchall()
     out = []
     for row in rows:
         doc = dict(zip(COLUMNS, row))
+        if not fetched and doc["source"] in FETCHED:
+            continue
         at = doc["loaded_at"]
         if isinstance(at, datetime.datetime):
             doc["loaded_at"] = at.replace(microsecond=0).isoformat() + "Z"

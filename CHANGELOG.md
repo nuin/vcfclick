@@ -19,7 +19,9 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   requests per second, retries on 429 and 5xx, cache hits skip the
   network unless `--refresh`, `--offline` and `--dry-run` send nothing.
   Each fetch writes `pubtator3` / `litvar2` annotation_sources rows
-  (release = fetch date). MCP tool `fetch_citations` reads the cache only.
+  (release = fetch date); `db rank`, `db evidence` and case runs leave
+  those rows out of their source lists, so a fetch changes none of their
+  JSON. MCP tool `fetch_citations` reads the cache only.
 - `db case create|show|list|tag|finalize|report` (docs/CASE.md): a saved
   case per proband under `$VCFCLICK_HOME/cases/<db>/<case>/`, outside the
   cohort tables. A run stores the `db rank` list, the evidence and ACMG

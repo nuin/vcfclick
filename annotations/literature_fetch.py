@@ -38,6 +38,7 @@ TIMEOUT_S = 30
 SEARCH_PAGE = 10  # PubTator3 search answers 10 per page and ignores page_size
 EXPORT_BATCH = 100  # PMIDs per PubTator3 export request
 DEFAULT_MAX_PER_QUERY = 20
+WRITE_EVERY = 10  # queries per store transaction
 MAX_PER_QUERY = 200
 
 GENE_RE = re.compile(r"^(?=.*[A-Za-z])[A-Za-z0-9][A-Za-z0-9._-]{0,29}$")
@@ -290,10 +291,27 @@ def fetch_gene(client: Client, symbol: str, max_n: int) -> QueryResult:
 
 
 def _pick_variant(text: str, rows: list) -> dict | None:
+    """The LitVar2 autocomplete row for `text`, else None (cached as
+    not_found). An rsID must be the row's rsID. For HGVS with a gene, the
+    row must name that gene, and a row that spells a `c.` change must spell
+    the one asked (a `p.` row is LitVar2's own normalisation of the same
+    variant and is kept; `id_mapping` stores what it matched)."""
     rows = [r for r in rows or [] if isinstance(r, dict) and r.get("_id")]
     if RSID_RE.match(text):
-        rows = [r for r in rows if str(r.get("rsid", "")).lower() == text.lower()]
-    return rows[0] if rows else None
+        return next(
+            (r for r in rows if str(r.get("rsid", "")).lower() == text.lower()), None
+        )
+    gene, _, change = text.rpartition(" ")
+    for r in rows:
+        genes = {str(g).upper() for g in r.get("gene") or []}
+        if gene and gene.upper() not in genes:
+            continue
+        spelled = {str(r.get(k) or "") for k in ("hgvs", "name")}
+        c_forms = {x for x in spelled if x.startswith("c.")}
+        if change.startswith("c.") and c_forms and change not in c_forms:
+            continue
+        return r
+    return None
 
 
 def fetch_variant(
@@ -422,32 +440,48 @@ def run(
             + ",".join(str(p) for p in pmids)
         )
 
-    for kind, q in todo:
-        try:
-            if kind == "gene":
-                rep.fetched.append(fetch_gene(client, q, max_per_query))
-            else:
-                rep.fetched.append(fetch_variant(client, q, max_per_query, announce))
-        except FetchError as e:
-            rep.failed.append((kind, q, str(e)))
-        except (KeyError, TypeError, ValueError, AttributeError) as e:
-            rep.failed.append((kind, q, f"unexpected response: {e!r}"))
-    rep.requests = len(client.sent)
-    rep.retries = client.retries
-    if rep.fetched:
+    pending: list[QueryResult] = []
+
+    def flush() -> None:
+        if not pending:
+            return
         from annotations.literature import store_results
         from annotations.loaders import store_transaction
         from annotations.sources import record_fetch
 
         at = now_utc()
         with store_transaction() as conn:
-            rep.rows = store_results(conn, rep.fetched, at)
+            rep.rows += store_results(conn, pending, at)
             # a variant's titles come from PubTator3 too
-            used = {r.source for r in rep.fetched} | {
-                "pubtator3" for r in rep.fetched if r.citations
+            used = {r.source for r in pending} | {
+                "pubtator3" for r in pending if r.citations
             }
             for source in sorted(used):
                 record_fetch(conn, source, at)
+        pending.clear()
+
+    try:
+        for kind, q in todo:
+            try:
+                if kind == "gene":
+                    got = fetch_gene(client, q, max_per_query)
+                else:
+                    got = fetch_variant(client, q, max_per_query, announce)
+            except FetchError as e:
+                rep.failed.append((kind, q, str(e)))
+                continue
+            except (KeyError, TypeError, ValueError, AttributeError) as e:
+                rep.failed.append((kind, q, f"unexpected response: {e!r}"))
+                continue
+            rep.fetched.append(got)
+            pending.append(got)
+            if len(pending) >= WRITE_EVERY:
+                flush()
+    finally:
+        # an interrupted run keeps what already arrived
+        flush()
+        rep.requests = len(client.sent)
+        rep.retries = client.retries
     for r in rep.fetched:
         echo(
             f"fetched  {r.kind:<7} {r.query}: {len(r.citations)} PMIDs cached"
@@ -477,12 +511,22 @@ def _hgvs_query(gene: str | None, hgvs: str | None) -> str | None:
     return text if HGVS_RE.match(text) else None
 
 
+@dataclass
+class CaseIds:
+    genes: list[str] = field(default_factory=list)
+    variants: list[str] = field(default_factory=list)
+    skipped_genes: list[str] = field(default_factory=list)  # not a symbol's shape
+    no_hgvs: int = 0  # candidate variants with no HGVS: not sent
+
+
 def case_identifiers(
     db: str, name: str, *, with_variants: bool, top: int | None = None
-) -> tuple[list[str], list[str]]:
+) -> CaseIds:
     """The gene symbols of a case's top candidates (its latest run), and
     with `with_variants` their variants as `GENE c.` (else `GENE p.`) HGVS.
-    Reads the case file only (no database session)."""
+    A gene that is not a symbol's shape is skipped, not sent; a variant with
+    no HGVS (a bcftools csq ingest writes none) is not sent either. Reads
+    the case file only (no database session)."""
     from cli import case_store as cs
     from cli.case_report import TOP
 
@@ -490,18 +534,23 @@ def case_identifiers(
     run_ = case.latest_run
     if run_ is None:
         raise cs.CaseError(f"case {name!r} has no run")
-    genes: list[str] = []
-    variants: list[str] = []
+    out = CaseIds()
     for c in (run_.get("rank") or {}).get("candidates", [])[: top or TOP]:
         gene = c.get("gene")
-        if gene and gene not in genes:
-            genes.append(gene)
+        if gene and gene_problem(str(gene)):
+            if gene not in out.skipped_genes:
+                out.skipped_genes.append(gene)
+            gene = None
+        elif gene and gene not in out.genes:
+            out.genes.append(gene)
         if not with_variants:
             continue
         for v in c.get("variants") or []:
             text = _hgvs_query(gene, v.get("hgvsc")) or _hgvs_query(
                 gene, v.get("hgvsp")
             )
-            if text and text not in variants:
-                variants.append(text)
-    return genes, variants
+            if text is None:
+                out.no_hgvs += 1
+            elif text not in out.variants:
+                out.variants.append(text)
+    return out

@@ -119,15 +119,21 @@ def annotations_fetch_literature(
 
         db, name = from_case
         try:
-            g, v = case_identifiers(db, name, with_variants=case_variants)
+            ids = case_identifiers(db, name, with_variants=case_variants)
         except cs.CaseError as e:
             raise click.ClickException(e.format_message()) from None
         click.echo(
-            f"case {name}: {len(g)} candidate genes"
-            + (f", {len(v)} variants" if case_variants else "")
+            f"case {name}: {len(ids.genes)} candidate genes"
+            + (f", {len(ids.variants)} variants" if case_variants else "")
         )
-        gene_list += g
-        variant_list += v
+        if ids.skipped_genes:
+            click.echo(
+                "skipped (not a gene symbol, not sent): " + ", ".join(ids.skipped_genes)
+            )
+        if ids.no_hgvs:
+            click.echo(f"skipped {ids.no_hgvs} candidate variants with no HGVS")
+        gene_list += ids.genes
+        variant_list += ids.variants
     if not gene_list and not variant_list:
         raise click.UsageError("give --genes, --variants or --from-case")
     try:

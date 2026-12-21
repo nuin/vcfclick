@@ -1241,7 +1241,7 @@ def annotations_sources(fmt: str) -> None:
     except AnnotationStoreUnavailable as e:
         raise click.ClickException(str(e)) from None
     try:
-        rows = list_sources(conn)
+        rows = list_sources(conn, fetched=True)
     finally:
         conn.close()
     if fmt == "json":
