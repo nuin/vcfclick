@@ -44,10 +44,23 @@ Stop the server with `Ctrl-C`.
   SQL, and runs it. Bring your own API key (Gemini or Anthropic) — it
   stays in your browser and is sent only to the provider you pick.
 - **Sibling segregation** — `GET /api/segregate` runs
-  [`db segregate`](TRIO.md#sibling-segregation) (same parameters as the CLI's
-  main flags, no preset or scope) and returns its JSON plus a
+  [`db segregate`](TRIO.md#sibling-segregation) (the CLI's main flags as
+  parameters, and `preset=NAME`) and returns its JSON plus a
   `columns`/`rows` table; `/api/meta` lists the eligible `sibships` (family,
   parents and children with their phenotype).
+- **Presets** — `GET /api/presets` lists the presets (`preset list --format
+  json`, a broken file listed with its problems) and `GET /api/presets/NAME`
+  shows one (`preset show --format json`); `?command=trio` keeps the ones
+  meant for `db trio`. `preset=NAME` (or `NAME@FINGERPRINT`) on `/api/trio`
+  and `/api/segregate` applies a preset as `--preset NAME` does on the CLI. A
+  filter parameter left out of the request takes the preset's value, else the
+  default; one sent wins, and the response's `preset` object lists it under
+  `overridden`. `require_bound=false` is `--no-require-bound-gates`, for a
+  preset such as `strict-denovo` where a gate cannot bind. Names only: a
+  path, a leading dot or a `.json` ending is refused before any file is read.
+  A preset's title is cut at 200 characters and its description at 500;
+  `meta` and `x_` values are left out. There is no route that writes a preset.
+  See [PRESETS.md](PRESETS.md#on-the-web-and-over-mcp).
 - **Trio** — pick a proband (the list is the probands of the loaded
   pedigree, by the rule `db trio` uses: a child with both parents declared
   who is not marked unaffected and has no children or is affected; with
@@ -66,7 +79,16 @@ Stop the server with `Ctrl-C`.
   is skipped (with a note) when the VCF's `INFO/AF` is the cohort's own
   frequency; a value you type is always applied. The response carries the
   same `af_gate` as `db trio --format json`
-  (see [TRIO.md](TRIO.md#cohort-derived-infoaf)).
+  (see [TRIO.md](TRIO.md#cohort-derived-infoaf)). The *preset* menu fills the
+  gate inputs from a preset; the page then sends the preset and only the
+  inputs you changed, so the response's `preset` object says which values came
+  from you. *Download current gates as preset* builds a preset file in the
+  browser (the preset's filters with your inputs on top); save it with
+  `vcfclick preset import web-gates.vcfclick-preset.json --as NAME`. With a
+  preset, the response also carries the `preset`, `effective` and (for a gene
+  or region list) `scope` objects of `db trio --category MODEL --format json`,
+  and its rows are the candidates `db trio` keeps, after its gnomAD filter and
+  scope.
 - **Cases** — `/cases` lists the saved cases of the database and
   `/cases/<case>` shows one as its HTML report ([CASE.md](CASE.md));
   `/api/cases` and `/api/cases/<case>` return the JSON. Read-only: the

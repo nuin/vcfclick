@@ -1,8 +1,8 @@
 """What a preset run says about itself: the `preset` object, the text header.
 
 Pure functions, so the same echo can be built for `db trio` today and for the
-other commands that take a preset later, and so the planned web and MCP
-resolvers (not built yet) can produce the identical `preset` object from the
+other commands that take a preset, and so the web and MCP resolver
+(cli/preset_api.py) produces the identical `preset` object from the
 same inputs.
 
 The JSON policy (docs/TRIO.md) is additive only: `preset` and `effective` are
@@ -93,6 +93,18 @@ def resolved_block(
     return out
 
 
+TRUNCATED = " [truncated]"
+
+
+def clip(text: Any, limit: int = 200) -> Any:
+    """`text` cut to `limit` characters, TRUNCATED appended; a value that is
+    not text, or is short enough, as it is. For free text read from a preset
+    file that reaches the web and MCP callers."""
+    if not isinstance(text, str) or len(text) <= limit:
+        return text
+    return text[:limit] + TRUNCATED
+
+
 def preset_block(
     located: Located,
     plan: ApplyPlan,
@@ -121,8 +133,10 @@ def preset_block(
         "fingerprint": p.fingerprint,
         "pinned": located.pinned,
         "meta": {
-            "approved_by": meta.get("approved_by"),
-            "approved_on": meta.get("approved_on"),
+            # free text from the file: echoed to the web and MCP callers too,
+            # so at most 200 characters of it
+            "approved_by": clip(meta.get("approved_by")),
+            "approved_on": clip(meta.get("approved_on")),
             "locked": bool(meta.get("locked", False)),
         },
         "path": p.path.name if p.path is not None and p.source != "builtin" else None,

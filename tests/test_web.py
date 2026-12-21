@@ -510,11 +510,13 @@ def test_trio_endpoint_skips_a_cohort_derived_af_gate_unless_asked(
     assert asked["row_count"] == 0  # the gate ran, as asked
     assert "applied as requested" in asked["note"]
 
-    # the page leaves max AF blank by default and sends it only when filled
+    # the page leaves max AF blank by default and sends a gate only when the
+    # user filled it in (an untouched input is the preset's or the default)
     from vcfclick_web.page import INDEX_HTML
 
     assert 'id="t-af" type="number" step="0.01" placeholder' in INDEX_HTML
-    assert "if($('t-af').value !== '') q.max_af" in INDEX_HTML
+    assert "'t-af':'max_af'" in INDEX_HTML
+    assert "if(touched.has(id) && $(id).value !== '') q[key]" in INDEX_HTML
 
 
 def test_trio_endpoint_serves_xlinked_and_guards_the_classic_models(trio_web_store):

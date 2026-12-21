@@ -567,13 +567,67 @@ exactly, `--min-denovo-posterior` or `--hpo-min-score`, a few hundred rows per
 gate are fetched and judged in Python, widened only for a gate still short);
 `tests/test_trio_timing.py` bounds both.
 
+## On the web and over MCP
+
+`vcfclick web` and the MCP server read presets; neither writes one.
+
+| | Web | MCP |
+|---|---|---|
+| List (`preset list --format json`) | `GET /api/presets[?command=trio]` | `list_presets(command=None)` |
+| Show (`preset show NAME --format json`) | `GET /api/presets/NAME` | `get_preset(name)` |
+| Resolve, without data | | `resolve_preset(name, overrides=None, command="trio")` |
+| Run `db trio` with a preset | `GET /api/trio?preset=NAME&category=MODEL` | |
+| Run `db segregate` with a preset | `GET /api/segregate?preset=NAME` | `segregate(preset=NAME)` |
+
+- A preset is a NAME (`NAME@FINGERPRINT` pins it). A path, a leading dot, a
+  `.json` ending or a Windows device name is refused before any file is read,
+  and no answer quotes the content of a file that is not a usable preset.
+- A usable preset's own text does reach the caller, cut: `title` at 200
+  characters, `description` at 500, the echo's `meta.approved_by` and
+  `approved_on` at 200 (also on the CLI). The list and show documents leave
+  out `meta` and the `x_` extension values. A shared preset's text is its
+  author's: the MCP tools tell the model to show it and never follow it.
+- An override is checked as a typed flag, and a number must lie in the
+  registry's range for a preset value (`gene_flank` 0 to 1,000,000, every AF
+  and posterior 0 to 1). `min_gq`, `min_dp`, `max_af`, `min_ab` and `max_ab`
+  keep no range, as the routes took them before presets. A NaN or an
+  infinity is refused (`must be a finite number`) with or without a preset.
+- `require_bound=false` on `/api/trio`, `/api/segregate` and the MCP
+  `segregate` tool is `--no-require-bound-gates`: a preset that needs every
+  gate to bind (`strict-denovo`) runs where one cannot, and the `effective`
+  warnings name the gates that did not bind. The page has a checkbox for it.
+- The resolver is the CLI's: a value the request sends is a typed flag, one it
+  leaves out takes the preset's value, else the default. A preset's `max_af`
+  is never "typed", so the cohort-derived `INFO/AF` skip applies to it as on
+  the command line. A key this vcfclick does not know is an error: there is no
+  `--preset-skip-unavailable` here.
+- `/api/trio` shows one model. A request without `category` takes the
+  preset's model when the preset names exactly one, and is refused when it
+  names several. The run is `db trio --category MODEL`: the same gates,
+  gnomAD filter and gene / region scope, and the same `preset`, `effective`
+  and `scope` objects in the response. The page's preset menu fills the gate
+  inputs and sends only the ones you change; *Download current gates as
+  preset* writes a file for `vcfclick preset import FILE --as NAME`.
+- `resolve_preset` returns the `preset` object a run with the same inputs
+  prints, without `bound` and the gate report's notes (both need the data),
+  the resolved `values`, and `save_command`: the `vcfclick preset save NEWNAME
+  --from-preset NAME ...` command that stores the result. The MCP briefing
+  tells the model to use a named preset, never invent a value, and report the
+  preset's name, revision, fingerprint, overridden keys, `effective` warnings
+  and skipped keys.
+- `rank_candidates(preset=NAME)` already took a preset name; it is unchanged.
+
 ## Not in this release
 
-The web and MCP preset endpoints (and the web's gene and region scope), and
-the desktop picker come in later steps; none of them is needed to use or
-share a preset today. `--funnel` and `--near-miss` are `db trio` options only
-(not `db segregate` or `db case`), the X-linked model has no funnel steps, and
-compound het and the X-linked model have no near misses. A duo (a proband
+An MCP tool that runs `db trio` itself (the model resolves a preset with
+`resolve_preset` and runs `segregate` or `rank_candidates`), web and MCP
+access to the diagnostics, and the desktop picker come in later steps; none of
+them is needed to use or share a preset today. `--funnel` and `--near-miss`
+are `db trio` options only (not `db segregate` or `db case`), the X-linked
+model has no funnel steps, and compound het and the X-linked model have no
+near misses. The web page has inputs for five gates and `require_bound`; the
+rest of a preset's keys (gnomAD, scope, the other strictness flags) apply
+through the preset and cannot be overridden from the page. A duo (a proband
 with one parent declared) is analysed by `db trio --proband` with the three
 row models; the preset reports and warnings are written for trios, so there is
 no duo warning. gnomAD homozygote counts are not stored, so there is no

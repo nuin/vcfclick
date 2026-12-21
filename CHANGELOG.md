@@ -25,6 +25,37 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   candidates only one keeps with the gates of the other preset that remove
   each (`model_not_run`, `comphet_partner` and `xlinked_gates` where no
   single gate does).
+- Presets on the web UI and the MCP server, read-only
+  (docs/PRESETS.md#on-the-web-and-over-mcp). Web: `GET /api/presets`
+  (with problems) and `GET /api/presets/NAME`; `preset=NAME` on
+  `/api/trio` and `/api/segregate`, whose response then carries the
+  `preset`, `effective` and `scope` objects of `db trio --category MODEL`
+  / `db segregate --format json`. The trio page gains a preset menu that
+  fills the gate inputs, min / max allele-balance inputs, and *Download
+  current gates as preset* (a file for `preset import`, built in the
+  browser); it sends only the inputs you changed. MCP: `list_presets`,
+  `get_preset`, `resolve_preset` (the `preset` object without data, the
+  resolved values and a `vcfclick preset save` command line) and
+  `preset` on `segregate`; the briefing tells the model to use a named
+  preset, never invent a value and report name, revision, fingerprint,
+  overridden keys, warnings and skipped keys. Names only (a path is
+  refused before any file is read), the CLI's resolver, no
+  `--preset-skip-unavailable`, no write route or tool. A preset's title
+  (200 characters) and description (500) are cut, and `meta` and `x_`
+  values left out, in the web and MCP list and show; the MCP tools mark
+  that text as the author's. `require_bound=false` on `/api/trio`,
+  `/api/segregate` and the MCP `segregate` tool is
+  `--no-require-bound-gates`, so `strict-denovo` runs where a gate cannot
+  bind; the page has a checkbox for it. An override outside the
+  registry's range (`gene_flank`, `gnomad_max_af`, the X and posterior
+  keys) is refused.
+
+- The `preset` echo's `meta.approved_by` and `approved_on` are cut at 200
+  characters (CLI, web and MCP).
+
+- `/api/trio` and `/api/segregate` refuse a NaN or infinite filter value
+  (`max_af: must be a finite number`); before, `/api/trio` failed with a
+  generic error and `/api/segregate` ran with it.
 
 - `db case report --summary [--endpoint URL] [--model NAME]
   [--allow-remote-endpoint]` (docs/CASE.md): a short summary block from a
@@ -498,6 +529,13 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- `/api/trio` with a preset applies every gate the preset holds through
+  the same `TrioAnalysis` as `db trio`: the gnomAD filter (the comphet
+  path passed `gnomad_max_af=None`), a gene or region scope (the row
+  models ran plain SQL with no Python post-filter) and the strictness
+  gates, so the web keeps the candidates the CLI keeps. The X-linked
+  model's `sql` field holds the scope its rows were found with.
+
 - PVS1 no longer types an in-frame deletion or insertion as nonsense: the
   reference stop moves by length / 3 codons. Held-out PVS1 false positives
   70 -> 45, dev 15 -> 9 (docs/BENCHMARK.md tables rerun). PM4 is not
@@ -525,6 +563,13 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   NULL), and a read-only lookup sees them as NULL without writing the file.
 
 ### Changed
+
+- `/api/trio` and `/api/segregate` filter parameters (`min_gq`, `min_dp`,
+  `min_ab`, `max_ab`, `category`, `allow_unresolved`) and the MCP
+  `segregate` tool's `min_gq`, `min_dp`, `category`, `allow_unresolved`
+  default to null (not sent) and take the registry defaults: a request
+  without a preset returns what it did, and a bad value the same 422.
+  `/api/trio` without `category` still runs `denovo`.
 
 - BP4 is applied at Strong (-4) at most. A Very Strong benign band (REVEL
   <= 0.003) gives BP4_Strong; the record keeps `inputs.band` and names the
