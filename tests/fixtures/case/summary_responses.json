@@ -1,8 +1,8 @@
 {
   "qwen": {
-    "id": "chatcmpl-T6566HPGBFB5K54XXGFEHETKWG",
+    "id": "chatcmpl-DBUKPPAACRSIJKQQC3ZNUOGEQO",
     "object": "chat.completion",
-    "created": 1797827408,
+    "created": 1797828007,
     "model": "qwen2.5:7b-instruct",
     "system_fingerprint": "fp_ollama",
     "choices": [
@@ -10,18 +10,18 @@
         "index": 0,
         "message": {
           "role": "assistant",
-          "content": "- GENEA is the most likely gene for Disease one, with a denovo missense variant [R1; E11; E12; E13; E16; E17; E18; E19; E20; E4; PMID:31000001; PMID:31000002]\n- GENEB is the second most likely gene for Disease five, with a recessive stop-gained variant [R2; E30; E31; E32; E34; E38; E39; E4]\n- Both variants are classified as VUS by ACMG criteria [A1; A2]"
+          "content": "- GENEA is ranked most_likely with a tier of most_likely and a model of denovo. [R1; E11; E12; E13; E16; E17; E18; E19; E20; E21; E22; E23; E24; E25; E26; E27; E28; E29; E30; E31; E32; E33; E34; E35; E36; E37; E38; E39; R1]\n- GENEB is ranked second with a tier of most_likely and a model of recessive. [R2; E30; E31; E32; E33; E34; E35; E36; E37; E38; E39; R2]\n- GENEA is ranked third with a tier of most_likely and a model of recessive. [R3; E30; E31; E32; E33; E34; E35; E36; E37; E38; E39; R3]\n- [PMID:31000001] and [PMID:31000002] are cached for GENEA. [PMID:31000001; PMID:31000002]"
         },
         "finish_reason": "stop"
       }
     ],
     "usage": {
-      "prompt_tokens": 4644,
+      "prompt_tokens": 4720,
       "prompt_tokens_details": {
-        "cached_tokens": 297
+        "cached_tokens": 322
       },
-      "completion_tokens": 152,
-      "total_tokens": 4796
+      "completion_tokens": 330,
+      "total_tokens": 5050
     }
   },
   "adversarial": {

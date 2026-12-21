@@ -73,8 +73,23 @@ def under_root(paths: dict[str, Path]) -> list[str]:
     hits = []
     for label, p in paths.items():
         real = _resolve(p)
+        chain = [real, *real.parents]
         for root, where in roots:
-            if real == root or root in real.parents:
+            if root in chain or _same_file(root, chain):
                 hits.append(f"{label} {real} is under clinical root {root} ({where})")
                 break
     return hits
+
+
+def _same_file(root: Path, chain: list[Path]) -> bool:
+    """A root that names an existing directory of the chain in another
+    spelling (a case-insensitive file system: /Data/Clinic and /data/clinic)."""
+    if not root.exists():
+        return False
+    for p in chain:
+        try:
+            if p.exists() and os.path.samefile(p, root):
+                return True
+        except OSError:
+            continue
+    return False

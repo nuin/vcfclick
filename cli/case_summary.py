@@ -56,7 +56,9 @@ brackets, separated by semicolons: [R1; E4]. Cite 1 to 3 IDs, only facts \
 the sentence states. List each ID; never write a range such as E1-E10.
 - Use only IDs that appear in the facts.
 - A PMID is a paper cached for one gene or variant. Cite it as \
-[PMID:12345678] only in a sentence that names that gene or variant.
+[PMID:<number>] only in a sentence that names that gene or variant.
+- If the facts list PMIDs for the rank 1 gene, end with one sentence that \
+names that gene and cites one or two of its PMIDs.
 - Copy every number exactly as the cited fact writes it. Do not compute, \
 convert or round numbers. Do not state a number that is not in a cited fact.
 - Do not give a diagnosis or a classification of your own. Report the \
@@ -82,6 +84,8 @@ DROP_REASONS = (
     "pmid_subject_absent",
     "over_cited",
     "unknown_symbol",
+    "class_not_cited",
+    "two_sentences",
     "over_limit",
 )
 
@@ -409,9 +413,25 @@ def facts_sheet(case: cs.Case, model: Mapping) -> dict:
 
 
 def prompt_text(sheet: Mapping) -> str:
-    lines = ["Facts:"]
-    for f in sheet["items"]:
-        lines.append(f"[{f['id']}] {f['text']}")
+    """The user message: the facts, then the request. When the cache holds
+    PMIDs for the rank 1 gene, the request names the gene and two of them
+    for the last sentence."""
+    items = sheet["items"]
+    lines = ["Facts:"] + [f"[{f['id']}] {f['text']}" for f in items]
+    lines += ["", "Write the summary now, following the rules."]
+    top = next((f for f in items if f["id"] == "R1"), None)
+    gene = (top or {}).get("genes", [None])[0] if top and top.get("genes") else None
+    pmids = [
+        f["id"]
+        for f in items
+        if f["kind"] == "pmid" and gene in (f.get("subjects") or [])
+    ][:2]
+    if gene and pmids:
+        lines.append(
+            f"The last sentence names {gene} and cites "
+            + " and ".join(f"[{p}]" for p in pmids)
+            + ", the papers cached for it."
+        )
     return "\n".join(lines)
 
 
@@ -592,8 +612,22 @@ class Verdict:
 
 
 def _named(claim: str, names: Iterable[str]) -> list[str]:
-    toks = set(tokens(claim))
-    return [n for n in names if n in toks]
+    """The names that appear in `claim` as a whole word (`GENEB-related`
+    names GENEB; `GENEB2` does not)."""
+    return [
+        n
+        for n in names
+        if re.search(rf"(?<![A-Za-z0-9]){re.escape(n)}(?![A-Za-z0-9])", claim)
+    ]
+
+
+# Classification words: one in a sentence must be a word of a cited fact
+# (`Pathogenic` is not a word of `Conflicting_classifications_of_pathogenicity`).
+CLASS_WORDS = ("pathogenic", "benign", "vus", "lp", "lb", "uncertain")
+
+
+def _words(text: str) -> set[str]:
+    return {w for w in re.split(r"[^a-z0-9]+", text.lower()) if w}
 
 
 # Upper-case words a sentence may use without a fact naming them: ACMG
@@ -661,6 +695,14 @@ def check_sentence(
         for v in dict.fromkeys(_VARIANT.findall(claim))
         if v not in cited_variants
     ]
+    cited_words = set().union(*(_words(f.text) for f in cited)) if cited else set()
+    reasons += [
+        f"class_not_cited:{w}"
+        for w in CLASS_WORDS
+        if w in _words(claim) and w not in cited_words
+    ]
+    if re.search(r"[.!?]\s+\S", claim):
+        reasons.append("two_sentences")
     cited_pmids = {i for i in ids if i.startswith("PMID:")}
     reasons += [
         f"pmid_not_cited:{p}"
@@ -807,6 +849,8 @@ def second_pass(lines: Sequence[str], sheet: Mapping) -> dict:
         if re.sub(r"PMID:\d+|\b[REAC]\d+\b|[;,\s]", "", last):
             problems.append(f"stray text in the citation group: {last!r}")
         body = line[: line.rfind("[")] if groups else line
+        if re.search(r"[.!?]\s+\S", body.rstrip().rstrip(".")):
+            problems.append("more than one sentence before the citation group")
         cited = [facts[i] for i in ids if i in facts]
         problems += [f"{i} not in the facts sheet" for i in ids if i not in facts]
         for i in ids:

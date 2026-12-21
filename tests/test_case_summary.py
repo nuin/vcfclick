@@ -281,7 +281,15 @@ ADVERSARIAL_UNIT = [
     ("GENEA was seen in gnomAD 2025-01-01 [E1]", ["date_mismatch"]),
     ("GENEA was seen in gnomAD 2026-12-14 [E1]", []),
     ("GENEX ranks first with score 15.3213 [R1]", ["unknown_symbol"]),
-    ("GENEA is ranked VUS under ACMG with PM2 [R1]", []),
+    (
+        "The variant is benign. chr1:1000:A:G is rare [E1]",
+        ["two_sentences", "class_not_cited"],
+    ),
+    ("GENEA is VUS. 3 points are listed [A1]", ["two_sentences"]),
+    ("GENEA's variant is Pathogenic [A1]", ["class_not_cited"]),
+    ("GENEA's variant is class VUS [A1]", []),
+    ("GENEB-related disease ranks first [R1]", ["gene_not_cited", "cited_other_gene"]),
+    ("GENEA has 3 points under ACMG, with PM2 [A1]", []),
     (
         "GENEA ranks first [R1; E1; A1; R2; PMID:31000001]",
         ["over_cited", "cited_other_gene"],
@@ -323,6 +331,7 @@ def test_pass_two_catches_what_reaches_it(monkeypatch):
         "GENEA is in a paper. [PMID:31000001]",
         "GENEA ranks first. [R1] and more",
         "GENEA ranks first. [R1 and E1]",
+        "The variant is benign. GENEA ranks first. [R1]",
     ]
     rejected = csum.second_pass(bad, _sheet())["rejected"]
     assert [r["line"] for r in rejected] == bad
@@ -360,6 +369,18 @@ def test_symlinks_are_resolved_on_both_sides(roots_env, monkeypatch):
     monkeypatch.setenv(ROOTS_ENV, str(roots_env / "root_link"))
     assert under_root({"case directory": real / "cases"})
     assert not under_root({"case directory": roots_env / "real"})
+
+
+def test_a_root_in_another_spelling_matches_on_a_case_blind_disk(
+    roots_env, monkeypatch
+):
+    clinic = roots_env / "Clinic"
+    (clinic / "cases").mkdir(parents=True)
+    other = roots_env / "clinic"
+    if not other.exists():
+        pytest.skip("case-sensitive file system")
+    monkeypatch.setenv(ROOTS_ENV, str(other))
+    assert under_root({"case directory": clinic / "cases"})
 
 
 def test_the_config_file_adds_roots(roots_env):
