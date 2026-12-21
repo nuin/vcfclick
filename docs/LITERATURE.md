@@ -123,6 +123,12 @@ weekdays.
   `literature_queries.id_mapping` stores what matched, so each hit can be
   checked. Anything else is cached as `not_found`.
 
+On 20 HGVS strings from public Phenopacket Store held-out cases
+(`GENE c.` form), 7 matched an entry that spells the same change. 7 more
+got only an rsID entry spelled `p.` (`GALT c.563A>G` got `p.Q188R`):
+those cannot be checked and stay `not_found`. LitVar2 had no entry for
+the other 6.
+
 ## Cache and offline runs
 
 - A query already in the cache is not sent again. The run prints it as
