@@ -12,7 +12,7 @@ vcfclick annotations fetch-literature --genes BRCA1,PTEN
 vcfclick annotations fetch-literature --genes @panel.txt --max-per-query 50
 vcfclick annotations fetch-literature --variants rs80357906 --variants "BRCA1 c.5266dupC"
 vcfclick annotations fetch-literature --from-case fam1 c1 --dry-run
-vcfclick annotations fetch-literature --from-case fam1 c1 --variants
+vcfclick annotations fetch-literature --from-case fam1 c1 --case-variants
 vcfclick annotations fetch-literature --genes BRCA1 --offline
 ```
 
@@ -23,7 +23,7 @@ vcfclick annotations fetch-literature --genes BRCA1 --offline
 | `--genes` | PubTator3 | each gene symbol |
 | `--variants RSID\|HGVS` | LitVar2 | each rsID or HGVS string you typed |
 | `--from-case DB NAME` | PubTator3 | the gene symbols of the case's top 10 candidates (latest run) |
-| `--from-case DB NAME --variants` | LitVar2 | also the candidates' variants as `GENE c.` HGVS (else `GENE p.`) |
+| `--from-case DB NAME --case-variants` | LitVar2 | also the candidates' variants as `GENE c.` HGVS (else `GENE p.`) |
 
 The follow-up requests send only ids that an NCBI response returned:
 
@@ -39,31 +39,49 @@ it will send, and the service each goes to. Each identifier is checked
 against a shape before anything is sent: a gene symbol (letters, digits,
 `.`, `_`, `-`, up to 30 characters, at least one letter), an rsID
 (`rs` and digits), or an HGVS string (`[GENE ]` and an optional RefSeq or
-Ensembl accession, then `c.`, `g.`, `m.`, `n.` or `p.`). Anything else, for
-example an HPO id, a file path, a genotype or a `CHROM:POS:REF:ALT` key,
-stops the run with exit code 2 and nothing sent.
+Ensembl accession, then `c.`, `g.`, `m.`, `n.` or `p.`). An HGVS string
+needs a gene symbol or an accession (`BRCA1 c.68_69del`,
+`NM_007294.4:c.68_69del`): a bare `c.68_69del` exists in many genes and is
+refused. Anything else, for example an HPO id, a file path, a genotype or
+a `CHROM:POS:REF:ALT` key, stops the run with exit code 2 and nothing sent.
+
+A sample, family or case id often has a gene symbol's shape (`NA12878`,
+`famB`). So when the annotation store has a gene table (`annotations
+load`), every gene symbol, and the gene of every HGVS string, must be in it
+(a current symbol or an Ensembl gene id, and with `annotations load-hgnc` a
+previous symbol or an alias); any other stops the run with exit code 2 and
+nothing sent. When the store has no gene table, symbols typed on the
+command line pass on their shape, and an `@FILE` (for `--genes` or
+`--variants`) is refused unless `--allow-unchecked-genes` is given.
+`--offline` sends nothing and checks nothing.
 
 Never sent: sample ids, case names, database names, HPO terms, genotypes,
 zygosity, `CHROM:POS:REF:ALT` keys. A `g.` HGVS string you type is sent as
 typed, and it names a genomic position. `--from-case` reads the case file
-only and opens no database. It takes the gene symbols and, with bare
-`--variants`, the HGVS of each candidate variant with the transcript
+only and opens no database. It takes the gene symbols and, with
+`--case-variants`, the HGVS of each candidate variant with the transcript
 accession dropped (`ENST00000357654.9:c.5266dupC` is sent as
 `BRCA1 c.5266dupC`; `p.` when the variant has no `c.`). A gene field that
-is not a symbol's shape is skipped and printed. A variant with no HGVS is
-not sent: a `bcftools csq` ingest (`db ingest --csq-gff`) writes no HGVS,
-so on those cases `--variants` sends nothing.
+is not a symbol's shape is skipped and printed, and so are the variants of
+a candidate with no usable gene symbol (their bare change is in many
+genes). A variant with no HGVS is not sent: a `bcftools csq` ingest
+(`db ingest --csq-gff`) writes no HGVS, so on those cases
+`--case-variants` sends nothing. `--variants` always takes a value; it
+never stands for the case's variants.
 
 Requests go to `https://www.ncbi.nlm.nih.gov/research/pubtator3-api` and
 `https://www.ncbi.nlm.nih.gov/research/litvar2-api` with the User-Agent
-`vcfclick`. No API key or e-mail address is sent.
+`vcfclick`. No API key or e-mail address is sent. A redirect is followed
+only to `https://www.ncbi.nlm.nih.gov`; any other target fails the query
+before the identifier is sent there.
 
 ## Rate limit and retries
 
 - At most 3 requests per second over any one-second window, NCBI's limit.
   One limiter is shared by both services, and requests are spaced 1/3 s
   apart.
-- HTTP 429 and 5xx responses, timeouts and dropped connections are retried
+- HTTP 429 and 5xx responses, timeouts, TLS errors, dropped connections
+  and responses cut short are retried
   up to 4 attempts in all, waiting 1 s, 2 s and 4 s, or the `Retry-After`
   value (at most 60 s) when the server sends one. Each retry counts
   against the limit.
@@ -89,14 +107,21 @@ weekdays.
   first, then any case. A symbol PubTator3 does not know (a renamed gene,
   such as `VMA12` in December 2026) is cached as `not_found`.
 - rsID: the LitVar2 entry with that rsID.
-- HGVS with a gene: the first LitVar2 entry that names the gene and, when
-  it spells a `c.` change, spells the one asked. An entry LitVar2 gives as
-  `p.` (its own normalisation of the variant) is accepted on the gene.
+- HGVS with a gene (`BRCA1 c.68_69del`, `BRCA1 NM_007294.4:c.68_69del`,
+  `BRCA1 p.Gly1738Arg`): the first LitVar2 entry that names the gene and
+  spells the same change, the accession dropped. `c.68_69delAG` and
+  `c.68_69del` are one change, and so are `c.5266dupC` and `c.5266dup`.
+  A `p.` change is compared in one-letter amino acids (`p.Gly1738Arg` is
+  `p.G1738R`, `Ter` and `X` are a stop), and a frameshift by its first
+  changed residue (`p.Gln1756ProfsTer74` is `p.Q1756fs`). An entry that
+  says it matched the query (`Matched on synonyms`) also counts.
+- HGVS with an accession and no gene (`NM_007294.4:c.68_69del`): only an
+  entry that says it matched that whole string, accession included.
+- An entry spelled another way cannot be checked and is not taken. LitVar2
+  often answers `GALT c.563A>G` with its own `p.Q188R` entry; that query is
+  cached as `not_found`. Ask for the `p.` form or the rsID instead.
   `literature_queries.id_mapping` stores what matched, so each hit can be
   checked. Anything else is cached as `not_found`.
-
-On 20 HGVS strings from public Phenopacket Store held-out cases
-(`GENE c.` form), LitVar2 matched 14 and had no entry for 6.
 
 ## Cache and offline runs
 

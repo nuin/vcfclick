@@ -3804,14 +3804,18 @@ sends: [LITERATURE.md](LITERATURE.md).
 vcfclick annotations fetch-literature --genes BRCA1,PTEN
 vcfclick annotations fetch-literature --variants rs80357906 --variants "BRCA1 c.5266dupC"
 vcfclick annotations fetch-literature --from-case fam1 c1 --dry-run
-vcfclick annotations fetch-literature --from-case fam1 c1 --variants
+vcfclick annotations fetch-literature --from-case fam1 c1 --case-variants
 vcfclick annotations fetch-literature --genes BRCA1 --offline
 ```
 
-Bare `--variants` (no value) with `--from-case` adds the case's candidate
-variants as `GENE c.` HGVS; without it only gene symbols of a case are
-sent. Exit code 2: an identifier was refused and nothing was sent. Exit
-code 1: some queries failed after their retries; the others were cached.
+`--case-variants` with `--from-case` adds the case's candidate variants
+as `GENE c.` HGVS; without it only gene symbols of a case are sent.
+`--variants` always takes a value. When the annotation store has a gene
+table, every gene symbol (and HGVS gene) must be in it; without one, an
+`@FILE` needs `--allow-unchecked-genes`, since sample and family ids have
+a symbol's shape. An HGVS string needs a gene or an accession. Exit code
+2: an identifier was refused and nothing was sent. Exit code 1: some
+queries failed after their retries; the others were cached.
 
 <details><summary>options</summary>
 
@@ -3823,23 +3827,29 @@ Usage: vcfclick annotations fetch-literature [OPTIONS]
   Off by default: nothing is sent unless this command runs. Gene symbols go to
   NCBI PubTator3, rsIDs and HGVS strings to NCBI LitVar2 (and the PMIDs
   LitVar2 returns to PubTator3, for their titles). Every identifier is printed
-  before it is sent. No sample id, case name, HPO term or genotype is ever
-  sent. At most 3 requests per second; HTTP 429 and 5xx are retried with
-  backoff. A cached query is not sent again unless --refresh. Abstracts are
-  not stored. See docs/LITERATURE.md.
+  before it is sent. Gene symbols, and the gene of each HGVS, must be in the
+  annotation store's gene tables when those are loaded. No sample id, case
+  name, HPO term or genotype is ever sent. At most 3 requests per second; HTTP
+  429 and 5xx are retried with backoff. A cached query is not sent again
+  unless --refresh. Abstracts are not stored. See docs/LITERATURE.md.
 
 Options:
   --genes SYM[,SYM...]|@FILE      Gene symbols to look up in NCBI PubTator3.
                                   Repeatable.
   --variants RSID|HGVS[,...]|@FILE
-                                  rsIDs or HGVS strings to look up in NCBI
-                                  LitVar2. Repeatable. Bare `--variants` with
-                                  --from-case also sends the case's candidate
-                                  variants as HGVS; without it no variant of a
-                                  case is sent.
+                                  rsIDs or HGVS strings (with a gene symbol or
+                                  a transcript: `BRCA1 c.68_69del`) to look up
+                                  in NCBI LitVar2. Repeatable.
   --from-case DB NAME             Send the gene symbols of the top candidates
                                   of case NAME of database DB (its latest
                                   run).
+  --case-variants                 With --from-case, also send the candidates'
+                                  variants as `GENE c.` HGVS. Without it no
+                                  variant of a case is sent.
+  --allow-unchecked-genes         Send identifiers read from an @FILE when the
+                                  annotation store has no gene table to check
+                                  their gene symbols against (`annotations
+                                  load`).
   --max-per-query INTEGER RANGE   PMIDs kept per gene or variant, in the
                                   source's order (PubTator3: relevance;
                                   LitVar2: newest PMID first).  [default: 20;

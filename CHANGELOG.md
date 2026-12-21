@@ -14,8 +14,13 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   `literature_queries`; no abstracts. Off by default. It prints every
   identifier before it is sent, refuses anything that is not a gene
   symbol, rsID or HGVS string, and never sends sample ids, case names,
-  HPO terms or genotypes. `--from-case DB NAME` sends the gene symbols of
-  a case's top candidates, and their HGVS only with bare `--variants`. 3
+  HPO terms or genotypes. Gene symbols (and HGVS genes) must be in the
+  store's gene table when one is loaded; without one an `@FILE` needs
+  `--allow-unchecked-genes`. An HGVS string needs a gene or an accession,
+  and a LitVar2 hit must name the gene and spell the same change.
+  Redirects are followed only to https on www.ncbi.nlm.nih.gov.
+  `--from-case DB NAME` sends the gene symbols of a case's top
+  candidates, and their HGVS only with `--case-variants`. 3
   requests per second, retries on 429 and 5xx, cache hits skip the
   network unless `--refresh`, `--offline` and `--dry-run` send nothing.
   Each fetch writes `pubtator3` / `litvar2` annotation_sources rows

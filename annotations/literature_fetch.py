@@ -16,6 +16,7 @@ the retries writes nothing; it stays a cache miss.
 from __future__ import annotations
 
 import datetime
+import http.client
 import json
 import re
 import time
@@ -62,9 +63,27 @@ def gene_problem(text: str) -> str | None:
 
 
 def variant_problem(text: str) -> str | None:
-    if RSID_RE.match(text) or HGVS_RE.match(text):
+    if RSID_RE.match(text):
         return None
-    return "not an rsID (rs123) or HGVS (BRCA1 c.5266dupC, NM_007294.4:c.68_69del)"
+    if HGVS_RE.match(text):
+        gene, transcript, _ = split_hgvs(text)
+        if gene or transcript:
+            return None
+        # the same c. change exists in many genes: LitVar2 would answer
+        # with whichever gene's variant comes first
+        return "an HGVS string needs a gene symbol or a transcript (BRCA1 c.68_69del)"
+    return (
+        "not an rsID (rs123) or HGVS (BRCA1 c.5266dupC, NM_007294.4:c.68_69del, "
+        "BRCA1 NM_007294.4:c.68_69del)"
+    )
+
+
+def split_hgvs(text: str) -> tuple[str, str, str]:
+    """(gene, transcript, change) of `[GENE ][NM_1.2:]c.123A>G`; '' for a
+    part the text lacks."""
+    gene, _, rest = text.strip().rpartition(" ")
+    transcript, _, change = rest.rpartition(":")
+    return gene.strip(), transcript, change
 
 
 @dataclass
@@ -100,6 +119,40 @@ def build_plan(genes: Iterable[str], variants: Iterable[str]) -> Plan:
     if bad:
         raise ValueError("; ".join(bad))
     return plan
+
+
+def plan_gene_symbols(plan: Plan) -> list[str]:
+    """Every gene symbol a plan sends: its genes and its HGVS gene prefixes."""
+    out = list(plan.genes)
+    for v in plan.variants:
+        if not RSID_RE.match(v):
+            gene = split_hgvs(v)[0]
+            if gene and gene not in out:
+                out.append(gene)
+    return out
+
+
+def unknown_genes(symbols: Iterable[str]) -> list[str] | None:
+    """The symbols the annotation store's gene tables do not know (a current
+    symbol, an Ensembl gene id, and with `annotations load-hgnc` a previous
+    symbol or alias). None when the store has no gene table to check
+    against. Raises AnnotationStoreUnavailable when the store cannot be read."""
+    from annotations.db import (
+        gene_count,
+        gene_token_key,
+        read_connection,
+        resolve_gene_tokens,
+    )
+
+    symbols = list(symbols)
+    conn = read_connection()
+    try:
+        if gene_count(conn) == 0:
+            return None
+        known = resolve_gene_tokens(symbols, conn) if symbols else {}
+    finally:
+        conn.close()
+    return [s for s in symbols if gene_token_key(s) not in known]
 
 
 # ───────────────────────────── rate limit ─────────────────────────────
@@ -145,6 +198,28 @@ def _retry_after(err: urllib.error.HTTPError) -> float | None:
         return None
 
 
+NCBI_HOST = "www.ncbi.nlm.nih.gov"
+
+
+class _NcbiOnlyRedirect(urllib.request.HTTPRedirectHandler):
+    """Follow a redirect only to https on the NCBI host: the identifier
+    travels in the URL, and the printed "will send" line names NCBI."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        u = urllib.parse.urlparse(newurl)
+        if u.scheme != "https" or u.hostname != NCBI_HOST:
+            raise FetchError(f"refused a redirect from {req.full_url} to {newurl}")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _urlopen(req: urllib.request.Request, timeout: float, context):
+    """The one place a request leaves the process (tests patch it)."""
+    opener = urllib.request.build_opener(
+        urllib.request.HTTPSHandler(context=context), _NcbiOnlyRedirect
+    )
+    return opener.open(req, timeout=timeout)
+
+
 class Client:
     """GET JSON through the shared bucket. Every URL requested is kept in
     `sent` (tests read it)."""
@@ -175,9 +250,7 @@ class Client:
             self.sent.append(url)
             wait = 2.0**attempt
             try:
-                with urllib.request.urlopen(
-                    req, timeout=TIMEOUT_S, context=tls_context()
-                ) as resp:
+                with _urlopen(req, TIMEOUT_S, tls_context()) as resp:
                     return json.loads(resp.read())
             except urllib.error.HTTPError as e:
                 if e.code != 429 and not 500 <= e.code < 600:
@@ -185,10 +258,11 @@ class Client:
                 last = e
                 after = _retry_after(e)
                 wait = wait if after is None else after
-            except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
-                last = e
             except json.JSONDecodeError as e:
                 raise FetchError(f"not JSON from {url}") from e
+            except (urllib.error.URLError, http.client.HTTPException, OSError) as e:
+                # a timeout, a reset, a TLS error or a read cut short
+                last = e
             if attempt + 1 < self.attempts:
                 self.sleep(wait)
         raise FetchError(f"{url}: {last} after {self.attempts} attempts")
@@ -290,27 +364,68 @@ def fetch_gene(client: Client, symbol: str, max_n: int) -> QueryResult:
     )
 
 
+AA3 = {
+    "Ala": "A", "Arg": "R", "Asn": "N", "Asp": "D", "Cys": "C", "Gln": "Q",
+    "Glu": "E", "Gly": "G", "His": "H", "Ile": "I", "Leu": "L", "Lys": "K",
+    "Met": "M", "Phe": "F", "Pro": "P", "Ser": "S", "Thr": "T", "Trp": "W",
+    "Tyr": "Y", "Val": "V", "Sec": "U", "Pyl": "O", "Ter": "*",
+}  # fmt: skip
+
+
+def norm_change(change: str) -> str:
+    """One spelling per change, transcript dropped. `c.68_69delAG` and
+    `c.68_69del` are one change, as are `c.5266dupC` and `c.5266dup`. A
+    `p.` change gets one-letter amino acids, `*` for a stop, and a
+    frameshift is `p.Q1756fs` (LitVar2 writes `p.Q1756fs`, `p.E23fsX`; a
+    VEP `p.Gln1756ProfsTer74` names the same frameshift)."""
+    ch = str(change or "").split(":")[-1].strip()
+    if ch.startswith("p."):
+        body = ch[2:].strip("()")
+        for three, one in AA3.items():
+            body = body.replace(three, one)
+        fs = re.match(r"^([A-Z*])(\d+)[A-Z*]*fs", body)
+        if fs:
+            return f"p.{fs.group(1)}{fs.group(2)}fs"
+        return "p." + re.sub(r"(?<=\d)X$", "*", body)
+    return re.sub(r"(del|dup|inv)[ACGTNacgtn]+$", r"\1", ch)
+
+
+def _matched_on(row: dict) -> set[str]:
+    """What LitVar2 says the query matched (`Matched on synonyms
+    <m>NM_007294.4:c.68_69del</m>`), upper-cased."""
+    return {m.upper() for m in re.findall(r"<m>(.*?)</m>", str(row.get("match") or ""))}
+
+
 def _pick_variant(text: str, rows: list) -> dict | None:
     """The LitVar2 autocomplete row for `text`, else None (cached as
-    not_found). An rsID must be the row's rsID. For HGVS with a gene, the
-    row must name that gene, and a row that spells a `c.` change must spell
-    the one asked (a `p.` row is LitVar2's own normalisation of the same
-    variant and is kept; `id_mapping` stores what it matched)."""
+    not_found). An rsID must be the row's rsID. An HGVS query with a gene
+    needs a row that names the gene and spells the same change (`norm_change`)
+    or says it matched the query. A transcript-only query (no gene) needs a
+    row that says it matched the whole query: a transcript names one gene,
+    the bare change does not. A row LitVar2 spells another way (a `c.`
+    query answered by a `p.` row) cannot be checked and is not taken."""
     rows = [r for r in rows or [] if isinstance(r, dict) and r.get("_id")]
     if RSID_RE.match(text):
         return next(
             (r for r in rows if str(r.get("rsid", "")).lower() == text.lower()), None
         )
-    gene, _, change = text.rpartition(" ")
+    gene, transcript, change = split_hgvs(text)
+    if not gene and not transcript:
+        return None
+    want = norm_change(change)
+    whole = text.upper()
+    bare = f"{transcript}:{change}".upper() if transcript else change.upper()
     for r in rows:
-        genes = {str(g).upper() for g in r.get("gene") or []}
-        if gene and gene.upper() not in genes:
+        matched = _matched_on(r)
+        if not gene:
+            if bare in matched:
+                return r
             continue
-        spelled = {str(r.get(k) or "") for k in ("hgvs", "name")}
-        c_forms = {x for x in spelled if x.startswith("c.")}
-        if change.startswith("c.") and c_forms and change not in c_forms:
+        if gene.upper() not in {str(g).upper() for g in r.get("gene") or []}:
             continue
-        return r
+        spelled = {norm_change(r.get(k)) for k in ("hgvs", "name") if r.get(k)}
+        if want in spelled or matched & {whole, bare, change.upper()}:
+            return r
     return None
 
 
@@ -501,13 +616,15 @@ def run(
 
 def _hgvs_query(gene: str | None, hgvs: str | None) -> str | None:
     """`GENE c.123A>G` from `ENST...:c.123A>G` (the transcript dropped:
-    LitVar2 matches a gene plus a c. or p. change)."""
+    LitVar2 matches a gene plus a c. or p. change). None without a gene."""
     if not hgvs:
         return None
     change = urllib.parse.unquote(str(hgvs)).split(":")[-1].strip()
     if not re.match(r"^[cp]\.", change):
         return None
-    text = f"{gene} {change}" if gene else change
+    if not gene:
+        return None
+    text = f"{gene} {change}"
     return text if HGVS_RE.match(text) else None
 
 
@@ -517,6 +634,7 @@ class CaseIds:
     variants: list[str] = field(default_factory=list)
     skipped_genes: list[str] = field(default_factory=list)  # not a symbol's shape
     no_hgvs: int = 0  # candidate variants with no HGVS: not sent
+    no_gene: int = 0  # candidate variants with no usable gene symbol: not sent
 
 
 def case_identifiers(
@@ -524,7 +642,8 @@ def case_identifiers(
 ) -> CaseIds:
     """The gene symbols of a case's top candidates (its latest run), and
     with `with_variants` their variants as `GENE c.` (else `GENE p.`) HGVS.
-    A gene that is not a symbol's shape is skipped, not sent; a variant with
+    A gene that is not a symbol's shape is skipped, not sent, and so are the
+    variants of a candidate with no usable gene (`no_gene`); a variant with
     no HGVS (a bcftools csq ingest writes none) is not sent either. Reads
     the case file only (no database session)."""
     from cli import case_store as cs
@@ -544,6 +663,10 @@ def case_identifiers(
         elif gene and gene not in out.genes:
             out.genes.append(gene)
         if not with_variants:
+            continue
+        if not gene:
+            # a change without its gene matches that change in any gene
+            out.no_gene += len(c.get("variants") or [])
             continue
         for v in c.get("variants") or []:
             text = _hgvs_query(gene, v.get("hgvsc")) or _hgvs_query(
