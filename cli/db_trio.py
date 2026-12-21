@@ -474,36 +474,22 @@ def _build_scope(
     """The run's cli.scope.Scope from the resolved scope values (flag > preset >
     default), or None. Gene lists are resolved here, once for every trio; a
     refusal (unresolved genes, no gene table, a GRCh37 database) is a
-    ClickException."""
-    from cli import filter_registry as fr
-    from cli.scope import SCOPE_KEYS, ScopeError, ScopeRequest, build_scope
+    ClickException. The web and MCP callers use the same
+    cli.preset_api.resolved_scope."""
+    from cli.preset_api import resolved_scope
 
     state = preset_state(ctx)
     # the command id the filters are registered under (`trio`, `segregate`)
     resolved, _ = resolve_filters(ctx, command, state)
-    values = {k: resolved[k].value for k in SCOPE_KEYS if k in resolved}
-    if state is not None:
-        # the descriptive companions follow the lists they describe: a typed
-        # --genes replaces the preset's list, and its label with it. The build
-        # describes both region lists, so it follows either one.
-        filters = state.located.preset.filters
-        for meta, lists in fr.SCOPE_COMPANIONS.items():
-            if meta in filters and any(
-                resolved[of].source == fr.FROM_PRESET for of in lists
-            ):
-                values[meta] = filters[meta]
-    try:
-        request = ScopeRequest.from_values(
-            values, allow_unresolved=options.allow_unresolved_genes
-        )
-        if not request.any:
-            return None
-        needs_build = request.genes or request.exclude_genes or request.regions_build
-        build = _database_build(options, sess, ingest_id) if needs_build else None
-        scope = build_scope(request, build=build)
-    except ScopeError as e:
-        raise click.ClickException(str(e)) from None
-    for note in scope.notes:
+    scope, notes = resolved_scope(
+        resolved,
+        state,
+        sess,
+        ingest_id,
+        build=options.build,
+        allow_unresolved=options.allow_unresolved_genes,
+    )
+    for note in notes:
         click.echo(f"note: {note}", err=True)
     return scope
 
@@ -573,18 +559,6 @@ def _phenotype_header(phenotype) -> str:
     if phenotype.min_score is not None:
         line += f"; min score {phenotype.min_score:g}"
     return line
-
-
-def _database_build(options: TrioOptions, sess, ingest_id: str) -> str:
-    """GRCh37 / GRCh38 / CHM13 when --build says so or the chrX data proves it, else
-    `unknown` (cli/xchrom.resolve_build)."""
-    from cli.xchrom import BUILDS, resolve_build
-    from cli.xlinked import _max_x_pos
-
-    if options.build in BUILDS:
-        return options.build
-    build, _, _ = resolve_build(options.build, _max_x_pos(sess, ingest_id))
-    return build
 
 
 def _attach_scope(analysis: TrioAnalysis, scope) -> None:

@@ -131,18 +131,21 @@ def _gnomad_chromosomes() -> frozenset[str] | None:
 
 def attach_gate_reports(
     analyses: Sequence[TrioAnalysis],
-    ctx: click.Context,
+    ctx: click.Context | None,
     *,
     options,
     state: PresetState | None,
     resolved: dict[str, fr.Resolved] | None,
     overridden: list[dict],
+    require_bound_sent: bool | None = None,
 ) -> list[TrioAnalysis]:
     """Fill `analysis.stats` for every trio, or raise a ClickException naming
     the gates that cannot bind when the run insists on it. Returns the analyses
     to run: the ones given, except that a trio whose strict_missing gates could
     not bind under `--no-require-bound-gates` comes back with those gates
-    exempt."""
+    exempt. A caller with no Click context (the web and MCP) passes `ctx`
+    None and says in `require_bound_sent` whether its request carried
+    require_bound."""
     first = analyses[0]
     sess, ingest_id = first.session, first.trio.ingest_id
     from storage import table_columns
@@ -180,7 +183,12 @@ def attach_gate_reports(
     wants_gnomad = first.gnomad_max_af is not None
     # --no-require-bound-gates typed on the command line overrides both kinds
     # of refusal for this run
-    overridden_off = is_explicit(ctx, "require_bound") and not options.require_bound
+    typed = (
+        is_explicit(ctx, "require_bound")
+        if require_bound_sent is None and ctx is not None
+        else bool(require_bound_sent)
+    )
+    overridden_off = typed and not options.require_bound
     enforce_bound = bool(options.require_bound)
     enforce_format = bool(options.strict_missing) and not overridden_off
     only = report_scope(

@@ -198,6 +198,20 @@ def _value_text(value) -> str:
     return json.dumps(value) if not isinstance(value, str) else value
 
 
+def show_document(p: Preset) -> dict:
+    """`preset show --format json` of one preset (also the web's
+    /api/presets/NAME and the MCP get_preset tool)."""
+    return {
+        **_summary(p),
+        "filters": p.filters,
+        "covers": p.builtin.covers if p.builtin else None,
+        "does_not_cover": p.builtin.does_not_cover if p.builtin else None,
+        "excludes": dict(p.builtin.excludes) if p.builtin else {},
+        "history": [dict(h) for h in p.builtin.history] if p.builtin else [],
+        "meta": p.meta,
+    }
+
+
 @preset.command(short_help="Show a preset, its limits and history.")
 @click.argument("target", metavar="NAME|PATH")
 @click.option(
@@ -226,15 +240,7 @@ def show(target: str, command: str | None, resolve: bool, out_format: str) -> No
         if command and k in fr.REGISTRY and command not in fr.REGISTRY[k].commands
     ]
     if out_format == "json":
-        doc = {
-            **_summary(p),
-            "filters": p.filters,
-            "covers": p.builtin.covers if p.builtin else None,
-            "does_not_cover": p.builtin.does_not_cover if p.builtin else None,
-            "excludes": dict(p.builtin.excludes) if p.builtin else {},
-            "history": [dict(h) for h in p.builtin.history] if p.builtin else [],
-            "meta": p.meta,
-        }
+        doc = show_document(p)
         if resolve:
             doc["flags"] = {k: _flag_of(k) for k in p.filters if _flag_of(k)}
         if command:

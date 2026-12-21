@@ -195,8 +195,9 @@ def resolve_filters(
 ) -> tuple[dict[str, fr.Resolved], list[dict]]:
     """Walk the registry: for each key of `command`, its final value and where
     it came from (flag, preset, default), plus the preset keys a flag or
-    `--preset-ignore` overrode. The rule the planned web and MCP resolvers will use
-    (`fr.resolve_filters_from_values`), fed from this Click context."""
+    `--preset-ignore` overrode. The web and MCP resolver (cli.preset_api)
+    uses the same rule (`fr.resolve_filters_from_values`); here it is fed
+    from this Click context."""
     explicit = {
         key.file_key: ctx.params[key.param]
         for key in fr.keys_for(command)

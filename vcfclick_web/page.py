@@ -2,8 +2,15 @@
 with no static-file packaging or JS build step. Vanilla JS talks to the
 /api endpoints in app.py."""
 
+import json
+
+from cli.filter_registry import DEFAULTS
+from cli.preset_schema import SCHEMA, SCHEMA_VERSION
 from cli.trio_analysis import CATEGORIES
 
+# The gate inputs of the Trio tab, by filter key: their defaults are the
+# registry's, the values `db trio` uses for a flag not typed.
+_GATE_KEYS = ("min_gq", "min_dp", "max_af", "min_ab", "max_ab")
 # The Trio tab's category list is the CLI's: one definition
 # (cli.trio_analysis.CATEGORIES), rendered into the page here so the two
 # cannot drift. tests/test_trio_categories.py ties them together.
@@ -100,11 +107,20 @@ _PAGE = r"""<!doctype html>
         <div style="max-width:220px"><label>proband</label><select id="t-proband"></select></div>
         <div style="max-width:150px"><label>category</label>
           <select id="t-cat">__TRIO_CATEGORY_OPTIONS__</select></div>
-        <div style="max-width:90px"><label>min GQ</label><input id="t-gq" type="number" value="20" /></div>
-        <div style="max-width:90px"><label>min DP</label><input id="t-dp" type="number" value="10" /></div>
-        <div style="max-width:110px"><label>max AF</label><input id="t-af" type="number" step="0.01" placeholder="0.01 (auto)" /></div>
+        <div style="max-width:200px"><label>preset</label>
+          <select id="t-preset" onchange="pickPreset()"><option value="">(none)</option></select></div>
+        <div style="max-width:90px"><label>min GQ</label><input id="t-gq" type="number" value="__MIN_GQ__" /></div>
+        <div style="max-width:90px"><label>min DP</label><input id="t-dp" type="number" value="__MIN_DP__" /></div>
+        <div style="max-width:110px"><label>max AF</label><input id="t-af" type="number" step="0.01" placeholder="__MAX_AF__ (auto)" /></div>
+        <div style="max-width:90px"><label>min AB</label><input id="t-minab" type="number" step="0.05" value="__MIN_AB__" /></div>
+        <div style="max-width:90px"><label>max AB</label><input id="t-maxab" type="number" step="0.05" value="__MAX_AB__" /></div>
+        <div style="max-width:170px"><label>every gate must bind</label>
+          <input id="t-rb" type="checkbox" title="off runs a preset such as strict-denovo where a gate cannot bind (--no-require-bound-gates)" /></div>
       </div>
-      <div style="margin:8px 0"><button class="run" onclick="runTrio()">Run</button></div>
+      <div style="margin:8px 0"><button class="run" onclick="runTrio()">Run</button>
+        <button onclick="downloadPreset()">Download current gates as preset</button>
+        <span class="hint">read-only: save it with <code>vcfclick preset import FILE --as NAME</code></span></div>
+      <div id="t-preset-info" class="hint"></div>
       <div id="t-out"></div>
     </section>
 
@@ -173,12 +189,83 @@ async function askNl(){
   showResult($('a-out'), await postJson('/api/nl', {
     question:$('a-q').value, provider:$('a-provider').value, key, model:$('a-model').value }));
 }
+// The gate inputs and the filter key each one sets. Only an input the user
+// touched is sent: an untouched one takes the preset's value, else the
+// default, as a flag not typed on the command line.
+const GATE_INPUTS = {'t-gq':'min_gq', 't-dp':'min_dp', 't-af':'max_af', 't-minab':'min_ab', 't-maxab':'max_ab'};
+const GATE_DEFAULTS = __GATE_DEFAULTS__;
+const touched = new Set();
+let presetFilters = null;
+let presetCats = [];
+Object.keys(GATE_INPUTS).forEach(id => $(id).addEventListener('input', () => touched.add(id)));
+$('t-cat').addEventListener('change', () => touched.add('t-cat'));
+$('t-rb').addEventListener('change', () => touched.add('t-rb'));
+
+async function loadPresets(){
+  const d = await (await fetch('/api/presets?command=trio')).json();
+  if(d.error) return;
+  const usable = d.presets.filter(p => p.available && !p.problems.some(x => x.level === 'error'));
+  $('t-preset').innerHTML = '<option value="">(none)</option>' + usable.map(p =>
+    '<option value="'+esc(p.name)+'">'+esc(p.name)+(p.status?' (starting point)':'')+'</option>').join('');
+}
+function fillGates(filters){
+  for(const [id, key] of Object.entries(GATE_INPUTS)){
+    const v = filters && key in filters ? filters[key] : GATE_DEFAULTS[key];
+    $(id).value = (v === null || v === undefined) ? '' : v;
+  }
+  $('t-rb').checked = !!(filters && filters.require_bound);
+  touched.clear();
+}
+async function pickPreset(){
+  const name = $('t-preset').value;
+  presetFilters = null;
+  presetCats = [];
+  $('t-preset-info').textContent = '';
+  if(name){
+    const d = await (await fetch('/api/presets/'+encodeURIComponent(name))).json();
+    if(d.error){ $('t-preset-info').textContent = d.error; fillGates(null); return; }
+    presetFilters = d.filters;
+    presetCats = d.categories || [];
+    if(singleModel()) $('t-cat').value = presetCats[0];
+    $('t-preset-info').textContent = d.name+' ('+d.source+(d.revision?', revision '+d.revision:'')+', fingerprint '+d.fingerprint+')'+(d.status?': starting point, not validated':'');
+  }
+  fillGates(presetFilters);
+}
+// The preset names one model the page offers: the menu shows it, and an
+// untouched menu leaves the model to the preset.
+function singleModel(){
+  return presetCats.length === 1 && [...$('t-cat').options].some(o => o.value === presetCats[0]);
+}
+function currentGates(){
+  const filters = Object.assign({}, presetFilters || {});
+  if(!presetFilters || touched.has('t-cat') || singleModel()) filters.category = [$('t-cat').value];
+  for(const [id, key] of Object.entries(GATE_INPUTS)){
+    if($(id).value !== '') filters[key] = Number($(id).value);
+  }
+  if($('t-rb').checked || touched.has('t-rb')) filters.require_bound = $('t-rb').checked;
+  return filters;
+}
+function downloadPreset(){
+  // Built here, in the browser: the server has no route that writes a preset.
+  const doc = {schema:'__PRESET_SCHEMA__', schema_version:__PRESET_SCHEMA_VERSION__, name:'web-gates',
+    title:'Gates from the vcfclick web page', filters:currentGates()};
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(doc, null, 2)+'\n'], {type:'application/json'}));
+  a.download = 'web-gates.vcfclick-preset.json';
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
 async function runTrio(){
-  const q = {proband:$('t-proband').value, category:$('t-cat').value,
-    min_gq:$('t-gq').value, min_dp:$('t-dp').value};
+  const q = {proband:$('t-proband').value};
+  if($('t-preset').value) q.preset = $('t-preset').value;
+  // the model is sent unless an untouched menu shows the preset's one model
+  if(!q.preset || touched.has('t-cat') || !singleModel()) q.category = $('t-cat').value;
   // Left blank, max AF is the default 0.01 and is skipped when INFO/AF is
   // this cohort's own frequency; a value is always applied.
-  if($('t-af').value !== '') q.max_af = $('t-af').value;
+  for(const [id, key] of Object.entries(GATE_INPUTS)){
+    if(touched.has(id) && $(id).value !== '') q[key] = $(id).value;
+  }
+  if(touched.has('t-rb')) q.require_bound = $('t-rb').checked;
   const p = new URLSearchParams(q);
   showResult($('t-out'), await (await fetch('/api/trio?'+p)).json());
 }
@@ -198,9 +285,25 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
 $('a-key').value = localStorage.getItem('vcfclick_key') || '';
 if(localStorage.getItem('vcfclick_provider')) $('a-provider').value = localStorage.getItem('vcfclick_provider');
 loadMeta();
+loadPresets();
 </script>
 </body>
 </html>
 """
 
-INDEX_HTML = _PAGE.replace("__TRIO_CATEGORY_OPTIONS__", _TRIO_CATEGORY_OPTIONS)
+INDEX_HTML = _PAGE
+for _token, _value in {
+    "__TRIO_CATEGORY_OPTIONS__": _TRIO_CATEGORY_OPTIONS,
+    # max AF left blank: the default, which the cohort-derived-AF probe may skip
+    "__GATE_DEFAULTS__": json.dumps(
+        {**{k: DEFAULTS[k] for k in _GATE_KEYS}, "max_af": None}
+    ),
+    "__MIN_GQ__": str(DEFAULTS["min_gq"]),
+    "__MIN_DP__": str(DEFAULTS["min_dp"]),
+    "__MAX_AF__": f"{DEFAULTS['max_af']:g}",
+    "__MIN_AB__": f"{DEFAULTS['min_ab']:g}",
+    "__MAX_AB__": f"{DEFAULTS['max_ab']:g}",
+    "__PRESET_SCHEMA__": SCHEMA,
+    "__PRESET_SCHEMA_VERSION__": str(SCHEMA_VERSION),
+}.items():
+    INDEX_HTML = INDEX_HTML.replace(_token, _value)
