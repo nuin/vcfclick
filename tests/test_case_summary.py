@@ -383,6 +383,27 @@ def test_a_root_in_another_spelling_matches_on_a_case_blind_disk(
     assert under_root({"case directory": clinic / "cases"})
 
 
+def test_the_default_home_config_is_read_when_the_home_moves(roots_env, monkeypatch):
+    """Roots in ~/.vcfclick/config.toml still refuse a VCFCLICK_HOME that
+    points under one of them; the moved home's own file is read too."""
+    from cli.clinical_roots import configured_roots
+
+    fake_user = roots_env / "user"
+    (fake_user / ".vcfclick").mkdir(parents=True)
+    clinic = roots_env / "clinic"
+    (clinic / "home").mkdir(parents=True)
+    (fake_user / ".vcfclick" / "config.toml").write_text(
+        f'clinical_roots = ["{clinic}"]\n'
+    )
+    monkeypatch.delenv(CONFIG_ENV)
+    monkeypatch.setenv("HOME", str(fake_user))
+    monkeypatch.setenv("VCFCLICK_HOME", str(clinic / "home"))
+    assert under_root({"VCFCLICK_HOME": clinic / "home"})
+    (clinic / "home" / "config.toml").write_text('clinical_roots = ["/x"]\n')
+    roots = {str(r) for r, _ in configured_roots()}
+    assert str(clinic.resolve()) in roots and "/x" in roots
+
+
 def test_the_config_file_adds_roots(roots_env):
     clinic = roots_env / "clinic"
     clinic.mkdir()
@@ -564,6 +585,17 @@ def test_the_record_goes_into_the_case_without_o(world, stub):
     assert "<!-- summary:start -->" in r.stdout
     rec = json.loads((world[0] / "cases/t/gold/summary.json").read_text())
     assert rec["case"] == "gold" and rec["model"] == "m"
+
+
+def test_save_keeps_the_record_with_the_case(world, stub, tmp_path):
+    stub.reply = _responses()["qwen"]
+    d = world[0] / "cases/t/gold"
+    (d / "summary.json").unlink(missing_ok=True)
+    _cli(world, "db", "case", "report", "t", "gold", "--save", "-o",
+         str(tmp_path / "r.md"), "--summary", "--endpoint", stub.url,
+         "--model", "m")  # fmt: skip
+    assert (d / "summary.json").exists() and (tmp_path / "r.md.summary.json").exists()
+    assert "<!-- summary:start -->" in (d / "report.md").read_text()
 
 
 def test_no_summary_without_the_flag(world, stub, tmp_path):

@@ -442,7 +442,8 @@ def case_report(
             )
             if save:
                 write_text_atomic(case.dir / f"report.{out_format}", text)
-            if record is not None and output is None:
+            # the record stays with the case whenever the case is written
+            if record is not None and (save or output is None):
                 write_text_atomic(case.dir / SUMMARY_FILE, record)
     else:
         text, record = _report(

@@ -122,7 +122,8 @@ the report's classifications table shows it as "of run"), and every note.
 `db case finalize DB CASE --curator NAME` appends a `finalize` entry and
 marks `finalized` in the case file with the entry's hash; a log that has
 lost that entry is broken. After it every write refuses: `tag`,
-`create` (a rerun), `finalize`, `report --save` and `reanalyze --save`.
+`create` (a rerun), `finalize`, `report --save`, `report --summary`
+without `-o` and `reanalyze --save`.
 Reads still work, `reanalyze` without `--save` included.
 
 ## `db case report`
@@ -240,8 +241,9 @@ is written:
 
 - with `-o FILE`: beside it, as `FILE.summary.json` (a finalized case is
   allowed: nothing is written into it);
-- without `-o`: into the case directory as `summary.json`, under the case
-  lock. A finalized case refuses, before any request.
+- without `-o`, or with `--save`: into the case directory as
+  `summary.json`, under the case lock. A finalized case refuses, before
+  any request.
 
 The report outside the block is the same bytes with and without
 `--summary` (golden tests on both backends): cut from `<!-- summary:start
@@ -254,8 +256,10 @@ unchanged.
 `--summary` refuses (exit 1, before any request) when the database
 directory, the case directory or `VCFCLICK_HOME` resolves at or under a
 clinical root. The roots are the union of `VCFCLICK_CLINICAL_ROOTS`
-(directories separated by `:`) and `clinical_roots` in the config file,
-`VCFCLICK_CONFIG` or else `$VCFCLICK_HOME/config.toml`:
+(directories separated by `:`) and `clinical_roots` in the config files:
+`VCFCLICK_CONFIG` when set, else both `~/.vcfclick/config.toml` and
+`$VCFCLICK_HOME/config.toml`. The first is read even when `VCFCLICK_HOME`
+points elsewhere, so a home moved under a root is still refused:
 
 ```toml
 clinical_roots = ["/data/clinic", "/Volumes/patients"]

@@ -25,7 +25,8 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   and `db rank` / `db evidence` JSON are byte-identical with and without
   it. Refused when the database, case directory or `VCFCLICK_HOME`
   resolves under a clinical root (`VCFCLICK_CLINICAL_ROOTS`, or
-  `clinical_roots` in `$VCFCLICK_HOME/config.toml` / `VCFCLICK_CONFIG`).
+  `clinical_roots` in `~/.vcfclick/config.toml`,
+  `$VCFCLICK_HOME/config.toml` or `VCFCLICK_CONFIG`).
   `vcfclick_web/llm.py` gains the local-model adapter, separate from the
   NL-to-SQL path.
 

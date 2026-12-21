@@ -9,8 +9,11 @@ under a clinical root never gets one.
 The roots are the union of:
 
 - `VCFCLICK_CLINICAL_ROOTS`: directories separated by `:` (os.pathsep);
-- `clinical_roots` in the config file, a TOML list of strings. The file is
-  `VCFCLICK_CONFIG` when set, else `$VCFCLICK_HOME/config.toml`.
+- `clinical_roots` in the config files, a TOML list of strings: the file
+  `VCFCLICK_CONFIG` names when it is set; else both `~/.vcfclick/config.toml`
+  (the default home, read even when VCFCLICK_HOME points elsewhere, so a
+  home moved under a root is still refused) and
+  `$VCFCLICK_HOME/config.toml`.
 
 Every path is resolved (symlinks followed, `~` expanded) before the
 comparison, which is by path components: `/data/clinic2` is not under
@@ -32,13 +35,18 @@ class ConfigError(ValueError):
     """The config file cannot be read or has a malformed key."""
 
 
-def config_path() -> Path:
+def config_paths() -> list[Path]:
+    """The config files read, in order, duplicates removed."""
     import storage
 
     env = os.environ.get(CONFIG_ENV)
     if env:
-        return Path(env).expanduser()
-    return Path(storage.VCFCLICK_HOME) / "config.toml"
+        return [Path(env).expanduser()]
+    out = [Path.home() / ".vcfclick" / "config.toml"]
+    home = Path(storage.VCFCLICK_HOME) / "config.toml"
+    if _resolve(home) != _resolve(out[0]):
+        out.append(home)
+    return out
 
 
 def _resolve(p: str | Path) -> Path:
@@ -53,8 +61,9 @@ def configured_roots() -> list[tuple[Path, str]]:
     for part in (os.environ.get(ROOTS_ENV) or "").split(os.pathsep):
         if part.strip():
             out.append((_resolve(part.strip()), ROOTS_ENV))
-    cfg = config_path()
-    if cfg.is_file():
+    for cfg in config_paths():
+        if not cfg.is_file():
+            continue
         try:
             doc = tomllib.loads(cfg.read_text(encoding="utf-8"))
         except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
