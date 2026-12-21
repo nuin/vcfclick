@@ -128,9 +128,10 @@ Reads still work, `reanalyze` without `--save` included.
 ## `db case report`
 
 `--format md|html|json`, `-o FILE` (refused inside the case store),
-`--save` (writes `report.<format>` into the case directory; a write).
+`--save` (writes `report.<format>` into the case directory; a write),
+`--summary` (a local-model summary block; below).
 
-The report is template text: no LLM, no network. It reads the case file
+Without `--summary` the report is template text: no LLM, no network. It reads the case file
 and the verified log only, so the same case gives the same bytes. It shows
 the research-preview banner, the case facts (proband, family, mode, preset
 and fingerprint, run and time, versions, status), the HPO terms with
@@ -155,6 +156,104 @@ the curator overrides.
 
 Set `VCFCLICK_CASE_NOW=2026-12-18T10:00:00Z` to fix the clock of every case
 write (reproducible records, golden tests).
+
+### Summary (`--summary`, local model only)
+
+```bash
+ollama pull qwen2.5:7b-instruct
+vcfclick db case report fam1 c1 -o c1.md --summary --model qwen2.5:7b-instruct
+vcfclick annotations fetch-literature --from-case fam1 c1   # optional: cached PMIDs
+```
+
+`--summary` adds one block, "Summary (local model, verified)", before the
+attribution lines. Off by default. Research preview, not clinical.
+
+- The model is a LOCAL one: an OpenAI-compatible chat-completions
+  endpoint (`--endpoint`, else `VCFCLICK_LLM_ENDPOINT`, else
+  `http://localhost:11434/v1`, Ollama) and a model name (`--model`, else
+  `VCFCLICK_LLM_MODEL`; required). The host must be loopback (`localhost`,
+  127.0.0.0/8, `::1`). Any other host needs `--allow-remote-endpoint`,
+  which prints a warning: the case facts then leave the machine. There is
+  no hosted-provider fallback, and the web UI's bring-your-own keys are
+  never read. No API key is sent, `HTTP_PROXY` is ignored and a redirect
+  is refused. Temperature 0, seed 0.
+- The model sees a facts sheet and nothing else: the top 10 candidates
+  (`R<rank>`), the evidence items of the criteria-table variants and the
+  top 3 candidates' variants, 6 variants at most (`E<n>`; an item that is
+  not evaluable and has no value is left out), the engine's ACMG result
+  per variant (`A<n>`), the curator classifications (`C<n>`), and up to 5
+  cached PMIDs per gene or variant of the top 10 candidates
+  (`PMID:<n>`, read from the literature cache, docs/LITERATURE.md;
+  nothing is fetched). Curator notes are not in it. The IDs exist only in
+  the facts sheet: the case file, the log and the rank and evidence JSON
+  do not change.
+- The model writes sentences, each ending in a citation group:
+  `GENEA is the top-ranked candidate with score 13.09 [R1].`
+
+The verifier (cli/case_summary.py) drops a sentence when:
+
+| reason | the sentence |
+|---|---|
+| `uncited` | ends in no `[ID; ID]` group |
+| `unknown_id` | cites an ID or PMID the facts sheet does not hold |
+| `over_cited` | cites more than 4 IDs |
+| `number_mismatch` | states a number that no cited fact holds at the precision written (`1e-4`, `0.0001` and `0.01%` are one value; `0.92` matches 0.9234, `0.93` does not; number words two to twenty count) |
+| `number_unparsed` | holds a digit string that is not a number, a date or an identifier (`2-3`, `1.2x10^4`) |
+| `date_mismatch` | states a date no cited fact holds |
+| `gene_not_cited` | names a gene of the facts sheet that no cited fact is about |
+| `cited_other_gene` | names a gene, and cites a fact about another gene only |
+| `variant_not_cited` | names a `CHROM:POS:REF:ALT` no cited fact is about |
+| `pmid_not_cited` | names a PMID in its text that it does not cite |
+| `pmid_subject_absent` | cites a PMID without naming the gene or variant it is cached for |
+| `over_limit` | comes after the 12th kept sentence |
+
+A token with a letter in it (`TBX5`, `PM2`, `c.80G>A`, `HP:0001250`,
+`rs123`) is an identifier and holds no number. The verifier checks
+citations, numbers, dates and the genes, variants and PMIDs a sentence
+names. It does not check wording: "rare" and "absent" read the same to
+it, and a PMID is checked for its gene or variant, not for what the paper
+says.
+
+A second pass, written apart from the first, rechecks each kept line as
+it ships: its own scanners for the citation group, IDs and numbers, a
+floating-point tolerance of half a unit of the last digit written, and its
+own query of the literature cache for every PMID. A line it rejects is
+removed too; the block and the record count those lines.
+
+The record (`summary.json`) holds the summary version, the case clock
+time, the endpoint, the model name and the model id the server returned,
+the full request (system prompt and facts sheet), the raw response, the
+facts sheet with each fact's values, and the verifier result: kept and
+dropped sentences with reasons, the second pass and the shipped lines. It
+is written:
+
+- with `-o FILE`: beside it, as `FILE.summary.json` (a finalized case is
+  allowed: nothing is written into it);
+- without `-o`: into the case directory as `summary.json`, under the case
+  lock. A finalized case refuses, before any request.
+
+The report outside the block is the same bytes with and without
+`--summary` (golden tests on both backends): cut from `<!-- summary:start
+-->` to `<!-- summary:end -->` (md, html) or drop the `summary` key
+(json). The case file and log, and `db rank` and `db evidence` JSON, are
+unchanged.
+
+### Clinical roots
+
+`--summary` refuses (exit 1, before any request) when the database
+directory, the case directory or `VCFCLICK_HOME` resolves at or under a
+clinical root. The roots are the union of `VCFCLICK_CLINICAL_ROOTS`
+(directories separated by `:`) and `clinical_roots` in the config file,
+`VCFCLICK_CONFIG` or else `$VCFCLICK_HOME/config.toml`:
+
+```toml
+clinical_roots = ["/data/clinic", "/Volumes/patients"]
+```
+
+Both sides are resolved with symlinks followed, and compared by path
+component (`/data/clinic2` is not under `/data/clinic`). A malformed
+`clinical_roots` stops the run. The report without `--summary` ignores
+the roots.
 
 ## `db case show` and `db case list`
 

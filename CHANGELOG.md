@@ -8,6 +8,27 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `db case report --summary [--endpoint URL] [--model NAME]
+  [--allow-remote-endpoint]` (docs/CASE.md): a short summary block from a
+  local model on an OpenAI-compatible endpoint (default Ollama at
+  `http://localhost:11434/v1`, `VCFCLICK_LLM_ENDPOINT` /
+  `VCFCLICK_LLM_MODEL`). Loopback only unless `--allow-remote-endpoint`
+  (warns); no hosted fallback, no API key, proxies ignored. The model
+  writes from a facts sheet (ranked candidates, evidence items, ACMG
+  results, curator classifications, cached PMIDs) and cites fact IDs; a
+  verifier drops a sentence that is uncited, cites an unknown ID or PMID,
+  or states a number, date, gene or variant its cited facts do not hold,
+  and a second, separate pass rechecks what ships. The prompt, model id,
+  endpoint, raw response and verifier result are stored beside the report
+  (`summary.json` in the case directory, refused on a finalized case, or
+  `FILE.summary.json` with `-o`). The rest of the report, the case file
+  and `db rank` / `db evidence` JSON are byte-identical with and without
+  it. Refused when the database, case directory or `VCFCLICK_HOME`
+  resolves under a clinical root (`VCFCLICK_CLINICAL_ROOTS`, or
+  `clinical_roots` in `$VCFCLICK_HOME/config.toml` / `VCFCLICK_CONFIG`).
+  `vcfclick_web/llm.py` gains the local-model adapter, separate from the
+  NL-to-SQL path.
+
 - `annotations fetch-literature` (docs/LITERATURE.md): PMIDs, titles,
   years and journals per gene symbol (NCBI PubTator3) or rsID / HGVS
   (NCBI LitVar2) into new annotation store tables `literature_cache` and

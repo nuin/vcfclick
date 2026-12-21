@@ -236,6 +236,12 @@ NEVER_PRESET: dict[str, str] = {
     # `db case` (M12)
     "store": _ENVIRONMENT + " (the annotation store `db case reanalyze` reruns on)",
     "save": _OUTPUT + " (it writes the result into the case store)",
+    # `db case report --summary` (M13)
+    "summary": _OUTPUT + " (a local-model summary block in the case report)",
+    "endpoint": _ENVIRONMENT + " (the local model endpoint of the case summary)",
+    "llm_model": _ENVIRONMENT + " (the local model name of the case summary)",
+    "allow_remote_endpoint": _ENVIRONMENT
+    + " (lets the case summary use a model off this machine)",
     "internal_frequency": _EVIDENCE
     + " (it reads this database's own allele counts for BA1 and BS1; a choice "
     "of evidence source, per case)",

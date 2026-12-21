@@ -647,6 +647,8 @@ WRITES = [
     ("report", "--save"),
     ("report", "--save", "--format", "html"),
     ("report", "--save", "--format", "json"),
+    # the summary record goes into the case directory (no request is made)
+    ("report", "--summary", "--model", "m"),
     ("reanalyze", "--save"),
     ("reanalyze", "--save", "--internal-frequency", "--format", "json"),
 ]

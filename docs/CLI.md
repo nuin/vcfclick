@@ -1960,7 +1960,12 @@ on the current store and lists new top-10 entries, moves of more than 5
 places, top-10 candidates no longer listed, ACMG changes and ClinVar
 assertion changes, each traced to the
 source releases that differ; `--internal-frequency` adds the database's
-own allele frequency to BA1 and BS1 at 1,000 or more individuals. See
+own allele frequency to BA1 and BS1 at 1,000 or more individuals.
+`report --summary` adds a short summary from a local model (an
+OpenAI-compatible endpoint on this machine, Ollama by default); a
+verifier keeps only sentences whose cited fact IDs, PMIDs and numbers
+check out, and the prompt, response and verifier result are stored beside
+the report. It refuses under a configured clinical root. See
 [CASE.md](CASE.md).
 
 ```bash
@@ -1969,6 +1974,7 @@ vcfclick db case show fam1 c1 --format json
 vcfclick db case list fam1
 vcfclick db case tag fam1 c1 chr1:1000:A:G --tag reported --class LP --criterion PM2=not_met --curator ana
 vcfclick db case report fam1 c1 --format html -o c1.html
+vcfclick db case report fam1 c1 -o c1.md --summary --model qwen2.5:7b-instruct
 vcfclick db case reanalyze fam1 c1 --store new.duckdb --format json
 vcfclick db case finalize fam1 c1 --curator ana
 ```
@@ -1987,6 +1993,7 @@ tag DB CASE VARIANT --tag candidate|reported|secondary_finding|excluded
        [--note TEXT] --curator NAME
 finalize DB CASE --curator NAME
 report DB CASE [--format md|html|json] [-o FILE] [--save]
+       [--summary [--endpoint URL] [--model NAME] [--allow-remote-endpoint]]
 reanalyze DB CASE [--store PATH] [--format text|json] [--save]
        [--internal-frequency/--no-internal-frequency] [--fasta FILE]
 ```

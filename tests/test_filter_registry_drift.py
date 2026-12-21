@@ -124,7 +124,15 @@ CASE_OPTIONS = {
     "finalize": {"curator"},
     "list": {"out_format"},
     "reanalyze": {"fasta", "internal_frequency", "out_format", "save", "store"},
-    "report": {"out_format", "output", "save"},
+    "report": {
+        "allow_remote_endpoint",
+        "endpoint",
+        "llm_model",
+        "out_format",
+        "output",
+        "save",
+        "summary",
+    },
     "show": {"out_format"},
     "tag": {"cls", "criteria", "curator", "note", "tag"},
 }

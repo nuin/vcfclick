@@ -1,0 +1,80 @@
+"""Clinical roots: directories under which `db case report --summary`
+refuses to run.
+
+A clinical root is a directory that holds real patient data. The summary
+sends a case's facts to a language model; even a local one is a new
+reader, so a case whose database, case directory or VCFCLICK_HOME resolves
+under a clinical root never gets one.
+
+The roots are the union of:
+
+- `VCFCLICK_CLINICAL_ROOTS`: directories separated by `:` (os.pathsep);
+- `clinical_roots` in the config file, a TOML list of strings. The file is
+  `VCFCLICK_CONFIG` when set, else `$VCFCLICK_HOME/config.toml`.
+
+Every path is resolved (symlinks followed, `~` expanded) before the
+comparison, which is by path components: `/data/clinic2` is not under
+`/data/clinic`.
+"""
+
+from __future__ import annotations
+
+import os
+import tomllib
+from pathlib import Path
+
+ROOTS_ENV = "VCFCLICK_CLINICAL_ROOTS"
+CONFIG_ENV = "VCFCLICK_CONFIG"
+CONFIG_KEY = "clinical_roots"
+
+
+class ConfigError(ValueError):
+    """The config file cannot be read or has a malformed key."""
+
+
+def config_path() -> Path:
+    import storage
+
+    env = os.environ.get(CONFIG_ENV)
+    if env:
+        return Path(env).expanduser()
+    return Path(storage.VCFCLICK_HOME) / "config.toml"
+
+
+def _resolve(p: str | Path) -> Path:
+    return Path(os.path.realpath(Path(p).expanduser()))
+
+
+def configured_roots() -> list[tuple[Path, str]]:
+    """(resolved root, where it was set) for every configured root, env
+    first. Raises ConfigError for an unreadable config file or a
+    `clinical_roots` that is not a list of strings."""
+    out: list[tuple[Path, str]] = []
+    for part in (os.environ.get(ROOTS_ENV) or "").split(os.pathsep):
+        if part.strip():
+            out.append((_resolve(part.strip()), ROOTS_ENV))
+    cfg = config_path()
+    if cfg.is_file():
+        try:
+            doc = tomllib.loads(cfg.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
+            raise ConfigError(f"{cfg}: {e}") from e
+        roots = doc.get(CONFIG_KEY, [])
+        if not isinstance(roots, list) or not all(isinstance(r, str) for r in roots):
+            raise ConfigError(f"{cfg}: {CONFIG_KEY} must be a list of strings")
+        out += [(_resolve(r), str(cfg)) for r in roots if r.strip()]
+    return out
+
+
+def under_root(paths: dict[str, Path]) -> list[str]:
+    """One line per (label, path) that resolves at or under a configured
+    root; empty when none does."""
+    roots = configured_roots()
+    hits = []
+    for label, p in paths.items():
+        real = _resolve(p)
+        for root, where in roots:
+            if real == root or root in real.parents:
+                hits.append(f"{label} {real} is under clinical root {root} ({where})")
+                break
+    return hits
