@@ -104,6 +104,7 @@ for _module in (
     "cli.benchmark_acmg",
     "cli.benchmark_rank",
     "cli.preset_cmds",
+    "cli.preset_diff",
 ):
     importlib.import_module(_module)
 

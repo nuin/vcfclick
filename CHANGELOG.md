@@ -8,6 +8,23 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `db trio --funnel` and `db trio --near-miss N` (docs/PRESETS.md,
+  "Diagnostics"): per model, the candidates left after each gate in the
+  order the query applies them, ending at the model's count, plus the count
+  of each model the category left out (`models_not_run`, also filled into
+  `preset.models_not_run` under a preset); and up to N variants per row
+  model and gate that fail that gate alone, SQL and gnomAD / scope gates
+  together, with the observed and required value. New top-level `funnel`
+  and `near_miss` JSON objects and a text block after the summary; a run
+  without the flags is byte-identical. One statement per model for the
+  funnel and one per row model for the near misses (cli/funnel.py), the
+  same numbers on chDB and DuckDB.
+- `vcfclick preset diff A B DBNAME --proband P | --family F [--format
+  text|json] [--no-require-bound-gates]`: runs both presets on one
+  database as `db trio --preset` runs each and lists, per model, the
+  candidates only one keeps with the gates of the other preset that remove
+  each (`model_not_run`, `comphet_partner` and `xlinked_gates` where no
+  single gate does).
 - Presets on the web UI and the MCP server, read-only
   (docs/PRESETS.md#on-the-web-and-over-mcp). Web: `GET /api/presets`
   (with problems) and `GET /api/presets/NAME`; `preset=NAME` on

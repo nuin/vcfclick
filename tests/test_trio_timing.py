@@ -493,3 +493,77 @@ def test_a_scope_of_500_intervals_on_a_synthetic_wgs_store(
         assert json.loads(p_result.stdout)["scope"]["applied"] == applied
         assert p_took < budget
         assert p_took < 1.5 * preset_s + 0.5, (applied, p_took, preset_s)
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+@pytest.mark.parametrize("af", ("population", "cohort"))
+def test_funnel_and_near_miss_add_a_bounded_cost_on_a_synthetic_wgs_store(
+    af, backend, vcfclick_home, tmp_path, monkeypatch
+):
+    """`--funnel --near-miss 10` (cli/funnel.py) add one statement per model
+    for the funnel (the gates as 0/1 columns, summed cumulatively), one per row
+    model for the near misses (a window function keeps the first N per failing
+    gate), and the compound-het candidate rows once more for its pairing step.
+    No query per candidate. Measured at 20,000 sites, best of two (plain in
+    brackets): population 0.47 s (0.42) on DuckDB, 0.80 s (0.60) on chDB;
+    cohort 0.62 s (0.51) and 0.86 s (0.64). Bound: the full-scan budget, and
+    three times the plain call on the same store plus 2 s."""
+    n, _ = _wgs_store(af, backend, vcfclick_home, tmp_path, monkeypatch)
+    budget = _synthetic_budget(n, _baseline(vcfclick_home, backend))
+    trio = ("db", "trio", "t", "--proband", "CHILD", "--format", "json")
+
+    plain, base = _best_of_two(vcfclick_home, backend, *trio)
+    took, result = _best_of_two(
+        vcfclick_home, backend, *trio, "--funnel", "--near-miss", "10"
+    )
+    doc = json.loads(result.stdout)
+    print(
+        f"\n[timing] {n} sites, af={af}, --funnel --near-miss 10, {backend}: "
+        f"{took:.2f}s (plain {plain:.2f}s, budget {budget:.1f}s)"
+    )
+    # the scenario is what it says: the funnel ends at the counts of the run
+    plain_doc = json.loads(base.stdout)
+    for model, entry in doc["funnel"]["models"].items():
+        assert entry["count"] == plain_doc["models"][model]["count"], model
+        if entry["steps"]:
+            assert entry["steps"][-1]["remaining"] == entry["count"], model
+    assert took < budget, (
+        f"`db trio --funnel --near-miss` on {n} synthetic sites ({af} AF, "
+        f"{backend}) took {took:.1f}s, budget {budget:.1f}s."
+    )
+    assert took < 3 * plain + 2.0, (took, plain)
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_near_miss_with_gnomad_adds_a_bounded_cost_on_a_synthetic_wgs_store(
+    backend, vcfclick_home, tmp_path, monkeypatch
+):
+    """`--gnomad-max-af` makes the near misses a Python judgement: the rows that
+    fail at most one SQL gate are fetched (the first few hundred per gate,
+    widened only for a gate still short whose own group was cut) and looked up
+    in gnomAD in one batch. On the cohort store nearly every inherited het
+    passes every SQL gate, so this is the widest case. Measured at 20,000
+    sites: 0.90 s (plain 0.65) on DuckDB, 1.14 s (0.78) on chDB. Bound as
+    above."""
+    n, _ = _wgs_store("cohort", backend, vcfclick_home, tmp_path, monkeypatch)
+    _seed_gnomad(n)
+    budget = _synthetic_budget(n, _baseline(vcfclick_home, backend))
+    trio = (
+        "db", "trio", "t", "--proband", "CHILD", "--format", "json",
+        "--gnomad-max-af", "0.01",
+    )  # fmt: skip
+    plain, _ = _best_of_two(vcfclick_home, backend, *trio)
+    took, result = _best_of_two(
+        vcfclick_home, backend, *trio, "--funnel", "--near-miss", "10"
+    )
+    doc = json.loads(result.stdout)
+    print(
+        f"\n[timing] {n} sites, cohort AF, gnomAD slice, --funnel --near-miss 10, "
+        f"{backend}: {took:.2f}s (plain {plain:.2f}s, budget {budget:.1f}s)"
+    )
+    # the gnomAD gate removed candidates, and its near misses were found
+    steps = doc["funnel"]["models"]["dominant"]["steps"]
+    assert steps[-1]["gate"] == "gnomad" and steps[-1]["removed"] > 0
+    assert len(doc["near_miss"]["dominant"]["gnomad"]) == 10
+    assert took < budget, (took, budget)
+    assert took < 3 * plain + 2.0, (took, plain)

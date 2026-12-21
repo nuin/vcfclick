@@ -12,7 +12,7 @@ Which JSON outputs are stable for scripts, and the few Python functions usable a
 - **Ingesting variants** — [`db ingest`](#db-ingest) · [`db ingest-batch`](#db-ingest-batch) · [`merge`](#merge) · [`combine`](#combine) · [`discover`](#discover)
 - **Population genetics** — [`db panel`](#db-panel) · [`db popgen`](#db-popgen) ([`summary`](#db-popgen-summary) · [`sfs`](#db-popgen-sfs) · [`fst`](#db-popgen-fst) · [`windows`](#db-popgen-windows) · [`pca`](#db-popgen-pca))
 - **Family / trio analysis** — [`db ped`](#db-ped) · [`db families`](#db-families) · [`db trio`](#db-trio) · [`db segregate`](#db-segregate) · [`db rank`](#db-rank) · [`db case`](#db-case) · [`db qc`](#db-qc) · [`db relatedness`](#db-relatedness)
-- **Filter presets** — [`preset list`](#preset-list) · [`preset show`](#preset-show) · [`preset save`](#preset-save) · [`preset set` / `unset` / `edit` / `rename` / `rm`](#preset-set-unset-edit-rename-rm) · [`preset export` / `import`](#preset-export-import) · [`preset validate`](#preset-validate) · [`preset path`](#preset-path)
+- **Filter presets** — [`preset list`](#preset-list) · [`preset show`](#preset-show) · [`preset save`](#preset-save) · [`preset set` / `unset` / `edit` / `rename` / `rm`](#preset-set-unset-edit-rename-rm) · [`preset export` / `import`](#preset-export-import) · [`preset validate`](#preset-validate) · [`preset diff`](#preset-diff) · [`preset path`](#preset-path)
 - **Benchmarking** — [`benchmark`](#benchmark) · [`benchmark-cohort`](#benchmark-cohort) · [`benchmark-rank`](#benchmark-rank) · [`benchmark-acmg`](#benchmark-acmg)
 - **Annotations** — [`annotations load`](#annotations-load) · [`annotations load-clinvar`](#annotations-load-clinvar) · [`annotations load-transcripts`](#annotations-load-transcripts) · [`annotations load-gnomad`](#annotations-load-gnomad) · [`annotations load-coverage`](#annotations-load-coverage) · [`annotations load-hgnc`](#annotations-load-hgnc) · [`annotations load-hpo`](#annotations-load-hpo) · [`annotations load-hpo-ontology`](#annotations-load-hpo-ontology) · [`annotations load-gene-disease`](#annotations-load-gene-disease) · [`annotations load-mondo-xref`](#annotations-load-mondo-xref) · [`annotations load-dosage`](#annotations-load-dosage) · [`annotations load-constraint`](#annotations-load-constraint) · [`annotations load-predictor`](#annotations-load-predictor) · [`annotations load-repeats`](#annotations-load-repeats) · [`annotations load-domains`](#annotations-load-domains) · [`annotations load-cspec`](#annotations-load-cspec) · [`annotations hpo-genes`](#annotations-hpo-genes) · [`annotations hpo-check`](#annotations-hpo-check) · [`annotations build-disease-ic`](#annotations-build-disease-ic) · [`annotations hpo-diseases`](#annotations-hpo-diseases) · [`annotations sources`](#annotations-sources) · [`annotations fetch-literature`](#annotations-fetch-literature)
 - **Export & sharing** — [`db export`](#db-export) · [`db dump`](#db-dump) · [`db ingest-parquet`](#db-ingest-parquet) · [`db push`](#db-push) · [`db pull`](#db-pull)
@@ -1160,6 +1160,13 @@ older rule, every child with both parents declared. `--format json` adds
 
 `--preset NAME` applies a [filter preset](PRESETS.md): the built-in starting points `broad-first-pass`, `strict-denovo`, `rare-recessive` and `rare-dominant`, or your own. A flag typed next to it wins. A run with a preset says, on stdout, which of its gates cannot bind in this data (a `strict-denovo` run refuses instead). `--category` takes a comma list (`recessive,comphet`). `--strict-missing`, `--pass-only`, `--parent-alt-screen`, `--consequence`, `--min-impact` and `--require-bound-gates` are opt-in gates; with none of them and no preset the output is what it always was. See [PRESETS.md](PRESETS.md).
 
+`--funnel` adds, per model, the candidates left after each gate in the order
+the gates are applied, and the count of each model the category left out;
+`--near-miss N` lists up to N variants per model and gate that fail that gate
+alone, with the observed and required value. Both are diagnostics, never
+presettable; see
+[PRESETS.md](PRESETS.md#diagnostics-funnel-near-misses-and-preset-diff).
+
 `--denovo-posterior` adds `denovo_posterior` to each de novo candidate, the
 probability that the child's genotype needs a new mutation given the PL of the
 child and both parents (trio model; see
@@ -1458,6 +1465,16 @@ Options:
                                   object of the JSON and a header line.
                                   require: refuse the run unless every parent
                                   is ok.
+  --funnel                        Add a `funnel`: per model, the candidates
+                                  left after each gate in the order the gates
+                                  are applied, and the count of each model the
+                                  run left out (`models_not_run`). Diagnostic;
+                                  extra queries.
+  --near-miss N                   Add `near_miss`: up to N variants per model
+                                  and gate that fail that gate alone, with the
+                                  observed and the required value (denovo,
+                                  recessive, dominant). Diagnostic; extra
+                                  queries.  [1<=x<=1000]
   --preset NAME|PATH              Apply a filter preset (`vcfclick preset
                                   list`): its values are the defaults, and a
                                   flag typed here wins. NAME@FINGERPRINT fails
@@ -2462,6 +2479,40 @@ Options:
                                   take.
   --format [text|json]            [default: text]
   --help                          Show this message and exit.
+```
+
+</details>
+
+### preset diff
+
+Run two presets on one database, each as `db trio --preset` would, and list
+per model the candidates only one of them keeps, with the gates of the other
+preset that remove each. See
+[PRESETS.md](PRESETS.md#diagnostics-funnel-near-misses-and-preset-diff).
+
+```bash
+vcfclick preset diff broad-first-pass strict-denovo fam1 --proband CHILD
+vcfclick preset diff rare-recessive my-panel fam1 --family FAM1 --format json
+```
+
+<details><summary>options</summary>
+
+```
+Usage: vcfclick preset diff [OPTIONS] A B DBNAME
+
+  Run presets A and B on one database, as `db trio --preset` runs each, and
+  list per model the candidates only one of them keeps, each with the gate(s)
+  of the other preset that removed it.
+
+Options:
+  --proband TEXT            Sample id of the affected child.
+  --family TEXT             Every proband of this family (see `db families`).
+                            Not with --proband.
+  --no-require-bound-gates  Passed to both runs: a preset that insists every
+                            gate binds runs anyway on data that lacks a field
+                            (see `db trio`).
+  --format [text|json]      [default: text]
+  --help                    Show this message and exit.
 ```
 
 </details>
