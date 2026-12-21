@@ -1,0 +1,1356 @@
+{
+ "https://www.ncbi.nlm.nih.gov/research/litvar2-api/variant/autocomplete/?query=BRCA1+c.5266dupC": [
+  {
+   "_id": "litvar@rs80357906##",
+   "data_clinical_significance": [
+    "pathogenic",
+    "risk-factor"
+   ],
+   "flag_clingen_variant": false,
+   "flag_gene_variant": false,
+   "flag_rsid_variant": true,
+   "gene": [
+    "BRCA1"
+   ],
+   "hgvs": "c.5266dupC",
+   "match": null,
+   "name": "c.5266dupC",
+   "pmids_count": 483,
+   "rsid": "rs80357906"
+  }
+ ],
+ "https://www.ncbi.nlm.nih.gov/research/litvar2-api/variant/autocomplete/?query=rs80357906": [
+  {
+   "_id": "litvar@rs80357906##",
+   "data_clinical_significance": [
+    "pathogenic",
+    "risk-factor"
+   ],
+   "flag_clingen_variant": false,
+   "flag_gene_variant": false,
+   "flag_rsid_variant": true,
+   "gene": [
+    "BRCA1"
+   ],
+   "hgvs": "c.5266dupC",
+   "match": "Matched on rsid <m>rs80357906</m>",
+   "name": "c.5266dupC",
+   "pmids_count": 483,
+   "rsid": "rs80357906"
+  }
+ ],
+ "https://www.ncbi.nlm.nih.gov/research/litvar2-api/variant/autocomplete/?query=rs999999999999": [],
+ "https://www.ncbi.nlm.nih.gov/research/litvar2-api/variant/get/litvar%40rs80357906%23%23/publications": {
+  "pmids": [
+   35563522,
+   28915716,
+   40060932,
+   39964682,
+   40585243,
+   35563554,
+   33536037,
+   38613033,
+   36980780,
+   34680878,
+   37013556,
+   32563252,
+   29446198,
+   22908982,
+   39176249,
+   35409996,
+   33888336,
+   35264596,
+   32862296,
+   27025497,
+   32376921,
+   29507678,
+   31322208,
+   42676320,
+   36171877,
+   31141992,
+   28008555,
+   41547905,
+   36974724,
+   33403015,
+   36845707,
+   38201484,
+   28569743,
+   35000471,
+   28706968,
+   38707351,
+   37511329,
+   37791908,
+   34461861,
+   34980015,
+   38201524,
+   31099061,
+   28127413,
+   38398132,
+   39080120,
+   28281021,
+   35463374,
+   17922257,
+   34201809,
+   29292755,
+   40722662,
+   27914478,
+   39436532,
+   35205366,
+   34963702,
+   39684352,
+   35313928,
+   26183948,
+   36321551,
+   37239058,
+   29100317,
+   35039532,
+   32612654,
+   30759220,
+   27443514,
+   34255164,
+   33227068,
+   39596349,
+   33726785,
+   23269703,
+   37706056,
+   32235849,
+   22032724,
+   24764757,
+   32846166,
+   30675285,
+   29614442,
+   32862574,
+   29649263,
+   29684080,
+   29335924,
+   30675319,
+   35074424,
+   30441849,
+   36993400,
+   39438716,
+   38904202,
+   42320275,
+   38254997,
+   39061909,
+   27068824,
+   32438681,
+   36493725,
+   28285342,
+   28985766,
+   40075686,
+   40694193,
+   28199346,
+   32854451,
+   18416054,
+   34367927,
+   36768191,
+   27767231,
+   18489799,
+   30611917,
+   27656653,
+   38136276,
+   33573335,
+   26167768,
+   26720728,
+   37714395,
+   40489436,
+   42652125,
+   39590369,
+   29346284,
+   30257646,
+   37718511,
+   38918649,
+   31336956,
+   32164353,
+   31853058,
+   34830851,
+   41718279,
+   23110154,
+   38785549,
+   31209999,
+   29254167,
+   28299801,
+   32463390,
+   34351646,
+   21232165,
+   25848357,
+   40512039,
+   41298473,
+   41521709,
+   35383859,
+   38156855,
+   41538105,
+   23374397,
+   28111427,
+   26300996,
+   42693191,
+   29487695,
+   30702160,
+   22395474,
+   29854292,
+   27191893,
+   35332707,
+   39438962,
+   31507061,
+   36299383,
+   39336573,
+   37546627,
+   37124740,
+   41372292,
+   31890061,
+   34572941,
+   23052947,
+   33106584,
+   32596633,
+   28166811,
+   40002208,
+   29852322,
+   32098980,
+   38673061,
+   29491882,
+   32783018,
+   41067178,
+   27527855,
+   37628606,
+   35197637,
+   39932614,
+   41239237,
+   33133257,
+   35085003,
+   41751248,
+   28881617,
+   30018258,
+   41781972,
+   32854743,
+   38068953,
+   21119707,
+   29625052,
+   30362333,
+   32453342,
+   32322271,
+   36344544,
+   26733283,
+   36178671,
+   34630384,
+   26843898,
+   36977404,
+   30040829,
+   33407746,
+   34413315,
+   31658756,
+   38339330,
+   29262604,
+   37296919,
+   38075165,
+   27081505,
+   24797986,
+   26852130,
+   30382883,
+   35451682,
+   38075173,
+   32039725,
+   35300142,
+   39715636,
+   36531003,
+   40389436,
+   29152062,
+   30606148,
+   39273284,
+   23767878,
+   31013702,
+   35918668,
+   28525389,
+   25418591,
+   34356066,
+   40563557,
+   30309222,
+   29907814,
+   28740454,
+   42308463,
+   37505908,
+   31892343,
+   30352249,
+   36686738,
+   37809048,
+   21990299,
+   34202525,
+   25203624,
+   31228854,
+   35165121,
+   31300551,
+   31341520,
+   33747920,
+   29492181,
+   23954390,
+   26147798,
+   31706072,
+   31050713,
+   27167707,
+   25678813,
+   33891299,
+   36119527,
+   33287145,
+   41440233,
+   27067391,
+   27083775,
+   38671360,
+   29903880,
+   18334730,
+   29088781,
+   24052750,
+   26745875,
+   29928469,
+   36979741,
+   37121054,
+   29719582,
+   33987625,
+   26295337,
+   33809461,
+   19491894,
+   29791287,
+   30678073,
+   26979391,
+   29785153,
+   24312913,
+   37002323,
+   39488595,
+   25859162,
+   36353115,
+   30293088,
+   32547938,
+   28392550,
+   38386807,
+   39414907,
+   25994375,
+   35781768,
+   23536787,
+   31827092,
+   35957908,
+   33606809,
+   31067289,
+   38114467,
+   40256676,
+   23289006,
+   38069422,
+   31337648,
+   16168118,
+   35261632,
+   28423363,
+   29308099,
+   35216584,
+   25533642,
+   29052111,
+   37149903,
+   22516946,
+   31395037,
+   34884835,
+   32365798,
+   38581481,
+   35155181,
+   31589614,
+   30975216,
+   36367610,
+   36349178,
+   22666503,
+   35595529,
+   36011273,
+   30186769,
+   26848529,
+   40834323,
+   39529767,
+   21720365,
+   31528241,
+   37664050,
+   26187060,
+   38524212,
+   41751865,
+   34022715,
+   28831036,
+   36115772,
+   36048199,
+   35753294,
+   33670479,
+   27741520,
+   34870614,
+   25849179,
+   38993246,
+   36230495,
+   24372583,
+   23199084,
+   31065452,
+   27161972,
+   34356606,
+   37047678,
+   27397505,
+   33918338,
+   20104584,
+   25435541,
+   30723478,
+   39036311,
+   23704984,
+   39148954,
+   23788959,
+   32210335,
+   35562925,
+   28497333,
+   39300540,
+   27223485,
+   27194814,
+   31159747,
+   26543556,
+   33488327,
+   38147532,
+   31143373,
+   22588877,
+   29416916,
+   37961173,
+   39400928,
+   40691172,
+   41100774,
+   26656232,
+   32050665,
+   31854063,
+   24448499,
+   39669235,
+   26867194,
+   28526081,
+   39669250,
+   36922883,
+   36902416,
+   21603858,
+   28947987,
+   26199574,
+   38010394,
+   35309086,
+   39579167,
+   41023008,
+   29961768,
+   37568048,
+   36922933,
+   29574715,
+   35382848,
+   33484353,
+   30871108,
+   31495749,
+   34283078,
+   39513675,
+   38379091,
+   36232793,
+   43112027,
+   23397983,
+   41299556,
+   22185575,
+   29433453,
+   24675953,
+   34172541,
+   29288066,
+   29415044,
+   32806537,
+   41057936,
+   30113427,
+   36329109,
+   34711195,
+   26779294,
+   35464868,
+   34535077,
+   22144684,
+   21503673,
+   31454914,
+   39061189,
+   40384197,
+   39208653,
+   38559438,
+   26083025,
+   36140761,
+   25401053,
+   34490083,
+   29884136,
+   30283497,
+   35469032,
+   30400234,
+   35938029,
+   33050356,
+   33720054,
+   25814778,
+   25591549,
+   28704513,
+   43122436,
+   23961350,
+   26666763,
+   22923021,
+   27377421,
+   33531667,
+   31348523,
+   30263092,
+   33468216,
+   32884538,
+   32380732,
+   39624521,
+   36845387,
+   31844177,
+   29161300,
+   36149077,
+   30263132,
+   29351780,
+   38575974,
+   17319787,
+   20567915,
+   37377903,
+   32180084,
+   34287479,
+   28030839,
+   22032251,
+   26564481,
+   30918533,
+   35805063,
+   38504328,
+   30787465,
+   41799566,
+   25366421,
+   33478551,
+   34660253,
+   30318511,
+   31029168,
+   36003761,
+   38641594,
+   24516540,
+   39796670,
+   27533253,
+   25034697,
+   32483276,
+   35971028,
+   35053526,
+   31428572,
+   37732318,
+   36292577,
+   26468334,
+   27351029
+  ],
+  "pmids_count": 483
+ },
+ "https://www.ncbi.nlm.nih.gov/research/pubtator3-api/entity/autocomplete/?query=BRCA1&concept=GENE&limit=10": [
+  {
+   "_id": "@GENE_BRCA1",
+   "biotype": "gene",
+   "db": "ncbi_gene",
+   "db_id": "672",
+   "description": "All Species",
+   "match": "Matched on name <m>BRCA1</m>",
+   "name": "BRCA1"
+  },
+  {
+   "_id": "@GENE_BRCA1.L",
+   "biotype": "gene",
+   "db": "ncbi_gene",
+   "db_id": "399391",
+   "description": "All Species",
+   "match": "Matched on name <m>brca1.L</m>",
+   "name": "brca1.L"
+  },
+  {
+   "_id": "@GENE_BRCA1P1",
+   "biotype": "gene",
+   "db": "ncbi_gene",
+   "db_id": "394269",
+   "description": "All Species",
+   "match": "Matched on name <m>BRCA1P1</m>",
+   "name": "BRCA1P1"
+  },
+  {
+   "_id": "@GENE_BRCC36A",
+   "biotype": "gene",
+   "db": "ncbi_gene",
+   "db_id": "844361",
+   "description": "All Species",
+   "match": "Matched on synonyms <m>BRCA1/BRCA2-containing complex 36 homolog A</m>",
+   "name": "BRCC36A"
+  },
+  {
+   "_id": "@GENE_BRCC36B",
+   "biotype": "gene",
+   "db": "ncbi_gene",
+   "db_id": "819866",
+   "description": "All Species",
+   "match": "Matched on synonyms <m>BRCA1/BRCA2-containing complex 36 homolog B</m>",
+   "name": "BRCC36B"
+  },
+  {
+   "_id": "@GENE_LOC108273781",
+   "biotype": "gene",
+   "db": "ncbi_gene",
+   "db_id": "108273781",
+   "description": "All Species",
+   "match": "Matched on synonyms <m>brca1</m>",
+   "name": "LOC108273781"
+  },
+  {
+   "_id": "@GENE_LOC103189703",
+   "biotype": "gene",
+   "db": "ncbi_gene",
+   "db_id": "103189703",
+   "description": "All Species",
+   "match": "Matched on synonyms <m>brca1</m>",
+   "name": "LOC103189703"
+  },
+  {
+   "_id": "@GENE_LOC755086",
+   "biotype": "gene",
+   "db": "ncbi_gene",
+   "db_id": "755086",
+   "description": "All Species",
+   "match": "Matched on synonyms <m>brca1</m>",
+   "name": "LOC755086"
+  },
+  {
+   "_id": "@GENE_LOC108898747",
+   "biotype": "gene",
+   "db": "ncbi_gene",
+   "db_id": "108898747",
+   "description": "All Species",
+   "match": "Matched on synonyms <m>brca1</m>",
+   "name": "LOC108898747"
+  },
+  {
+   "_id": "@GENE_LOC106579155",
+   "biotype": "gene",
+   "db": "ncbi_gene",
+   "db_id": "106579155",
+   "description": "All Species",
+   "match": "Matched on synonyms <m>brca1</m>",
+   "name": "LOC106579155"
+  }
+ ],
+ "https://www.ncbi.nlm.nih.gov/research/pubtator3-api/entity/autocomplete/?query=NOTAGENEXYZ&concept=GENE&limit=10": [],
+ "https://www.ncbi.nlm.nih.gov/research/pubtator3-api/publications/export/biocjson?pmids=43122436,43112027,42693191,42676320,42652125,42320275,42308463,41799566,41781972,41751865,41751248,41718279,41547905,41538105,41521709,41440233,41372292,41299556,41298473,41239237": {
+  "PubTator3": [
+   {
+    "_id": "41239237|None",
+    "date": "2025-11-14T00:00:00Z",
+    "id": "41239237",
+    "journal": "BMC Cancer",
+    "passages": [
+     {
+      "annotations": [],
+      "infons": {
+       "journal": "BMC Cancer;2025Nov14; 25 (1) 1769. doi:10.1186/s12885-025-15110-y",
+       "type": "title",
+       "year": "2025"
+      },
+      "offset": 0,
+      "text": "The difference in contralateral breast cancer and ovarian cancer risks for BRCA1 founder variant (c.5266dup, c.4035del) carriers with primary breast cancer."
+     },
+     {
+      "annotations": [],
+      "infons": {
+       "type": "abstract"
+      },
+      "offset": 0,
+      "text": "(abstract removed from the fixture)"
+     }
+    ],
+    "pmid": 41239237
+   },
+   {
+    "_id": "41298473|None",
+    "date": "2025-11-26T00:00:00Z",
+    "id": "41298473",
+    "journal": "Nat Commun",
+    "passages": [
+     {
+      "annotations": [],
+      "infons": {
+       "journal": "Nat Commun;2025Nov26. doi:10.1038/s41467-025-66598-8",
+       "type": "title",
+       "year": "2025"
+      },
+      "offset": 0,
+      "text": "Genetics and context for precision health in Greater Boston."
+     },
+     {
+      "annotations": [],
+      "infons": {
+       "type": "abstract"
+      },
+      "offset": 0,
+      "text": "(abstract removed from the fixture)"
+     }
+    ],
+    "pmid": 41298473
+   },
+   {
+    "_id": "41299556|None",
+    "date": "2025-11-26T00:00:00Z",
+    "id": "41299556",
+    "journal": "BMC Womens Health",
+    "passages": [
+     {
+      "annotations": [],
+      "infons": {
+       "journal": "BMC Womens Health;2025Nov26. doi:10.1186/s12905-025-04164-6",
+       "type": "title",
+       "year": "2025"
+      },
+      "offset": 0,
+      "text": "Screening of the founder pathogenic variants BRCA1 and BRCA2 in Russian metropolitan women."
+     },
+     {
+      "annotations": [],
+      "infons": {
+       "type": "abstract"
+      },
+      "offset": 0,
+      "text": "(abstract removed from the fixture)"
+     }
+    ],
+    "pmid": 41299556
+   },
+   {
+    "_id": "41372292|None",
+    "date": "2025-12-10T00:00:00Z",
+    "id": "41372292",
+    "journal": "Sci Rep",
+    "passages": [
+     {
+      "annotations": [],
+      "infons": {
+       "journal": "Sci Rep;2025Dec10; 16 (1) 619. doi:10.1038/s41598-025-30208-w",
+       "type": "title",
+       "year": "2025"
+      },
+      "offset": 0,
+      "text": "Different association of gBRCA1 and gBRCA2 variants with HER2-low status in invasive breast cancer: findings from a Ukrainian study."
+     },
+     {
+      "annotations": [],
+      "infons": {
+       "type": "abstract"
+      },
+      "offset": 0,
+      "text": "(abstract removed from the fixture)"
+     }
+    ],
+    "pmid": 41372292
+   },
+   {
+    "_id": "41440233|None",
+    "date": "2025-12-15T00:00:00Z",
+    "id": "41440233",
+    "journal": "Curr Oncol",
+    "passages": [
+     {
+      "annotations": [],
+      "infons": {
+       "journal": "Curr Oncol;2025Dec15; 32 (12) . doi:10.3390/curroncol32120705",
+       "type": "title",
+       "year": "2025"
+      },
+      "offset": 0,
+      "text": "The Risk of Breast Cancer According to Mutation Type and Position in Carriers of a Pathogenic Variant in BRCA1."
+     },
+     {
+      "annotations": [],
+      "infons": {
+       "type": "abstract"
+      },
+      "offset": 0,
+      "text": "(abstract removed from the fixture)"
+     }
+    ],
+    "pmid": 41440233
+   },
+   {
+    "_id": "41521709|None",
+    "date": "2026-01-01T00:00:00Z",
+    "id": "41521709",
+    "journal": "Mol Genet Genomic Med",
+    "passages": [
+     {
+      "annotations": [],
+      "infons": {
+       "journal": "Mol Genet Genomic Med;2026Jan; 14 (1) 70144. doi:10.1002/mgg3.70144",
+       "type": "title",
+       "year": "2026"
+      },
+      "offset": 0,
+      "text": "Identifying a Recurrent BRCA1 Variant in the Qatari Population With Unique Genotype-Phenotype Correlations."
+     },
+     {
+      "annotations": [],
+      "infons": {
+       "type": "abstract"
+      },
+      "offset": 0,
+      "text": "(abstract removed from the fixture)"
+     }
+    ],
+    "pmid": 41521709
+   },
+   {
+    "_id": "41538105|None",
+    "date": "2026-01-15T00:00:00Z",
+    "id": "41538105",
+    "journal": "Discov Oncol",
+    "passages": [
+     {
+      "annotations": [],
+      "infons": {
+       "type": "title"
+      },
+      "offset": 0,
+      "text": "Hereditary ovarian cancer."
+     },
+     {
+      "annotations": [],
+      "infons": {
+       "type": "abstract"
+      },
+      "offset": 0,
+      "text": "(abstract removed from the fixture)"
+     }
+    ],
+    "pmid": 41538105
+   },
+   {
+    "_id": "41547905|None",
+    "date": "2026-01-17T00:00:00Z",
+    "id": "41547905",
+    "journal": "Sci Rep",
+    "passages": [
+     {
+      "annotations": [],
+      "infons": {
+       "type": "title"
+      },
+      "offset": 0,
+      "text": "Molecular characteristics and prognostic insights into BRCA-associated breast cancer in Kazakhstan."
+     },
+     {
+      "annotations": [],
+      "infons": {
+       "type": "abstract"
+      },
+      "offset": 0,
+      "text": "(abstract removed from the fixture)"
+     }
+    ],
+    "pmid": 41547905
+   },
+   {
+    "_id": "41718279|None",
+    "date": "2026-01-19T00:00:00Z",
+    "id": "41718279",
+    "journal": "Reports (MDPI)",
+    "passages": [
+     {
+      "annotations": [],
+      "infons": {
+       "journal": "Reports (MDPI);2026Jan19; 9 (1) . doi:10.3390/reports9010028",
+       "type": "title",
+       "year": "2026"
+      },
+      "offset": 0,
+      "text": "Integrative Use of Cannabidiol, Melatonin, and Oxygen-Ozone Therapy in Triple-Negative Breast Cancer with Lung and Mediastinal Metastases. A Case Report."
+     },
+     {
+      "annotations": [],
+      "infons": {
+       "type": "abstract"
+      },
+      "offset": 0,
+      "text": "(abstract removed from the fixture)"
+     }
+    ],
+    "pmid": 41718279
+   },
+   {
+    "_id": "41751248|None",
+    "date": "2026-02-02T00:00:00Z",
+    "id": "41751248",
+    "journal": "Biomedicines",
+    "passages": [
+     {
+      "annotations": [],
+      "infons": {
+       "type": "title"
+      },
+      "offset": 0,
+      "text": "The Complex Path from Mammary Ductal Hyperplasia to Breast Cancer: Elevated Malignancy Risk in Atypical Forms."
+     },
+     {
+      "annotations": [],
+      "infons": {
+       "type": "abstract"
+      },
+      "offset": 0,
+      "text": "(abstract removed from the fixture)"
+     }
+    ],
+    "pmid": 41751248
+   },
+   {
+    "_id": "41751865|None",
+    "date": "2026-02-11T00:00:00Z",
+    "id": "41751865",
+    "journal": "Int J Mol Sci",
+    "passages": [
+     {
+      "annotations": [],
+      "infons": {
+       "journal": "Int J Mol Sci;2026Feb11; 27 (4) . doi:10.3390/ijms27041729",
+       "type": "title",
+       "year": "2026"
+      },
+      "offset": 0,
+      "text": "Semi-Quantitative Evaluation of BRCA1 Protein in Breast Tumors Using Anti-BRCA1 Antibodies: Clinical Implications."
+     },
+     {
+      "annotations": [],
+      "infons": {
+       "type": "abstract"
+      },
+      "offset": 0,
+      "text": "(abstract removed from the fixture)"
+     }
+    ],
+    "pmid": 41751865
+   },
+   {
+    "_id": "41781972|None",
+    "date": "2026-03-05T00:00:00Z",
+    "id": "41781972",
+    "journal": "Hered Cancer Clin Pract",
+    "passages": [
+     {
+      "annotations": [],
+      "infons": {
+       "journal": "Hered Cancer Clin Pract;2026Mar05; 24 (Suppl 1) . doi:10.1186/s13053-026-00330-5",
+       "type": "title",
+       "year": "2026"
+      },
+      "offset": 0,
+      "text": "Meeting abstracts from the Annual Conference \"Clinical Genetics of Cancer 2024\"."
+     },
+     {
+      "annotations": [],
+      "infons": {
+       "type": "abstract"
+      },
+      "offset": 0,
+      "text": "(abstract removed from the fixture)"
+     }
+    ],
+    "pmid": 41781972
+   },
+   {
+    "_id": "41799566|None",
+    "date": "2026-02-20T00:00:00Z",
+    "id": "41799566",
+    "journal": "Pathol Oncol Res",
+    "passages": [
+     {
+      "annotations": [],
+      "infons": {
+       "journal": "Pathol Oncol Res;2026; 32 1612238. doi:10.3389/pore.2026.1612238",
+       "type": "title",
+       "year": "2026"
+      },
+      "offset": 0,
+      "text": "Germline BRCA testing in routine clinical practice: a single-center experience."
+     },
+     {
+      "annotations": [],
+      "infons": {
+       "type": "abstract"
+      },
+      "offset": 0,
+      "text": "(abstract removed from the fixture)"
+     }
+    ],
+    "pmid": 41799566
+   },
+   {
+    "_id": "42308463|None",
+    "date": "2026-06-01T00:00:00Z",
+    "id": "42308463",
+    "journal": "JCO Precis Oncol",
+    "passages": [
+     {
+      "annotations": [],
+      "infons": {
+       "journal": "JCO Precis Oncol;2026Jun; 10 (6) 2500769. doi:10.1200/PO-25-00769",
+       "type": "title",
+       "year": "2026"
+      },
+      "offset": 0,
+      "text": "Phase II Study of Adavosertib in Patients With Tumors Containing BRCA1 and BRCA2 Mutations: Results From the NCI-MATCH ECOG-ACRIN Cancer Research Group (EAY131) Subprotocol Z1I."
+     },
+     {
+      "annotations": [],
+      "infons": {
+       "type": "abstract"
+      },
+      "offset": 0,
+      "text": "(abstract removed from the fixture)"
+     }
+    ],
+    "pmid": 42308463
+   },
+   {
+    "_id": "42320275|None",
+    "date": "2026-06-19T00:00:00Z",
+    "id": "42320275",
+    "journal": "Gynecol Oncol",
+    "passages": [
+     {
+      "annotations": [],
+      "infons": {
+       "journal": "Gynecol Oncol;2026Jun19; 211 29. doi:10.1016/j.ygyno.2026.06.013",
+       "type": "title",
+       "year": "2026"
+      },
+      "offset": 0,
+      "text": "Occult invasive and preneoplastic lesions at risk-reducing salpingo-oophorectomy in BRCA1/2 carriers: A multicenter retrospective cohort study."
+     },
+     {
+      "annotations": [],
+      "infons": {
+       "type": "abstract"
+      },
+      "offset": 0,
+      "text": "(abstract removed from the fixture)"
+     }
+    ],
+    "pmid": 42320275
+   },
+   {
+    "_id": "42652125|None",
+    "date": "2026-08-01T00:00:00Z",
+    "id": "42652125",
+    "journal": "Biomedicines",
+    "passages": [
+     {
+      "annotations": [],
+      "infons": {
+       "type": "title"
+      },
+      "offset": 0,
+      "text": "Extended Germline Profiling of Cancer Predisposition and Homologous Recombination Repair Genes in 275 Russian Patients with Triple-Negative Breast Cancer."
+     },
+     {
+      "annotations": [],
+      "infons": {
+       "type": "abstract"
+      },
+      "offset": 0,
+      "text": "(abstract removed from the fixture)"
+     }
+    ],
+    "pmid": 42652125
+   },
+   {
+    "_id": "42676320|None",
+    "date": "2026-01-19T00:00:00Z",
+    "id": "42676320",
+    "journal": "Mali Med",
+    "passages": [
+     {
+      "annotations": [],
+      "infons": {
+       "journal": "Mali Med;2025; 40 (4) 48. doi:10.4314/mml.v40i4.10",
+       "type": "title",
+       "year": "2025"
+      },
+      "offset": 0,
+      "text": "[BRCA1 Gene's Mutations And Hereditary Breast Cancer: Genetic, Biological, And Clinical Aspects]."
+     },
+     {
+      "annotations": [],
+      "infons": {
+       "type": "abstract"
+      },
+      "offset": 0,
+      "text": "(abstract removed from the fixture)"
+     }
+    ],
+    "pmid": 42676320
+   },
+   {
+    "_id": "42693191|None",
+    "date": "2026-09-03T00:00:00Z",
+    "id": "42693191",
+    "journal": "Eur J Hum Genet",
+    "passages": [
+     {
+      "annotations": [],
+      "infons": {
+       "journal": "Eur J Hum Genet;2026Sep03. doi:10.1038/s41431-026-02161-3",
+       "type": "title",
+       "year": "2026"
+      },
+      "offset": 0,
+      "text": "Prevalence of BRCA1/2 variants in an Ovarian Cancer Cohort: outcomes from a Nationwide Testing Program."
+     },
+     {
+      "annotations": [],
+      "infons": {
+       "type": "abstract"
+      },
+      "offset": 0,
+      "text": "(abstract removed from the fixture)"
+     }
+    ],
+    "pmid": 42693191
+   },
+   {
+    "_id": "43112027|None",
+    "date": "2026-11-01T00:00:00Z",
+    "id": "43112027",
+    "journal": "Asian Pac J Cancer Prev",
+    "passages": [
+     {
+      "annotations": [],
+      "infons": {
+       "journal": "Asian Pac J Cancer Prev;2026Nov01; 27 (11) 4143. doi:10.31557/APJCP.2026.27.11.4143",
+       "type": "title",
+       "year": "2026"
+      },
+      "offset": 0,
+      "text": "Prevalence of Gene Mutations in Breast Cancer Patients from Azerbaijan."
+     },
+     {
+      "annotations": [],
+      "infons": {
+       "type": "abstract"
+      },
+      "offset": 0,
+      "text": "(abstract removed from the fixture)"
+     }
+    ],
+    "pmid": 43112027
+   },
+   {
+    "_id": "43122436|None",
+    "date": "2026-12-01T00:00:00Z",
+    "id": "43122436",
+    "journal": "Exp Oncol",
+    "passages": [
+     {
+      "annotations": [],
+      "infons": {
+       "journal": "Exp Oncol;2026Dec01; 48 (3) 198. doi:10.15407/exp-oncology.2026.03.198",
+       "type": "title",
+       "year": "2026"
+      },
+      "offset": 0,
+      "text": "MODIFYING EFFECT OF THE rs1042522 (PRO72ARG) VARIANT OF THE TP53 GENE ON THE CLINICAL COURSE OF BRCA1-ASSOCIATED BREAST CANCER IN A UKRAINIAN COHORT."
+     },
+     {
+      "annotations": [],
+      "infons": {
+       "type": "abstract"
+      },
+      "offset": 0,
+      "text": "(abstract removed from the fixture)"
+     }
+    ],
+    "pmid": 43122436
+   }
+  ]
+ },
+ "https://www.ncbi.nlm.nih.gov/research/pubtator3-api/search/?text=%40GENE_BRCA1&page=1": {
+  "count": 68808,
+  "current": 1,
+  "page_size": 10,
+  "results": [
+   {
+    "_id": "34083286",
+    "date": "2021-06-01T00:00:00Z",
+    "doi": "10.21873/anticanres.15077",
+    "journal": "Anticancer Res",
+    "meta_date_publication": "2021 Jun",
+    "pmid": 34083286,
+    "title": "BRCA1-BRCT Mutations Alter the Subcellular Localization of BRCA1 In Vitro."
+   },
+   {
+    "_id": "40126757",
+    "date": "2025-03-24T00:00:00Z",
+    "doi": "10.1007/s12672-025-02159-1",
+    "journal": "Discov Oncol",
+    "meta_date_publication": "2025 Mar 24",
+    "pmid": 40126757,
+    "title": "Exploration of the clinicopathological and prognostic significance of BRCA1 in gastric cancer"
+   },
+   {
+    "_id": "34736119",
+    "date": "2021-09-23T00:00:00Z",
+    "doi": "10.1016/j.redox.2021.102148",
+    "journal": "Redox Biol",
+    "meta_date_publication": "2021 Sep 23",
+    "pmid": 34736119,
+    "title": "Novel mechanisms in alcohol neurodevelopmental disorders via BRCA1 depletion and BRCA1-dependent NADPH oxidase regulation"
+   },
+   {
+    "_id": "35300412",
+    "date": "2022-03-01T00:00:00Z",
+    "doi": "10.3389/fcell.2022.813457",
+    "journal": "Front Cell Dev Biol",
+    "meta_date_publication": "2022",
+    "pmid": 35300412,
+    "title": "BRCA1 and Breast Cancer: Molecular Mechanisms and Therapeutic Strategies"
+   },
+   {
+    "_id": "39483334",
+    "date": "2024-10-17T00:00:00Z",
+    "doi": "10.3389/fcell.2024.1478478",
+    "journal": "Front Cell Dev Biol",
+    "meta_date_publication": "2024",
+    "pmid": 39483334,
+    "title": "Glioma-associated oncogene homolog 1 in breast invasive carcinoma: a comprehensive bioinformatic analysis and experimental validation"
+   },
+   {
+    "_id": "35432218",
+    "date": "2022-03-31T00:00:00Z",
+    "doi": "10.3389/fendo.2022.844575",
+    "journal": "Front Endocrinol (Lausanne)",
+    "meta_date_publication": "2022",
+    "pmid": 35432218,
+    "title": "BRCA1: An Endocrine and Metabolic Regulator"
+   },
+   {
+    "_id": "33992102",
+    "date": "2021-05-15T00:00:00Z",
+    "doi": "10.1186/s13046-021-01978-8",
+    "journal": "J Exp Clin Cancer Res",
+    "meta_date_publication": "2021 May 15",
+    "pmid": 33992102,
+    "title": "Splicing factor SRSF1 promotes breast cancer progression via oncogenic splice switching of PTPMT1"
+   },
+   {
+    "_id": "34137566",
+    "date": "2022-04-01T00:00:00Z",
+    "doi": "10.23736/S2724-606X.21.04813-2",
+    "journal": "Minerva Obstet Gynecol",
+    "meta_date_publication": "2022 Apr",
+    "pmid": 34137566,
+    "title": "BRCA 1, 2 mutation and earlier menopause: could BRCA 1,2 be used as predictor of menopause?"
+   },
+   {
+    "_id": "34595090",
+    "date": "2021-09-20T00:00:00Z",
+    "doi": "10.1155/2021/9005073",
+    "journal": "Anal Cell Pathol (Amst)",
+    "meta_date_publication": "2021",
+    "pmid": 34595090,
+    "title": "Long Noncoding RNAs Regulate the Radioresistance of Breast Cancer"
+   },
+   {
+    "_id": "39605059",
+    "date": "2024-11-27T00:00:00Z",
+    "doi": "10.1186/s13148-024-01781-0",
+    "journal": "Clin Epigenetics",
+    "meta_date_publication": "2024 Nov 27",
+    "pmid": 39605059,
+    "title": "BRCA loss of function including BRCA1 DNA-methylation, but not BRCA-unrelated homologous recombination deficiency, is associated with platinum hypersensitivity in high-grade ovarian cancer"
+   }
+  ],
+  "total_pages": 6881
+ },
+ "https://www.ncbi.nlm.nih.gov/research/pubtator3-api/search/?text=%40GENE_BRCA1&page=2": {
+  "count": 68808,
+  "current": 2,
+  "page_size": 10,
+  "results": [
+   {
+    "_id": "34421362",
+    "date": "2021-07-25T00:00:00Z",
+    "doi": "10.7150/ijbs.63115",
+    "journal": "Int J Biol Sci",
+    "meta_date_publication": "2021",
+    "pmid": 34421362,
+    "title": "BRCA1 Antibodies Matter"
+   },
+   {
+    "_id": "39972106",
+    "date": "2025-02-01T00:00:00Z",
+    "doi": "10.1038/s43018-024-00903-0",
+    "journal": "Nat Cancer",
+    "meta_date_publication": "2025 Feb",
+    "pmid": 39972106,
+    "title": "A multiverse of BRCA vulnerabilities."
+   },
+   {
+    "_id": "36270245",
+    "date": "2022-10-20T00:00:00Z",
+    "doi": "10.1016/j.molcel.2022.09.023",
+    "journal": "Mol Cell",
+    "meta_date_publication": "2022 Oct 20",
+    "pmid": 36270245,
+    "title": "BRCA1 protects against its own fragility"
+   },
+   {
+    "_id": "40260909",
+    "date": "2025-01-01T00:00:00Z",
+    "doi": "10.1049/syb2.70012",
+    "journal": "IET Syst Biol",
+    "meta_date_publication": "2025 Jan-Dec",
+    "pmid": 40260909,
+    "title": "Identification of Eight Histone Methylation Modification Regulators Associated With Breast Cancer Prognosis"
+   },
+   {
+    "_id": "36845750",
+    "date": "2023-02-09T00:00:00Z",
+    "doi": "10.3389/fonc.2023.1047973",
+    "journal": "Front Oncol",
+    "meta_date_publication": "2023",
+    "pmid": 36845750,
+    "title": "The prognostic value and response to immunotherapy of immunogenic cell death-associated genes in breast cancer"
+   },
+   {
+    "_id": "34178038",
+    "date": "2021-06-09T00:00:00Z",
+    "doi": "10.3389/fgene.2021.680132",
+    "journal": "Front Genet",
+    "meta_date_publication": "2021",
+    "pmid": 34178038,
+    "title": "The Role of Early Growth Response Family Members 1-4 in Prognostic Value of Breast Cancer"
+   },
+   {
+    "_id": "38027811",
+    "date": "2023-10-28T00:00:00Z",
+    "doi": "10.1016/j.heliyon.2023.e21341",
+    "journal": "Heliyon",
+    "meta_date_publication": "2023 Nov",
+    "pmid": 38027811,
+    "title": "Comprehensive evaluation of cell death-related genes as novel diagnostic biomarkers for breast cancer"
+   },
+   {
+    "_id": "39911848",
+    "date": "2025-01-22T00:00:00Z",
+    "doi": "10.3389/fphar.2025.1533571",
+    "journal": "Front Pharmacol",
+    "meta_date_publication": "2025",
+    "pmid": 39911848,
+    "title": "Efferocytosis-related gene IL33 predicts prognosis and immune response and mediates proliferation and migration in vitro and in vivo of breast cancer"
+   },
+   {
+    "_id": "38173546",
+    "date": "2023-12-20T00:00:00Z",
+    "doi": "10.5493/wjem.v13.i5.142",
+    "journal": "World J Exp Med",
+    "meta_date_publication": "2023 Dec 20",
+    "pmid": 38173546,
+    "title": "Exploring the mechanism of action bitter melon in the treatment of breast cancer by network pharmacology"
+   },
+   {
+    "_id": "39834939",
+    "date": "2025-01-06T00:00:00Z",
+    "doi": "10.3389/fonc.2024.1505934",
+    "journal": "Front Oncol",
+    "meta_date_publication": "2024",
+    "pmid": 39834939,
+    "title": "Integration of machine learning and experimental validation to identify the prognostic signature related to diverse programmed cell deaths in breast cancer"
+   }
+  ],
+  "total_pages": 6881
+ }
+}

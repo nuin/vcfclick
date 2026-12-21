@@ -33,7 +33,11 @@ SEIZURE, FOCAL, CATARACT = "HP:0001250", "HP:0007359", "HP:0000518"
 
 @pytest.fixture(scope="module")
 def store(tmp_path_factory) -> Path:
-    base = tmp_path_factory.mktemp("rank_store")
+    return build_store(tmp_path_factory.mktemp("rank_store"))
+
+
+def build_store(base: Path) -> Path:
+    """The rank annotation store in `base` (tests/test_literature.py reuses it)."""
     path = base / "ann.duckdb"
     seed_store(path)
     gd = base / "gene_disease.tsv"

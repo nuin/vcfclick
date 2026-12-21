@@ -1,7 +1,9 @@
 """`db case report`: template text from the case file and its log.
 
-No LLM and no network: every value comes from the case file (the latest
-run) and the verified log, so the same case gives the same bytes. Times
+Without `--summary`: no LLM and no network. Every value comes from the case
+file (the latest run) and the verified log, so the same case gives the same
+bytes. `--summary` adds one delimited block written by a local model and
+checked by cli/case_summary.py; the rest of the report is unchanged. Times
 are the case's own timestamps. HTML escapes every value it interpolates;
 Markdown puts a backslash before every character a value could use for
 markup (raw HTML, links, code spans, emphasis, table cells) and turns line
@@ -457,6 +459,8 @@ def render_md(m: Mapping) -> str:
         lines.append("| " + " | ".join(cols) + " |")
         lines.append("|" + "---|" * len(cols))
         lines += ["| " + " | ".join(_md(c) for c in row) + " |" for row in rows]
+    if "summary" in m:
+        lines += ["", *summary_md(m["summary"])]
     lines += ["", "## Attribution", ""]
     lines += [f"- {_md(a)}" for a in m["attribution"]]
     lines += ["", f"**{_md(m['banner'])}**", ""]
@@ -493,6 +497,8 @@ def render_html(m: Mapping) -> str:
             "<tr>" + "".join(f"<td>{_h(c)}</td>" for c in row) + "</tr>" for row in rows
         ]
         out.append("</table>")
+    if "summary" in m:
+        out += summary_html(m["summary"])
     out.append("<h2>Attribution</h2><ul>")
     out += [f"<li>{_h(a)}</li>" for a in m["attribution"]]
     out += ["</ul>", f'<p class="banner">{_h(m["banner"])}</p>', "</body></html>", ""]
@@ -502,8 +508,82 @@ def render_html(m: Mapping) -> str:
 RENDERERS = {"json": render_json, "md": render_md, "html": render_html}
 
 
-def render(case: cs.Case, fmt: str) -> str:
-    return RENDERERS[fmt](report_model(case))
+def render(case: cs.Case, fmt: str, summary: Mapping | None = None) -> str:
+    """The report of `case` in `fmt`. With `summary` (the section
+    cli/case_summary.summarise returns) the report gains one delimited
+    block, and nothing else changes: cut the block and the bytes are the
+    report without it."""
+    model = report_model(case)
+    if summary is not None:
+        model = {**model, "summary": summary}
+    return RENDERERS[fmt](model)
+
+
+# ───────────────────────────── the summary block ─────────────────────────────
+
+SUMMARY_START = "<!-- summary:start -->"
+SUMMARY_END = "<!-- summary:end -->"
+SUMMARY_TITLE = "Summary (local model, verified)"
+
+
+def _summary_intro(s: Mapping) -> str:
+    model = s["model"] + (
+        f" ({s['model_id']})"
+        if s.get("model_id") and s["model_id"] != s["model"]
+        else ""
+    )
+    if s.get("model_digest"):
+        model += f" (digest {str(s['model_digest'])[:12]})"
+    return (
+        f"Written by the local model {model} at {s['endpoint']} from the facts "
+        f"of this report. The verifier kept {s['kept']} sentences and dropped "
+        f"{s['dropped']}; the record beside the report holds the prompt, the "
+        "response and each dropped sentence with its reason. Each sentence "
+        "cites facts by ID. The verifier checks the IDs, PMIDs, numbers, genes, "
+        "variants and ACMG criteria a sentence names against the facts it "
+        "cites; it does not check the wording."
+    )
+
+
+def summary_md(s: Mapping) -> list[str]:
+    lines = [SUMMARY_START, f"## {SUMMARY_TITLE}", "", _md(_summary_intro(s)), ""]
+    if s["sentences"]:
+        lines += [
+            f"- {_md(x['claim'])}. [{'; '.join(x['cites'])}]" for x in s["sentences"]
+        ]
+    else:
+        lines.append("No sentence passed the verifier.")
+    if s["cited_facts"]:
+        lines += ["", "| ID | fact |", "|---|---|"]
+        lines += [f"| {f['id']} | {_md(f['text'])} |" for f in s["cited_facts"]]
+    lines += [SUMMARY_END]
+    return lines
+
+
+def summary_html(s: Mapping) -> list[str]:
+    out = [
+        SUMMARY_START,
+        f"<h2>{_h(SUMMARY_TITLE)}</h2>",
+        f"<p>{_h(_summary_intro(s))}</p>",
+    ]
+    if s["sentences"]:
+        out.append("<ul>")
+        out += [
+            f"<li>{_h(x['claim'])}. [{_h('; '.join(x['cites']))}]</li>"
+            for x in s["sentences"]
+        ]
+        out.append("</ul>")
+    else:
+        out.append("<p>No sentence passed the verifier.</p>")
+    if s["cited_facts"]:
+        out.append("<table><tr><th>ID</th><th>fact</th></tr>")
+        out += [
+            f"<tr><td>{_h(f['id'])}</td><td>{_h(f['text'])}</td></tr>"
+            for f in s["cited_facts"]
+        ]
+        out.append("</table>")
+    out.append(SUMMARY_END)
+    return out
 
 
 def summary(case: cs.Case) -> dict:

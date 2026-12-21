@@ -51,6 +51,7 @@ EXPECTED_TOOLS = {
     "variant_evidence",
     "rank_candidates",
     "case_show",
+    "fetch_citations",
 }
 
 

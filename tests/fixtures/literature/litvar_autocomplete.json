@@ -1,0 +1,155 @@
+{
+ "https://www.ncbi.nlm.nih.gov/research/litvar2-api/variant/autocomplete/?query=BRCA1+c.68_69del": [
+  {
+   "_id": "litvar@rs80357914##",
+   "data_clinical_significance": [
+    "pathogenic",
+    "risk-factor"
+   ],
+   "flag_clingen_variant": false,
+   "flag_gene_variant": false,
+   "flag_rsid_variant": true,
+   "gene": [
+    "BRCA1",
+    "NBR2"
+   ],
+   "hgvs": "p.E23fsX",
+   "match": null,
+   "name": "p.E23fsX",
+   "pmids_count": 140,
+   "rsid": "rs80357914"
+  },
+  {
+   "_id": "litvar@#672#c.68_69del",
+   "flag_clingen_variant": false,
+   "flag_gene_variant": false,
+   "flag_rsid_variant": false,
+   "gene": [
+    "BRCA1"
+   ],
+   "hgvs": "c.68_69del",
+   "match": null,
+   "name": "c.68_69del",
+   "pmids_count": 80
+  }
+ ],
+ "https://www.ncbi.nlm.nih.gov/research/litvar2-api/variant/autocomplete/?query=BRCA1+p.Gly1738Arg": [
+  {
+   "_id": "litvar@rs80356937##",
+   "data_clinical_significance": [
+    "pathogenic",
+    "not-provided"
+   ],
+   "flag_clingen_variant": false,
+   "flag_gene_variant": false,
+   "flag_rsid_variant": true,
+   "gene": [
+    "BRCA1"
+   ],
+   "hgvs": "p.G1738R",
+   "match": null,
+   "name": "p.G1738R",
+   "pmids_count": 61,
+   "rsid": "rs80356937"
+  }
+ ],
+ "https://www.ncbi.nlm.nih.gov/research/litvar2-api/variant/autocomplete/?query=GALT+c.563A%3EG": [
+  {
+   "_id": "litvar@rs75391579##",
+   "data_clinical_significance": [
+    "conflicting-interpretations-of-pathogenicity",
+    "pathogenic"
+   ],
+   "flag_clingen_variant": false,
+   "flag_gene_variant": false,
+   "flag_rsid_variant": true,
+   "gene": [
+    "GALT"
+   ],
+   "hgvs": "p.Q188R",
+   "match": null,
+   "name": "p.Q188R",
+   "pmids_count": 227,
+   "rsid": "rs75391579"
+  }
+ ],
+ "https://www.ncbi.nlm.nih.gov/research/litvar2-api/variant/autocomplete/?query=NM_007294.4%3Ac.68_69del": [
+  {
+   "_id": "litvar@rs80357914##",
+   "data_clinical_significance": [
+    "pathogenic",
+    "risk-factor"
+   ],
+   "flag_clingen_variant": false,
+   "flag_gene_variant": false,
+   "flag_rsid_variant": true,
+   "gene": [
+    "BRCA1",
+    "NBR2"
+   ],
+   "hgvs": "p.E23fsX",
+   "match": "Matched on synonyms <m>NM_007294.4:c.68_69del</m>",
+   "name": "p.E23fsX",
+   "pmids_count": 140,
+   "rsid": "rs80357914"
+  }
+ ],
+ "https://www.ncbi.nlm.nih.gov/research/litvar2-api/variant/autocomplete/?query=c.68_69del": [
+  {
+   "_id": "litvar@rs386833395##",
+   "flag_clingen_variant": false,
+   "flag_gene_variant": false,
+   "flag_rsid_variant": true,
+   "hgvs": "c.68_69delAG",
+   "match": "Matched on hgvs <m>c.68_69delAG</m>",
+   "name": "c.68_69delAG",
+   "pmids_count": 293,
+   "rsid": "rs386833395"
+  },
+  {
+   "_id": "litvar@rs80357914##",
+   "data_clinical_significance": [
+    "pathogenic",
+    "risk-factor"
+   ],
+   "flag_clingen_variant": false,
+   "flag_gene_variant": false,
+   "flag_rsid_variant": true,
+   "gene": [
+    "BRCA1",
+    "NBR2"
+   ],
+   "hgvs": "p.E23fsX",
+   "match": "Matched on synonyms <m>c.68_69del</m>",
+   "name": "p.E23fsX",
+   "pmids_count": 140,
+   "rsid": "rs80357914"
+  },
+  {
+   "_id": "litvar@#672#c.68_69del",
+   "flag_clingen_variant": false,
+   "flag_gene_variant": false,
+   "flag_rsid_variant": false,
+   "gene": [
+    "BRCA1"
+   ],
+   "hgvs": "c.68_69del",
+   "match": "Matched on hgvs <m>c.68_69del</m>",
+   "name": "c.68_69del",
+   "pmids_count": 80
+  },
+  {
+   "_id": "litvar@#675#c.68_69del",
+   "flag_clingen_variant": false,
+   "flag_gene_variant": false,
+   "flag_rsid_variant": false,
+   "gene": [
+    "BRCA2"
+   ],
+   "hgvs": "c.68_69del",
+   "match": "Matched on hgvs <m>c.68_69del</m>",
+   "name": "c.68_69del",
+   "pmids_count": 8
+  }
+ ]
+}

@@ -94,6 +94,7 @@ import importlib  # noqa: E402
 for _module in (
     "cli.db",
     "cli.annotations",
+    "cli.annotations_literature",
     "cli.discover",
     "cli.merge",
     "cli.combine",

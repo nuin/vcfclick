@@ -371,17 +371,58 @@ def case_finalize(name: str, case_name: str, curator: str) -> None:
     help="Also save the report in the case directory as report.<format> "
     "(a write to the case: a finalized case refuses).",
 )
+@click.option(
+    "--summary",
+    is_flag=True,
+    help="Add a short summary written by a LOCAL model and checked by a "
+    "verifier (docs/CASE.md). The prompt, response and verifier result are "
+    "stored beside the report: in the case directory as summary.json (a "
+    "write: a finalized case refuses), or with -o as <output>.summary.json.",
+)
+@click.option(
+    "--endpoint",
+    default=None,
+    metavar="URL",
+    help="OpenAI-compatible endpoint of the local model (default: "
+    "VCFCLICK_LLM_ENDPOINT, else http://localhost:11434/v1, Ollama). Loopback "
+    "only unless --allow-remote-endpoint.",
+)
+@click.option(
+    "--model",
+    "llm_model",
+    default=None,
+    metavar="NAME",
+    help="Model name at the endpoint (default: VCFCLICK_LLM_MODEL).",
+)
+@click.option(
+    "--allow-remote-endpoint",
+    is_flag=True,
+    help="Allow an endpoint that is not loopback (127.0.0.0/8, ::1, "
+    "localhost). The case facts then leave this machine; a warning is printed.",
+)
 def case_report(
-    name: str, case_name: str, out_format: str, output: Path | None, save: bool
+    name: str,
+    case_name: str,
+    out_format: str,
+    output: Path | None,
+    save: bool,
+    summary: bool,
+    endpoint: str | None,
+    llm_model: str | None,
+    allow_remote_endpoint: bool,
 ) -> None:
-    """The case report from template text (no LLM, no network): banner,
-    proband, HPO terms, top candidates, ACMG criteria tables, curator
-    classifications, the log, annotation releases and attribution lines.
-    The same case gives the same bytes."""
-    from cli import case_report as cr
+    """The case report from template text: banner, proband, HPO terms, top
+    candidates, ACMG criteria tables, curator classifications, the log,
+    annotation releases and attribution lines. The same case gives the
+    same bytes. No LLM and no network unless --summary, which adds one
+    block from a local model and changes nothing else."""
     from cli import case_store as cs
     from cli.presets import write_text_atomic
 
+    if not summary and (endpoint or llm_model or allow_remote_endpoint):
+        raise click.UsageError(
+            "--endpoint, --model and --allow-remote-endpoint need --summary"
+        )
     if output is not None:
         root = cs.cases_root().resolve()
         target = output.resolve()
@@ -390,16 +431,118 @@ def case_report(
                 "-o points into the case store; use --save to keep a report "
                 "with the case"
             )
-    if save:
+    if summary:
+        _check_clinical_roots(name, case_name)
+    # the summary record goes into the case directory unless -o names a file
+    writes_case = save or (summary and output is None)
+    if writes_case:
         with cs.write_lock(name, case_name) as case:
-            text = cr.render(case, out_format)
-            write_text_atomic(case.dir / f"report.{out_format}", text)
+            text, record = _report(
+                case, out_format, summary, endpoint, llm_model, allow_remote_endpoint
+            )
+            if save:
+                write_text_atomic(case.dir / f"report.{out_format}", text)
+            # the record stays with the case whenever the case is written
+            if record is not None and (save or output is None):
+                write_text_atomic(case.dir / SUMMARY_FILE, record, mode=RECORD_MODE)
     else:
-        text = cr.render(cs.load(name, case_name), out_format)
+        text, record = _report(
+            cs.load(name, case_name),
+            out_format,
+            summary,
+            endpoint,
+            llm_model,
+            allow_remote_endpoint,
+        )
     if output is not None:
         write_text_atomic(output, text)
+        if record is not None:
+            write_text_atomic(
+                output.with_name(output.name + ".summary.json"),
+                record,
+                mode=RECORD_MODE,
+            )
     else:
         click.echo(text, nl=False)
+
+
+SUMMARY_FILE = "summary.json"
+# the record holds the prompt: sample IDs, HPO terms, genotypes. Owner only.
+RECORD_MODE = 0o600
+
+
+def _check_clinical_roots(name: str, case_name: str) -> None:
+    """Refuse --summary when the database, the case directory or
+    VCFCLICK_HOME resolves under a configured clinical root."""
+    import storage
+    from cli import case_store as cs
+    from cli.clinical_roots import ConfigError, under_root
+    from storage import db_path
+
+    try:
+        hits = under_root(
+            {
+                "database": db_path(name),
+                "case directory": cs.case_dir(name, case_name),
+                "VCFCLICK_HOME": Path(storage.VCFCLICK_HOME),
+            }
+        )
+    except ConfigError as e:
+        raise cs.CaseError(f"clinical roots: {e}") from e
+    if hits:
+        raise cs.CaseError(
+            "--summary refused: " + "; ".join(hits) + ". A case under a clinical "
+            "root gets no model summary."
+        )
+
+
+def _report(case, out_format, summary, endpoint, llm_model, allow_remote):
+    """(report text, summary record text or None)."""
+    import os
+
+    from cli import case_report as cr
+    from cli import case_summary as csum
+
+    if not summary:
+        return cr.render(case, out_format), None
+    from vcfclick_web.llm import (
+        LOCAL_DEFAULT_ENDPOINT,
+        LOCAL_ENDPOINT_ENV,
+        LOCAL_MODEL_ENV,
+        LLMError,
+        endpoint_host,
+    )
+
+    endpoint = endpoint or os.environ.get(LOCAL_ENDPOINT_ENV) or LOCAL_DEFAULT_ENDPOINT
+    llm_model = llm_model or os.environ.get(LOCAL_MODEL_ENV)
+    if not llm_model:
+        raise click.UsageError(f"--summary needs --model NAME (or {LOCAL_MODEL_ENV})")
+    try:
+        host, loopback = endpoint_host(endpoint)
+    except LLMError as e:
+        raise click.UsageError(str(e)) from e
+    if not loopback:
+        if not allow_remote:
+            raise click.UsageError(
+                f"endpoint host {host!r} is not loopback: the case facts would "
+                "leave this machine. Use a local model, or pass "
+                "--allow-remote-endpoint."
+            )
+        click.echo(
+            f"warning: --allow-remote-endpoint: the facts of case {case.name!r} "
+            f"are sent to {host}, off this machine",
+            err=True,
+        )
+    out = csum.summarise(
+        case, cr.report_model(case), endpoint, llm_model, allow_remote=allow_remote
+    )
+    sec = out["section"]
+    click.echo(
+        f"summary: {sec['kept']} sentences kept, {sec['dropped']} dropped, "
+        f"{sec['second_pass_rejected']} rejected by the second pass",
+        err=True,
+    )
+    return cr.render(case, out_format, sec), csum.record_text(out["record"])
 
 
 @db_case.command(name="reanalyze")

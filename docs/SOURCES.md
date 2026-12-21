@@ -9,7 +9,7 @@ table; `vcfclick annotations sources` lists them ([CLI.md](CLI.md#annotations-so
 
 | Column | Type | Meaning |
 |---|---|---|
-| `source` | VARCHAR, key | The loader: `clinvar`, `gnomad`, `gnomad_coverage`, `gencode_genes`, `gencode_transcripts`, `hgnc_aliases`, `hpo`, `hpo_ontology`; for gene-disease, one per file: `hpoa`, `hpo_genes_to_disease`, `gencc`, `clingen_validity`, `orphanet_genes`, `orphanet_phenotypes`, `mondo_sssom`; `disease_ic` (derived, `annotations build-disease-ic`); `clingen_dosage`, `gnomad_constraint`; predictors: `alphamissense`, `revel`, `bayesdel`, `cadd`, `spliceai`; `repeats`, `domains` |
+| `source` | VARCHAR, key | The loader: `clinvar`, `gnomad`, `gnomad_coverage`, `gencode_genes`, `gencode_transcripts`, `hgnc_aliases`, `hpo`, `hpo_ontology`; for gene-disease, one per file: `hpoa`, `hpo_genes_to_disease`, `gencc`, `clingen_validity`, `orphanet_genes`, `orphanet_phenotypes`, `mondo_sssom`; `disease_ic` (derived, `annotations build-disease-ic`); `clingen_dosage`, `gnomad_constraint`; predictors: `alphamissense`, `revel`, `bayesdel`, `cadd`, `spliceai`; `repeats`, `domains`, `cspec`; fetched (no file): `pubtator3`, `litvar2` |
 | `release` | VARCHAR | The source's release, read as the table below says. NULL when the file names none. |
 | `license_spdx` | VARCHAR | An [SPDX](https://spdx.org/licenses/) id, or `LicenseRef-...` for a licence SPDX does not list |
 | `redistribution` | VARCHAR | `allowed`, `attribution` or `no` (below) |
@@ -68,6 +68,8 @@ annotation store today: `db push` bundles hold only cohort tables (`variants`,
 | Repeat mask (`repeats`) | `LicenseRef-UCSC-research-use` for a UCSC `simpleRepeat` or `rmsk` table, `LicenseRef-user-supplied` for a BED | `no` | NULL | `annotations load-repeats --file <file>`, your own copy; nothing is fetched |
 | Domain BED (`domains`) | `LicenseRef-user-supplied` | `no` | NULL | `annotations load-domains --file <bed>`, your own file |
 | ClinGen CSpec (`cspec`) | `CC0-1.0` | `attribution` | the snapshot's access date | `annotations load-cspec` fetches the Released specifications from cspec.genome.network, or `--dir` a saved snapshot |
+| NCBI PubTator3 (`pubtator3`) | `LicenseRef-NCBI-public-domain` | `attribution` | the UTC date of the last fetch; `file_sha256` is NULL | `annotations fetch-literature --genes`: PMIDs, titles, years and journals per gene symbol, no abstracts ([LITERATURE.md](LITERATURE.md)) |
+| NCBI LitVar2 (`litvar2`) | `LicenseRef-NCBI-public-domain` | `attribution` | the UTC date of the last fetch; `file_sha256` is NULL | `annotations fetch-literature --variants`: PMIDs per rsID or HGVS, titles from PubTator3 ([LITERATURE.md](LITERATURE.md)) |
 
 ### ClinVar
 

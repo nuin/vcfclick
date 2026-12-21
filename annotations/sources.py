@@ -75,7 +75,17 @@ LICENCES: dict[str, SourceLicence] = {
     # ClinGen CSpec registry: "all curated content is CC0 1.0", attribution
     # requested (clinicalgenome.org/docs/terms-of-use)
     "cspec": SourceLicence("CC0-1.0", "attribution"),
+    # literature cache (annotations/literature.py): PMIDs, titles, years and
+    # journals from NCBI services. NCBI "places no restrictions on the use or
+    # distribution of the data" and asks for acknowledgment; NLM does not
+    # claim the copyright on abstracts, publishers may, so none are stored.
+    "pubtator3": SourceLicence("LicenseRef-NCBI-public-domain", "attribution"),
+    "litvar2": SourceLicence("LicenseRef-NCBI-public-domain", "attribution"),
 }
+
+# Sources filled by a web fetch, not a file load: their row has no
+# file_sha256 and its release is the UTC date of the last fetch.
+FETCHED = ("litvar2", "pubtator3")
 
 # A file the user made (a repeat BED): never copied.
 USER_SUPPLIED = SourceLicence("LicenseRef-user-supplied", "no")
@@ -215,14 +225,44 @@ def record_source(
     )
 
 
-def list_sources(conn) -> list[dict]:
-    """Every row, by source name. `loaded_at` as ISO-8601 UTC with a `Z`."""
+def record_fetch(conn, source: str, fetched_at: datetime.datetime) -> None:
+    """Replace a fetched source's row (FETCHED): release = the UTC date of
+    the fetch, no file hash. Call inside the store_transaction that writes
+    the fetched rows."""
+    if source not in FETCHED:
+        raise ValueError(f"{source!r} is not a fetched source")
+    lic = LICENCES[source]
+    conn.execute("DELETE FROM annotation_sources WHERE source = ?", [source])
+    conn.execute(
+        f"INSERT INTO annotation_sources ({', '.join(COLUMNS)}) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [
+            source,
+            fetched_at.date().isoformat(),
+            lic.license_spdx,
+            lic.redistribution,
+            None,
+            fetched_at,
+            loader_version(),
+        ],
+    )
+
+
+def list_sources(conn, *, fetched: bool = False) -> list[dict]:
+    """Every row, by source name. `loaded_at` as ISO-8601 UTC with a `Z`.
+
+    The FETCHED sources (the literature cache) are left out unless
+    `fetched`: no rank, evidence or case value reads them, so a literature
+    fetch leaves the `db rank`, `db evidence` and case documents unchanged
+    and `db case reanalyze` reports no source change for it."""
     rows = conn.execute(
         f"SELECT {', '.join(COLUMNS)} FROM annotation_sources ORDER BY source"
     ).fetchall()
     out = []
     for row in rows:
         doc = dict(zip(COLUMNS, row))
+        if not fetched and doc["source"] in FETCHED:
+            continue
         at = doc["loaded_at"]
         if isinstance(at, datetime.datetime):
             doc["loaded_at"] = at.replace(microsecond=0).isoformat() + "Z"

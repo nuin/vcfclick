@@ -163,13 +163,14 @@ def _load_all(tmp_path: Path) -> dict[str, Path]:
 
 
 def test_every_loader_writes_its_row(tmp_path, isolated_annotation_db):
-    from annotations.sources import LICENCES, REDISTRIBUTION, loader_version
+    from annotations.sources import FETCHED, LICENCES, REDISTRIBUTION, loader_version
 
     files = _load_all(tmp_path)
     rows = _rows()
     # disease_ic is derived in the store (build-disease-ic), not a loader:
-    # tests/test_phenosim.py checks its row
-    assert set(rows) == set(files) == set(LICENCES) - {"disease_ic"}
+    # tests/test_phenosim.py checks its row. The FETCHED sources come from a
+    # web fetch: tests/test_literature.py checks theirs.
+    assert set(rows) == set(files) == set(LICENCES) - {"disease_ic", *FETCHED}
     for source, path in files.items():
         row = rows[source]
         assert row["file_sha256"] == _sha(path), source
@@ -410,14 +411,13 @@ def test_sources_text_and_json(tmp_path, isolated_annotation_db):
     assert text[0].split() == [
         "source", "release", "license", "redistribution", "loaded_at", "sha256",
     ]  # fmt: skip
-    from annotations.sources import LICENCES
+    from annotations.sources import FETCHED, LICENCES
 
-    assert [line.split()[0] for line in text[1:]] == sorted(
-        set(LICENCES) - {"disease_ic"}
-    )
+    loaded = set(LICENCES) - {"disease_ic", *FETCHED}  # not loaded here
+    assert [line.split()[0] for line in text[1:]] == sorted(loaded)
     doc = json.loads(_sources("--format", "json"))
     assert list(doc) == ["sources"]
-    assert len(doc["sources"]) == len(LICENCES) - 1  # disease_ic: not loaded here
+    assert len(doc["sources"]) == len(loaded)
     assert list(doc["sources"][0]) == [
         "source",
         "release",

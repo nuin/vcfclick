@@ -8,6 +8,52 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `db case report --summary [--endpoint URL] [--model NAME]
+  [--allow-remote-endpoint]` (docs/CASE.md): a short summary block from a
+  local model on an OpenAI-compatible endpoint (default Ollama at
+  `http://localhost:11434/v1`, `VCFCLICK_LLM_ENDPOINT` /
+  `VCFCLICK_LLM_MODEL`). Loopback only unless `--allow-remote-endpoint`
+  (warns); no hosted fallback, no API key, proxies ignored. The model
+  writes from a facts sheet (ranked candidates, evidence items, ACMG
+  results, curator classifications, cached PMIDs) and cites fact IDs; a
+  verifier drops a sentence that is uncited, cites an unknown ID or PMID,
+  or states a number, date, gene, HGVS name, rsID, ACMG criterion or
+  criterion status its cited facts do not hold (a claimed 0 needs an
+  exact 0; a rank needs a cited rank), and a second, separate pass
+  rechecks what ships. The prompt, model id, model digest (Ollama
+  `/api/tags`), endpoint, raw response and verifier result are stored
+  beside the report, mode 0600 (`summary.json` in the case directory,
+  refused on a finalized case, or `FILE.summary.json` with `-o`). The rest of the report, the case file
+  and `db rank` / `db evidence` JSON are byte-identical with and without
+  it. Refused when the database, case directory or `VCFCLICK_HOME`
+  resolves under a clinical root (`VCFCLICK_CLINICAL_ROOTS`, or
+  `clinical_roots` in `~/.vcfclick/config.toml`,
+  `$VCFCLICK_HOME/config.toml` or `VCFCLICK_CONFIG`; a missing
+  `VCFCLICK_CONFIG` file or a relative root stops the run).
+  `chat_completion` refuses a host that is not loopback unless its caller
+  passes `allow_remote`.
+  `vcfclick_web/llm.py` gains the local-model adapter, separate from the
+  NL-to-SQL path.
+
+- `annotations fetch-literature` (docs/LITERATURE.md): PMIDs, titles,
+  years and journals per gene symbol (NCBI PubTator3) or rsID / HGVS
+  (NCBI LitVar2) into new annotation store tables `literature_cache` and
+  `literature_queries`; no abstracts. Off by default. It prints every
+  identifier before it is sent, refuses anything that is not a gene
+  symbol, rsID or HGVS string, and never sends sample ids, case names,
+  HPO terms or genotypes. Gene symbols (and HGVS genes) must be in the
+  store's gene table when one is loaded; without one an `@FILE` needs
+  `--allow-unchecked-genes`. An HGVS string needs a gene or an accession,
+  and a LitVar2 hit must name the gene and spell the same change.
+  Redirects are followed only to https on www.ncbi.nlm.nih.gov.
+  `--from-case DB NAME` sends the gene symbols of a case's top
+  candidates, and their HGVS only with `--case-variants`. 3
+  requests per second, retries on 429 and 5xx, cache hits skip the
+  network unless `--refresh`, `--offline` and `--dry-run` send nothing.
+  Each fetch writes `pubtator3` / `litvar2` annotation_sources rows
+  (release = fetch date); `db rank`, `db evidence` and case runs leave
+  those rows out of their source lists, so a fetch changes none of their
+  JSON. MCP tool `fetch_citations` reads the cache only.
 - `db case create|show|list|tag|finalize|report` (docs/CASE.md): a saved
   case per proband under `$VCFCLICK_HOME/cases/<db>/<case>/`, outside the
   cohort tables. A run stores the `db rank` list, the evidence and ACMG
