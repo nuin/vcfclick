@@ -29,6 +29,9 @@ from vcfclick_web.app import app  # noqa: E402
 
 client = TestClient(app)
 SENTINEL = "SECRET-CONTENT-7f3a"
+QUOTED = ("broken", "linked", "renamed", "badcat", "badgene", "badschema",
+          "badenvkey", "badassay", "badapplies", "badkey", "badvalue",
+          "jsonlink")  # fmt: skip
 BAD_NAMES = ("/etc/passwd", "../x", "a/b", "x.json", "CON", "con", "nul.txt",
              ".hidden", "a\\b", "Upper", "")  # fmt: skip
 
@@ -61,6 +64,21 @@ def leaky_store(vcfclick_home, tmp_path):
             }
         )
     )
+    envelope = {"schema": "vcfclick.preset", "schema_version": 1}
+    for name, doc in {
+        "badcat": {**envelope, "filters": {"category": SENTINEL}},
+        "badgene": {**envelope, "filters": {"genes": [SENTINEL + " x"]}},
+        "badschema": {**envelope, "schema": SENTINEL, "filters": {"min_gq": 2}},
+        "badenvkey": {**envelope, SENTINEL: 1, "filters": {"min_gq": 2}},
+        "badassay": {**envelope, "assay": SENTINEL, "filters": {"min_gq": 2}},
+        "badapplies": {**envelope, "applies_to": [SENTINEL], "filters": {}},
+        "badkey": {**envelope, "filters": {SENTINEL: 1}},
+        "badvalue": {**envelope, "title": SENTINEL, "filters": {"min_gq": SENTINEL}},
+    }.items():
+        (presets / f"{name}.json").write_text(json.dumps(doc))
+    other = tmp_path / "other.json"
+    other.write_text(json.dumps({"title": SENTINEL, "filters": {"x": SENTINEL}}))
+    os.symlink(other, presets / "jsonlink.json")
     (presets / "good.json").write_text(
         json.dumps(
             {
@@ -106,7 +124,7 @@ def test_no_response_quotes_a_files_content(leaky_store):
         client.get("/api/presets").json(),
         tool("list_presets", {}),
     ]
-    for name in ("broken", "linked", "renamed"):
+    for name in QUOTED:
         answers += [
             client.get(f"/api/presets/{name}").json(),
             tool("get_preset", {"name": name}),
@@ -134,8 +152,8 @@ def test_list_and_show_are_the_cli_documents(leaky_store):
     got = client.get("/api/presets").json()
     assert got == tool("list_presets", {})
     assert [p["name"] for p in got["presets"]] == [p["name"] for p in want["presets"]]
-    # the same entries, except the text quoted from the three bad files
-    quoted = {"broken", "linked", "renamed"}
+    # the same entries, except the text quoted from the bad files
+    quoted = set(QUOTED)
     assert [p for p in got["presets"] if p["name"] not in quoted] == [
         p for p in want["presets"] if p["name"] not in quoted
     ]
@@ -196,14 +214,15 @@ def test_an_unknown_key_is_never_skipped(vcfclick_home):
 
 
 def test_no_route_writes(vcfclick_home):
-    """The preset routes are GET only, and the POST routes are the three that
-    were there before (query, ask, combine), none of which writes a preset."""
+    """Every route with `preset` in its path is GET only, and no route takes
+    PUT, PATCH or DELETE."""
     methods: dict[str, set] = {}
     for route in app.routes:
         for m in getattr(route, "methods", None) or ():
             methods.setdefault(m, set()).add(route.path)
-    assert {p for p in methods.get("POST", ()) if "preset" in p} == set()
-    assert methods["POST"] == {"/api/query", "/api/nl", "/api/combine"}
+    for verb, paths in methods.items():
+        if verb not in ("GET", "HEAD"):
+            assert not [p for p in paths if "preset" in p], verb
     assert set(methods) <= {"GET", "POST", "HEAD"}
     assert "/api/presets" in methods["GET"] and "/api/presets/{name}" in methods["GET"]
     for verb in ("post", "put", "delete", "patch"):
@@ -345,6 +364,16 @@ def test_a_bad_value_is_the_same_422(route, param, value, kind, msg):
     }
 
 
+def test_a_preset_of_several_models_needs_a_category(vcfclick_home):
+    """/api/trio shows one model: without `category`, a preset that names
+    several is refused before the database is read."""
+    out = client.get("/api/trio", params={"proband": "C", "preset": "rare-recessive"})
+    assert out.json() == {
+        "error": "preset 'rare-recessive' runs recessive, comphet, xlinked; "
+        "pass category= one of denovo, recessive, dominant, comphet, xlinked"
+    }
+
+
 def test_the_page_picks_a_preset_and_downloads_gates():
     from cli.preset_schema import SCHEMA, SCHEMA_VERSION
     from vcfclick_web.page import INDEX_HTML
@@ -356,10 +385,28 @@ def test_the_page_picks_a_preset_and_downloads_gates():
     assert "Download current gates as preset" in INDEX_HTML
     assert f"schema:'{SCHEMA}', schema_version:{SCHEMA_VERSION}" in INDEX_HTML
     assert "vcfclick preset import FILE --as NAME" in INDEX_HTML
-    # only a touched input is sent
+    # only a touched input is sent, and the model only when the menu was
+    # touched or the preset does not name exactly one
     assert "touched.has(id)" in INDEX_HTML
+    assert "if(!q.preset || touched.has('t-cat') || !singleModel())" in INDEX_HTML
     defaults = json.loads(INDEX_HTML.split("const GATE_DEFAULTS = ")[1].split(";")[0])
     assert defaults == {**{k: fr.DEFAULTS[k] for k in defaults}, "max_af": None}
+
+
+def test_the_page_script_parses(tmp_path):
+    """A syntax error in the page's script would break every tab."""
+    import shutil
+    import subprocess
+
+    from vcfclick_web.page import INDEX_HTML
+
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    script = tmp_path / "page.js"
+    script.write_text(INDEX_HTML.split("<script>")[1].split("</script>")[0])
+    r = subprocess.run([node, "--check", str(script)], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
 
 
 def test_the_downloaded_file_is_one_preset_import_takes(vcfclick_home, tmp_path):

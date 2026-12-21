@@ -194,7 +194,9 @@ const GATE_INPUTS = {'t-gq':'min_gq', 't-dp':'min_dp', 't-af':'max_af', 't-minab
 const GATE_DEFAULTS = __GATE_DEFAULTS__;
 const touched = new Set();
 let presetFilters = null;
+let presetCats = [];
 Object.keys(GATE_INPUTS).forEach(id => $(id).addEventListener('input', () => touched.add(id)));
+$('t-cat').addEventListener('change', () => touched.add('t-cat'));
 
 async function loadPresets(){
   const d = await (await fetch('/api/presets?command=trio')).json();
@@ -213,20 +215,26 @@ function fillGates(filters){
 async function pickPreset(){
   const name = $('t-preset').value;
   presetFilters = null;
+  presetCats = [];
   $('t-preset-info').textContent = '';
   if(name){
     const d = await (await fetch('/api/presets/'+encodeURIComponent(name))).json();
     if(d.error){ $('t-preset-info').textContent = d.error; fillGates(null); return; }
     presetFilters = d.filters;
-    const cats = d.categories || [];
-    if(cats.length === 1 && [...$('t-cat').options].some(o => o.value === cats[0])) $('t-cat').value = cats[0];
+    presetCats = d.categories || [];
+    if(singleModel()) $('t-cat').value = presetCats[0];
     $('t-preset-info').textContent = d.name+' ('+d.source+(d.revision?', revision '+d.revision:'')+', fingerprint '+d.fingerprint+')'+(d.status?': starting point, not validated':'');
   }
   fillGates(presetFilters);
 }
+// The preset names one model the page offers: the menu shows it, and an
+// untouched menu leaves the model to the preset.
+function singleModel(){
+  return presetCats.length === 1 && [...$('t-cat').options].some(o => o.value === presetCats[0]);
+}
 function currentGates(){
   const filters = Object.assign({}, presetFilters || {});
-  filters.category = [$('t-cat').value];
+  if(!presetFilters || touched.has('t-cat') || singleModel()) filters.category = [$('t-cat').value];
   for(const [id, key] of Object.entries(GATE_INPUTS)){
     if($(id).value !== '') filters[key] = Number($(id).value);
   }
@@ -243,8 +251,10 @@ function downloadPreset(){
   URL.revokeObjectURL(a.href);
 }
 async function runTrio(){
-  const q = {proband:$('t-proband').value, category:$('t-cat').value};
+  const q = {proband:$('t-proband').value};
   if($('t-preset').value) q.preset = $('t-preset').value;
+  // the model is sent unless an untouched menu shows the preset's one model
+  if(!q.preset || touched.has('t-cat') || !singleModel()) q.category = $('t-cat').value;
   // Left blank, max AF is the default 0.01 and is skipped when INFO/AF is
   // this cohort's own frequency; a value is always applied.
   for(const [id, key] of Object.entries(GATE_INPUTS)){

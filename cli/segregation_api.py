@@ -43,14 +43,12 @@ def segregate_api(
     build: str = "auto",
     tolerate_unaffected_carriers: bool = False,
     preset: str | None = None,
-    overrides: dict[str, Any] | None = None,
 ) -> dict:
     """The `db segregate` document. `tolerate_unaffected_carriers` (the
     ACMG PP1 reading of a reduced-penetrance gene) lists a site whatever
     number of unaffected children carry it, without the command's check
-    that some unaffected filter stays in force. `overrides` holds further
-    filter values by preset key (`gnomad_max_af`, `genes`, ...), each
-    treated as a typed flag."""
+    that some unaffected filter stays in force. `preset` is a preset name;
+    a filter argument that is not None is a typed flag and wins over it."""
     from cli import segregation as seg
     from cli.family_checks import trio_af_gate
     from cli.filter_registry import cross_key_problems
@@ -88,7 +86,7 @@ def segregate_api(
         tokens = [t.strip() for t in category.split(",")]
         seg.select_models(tokens)  # an unknown model: the command's own message
         sent["category"] = tokens
-    req = resolve_request("segregate", preset, {**(overrides or {}), **sent})
+    req = resolve_request("segregate", preset, sent)
     values = req.values
     problems = cross_key_problems(
         {"min_ab": values["min_ab"], "max_ab": values["max_ab"]}

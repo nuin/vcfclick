@@ -65,7 +65,8 @@ def api_error(e: Exception) -> click.ClickException:
 def list_document(command: str | None = None) -> dict:
     """`vcfclick preset list --format json`: every preset with its problems
     (a broken file is listed, never hidden), optionally only those meant for
-    `command`."""
+    `command`. Problems are told by code (`_problem_out`), and a preset this
+    vcfclick cannot apply shows nothing read from its file but its name."""
     from cli.preset_cmds import _summary
 
     if command is not None and command not in fr.COMMANDS:
@@ -75,44 +76,92 @@ def list_document(command: str | None = None) -> dict:
         for p in list_presets()
         if command is None or not p.applies_to or command in p.applies_to
     ]
-    return {"schema_version": 1, "presets": [_quoted_out(_summary(p)) for p in items]}
+    return {
+        "schema_version": 1,
+        "presets": [_quoted_out(p, _summary(p)) for p in items],
+    }
 
 
-# The problem a file's declared name raises quotes that name; here it says
-# what happened without it.
-_NAME_MISMATCH = "the file declares another name; it is used under its file name"
+def _detail(name: str) -> str:
+    return f"`vcfclick preset show {name}` gives the detail"
 
 
-def _quoted_out(doc: dict) -> dict:
-    """A list or show document without text quoted from a file that is not a
-    usable preset: a declared name in a problem, and the title and description
-    of a file with errors (a symlink to some other JSON file, say). A usable
-    preset's own title and description are its content and stay."""
-    problems = [
-        {**p, "message": _NAME_MISMATCH} if p["code"] == "name_mismatch" else p
-        for p in doc["problems"]
-    ]
-    out = {**doc, "problems": problems}
-    if any(p["level"] == "error" for p in problems):
-        out["title"], out["description"] = doc["name"], ""
+def _problem_out(name: str, problem: dict) -> dict:
+    """A problem without the text the CLI quotes from the file (a declared
+    name, a bad token, an unknown key): its level, its code, the key when it is
+    a registered filter or an envelope field, and a fixed sentence."""
+    from cli.preset_schema import _ENVELOPE_ORDER
+
+    key = problem.get("key")
+    known = key in fr.REGISTRY or key in _ENVELOPE_ORDER
+    where = f" ({key})" if known else ""
+    return {
+        "level": problem["level"],
+        "code": problem["code"],
+        "message": f"{problem['code'].replace('_', ' ')}{where}; {_detail(name)}",
+        "key": key if known else None,
+    }
+
+
+# Fields of the list and show documents that are read from the preset file.
+_FILE_FIELDS = {
+    "description": "",
+    "applies_to": [],
+    "assay": None,
+    "categories": [],
+    "keys": [],
+    "patient_specific_keys": [],
+}
+
+
+def _quoted_out(p, doc: dict) -> dict:
+    """The list or show document of preset `p` with every problem told by code
+    and, when the file is not a preset this vcfclick can apply (a broken file,
+    a symlink to some other JSON file, a key it does not know), nothing read
+    from the file but the name."""
+    out = {**doc, "problems": [_problem_out(p.name, x) for x in doc["problems"]]}
+    # a command name the validator does not know is a warning on the file, and
+    # no caller can use it
+    out["applies_to"] = [c for c in doc["applies_to"] if c in fr.COMMANDS]
+    if not p.available:
+        out.update({k: v for k, v in _FILE_FIELDS.items() if k in out})
+        out["title"] = p.name
+        if "filters" in out:  # a show: only the keys this vcfclick knows
+            out["filters"] = {
+                k: v for k, v in out["filters"].items() if k in fr.REGISTRY
+            }
+            out["meta"] = {}
     return out
 
 
 def locate_name(value: str) -> Located:
-    """`NAME` or `NAME@FINGERPRINT`, never a path."""
+    """`NAME` or `NAME@FINGERPRINT`, never a path. A preset whose file has an
+    error is refused by the code of its first error, never its text."""
+    from cli.preset_schema import ERROR, name_problem
+    from cli.presets import find_preset
+
     try:
         return load_named(value)
     except PresetError as e:
+        name = value.partition("@")[0]
+        found = None if name_problem(name) else find_preset(name)[0]
+        if found is not None and found.has_errors:
+            first = next(x for x in found.problems if x.level == ERROR)
+            raise click.ClickException(
+                f"preset {name!r} cannot be used: "
+                + _problem_out(name, first.to_json())["message"]
+            ) from None
         raise api_error(e) from None
 
 
 def show_document(value: str) -> dict:
     """`vcfclick preset show NAME --format json` for a usable preset found by
     name. A preset with errors is not shown here (`list_document` lists it with
-    its problems)."""
+    its problems by code)."""
     from cli.preset_cmds import show_document as doc_of
 
-    return _quoted_out(doc_of(locate_name(value).preset))
+    preset = locate_name(value).preset
+    return _quoted_out(preset, doc_of(preset))
 
 
 # ───────────────────────────── the caller's values ─────────────────────────────
@@ -199,6 +248,15 @@ def resolve_request(
     state = None
     if preset is not None:
         located = locate_name(preset)
+        unknown = located.preset.unknown_keys
+        if unknown:
+            # the CLI names the keys and offers --preset-skip-unavailable,
+            # which these callers do not have
+            raise click.ClickException(
+                f"preset {located.preset.name!r} has {len(unknown)} key(s) this "
+                "vcfclick does not know, and the web and MCP never skip a key: "
+                f"upgrade vcfclick; {_detail(located.preset.name)}"
+            )
         try:
             plan = plan_apply(located.preset, command, skip_unavailable=False)
         except PresetError as e:
@@ -272,7 +330,7 @@ def save_command(
         elif isinstance(value, (list, tuple)):
             args += [on, ",".join(str(v) for v in value)]
         else:
-            args += [on, f"{value:g}" if isinstance(value, float) else str(value)]
+            args += [on, repr(value) if isinstance(value, float) else str(value)]
     return shlex.join(args)
 
 

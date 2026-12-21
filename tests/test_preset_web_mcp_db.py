@@ -71,6 +71,10 @@ def world(request, tmp_path_factory):
         spec = base / "bigpanel.json"
         spec.write_text(json.dumps(doc))
         run_cli(home, backend, "preset", "save", "bigpanel", "--from-json", str(spec))
+        run_cli(
+            home, backend, "preset", "save", "dn-only",
+            "--category", "denovo", "--min-gq", "25",
+        )  # fmt: skip
     return World(home, backend, ann)
 
 
@@ -286,6 +290,61 @@ def test_a_sent_value_overrides_the_preset_everywhere(runs):
         "vcfclick preset save NEWNAME --from-preset broad-first-pass "
         "--category denovo --min-gq 30"
     )
+
+
+_DEFAULTS = {"min_gq": 20, "min_dp": 10, "min_ab": 0.25, "max_ab": 0.75}
+
+
+def test_without_a_preset_the_responses_are_what_they_were(world):
+    """A request without a preset: the filter parameters became optional, and
+    leaving them out is sending the old defaults; no preset, effective or
+    scope object appears. /api/trio without category still runs denovo."""
+    todo: list = []
+    for category in CATEGORIES:
+        bare = {"proband": "CHILD", "category": category}
+        todo += [["/api/trio", bare], ["/api/trio", {**bare, **_DEFAULTS}]]
+    todo += [["/api/trio", {"proband": "CHILD"}]]
+    got = calls(world, "c", todo)
+    for category in CATEGORIES:
+        bare = got[web_key("/api/trio", {"proband": "CHILD", "category": category})]
+        sent = got[
+            web_key(
+                "/api/trio", {"proband": "CHILD", "category": category, **_DEFAULTS}
+            )
+        ]
+        assert "error" not in bare, bare
+        assert bare == sent
+        assert not {"preset", "effective", "scope"} & set(bare)
+    nocat = got[web_key("/api/trio", {"proband": "CHILD"})]
+    assert (
+        nocat == got[web_key("/api/trio", {"proband": "CHILD", "category": "denovo"})]
+    )
+    seg = [
+        ["/api/segregate", {"family": "fam1"}],
+        ["/api/segregate", {"family": "fam1", "category": "all", **_DEFAULTS,
+                            "allow_unresolved": False}],
+    ]  # fmt: skip
+    got = calls(world, "s", seg)
+    bare, sent = got[web_key(*seg[0])], got[web_key(*seg[1])]
+    assert "error" not in bare, bare
+    assert bare == sent
+    assert not {"preset", "effective", "scope"} & set(bare)
+
+
+def test_a_one_model_preset_needs_no_category(world):
+    """Without `category`, /api/trio runs the one model a preset names, and the
+    echo says the category came from the preset."""
+    todo = [["/api/trio", {"proband": "CHILD", "preset": "dn-only"}]]
+    doc = calls(world, "c", todo)[web_key(*todo[0])]
+    assert "error" not in doc, doc
+    assert doc["preset"]["resolved"]["category"] == {
+        "value": ["denovo"],
+        "from": "preset",
+    }
+    assert doc["preset"]["overridden"] == []
+    assert doc["preset"]["resolved"]["min_gq"]["from"] == "preset"
+    cli = cli_trio(world, "dn-only", "denovo")
+    assert web_names(doc, "denovo") == cli_names(cli, "denovo")
 
 
 # ───────────────────────────── segregate ─────────────────────────────
