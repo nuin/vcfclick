@@ -292,6 +292,19 @@ def _sheet() -> dict:
             ref={"variant": "chr1:1000:A:G", "code": "PS3", "met": "not_met"},
         ),
         csum.Fact(
+            "E3",
+            "evidence",
+            "chr1:1000:A:G INSILICO_BENIGN not_met; primary=alphamissense, "
+            "band=PP3_Strong; source predictor_scores 2026-12-14",
+            genes=["GENEA"],
+            variants=["chr1:1000:A:G"],
+            ref={
+                "variant": "chr1:1000:A:G",
+                "code": "INSILICO_BENIGN",
+                "met": "not_met",
+            },
+        ),
+        csum.Fact(
             "A2",
             "acmg",
             "chr1:1000:A:G engine ACMG: 2 points, class VUS; criteria met: "
@@ -365,6 +378,8 @@ ADVERSARIAL_UNIT = [
     ("GENEA carries c.80G>A (p.Arg27His) [R1]", []),
     ("GENEA has PM2 met [A2]", []),
     ("GENEA has PS3 not met [E2]", []),
+    ("GENEA INSILICO_BENIGN not_met with band PP3_Strong [E3]", []),
+    ("GENEA ranks first with chr1:1000:A:G (missense_variant, gt=1) [R1]", []),
     ("NKX2-5 and GENEA are named in a paper [PMID:31000002]", []),
     (
         "GENEA ranks first [R1; E1; A1; R2; PMID:31000001]",
@@ -402,6 +417,10 @@ REVIEW_CASES = [
     ("SCN5A’s variant is the top candidate [R1]", {"unknown_symbol"}),
     ("GENEAB is in a paper [PMID:31000001]", {"unknown_symbol", "pmid_subject_absent"}),
     ("HP:0001250 fits GENEA [R1]", {"unknown_symbol", "number_mismatch"}),
+    ("GENEA INSILICO_BENIGN is met [E3]", {"criterion_status"}),
+    ("GENEA INSILICO_BENIGN is not evaluable [E3]", {"criterion_status"}),
+    ("Genea is the top candidate [R1]", {"unknown_symbol"}),
+    ("GENEA has a call with gt=2 [R1]", {"number_mismatch"}),
 ]
 
 
@@ -475,9 +494,12 @@ def test_a_line_with_two_sentences_is_two_units():
 
 def test_pass_two_accepts_every_line_pass_one_keeps(monkeypatch):
     monkeypatch.setattr(csum, "_p2_pmids_in_cache", lambda p: set(p))
-    text = "\n".join(f"- {s}" for s, r in ADVERSARIAL_UNIT if not r)
-    res = csum.verify(text, _sheet())
-    lines = [k["line"] for k in res["kept"]]
+    lines = [
+        k["line"]
+        for s, r in ADVERSARIAL_UNIT
+        if not r
+        for k in csum.verify(f"- {s}", _sheet())["kept"]
+    ]
     assert len(lines) == sum(1 for _, r in ADVERSARIAL_UNIT if not r)
     assert csum.second_pass(lines, _sheet())["rejected"] == []
 

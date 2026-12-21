@@ -683,6 +683,7 @@ def number_matches(token: str, value: Decimal, candidates: Iterable) -> bool:
 
 # a rank, a genotype code and a list index ("[0].gene=") in a fact's text
 # are not quantities
+_GT = re.compile(r"\bgt=[^\s;,)]+")
 _NOT_QUANTITY_TEXT = re.compile(r"\brank \d+\b|\bgt=[^\s;,)]+|\[\d+\]")
 
 
@@ -788,17 +789,20 @@ _ALLOWED_SYMBOLS = frozenset(
 )
 
 # criterion status words; "not met" is read before "met"
+_STATUS_NE = re.compile(r"\bnot[\s_]+(?:evaluable|evaluated)\b")
 _STATUS_NOT = re.compile(
     r"\bnot[\s_]+met\b|\bunmet\b|\bnot[\s_]+(?:applied|apply|triggered)\b"
-    r"|\bdo(?:es)?\s+not\s+(?:meet|apply)\b|\bnot[\s_]+evaluable\b"
+    r"|\bdo(?:es)?\s+not\s+(?:meet|apply)\b"
 )
 _STATUS_MET = re.compile(r"\bmet\b|\bmeets\b|\bapplie[sd]\b|\btriggered\b")
 
 
 def _status(text: str) -> str | None:
-    """met, not_met or None, from the lower-case words of `text` (an
-    upper-case MET is a gene)."""
+    """met, not_met, not_evaluable or None, from the lower-case words of
+    `text` (an upper-case MET is a gene)."""
     low = re.sub(r"\b[A-Z]{2,}\b", " ", text).lower()
+    if _STATUS_NE.search(low):
+        return "not_evaluable"
     if _STATUS_NOT.search(low):
         return "not_met"
     if _STATUS_MET.search(low):
@@ -820,22 +824,32 @@ def fact_criteria(f: Fact) -> dict[str, str]:
 
 
 def criterion_reasons(claim: str, cited: Sequence[Fact]) -> list[str]:
-    """A criterion code and the status the claim gives it must be what a
-    cited fact states. The status of a code is read between it and the next
-    code, else from the whole claim."""
-    found = list(_CRITERION.finditer(claim))
-    if not found:
-        return []
+    """A criterion code, or the code of a cited evidence item
+    (INSILICO_BENIGN), and the status the claim gives it must be what a
+    cited fact states. The status of a code is read between it and the
+    next code, else from the whole claim."""
     stated: dict[str, set[str]] = {}
     for f in cited:
         for code, st in fact_criteria(f).items():
             stated.setdefault(code, set()).add(st)
+        code = str(f.ref.get("code") or "")
+        if code and f.kind == "evidence" and f.ref.get("met"):
+            stated.setdefault(code, set()).add(str(f.ref["met"]))
+    items = [c for c in stated if not _CRITERION.fullmatch(c)]
+    pattern = _CRITERION.pattern
+    if items:
+        alt = "|".join(re.escape(c) for c in sorted(items, key=len, reverse=True))
+        pattern = rf"(?<![A-Za-z0-9_])({alt})(?![A-Za-z0-9_])|" + pattern
+    found = list(re.finditer(pattern, claim))
+    if not found:
+        return []
     whole = _status(claim)
     out = []
     for i, m in enumerate(found):
-        code = m.group(1)
+        code = next(g for g in m.groups() if g)
         end = found[i + 1].start() if i + 1 < len(found) else len(claim)
-        st = _status(claim[m.end() : end]) or whole
+        # the whole claim's status speaks for a code only when it names one
+        st = _status(claim[m.end() : end]) or (whole if len(found) == 1 else None)
         if st is not None and st not in stated.get(code, set()):
             out.append(f"criterion_status:{code}")
     return out
@@ -854,7 +868,10 @@ def check_sentence(s: str, facts: Mapping[str, Fact], symbols=None) -> Verdict:
     known = frozenset().union(*(fact_identifiers(f) for f in cited))
     numbers = [n for f in cited for n in fact_numbers(f)]
     ranks = [n for f in cited for n in fact_ranks(f)]
-    c = read_claim(claim, known)
+    cited_text = " ".join(f.text for f in cited)
+    # a genotype code copied from a cited fact states no count
+    body = _GT.sub(lambda m: " " if m.group(0) in cited_text else m.group(0), claim)
+    c = read_claim(body, known)
     for token, value, kind in c.numbers:
         if not number_matches(token, value, ranks if kind == "rank" else numbers):
             reasons.append(f"number_mismatch:{token}")
@@ -866,6 +883,13 @@ def check_sentence(s: str, facts: Mapping[str, Fact], symbols=None) -> Verdict:
     reasons += criterion_reasons(claim, cited)
     all_genes = {g for f in facts.values() for g in f.genes}
     cited_genes = {g for f in cited for g in f.genes}
+    # a gene of the sheet spelled in another case (Mitf, Scn5a)
+    upper = {g.upper(): g for g in all_genes}
+    reasons += [
+        f"unknown_symbol:{t}"
+        for t in dict.fromkeys(re.split(r"[\s\-–—/;,.()\[\]'’]+", claim))
+        if t and not t.islower() and t.upper() in upper and t not in all_genes
+    ]
     named = _named(claim, sorted(all_genes))
     reasons += [f"gene_not_cited:{g}" for g in named if g not in cited_genes]
     if named:
@@ -1108,6 +1132,18 @@ def _p2_words(body: str, cited_text: str) -> tuple[str, list[str]]:
     return out, problems
 
 
+def _p2_said(text: str) -> str | None:
+    """The status words of `text`, upper-case words (the gene MET) left out."""
+    low = re.sub(r"\b[A-Z]{2,}\b", " ", text).lower()
+    if re.search(r"not[\s_]+evaluab|not[\s_]+evaluated", low):
+        return "not_evaluable"
+    if re.search(r"not[\s_]+met|unmet|not[\s_]+appl|not\s+(?:meet|apply)", low):
+        return "not_met"
+    if re.search(r"\b(?:met|meets|applies|applied|triggered)\b", low):
+        return "met"
+    return None
+
+
 def _p2_status(facts: Sequence[Mapping], code: str) -> set[str]:
     out = set()
     for f in facts:
@@ -1199,7 +1235,21 @@ def second_pass(lines: Sequence[str], sheet: Mapping) -> dict:
         for d in _P2_DATE.findall(body):
             if d not in cited_text:
                 problems.append(f"date {d} is in no cited fact")
-        stripped = _P2_VARIANT.sub(" ", body)
+        # a genotype code copied verbatim from a cited fact
+        body_n = re.sub(
+            r"gt=[0-9./|]+",
+            lambda m: " " if m.group(0) in cited_text else m.group(0),
+            body,
+        )
+        # a gene of the sheet in another spelling (Mitf for MITF)
+        sheet_genes = {g for f in facts.values() for g in f.get("genes") or []}
+        for w in re.findall(r"[A-Za-z][A-Za-z0-9]*", body):
+            if w not in sheet_genes and any(
+                w.upper() == g.upper() for g in sheet_genes
+            ):
+                if not w.islower():
+                    problems.append(f"{w} spells a gene of the facts in another case")
+        stripped = _P2_VARIANT.sub(" ", body_n)
         stripped = _P2_DATE.sub(" ", stripped)
         stripped = re.sub(r"PMID\s*:?\s*\d+", " ", stripped, flags=re.I)
         stripped, word_problems = _p2_words(stripped, cited_text)
@@ -1225,22 +1275,33 @@ def second_pass(lines: Sequence[str], sheet: Mapping) -> dict:
             if not any(abs(value - v) <= tol for v in pool):
                 kind = "rank" if is_rank else "number"
                 problems.append(f"{kind} {value!r} not in the cited facts")
-        # a criterion and the status the line gives it
-        body_status = re.sub(r"\b[A-Z]{2,}\b", " ", body).lower()
-        if re.search(
-            r"not[\s_]+met|unmet|not[\s_]+appl|not\s+(?:meet|apply)", body_status
-        ):
-            status = "not_met"
-        elif re.search(r"\b(?:met|meets|applies|applied|triggered)\b", body_status):
-            status = "met"
-        else:
-            status = None
-        for m in _P2_CODE.finditer(body):
-            code = m.group(1) + m.group(2)
-            if not _p2_occurs(code, cited_text):
-                problems.append(f"criterion {code} is in no cited fact")
-            elif status and status not in _p2_status(cited, code):
-                problems.append(f"criterion {code} is not {status} in the cited facts")
+        # each code (ACMG criterion or evidence item) with the status the
+        # line gives it: the words up to the next code, or the whole line
+        # when it names one code
+        spans = [(m.start(), m.end(), m.group(1) + m.group(2), None)
+                 for m in _P2_CODE.finditer(body)]  # fmt: skip
+        for f in cited:
+            ref = f.get("ref") or {}
+            code = str(ref.get("code") or "")
+            if f.get("kind") != "evidence" or not code or _P2_CODE.fullmatch(code):
+                continue
+            pat = rf"(?<![A-Za-z0-9_]){re.escape(code)}(?![A-Za-z0-9_])"
+            spans += [(m.start(), m.end(), code, f) for m in re.finditer(pat, body)]
+        spans.sort(key=lambda x: x[0])
+        for k, (_, end, code, f) in enumerate(spans):
+            stop = spans[k + 1][0] if k + 1 < len(spans) else len(body)
+            status = _p2_said(body[end:stop])
+            if status is None and len(spans) == 1:
+                status = _p2_said(body)
+            if f is None:
+                if not _p2_occurs(code, cited_text):
+                    problems.append(f"criterion {code} is in no cited fact")
+                elif status and status not in _p2_status(cited, code):
+                    problems.append(
+                        f"criterion {code} is not {status} in the cited facts"
+                    )
+            elif status and status != (f.get("ref") or {}).get("met"):
+                problems.append(f"item {code} is not {status} in {f['id']}")
         if problems:
             rejected.append({"line": line, "problems": problems})
     return {"checked": len(lines), "rejected": rejected}
