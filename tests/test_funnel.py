@@ -17,7 +17,7 @@ from unittest import mock
 
 import pytest
 
-from tests.conftest import run_cli
+from tests.conftest import _run_python, run_cli
 from tests.fixtures import make_preset_vcf
 from tests.fixtures._vcfgen import Site, write_vcf
 from tests.test_trio_contract import assert_diagnostics, assert_trio_document
@@ -394,3 +394,53 @@ def test_preset_diff_text(world):
 def test_preset_diff_needs_one_selector(world):
     r = cli(world, "preset", "diff", "broad-first-pass", "strict-denovo", "p", ok=False)
     assert "--proband" in r.stderr
+
+
+# ─────────────────────── a scope the SQL does not apply exactly ───────────────────────
+
+# the command in a fresh interpreter with the scope forced into one SQL mode
+# (as tests/test_scope_db.py): `python` (the backstop alone), `sql_buckets` (a
+# bucket superset) or `sql` (exact)
+_FORCED = """
+import sys
+import cli.main
+import cli.scope
+limits = {"python": (0, 0), "sql_buckets": (10_000, 0), "sql": (10_000, 10_000)}
+cli.scope.SCOPE_SQL_MAX_INTERVALS, cli.scope.SCOPE_SQL_EXACT_MAX = limits[sys.argv[1]]
+from click.testing import CliRunner
+r = CliRunner().invoke(cli.main.cli, sys.argv[2:])
+sys.stdout.write(r.output)
+sys.exit(r.exit_code)
+"""
+
+
+def forced(w: World, mode: str, *args: str) -> dict:
+    out = _run_python(
+        w.home, _FORCED, mode, *args, "--format", "json",
+        VCFCLICK_BACKEND=w.backend, VCFCLICK_ANNOTATIONS_DB=str(w.ann),
+    )  # fmt: skip
+    return json.loads(out[out.index("{") :])
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("--region", "chr1:1-10050", "--gnomad-max-af", "0.0001", "--min-gq", "30"),
+        ("--exclude-region", "chr1:13400-13600", "--min-gq", "30"),
+        ("--genes", "G1"),
+    ],
+    ids=["region", "exclude", "gene"],
+)
+def test_diagnostics_agree_in_every_scope_mode(world, args):
+    trio_args = ("db", "trio", "p", "--proband", "CHILD", "--funnel")
+    docs = {
+        mode: forced(world, mode, *trio_args, "--near-miss", "5", *args)
+        for mode in ("python", "sql_buckets", "sql")
+    }
+    for mode, doc in docs.items():
+        assert doc["scope"]["applied"] == mode
+        check_funnel(doc)
+    assert docs["python"]["funnel"] == docs["sql"]["funnel"]
+    assert docs["sql_buckets"]["funnel"] == docs["sql"]["funnel"]
+    assert docs["python"]["near_miss"] == docs["sql"]["near_miss"]
+    assert docs["sql_buckets"]["near_miss"] == docs["sql"]["near_miss"]

@@ -159,6 +159,8 @@ def _required(analysis: TrioAnalysis, gate: str) -> dict:
         "min_impact": {"min_impact": g.min_impact},
         "parent_alt_screen": {"max_parent_alt_frac": g.max_parent_alt_frac},
         "gnomad": {"gnomad_max_af": analysis.gnomad_max_af},
+        "denovo_posterior": {"min_denovo_posterior": g.min_denovo_posterior},
+        "phenotype": {"hpo_min_score": getattr(analysis.phenotype, "min_score", None)},
         "scope": {},
     }.get(gate, {})
 
@@ -217,15 +219,16 @@ def _append(steps: list[dict], name: str, n: int, unit: str) -> None:
     steps.append({"gate": name, "unit": unit, "remaining": n, "removed": removed})
 
 
-def _set_last(steps: list[dict], name: str, n: int) -> None:
-    """Replace the remaining count of the SQL step `name` (the last one) with
-    what the Python backstop of the same gate leaves."""
-    step = steps[-1]
-    assert step["gate"] == name
-    prev = steps[-2]["remaining"] if len(steps) > 1 else None
-    step["remaining"] = n
-    if prev is not None:
-        step["removed"] = prev - n
+def _scope_step(steps: list[dict], n: int) -> None:
+    """What the scope leaves after its Python backstop. The SQL step `scope`
+    (a superset in `sql_buckets` mode) takes the backstop's count; a scope with
+    no SQL form (`applied: python`) gets its step here."""
+    if steps[-1]["gate"] != "scope":
+        _append(steps, "scope", n, "variants")
+        return
+    steps[-1]["remaining"] = n
+    if len(steps) > 1:
+        steps[-1]["removed"] = steps[-2]["remaining"] - n
 
 
 def row_model_funnel(analysis: TrioAnalysis, model: str) -> list[dict]:
@@ -253,7 +256,7 @@ def row_model_funnel(analysis: TrioAnalysis, model: str) -> list[dict]:
     rows = query_rows(analysis.session, sql)
     if backstop:
         rows = filter_rows(rows, scope)
-        _set_last(steps, "scope", len(rows))
+        _scope_step(steps, len(rows))
     if analysis.gnomad_max_af is not None:
         rows = _gnomad_filter(rows, analysis.gnomad_max_af)
         _append(steps, "gnomad", len(rows), "variants")
@@ -284,8 +287,7 @@ def comphet_funnel(analysis: TrioAnalysis) -> list[dict]:
     rows = query_rows(analysis.session, sql)
     if scope is not None and scope.exclude and not scope.exact_sql:
         rows = drop_excluded(rows, scope)
-        if steps[-1]["gate"] == "scope":
-            _set_last(steps, "scope", len(rows))
+        _scope_step(steps, len(rows))
     if analysis.gnomad_max_af is not None:
         rows = _gnomad_filter(rows, analysis.gnomad_max_af)
         _append(steps, "gnomad", len(rows), "variants")
@@ -378,13 +380,21 @@ def funnel_document(analysis: TrioAnalysis, category, genes_loaded: bool) -> dic
 # ─────────────────────────────── near misses ───────────────────────────────
 
 
-def _python_gates(analysis: TrioAnalysis) -> bool:
-    """Is a gate judged in Python (gnomAD, a scope the SQL does not apply
-    exactly)? Then rows are fetched and judged here, not cut in SQL."""
-    scope = analysis.scope
-    return analysis.gnomad_max_af is not None or (
-        scope is not None and not scope.exact_sql
-    )
+def _python_gates(analysis: TrioAnalysis, model: str) -> list[str]:
+    """The gates of `model` judged in Python on the rows SQL returns, in the
+    order the run applies them: the scope backstop (a scope the SQL does not
+    apply exactly), gnomAD, --min-denovo-posterior, --hpo-min-score."""
+    scope, phenotype = analysis.scope, analysis.phenotype
+    out = []
+    if scope is not None and not scope.exact_sql:
+        out.append("scope")
+    if analysis.gnomad_max_af is not None:
+        out.append("gnomad")
+    if model == "denovo" and analysis.gates.min_denovo_posterior is not None:
+        out.append("denovo_posterior")
+    if phenotype is not None and phenotype.min_score is not None:
+        out.append("phenotype")
+    return out
 
 
 def _near_miss_sql(
@@ -429,50 +439,25 @@ def near_misses(analysis: TrioAnalysis, model: str, n: int) -> dict:
     """{gate: [row, ...]}: up to `n` variants of a row model that fail `gate`
     and pass every other gate, SQL and Python alike. Gates with none are left
     out."""
-    from annotations import gnomad_af_many
-
     parts = model_parts(analysis, model)
     base = [sql for name, sql in parts if name in _NOT_GATES]
     gates = [(name, sql) for name, sql in parts if name not in _NOT_GATES]
-    python = _python_gates(analysis)
-    scope = analysis.scope
     names = [name for name, _ in gates]
+    python = _python_gates(analysis, model)
+    order = names + [g for g in python if g not in names]
     limit = n if not python else max(n * _OVERFETCH, 100)
     while True:
-        sql = _near_miss_sql(analysis, gates, base, limit, with_passing=python)
+        sql = _near_miss_sql(analysis, gates, base, limit, with_passing=bool(python))
         data = query_rows(analysis.session, sql)
-        width = len(data[0]) if data else 0
-        popmax: dict = {}
-        if python and analysis.gnomad_max_af is not None and data:
-            popmax = {
-                k: g.popmax for k, g in gnomad_af_many(_key(r) for r in data).items()
-            }
-        found: dict[str, list] = {}
-        fetched: dict[int, int] = {}
-        for row in data:
-            gate_idx = int(row[width - 1])
-            fetched[gate_idx] = fetched.get(gate_idx, 0) + 1
-            failed = [names[gate_idx - 1]] if gate_idx else []
-            key = _key(row)
-            if python:
-                # the SQL scope may be a superset (bucketed): the backstop decides
-                outside = scope is not None and not scope.contains(key[0], key[1])
-                if outside and "scope" not in failed:
-                    failed.append("scope")
-                pm = popmax.get(key)
-                if pm is not None and pm > analysis.gnomad_max_af:
-                    failed.append("gnomad")
-            if len(failed) == 1:
-                found.setdefault(failed[0], []).append((row, popmax.get(key)))
-        # a gate short of n while some SQL group was cut at `limit`: the rows
-        # past the cut may hold its near misses, so fetch again, wider
-        order = [*names]
-        if python and scope is not None and "scope" not in order:
-            order.append("scope")
-        if analysis.gnomad_max_af is not None:
-            order.append("gnomad")
-        cut = any(count >= limit for count in fetched.values())
-        if not (python and cut and any(len(found.get(g, [])) < n for g in order)):
+        found, fetched = _judge(analysis, model, data, names, python)
+        if not python:
+            break
+        # a gate short of n whose rows may lie past the cut: its own SQL group
+        # (and, for a Python gate or a bucketed scope, the all-pass group 0)
+        short = [g for g in order if len(found.get(g, [])) < n]
+        groups = {names.index(g) + 1 for g in short if g in names}
+        groups |= {0} if any(g in python for g in short) else set()
+        if not any(fetched.get(i, 0) >= limit for i in groups):
             break
         limit *= _OVERFETCH
     cols = _detail_columns(analysis)
@@ -489,20 +474,73 @@ def near_misses(analysis: TrioAnalysis, model: str, n: int) -> dict:
         rows = sorted(found.get(gate, []), key=lambda rp: _key(rp[0]))[:n]
         if rows:
             out[gate] = [
-                _near_miss_row(analysis, gate, row, pm, observed_names)
-                for row, pm in rows
+                _near_miss_row(analysis, gate, row, extra, observed_names)
+                for row, extra in rows
             ]
     return out
 
 
+def _judge(analysis, model, data, names, python) -> tuple[dict, dict]:
+    """({gate: [(row, observed)]} for the rows failing exactly one gate, {SQL
+    group: rows fetched})."""
+    from annotations import gnomad_af_many
+
+    scope, gates, phenotype = analysis.scope, analysis.gates, analysis.phenotype
+    width = len(data[0]) if data else 0
+    fetched: dict[int, int] = {}
+    failed: dict[tuple, list[str]] = {}
+    for row in data:
+        gate_idx = int(row[width - 1])
+        fetched[gate_idx] = fetched.get(gate_idx, 0) + 1
+        failed[_key(row)] = [names[gate_idx - 1]] if gate_idx else []
+    extra: dict[tuple, Any] = {}
+    if "scope" in python:
+        # the SQL scope may be a superset (bucketed): the backstop decides
+        for key, f in failed.items():
+            if not scope.contains(key[0], key[1]) and "scope" not in f:
+                f.append("scope")
+    if "gnomad" in python and data:
+        popmax = {k: g.popmax for k, g in gnomad_af_many(list(failed)).items()}
+        for key, f in failed.items():
+            pm = popmax.get(key)
+            if pm is not None and pm > analysis.gnomad_max_af:
+                f.append("gnomad")
+                extra[(key, "gnomad")] = pm
+    if "denovo_posterior" in python:
+        from cli.denovo_posterior import posteriors
+
+        judged = [r[:8] for r in data if len(failed[_key(r)]) <= 1]
+        for key, p in posteriors(_probe(analysis), judged).items():
+            if p is not None and p < gates.min_denovo_posterior:
+                failed[key].append("denovo_posterior")
+                extra[(key, "denovo_posterior")] = p
+    if "phenotype" in python:
+        for key, f in failed.items():
+            if len(f) <= 1:
+                score = phenotype.site(key[0], key[1])[0]
+                if not phenotype.keep(score):
+                    f.append("phenotype")
+                    extra[(key, "phenotype")] = score
+    found: dict[str, list] = {}
+    for row in data:
+        f = failed[_key(row)]
+        if len(f) == 1:
+            found.setdefault(f[0], []).append((row, extra.get((_key(row), f[0]))))
+    return found, fetched
+
+
 def _near_miss_row(
-    analysis: TrioAnalysis, gate: str, row, popmax, observed_names: dict
+    analysis: TrioAnalysis, gate: str, row, extra, observed_names: dict
 ) -> dict:
     value: dict = {}
     if gate == "population_af":
         value["af"] = _num(row[7])
     elif gate == "gnomad":
-        value["gnomad_popmax"] = _num(popmax)
+        value["gnomad_popmax"] = _num(extra)
+    elif gate == "denovo_posterior":
+        value["denovo_posterior"] = _num(extra)
+    elif gate == "phenotype":
+        value["phenotype_score"] = _num(extra)
     else:
         for a, _sql, key in _observed(analysis, gate):
             v = row[observed_names[a]]

@@ -532,3 +532,36 @@ def test_funnel_and_near_miss_add_a_bounded_cost_on_a_synthetic_wgs_store(
         f"{backend}) took {took:.1f}s, budget {budget:.1f}s."
     )
     assert took < 3 * plain + 2.0, (took, plain)
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_near_miss_with_gnomad_adds_a_bounded_cost_on_a_synthetic_wgs_store(
+    backend, vcfclick_home, tmp_path, monkeypatch
+):
+    """`--gnomad-max-af` makes the near misses a Python judgement: the rows that
+    fail at most one SQL gate are fetched (the first few hundred per gate,
+    widened only for a gate still short whose own group was cut) and looked up
+    in gnomAD in one batch. On the cohort store nearly every inherited het
+    passes every SQL gate, so this is the widest case. Bound as above."""
+    n, _ = _wgs_store("cohort", backend, vcfclick_home, tmp_path, monkeypatch)
+    _seed_gnomad(n)
+    budget = _synthetic_budget(n, _baseline(vcfclick_home, backend))
+    trio = (
+        "db", "trio", "t", "--proband", "CHILD", "--format", "json",
+        "--gnomad-max-af", "0.01",
+    )  # fmt: skip
+    plain, _ = _best_of_two(vcfclick_home, backend, *trio)
+    took, result = _best_of_two(
+        vcfclick_home, backend, *trio, "--funnel", "--near-miss", "10"
+    )
+    doc = json.loads(result.stdout)
+    print(
+        f"\n[timing] {n} sites, cohort AF, gnomAD slice, --funnel --near-miss 10, "
+        f"{backend}: {took:.2f}s (plain {plain:.2f}s, budget {budget:.1f}s)"
+    )
+    # the gnomAD gate removed candidates, and its near misses were found
+    steps = doc["funnel"]["models"]["dominant"]["steps"]
+    assert steps[-1]["gate"] == "gnomad" and steps[-1]["removed"] > 0
+    assert len(doc["near_miss"]["dominant"]["gnomad"]) == 10
+    assert took < budget, (took, budget)
+    assert took < 3 * plain + 2.0, (took, plain)

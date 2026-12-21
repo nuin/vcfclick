@@ -535,9 +535,10 @@ near misses (fail exactly one gate):
   denovo     population_af      chr1:6100 A>G  af=0.0011  (needs max_af=0.001)
 ```
 
-A variant failing two gates is not listed. `denovo_posterior` and
-`--hpo-min-score` are not judged here (a near miss may still fail them), and
-compound het and the X-linked model have no near misses.
+A variant failing two gates is not listed. The gates the run applies to the
+returned rows count too: `scope`, `gnomad`, `denovo_posterior` (value
+`denovo_posterior`) and `phenotype` (`--hpo-min-score`, value
+`phenotype_score`). Compound het and the X-linked model have no near misses.
 
 `vcfclick preset diff A B DBNAME --proband P` (or `--family F`) runs both
 presets on one database, each exactly as `db trio --preset` would, and lists
@@ -559,7 +560,10 @@ denovo: 8 under both, 10 only under A, 0 only under B
 
 The funnel costs one extra statement per model (each gate as a 0/1 column,
 summed cumulatively); the near misses one per row model (a window function
-keeps the first N per gate); `tests/test_trio_timing.py` bounds both.
+keeps the first N per gate; with gnomAD, a scope the SQL does not apply
+exactly, `--min-denovo-posterior` or `--hpo-min-score`, a few hundred rows per
+gate are fetched and judged in Python, widened only for a gate still short);
+`tests/test_trio_timing.py` bounds both.
 
 ## Not in this release
 
