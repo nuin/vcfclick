@@ -280,6 +280,12 @@ ADVERSARIAL_UNIT = [
     ("GENEA has between 2-3 hits [R1]", ["number_unparsed"]),
     ("GENEA was seen in gnomAD 2025-01-01 [E1]", ["date_mismatch"]),
     ("GENEA was seen in gnomAD 2026-12-14 [E1]", []),
+    ("GENEX ranks first with score 15.3213 [R1]", ["unknown_symbol"]),
+    ("GENEA is ranked VUS under ACMG with PM2 [R1]", []),
+    (
+        "GENEA ranks first [R1; E1; A1; R2; PMID:31000001]",
+        ["over_cited", "cited_other_gene"],
+    ),
 ]
 
 

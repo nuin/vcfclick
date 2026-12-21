@@ -185,57 +185,80 @@ def fetch(args) -> None:
 # ───────────────────────────── summarize ─────────────────────────────
 
 
+def _sha(path: Path) -> str:
+    import hashlib
+
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _rank_evidence(case_file: Path) -> str:
+    """The rank and evidence JSON of the latest run, as stored."""
+    run = json.loads(case_file.read_text())["runs"][-1]
+    return json.dumps({"rank": run["rank"], "evidence": run["evidence"]}, indent=2)
+
+
 def summarize(args) -> None:
+    """Per case: the report without the summary (md, json), then with it
+    (md, json: two model calls), with the case file hashed before and
+    after."""
     env = _env(args)
-    sel = _selected(args)
     rep = args.out / "reports"
     rep.mkdir(exist_ok=True)
-    for r in sel:
+    home = args.out / "home"
+    for r in _selected(args):
         cid = r["case_id"]
-        if (rep / f"{cid}.summary.json").exists():
+        if (rep / f"{cid}.done.json").exists():
             continue
+        cf = home / "cases" / r["db"] / r["case"] / "case.json"
+        before = {"case_json": _sha(cf), "rank_evidence": _rank_evidence(cf)}
         t0 = time.monotonic()
-        _cli(env, "db", "case", "report", r["db"], r["case"], "--format", "json",
-             "-o", str(rep / f"{cid}.off.json"))  # fmt: skip
-        _cli(env, "db", "case", "report", r["db"], r["case"], "--format", "md",
-             "-o", str(rep / f"{cid}.off.md"))  # fmt: skip
-        p = _cli(env, "db", "case", "report", r["db"], r["case"], "--format", "md",
-                 "-o", str(rep / f"{cid}.md"), "--summary", "--endpoint",
-                 args.endpoint, "--model", args.model, check=False)  # fmt: skip
+        base = ("db", "case", "report", r["db"], r["case"])
+        llm = ("--summary", "--endpoint", args.endpoint, "--model", args.model)
+        _cli(env, *base, "--format", "json", "-o", str(rep / f"{cid}.off.json"))
+        _cli(env, *base, "--format", "md", "-o", str(rep / f"{cid}.off.md"))
+        t1 = time.monotonic()
+        p = _cli(env, *base, "--format", "md", "-o", str(rep / f"{cid}.on.md"), *llm,
+                 check=False)  # fmt: skip
+        t2 = time.monotonic()
         if p.returncode != 0:
             _log(args, f"summarize {cid}: rc {p.returncode} {p.stderr.strip()[-300:]}")
             continue
-        _cli(env, "db", "case", "report", r["db"], r["case"], "--format", "json",
-             "-o", str(rep / f"{cid}.on.json"), "--summary", "--endpoint",
-             args.endpoint, "--model", args.model)  # fmt: skip
-        with open(args.out / "timing.jsonl", "a", encoding="utf-8") as fh:
-            fh.write(json.dumps({"case_id": cid, "s": round(time.monotonic() - t0, 1)}) + "\n")  # fmt: skip
-        _log(args, f"summarize {cid}: {time.monotonic() - t0:.0f} s")
+        _cli(env, *base, "--format", "json", "-o", str(rep / f"{cid}.on.json"), *llm)
+        after = {"case_json": _sha(cf), "rank_evidence": _rank_evidence(cf)}
+        done = {
+            "case_id": cid,
+            "case_file_unchanged": before["case_json"] == after["case_json"],
+            "rank_evidence_unchanged": before["rank_evidence"]
+            == after["rank_evidence"],
+            "model_s": round(t2 - t1, 1),
+            "total_s": round(time.monotonic() - t0, 1),
+            "stderr": p.stderr.strip()[-300:],
+        }
+        (rep / f"{cid}.done.json").write_text(json.dumps(done, indent=2) + "\n")
+        _log(args, f"summarize {cid}: {p.stderr.strip()} ({done['model_s']} s)")
 
 
 # ───────────────────────────── audit ─────────────────────────────
 
-# Written apart from cli/case_summary.py: its own PMID, citation and number
-# parsing, its own SQL on the store.
-_CITE = re.compile(r"\[([^\[\]]*)\]")
+# Written apart from cli/case_summary.py: its own reading of the rendered
+# Markdown, its own PMID and citation patterns, its own SQL on the store.
+_START, _END = "<!-- summary:start -->", "<!-- summary:end -->"
+_LAST_GROUP = re.compile(r"\[([^\[\]]*)\]\s*$")
 _PMID_ANY = re.compile(r"PMID\s*:?\s*(\d+)", re.I)
-_SUMMARY_HEAD = "## Summary"
+_ID_SHAPE = re.compile(r"^(?:PMID:\d+|[REAC]\d+)$")
 
 
-def _summary_lines(md: str) -> list[str]:
-    """The sentence lines of the summary section of a rendered report."""
-    lines = md.splitlines()
-    try:
-        i = next(n for n, x in enumerate(lines) if x.startswith(_SUMMARY_HEAD))
-    except StopIteration:
-        return []
-    out = []
-    for x in lines[i + 1 :]:
-        if x.startswith("## "):
-            break
-        if x.startswith("- "):
-            out.append(x[2:])
-    return out
+def _block(md: str) -> str:
+    if _START not in md:
+        return ""
+    return md[md.index(_START) : md.index(_END) + len(_END)]
+
+
+def _cut_md(md: str) -> str:
+    if _START not in md:
+        return md
+    end = md.index(_END) + len(_END + "\n\n")
+    return md[: md.index(_START)] + md[end:]
 
 
 def _store_pmids(store: Path) -> set[int]:
@@ -243,106 +266,105 @@ def _store_pmids(store: Path) -> set[int]:
 
     conn = duckdb.connect(str(store), read_only=True)
     try:
-        return {
-            int(r[0])
-            for r in conn.execute(
-                "SELECT DISTINCT pmid FROM literature_cache"
-            ).fetchall()
-        }
+        rows = conn.execute("SELECT DISTINCT pmid FROM literature_cache").fetchall()
+        return {int(r[0]) for r in rows}
     finally:
         conn.close()
 
 
-def _without_summary(doc: dict) -> dict:
-    return {k: v for k, v in doc.items() if k != "summary"}
-
-
 def audit(args) -> None:
-    sel = _selected(args)
     rep = args.out / "reports"
-    home = args.out / "home"
     cache = _store_pmids(args.store)
-    totals = {
+    t = {
         "cases": 0,
-        "cases_with_summary": 0,
-        "displayed_pmids": 0,
-        "displayed_pmids_outside_cache": 0,
+        "cases_with_a_kept_sentence": 0,
         "shipped_sentences": 0,
         "shipped_uncited": 0,
-        "shipped_unknown_fact_id": 0,
-        "json_identical_without_summary": 0,
+        "shipped_bad_id_shape": 0,
+        "shipped_id_not_in_facts": 0,
+        "displayed_pmids": 0,
+        "displayed_pmids_outside_cache": 0,
+        "sentences_citing_a_pmid": 0,
         "md_identical_without_summary": 0,
+        "json_identical_without_summary": 0,
         "case_file_unchanged": 0,
+        "rank_evidence_unchanged": 0,
         "kept": 0,
         "dropped": 0,
         "second_pass_rejected": 0,
+        "model_s_total": 0.0,
     }
     reasons: dict[str, int] = {}
+    model_ids = set()
     per_case = []
-    for r in sel:
+    for r in _selected(args):
         cid = r["case_id"]
-        md_p = rep / f"{cid}.md"
-        if not md_p.exists():
+        done_p = rep / f"{cid}.done.json"
+        if not done_p.exists():
             continue
-        totals["cases"] += 1
-        md = md_p.read_text()
-        side = json.loads((rep / f"{cid}.md.summary.json").read_text())
-        facts = {f["id"] for f in side["facts"]["items"]}
-        lines = _summary_lines(md)
-        totals["cases_with_summary"] += bool(lines)
-        for ln in lines:
-            totals["shipped_sentences"] += 1
-            groups = _CITE.findall(ln)
-            ids = [t.strip() for g in groups for t in re.split(r"[,;]", g) if t.strip()]
+        done = json.loads(done_p.read_text())
+        t["cases"] += 1
+        t["case_file_unchanged"] += done["case_file_unchanged"]
+        t["rank_evidence_unchanged"] += done["rank_evidence_unchanged"]
+        t["model_s_total"] += done["model_s"]
+        md = (rep / f"{cid}.on.md").read_text()
+        rec = json.loads((rep / f"{cid}.on.md.summary.json").read_text())
+        model_ids.add(rec.get("model_id"))
+        facts = {f["id"] for f in rec["facts"]["items"]}
+        block = _block(md)
+        sentences = [x[2:] for x in block.splitlines() if x.startswith("- ")]
+        t["cases_with_a_kept_sentence"] += bool(sentences)
+        for line in sentences:
+            t["shipped_sentences"] += 1
+            m = _LAST_GROUP.search(line)
+            ids = [i.strip() for i in re.split(r"[;,]", m.group(1))] if m else []
+            ids = [i for i in ids if i]
             if not ids:
-                totals["shipped_uncited"] += 1
-            for i in ids:
-                if not i.upper().startswith("PMID") and i not in facts:
-                    totals["shipped_unknown_fact_id"] += 1
-        for m in _PMID_ANY.finditer("\n".join(lines)):
-            totals["displayed_pmids"] += 1
-            if int(m.group(1)) not in cache:
-                totals["displayed_pmids_outside_cache"] += 1
-        on = json.loads((rep / f"{cid}.on.json").read_text())
-        off_text = (rep / f"{cid}.off.json").read_text()
-        totals["json_identical_without_summary"] += (
-            json.dumps(_without_summary(on), indent=2, ensure_ascii=False) + "\n"
-            == off_text
+                t["shipped_uncited"] += 1
+            t["shipped_bad_id_shape"] += sum(1 for i in ids if not _ID_SHAPE.match(i))
+            t["shipped_id_not_in_facts"] += sum(1 for i in ids if i not in facts)
+            t["sentences_citing_a_pmid"] += any(i.startswith("PMID") for i in ids)
+        for m in _PMID_ANY.finditer(block):
+            t["displayed_pmids"] += 1
+            t["displayed_pmids_outside_cache"] += int(m.group(1)) not in cache
+        t["md_identical_without_summary"] += (
+            _cut_md(md) == (rep / f"{cid}.off.md").read_text()
         )
-        off_md = (rep / f"{cid}.off.md").read_text()
-        totals["md_identical_without_summary"] += _strip_md_summary(md) == off_md
-        v = side["verifier"]
-        totals["kept"] += len(v["kept"])
-        totals["dropped"] += len(v["dropped"])
-        totals["second_pass_rejected"] += len(v["second_pass"]["rejected"])
+        on = json.loads((rep / f"{cid}.on.json").read_text())
+        on.pop("summary", None)
+        t["json_identical_without_summary"] += (
+            json.dumps(on, indent=2, ensure_ascii=False) + "\n"
+            == (rep / f"{cid}.off.json").read_text()
+        )
+        v = rec["verifier"]
+        t["kept"] += len(v["shipped"])
+        t["dropped"] += len(v["dropped"])
+        t["second_pass_rejected"] += len(v["second_pass"]["rejected"])
         for d in v["dropped"]:
             for reason in d["reasons"]:
-                key = reason.split(":")[0]
-                reasons[key] = reasons.get(key, 0) + 1
-        per_case.append({"case_id": cid, "kept": len(v["kept"]),
-                         "dropped": len(v["dropped"])})  # fmt: skip
-    # the case files: the summary never writes them (sha of case.json now
-    # against the one recorded at build time, when present)
+                k = reason.split(":")[0]
+                reasons[k] = reasons.get(k, 0) + 1
+        per_case.append(
+            {
+                "case_id": cid,
+                "kept": len(v["shipped"]),
+                "dropped": len(v["dropped"]),
+                "pmids_in_facts": sum(1 for f in facts if f.startswith("PMID:")),
+            }
+        )
+    t["model_s_total"] = round(t["model_s_total"], 1)
     s = {
-        **totals,
-        "drop_reasons": dict(sorted(reasons.items())),
+        **t,
+        "drop_reasons": dict(sorted(reasons.items(), key=lambda x: -x[1])),
+        "cases_with_pmids_in_facts": sum(1 for c in per_case if c["pmids_in_facts"]),
+        "model_ids": sorted(str(m) for m in model_ids),
         "cached_pmids_in_store": len(cache),
-        "home": str(home),
     }
     (args.out / "audit.json").write_text(json.dumps(s, indent=2) + "\n")
     (args.out / "audit_cases.jsonl").write_text(
         "".join(json.dumps(x) + "\n" for x in per_case)
     )
     print(json.dumps(s, indent=2))
-
-
-def _strip_md_summary(md: str) -> str:
-    """The report with its summary block cut out, by the block markers."""
-    start = md.find("<!-- summary:start -->")
-    end = md.find("<!-- summary:end -->")
-    if start < 0 or end < 0:
-        return md
-    return md[:start] + md[end + len("<!-- summary:end -->\n\n") :]
 
 
 def main() -> None:

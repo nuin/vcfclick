@@ -1,8 +1,8 @@
 {
   "qwen": {
-    "id": "chatcmpl-R62KXVWQBUQCBH2GTX475YKS3V",
+    "id": "chatcmpl-T6566HPGBFB5K54XXGFEHETKWG",
     "object": "chat.completion",
-    "created": 1797825663,
+    "created": 1797827408,
     "model": "qwen2.5:7b-instruct",
     "system_fingerprint": "fp_ollama",
     "choices": [
@@ -10,18 +10,18 @@
         "index": 0,
         "message": {
           "role": "assistant",
-          "content": "- GENEA is the top-ranked candidate with a score of 13.0905 under the de novo model [R1; E1; E2; E3; E4; E6; E7; E8; E9; E11; E12; E13; E14; E15; E16; E17; E18; E19; E20].\n- The variant chr1:1000:A:G has no gnomAD record at a covered site [E14].\n- ClinVar lists the variant as Pathogenic with 2 stars [E16].\n- GENEA has two cached papers, PMID:31000001 and PMID:31000002 [PMID:31000001; PMID:31000002]."
+          "content": "- GENEA is the most likely gene for Disease one, with a denovo missense variant [R1; E11; E12; E13; E16; E17; E18; E19; E20; E4; PMID:31000001; PMID:31000002]\n- GENEB is the second most likely gene for Disease five, with a recessive stop-gained variant [R2; E30; E31; E32; E34; E38; E39; E4]\n- Both variants are classified as VUS by ACMG criteria [A1; A2]"
         },
         "finish_reason": "stop"
       }
     ],
     "usage": {
-      "prompt_tokens": 4690,
+      "prompt_tokens": 4644,
       "prompt_tokens_details": {
-        "cached_tokens": 40
+        "cached_tokens": 297
       },
-      "completion_tokens": 193,
-      "total_tokens": 4883
+      "completion_tokens": 152,
+      "total_tokens": 4796
     }
   },
   "adversarial": {

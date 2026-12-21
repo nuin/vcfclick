@@ -205,6 +205,7 @@ The verifier (cli/case_summary.py) drops a sentence when:
 | `variant_not_cited` | names a `CHROM:POS:REF:ALT` no cited fact is about |
 | `pmid_not_cited` | names a PMID in its text that it does not cite |
 | `pmid_subject_absent` | cites a PMID without naming the gene or variant it is cached for |
+| `unknown_symbol` | uses an upper-case symbol (a gene name, an acronym) that appears nowhere in the facts sheet and is not an ACMG term or criterion code |
 | `over_limit` | comes after the 12th kept sentence |
 
 A token with a letter in it (`TBX5`, `PM2`, `c.80G>A`, `HP:0001250`,

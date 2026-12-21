@@ -48,11 +48,12 @@ You summarise one genetic case for a curator. Use ONLY the facts the user \
 lists. This is a research preview, not clinical advice.
 
 Rules:
-- Write 3 to 8 short sentences in plain English. Put one sentence on each \
-line and start each line with "- ".
+- Write 3 to 8 short sentences in plain English, about the top 3 \
+candidates at most. Put one sentence on each line and start each line with \
+"- ".
 - End every sentence with the IDs of the facts it states, in square \
 brackets, separated by semicolons: [R1; E4]. Cite 1 to 3 IDs, only facts \
-the sentence states.
+the sentence states. List each ID; never write a range such as E1-E10.
 - Use only IDs that appear in the facts.
 - A PMID is a paper cached for one gene or variant. Cite it as \
 [PMID:12345678] only in a sentence that names that gene or variant.
@@ -62,12 +63,9 @@ convert or round numbers. Do not state a number that is not in a cited fact.
 classifications the facts give.
 - No headings, no preamble, no closing remarks.
 
-The form, with invented facts:
-- GENEX is the top-ranked candidate, with score 12.5 under the de novo \
-model [R1].
-- Its variant chr2:500:C:T has no gnomAD record at a covered site [E14].
-- ClinVar lists the variant as Pathogenic with 2 stars [E16].
-- GENEX has a cached paper, PMID:12345678 [PMID:12345678]."""
+Each line has this form, with your own words and the IDs of the facts \
+you used:
+- <one statement taken from the cited facts> [R1; E4]"""
 
 MAX_CITES = 4  # IDs one sentence may cite
 
@@ -83,6 +81,7 @@ DROP_REASONS = (
     "pmid_not_cited",
     "pmid_subject_absent",
     "over_cited",
+    "unknown_symbol",
     "over_limit",
 )
 
@@ -315,8 +314,13 @@ def _literature(case: cs.Case) -> tuple[list[dict], dict]:
     from annotations.literature import cached_citations
     from annotations.literature_fetch import case_identifiers
 
+    from annotations.db import AnnotationStoreUnavailable
+
     ids = case_identifiers(case.db, case.name, with_variants=True)
-    got = cached_citations(ids.genes, ids.variants, limit=PMIDS_PER_QUERY)
+    try:
+        got = cached_citations(ids.genes, ids.variants, limit=PMIDS_PER_QUERY)
+    except AnnotationStoreUnavailable as e:
+        raise SummaryError(f"summary: the literature cache: {e}") from e
     entries = [*got["genes"], *got["variants"]]
     return entries, {"genes": ids.genes, "variants": ids.variants}
 
@@ -592,7 +596,30 @@ def _named(claim: str, names: Iterable[str]) -> list[str]:
     return [n for n in names if n in toks]
 
 
-def check_sentence(s: str, facts: Mapping[str, Fact]) -> Verdict:
+# Upper-case words a sentence may use without a fact naming them: ACMG
+# terms and criterion codes, units of the facts. Any other upper-case
+# symbol (a gene name, an acronym) must appear somewhere in the facts sheet.
+_SYMBOL = re.compile(r"^[A-Z][A-Z0-9-]*[A-Z0-9]$")
+_ALLOWED_SYMBOLS = frozenset(
+    "ACMG AMP VUS LP LB DNA RNA PMID PMIDS HGVS ID IDS AF AC AN GQ DP AB MOI "
+    "HPO OMIM SNV LOEUF PLI MANE II III IV AD AR XL XLD XLR "
+    "PVS1 PS1 PS2 PS3 PS4 PM1 PM2 PM3 PM4 PM5 PM6 PP1 PP2 PP3 PP4 PP5 "
+    "BA1 BS1 BS2 BS3 BS4 BP1 BP2 BP3 BP4 BP5 BP6 BP7".split()
+)
+
+
+def known_symbols(facts: Mapping[str, Fact]) -> frozenset[str]:
+    words = set(_ALLOWED_SYMBOLS)
+    for f in facts.values():
+        words |= set(tokens(f.text)) | set(f.genes)
+        for t in tokens(f.text):
+            words |= set(re.split(r"[_,|.:]", t))
+    return frozenset(words)
+
+
+def check_sentence(
+    s: str, facts: Mapping[str, Fact], symbols: frozenset[str] | None = None
+) -> Verdict:
     claim, ids = parse_sentence(s)
     if not ids:
         return Verdict(s, claim, [], ["uncited"])
@@ -612,6 +639,13 @@ def check_sentence(s: str, facts: Mapping[str, Fact]) -> Verdict:
     reasons += [f"date_mismatch:{d}" for d in c.dates if d not in dates]
     all_genes = {g for f in facts.values() for g in f.genes}
     cited_genes = {g for f in cited for g in f.genes}
+    if symbols is None:
+        symbols = known_symbols(facts)
+    reasons += [
+        f"unknown_symbol:{t}"
+        for t in dict.fromkeys(tokens(claim))
+        if _SYMBOL.match(t) and t not in symbols
+    ]
     named = _named(claim, sorted(all_genes))
     reasons += [f"gene_not_cited:{g}" for g in named if g not in cited_genes]
     if named:
@@ -652,8 +686,9 @@ def verify(text: str, sheet: Mapping) -> dict:
     """Pass 1 over the model's text."""
     facts = {f["id"]: Fact.from_dict(f) for f in sheet["items"]}
     kept, dropped = [], []
+    symbols = known_symbols(facts)
     for s in split_sentences(text):
-        v = check_sentence(s, facts)
+        v = check_sentence(s, facts, symbols)
         (dropped if v.reasons else kept).append(v)
     over = kept[MAX_SENTENCES:]
     for v in over:
@@ -723,9 +758,12 @@ def _p2_fact_values(f: Mapping) -> list[float]:
 def _p2_pmids_in_cache(pmids: Sequence[int]) -> set[int]:
     if not pmids:
         return set()
-    from annotations.db import read_connection
+    from annotations.db import AnnotationStoreUnavailable, read_connection
 
-    conn = read_connection()
+    try:
+        conn = read_connection()
+    except AnnotationStoreUnavailable as e:
+        raise SummaryError(f"summary, second pass: {e}") from e
     try:
         marks = ", ".join("?" for _ in pmids)
         rows = conn.execute(
@@ -795,7 +833,12 @@ def second_pass(lines: Sequence[str], sheet: Mapping) -> dict:
 def summarise(case: cs.Case, model: Mapping, endpoint: str, model_name: str) -> dict:
     """Call the model and verify its answer. Returns the record stored
     beside the report (`record`) and the report section (`section`)."""
-    from vcfclick_web.llm import LLMError, chat_completion, completion_text
+    from vcfclick_web.llm import (
+        MAX_TOKENS,
+        LLMError,
+        chat_completion,
+        completion_text,
+    )
 
     sheet = facts_sheet(case, model)
     msgs = messages(sheet)
@@ -843,7 +886,12 @@ def summarise(case: cs.Case, model: Mapping, endpoint: str, model_name: str) -> 
         "endpoint": endpoint,
         "model": model_name,
         "model_id": model_id,
-        "request": {"messages": msgs, "temperature": 0, "seed": 0},
+        "request": {
+            "messages": msgs,
+            "temperature": 0,
+            "seed": 0,
+            "max_tokens": MAX_TOKENS,
+        },
         "response": response,
         "facts": sheet,
         "verifier": {

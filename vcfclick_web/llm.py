@@ -139,6 +139,7 @@ LOCAL_ENDPOINT_ENV = "VCFCLICK_LLM_ENDPOINT"
 LOCAL_MODEL_ENV = "VCFCLICK_LLM_MODEL"
 LOCAL_DEFAULT_ENDPOINT = "http://localhost:11434/v1"
 LOCAL_TIMEOUT_S = 600.0
+MAX_TOKENS = 1024  # a longer answer is cut; its last sentence then has no citation
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -199,6 +200,7 @@ def chat_completion(
         "messages": messages,
         "temperature": 0,
         "seed": 0,
+        "max_tokens": MAX_TOKENS,
         "stream": False,
     }
     req = urllib.request.Request(
