@@ -511,10 +511,10 @@ def plan_apply(
 # ───────────────────────────── writing ─────────────────────────────
 
 
-def write_text_atomic(path: Path, text: str) -> None:
+def write_text_atomic(path: Path, text: str, *, mode: int = 0o644) -> None:
     """Write `text` to `path` so that a reader sees the old file or the new
     one, never half of one: a temp file in the same directory, fsync, then
-    os.replace."""
+    os.replace. `mode` is the file's permission bits."""
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".tmp-", suffix=".json")
     try:
@@ -523,7 +523,7 @@ def write_text_atomic(path: Path, text: str) -> None:
             fh.flush()
             os.fsync(fh.fileno())
         with contextlib.suppress(OSError):
-            os.chmod(tmp, 0o644)
+            os.chmod(tmp, mode)
         os.replace(tmp, path)
     except BaseException:
         with contextlib.suppress(OSError):

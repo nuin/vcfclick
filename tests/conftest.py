@@ -119,6 +119,27 @@ def _session_annotation_store(tmp_path_factory):
         os.environ["VCFCLICK_ANNOTATIONS_DB"] = previous
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _no_developer_llm_or_clinical_config(tmp_path_factory):
+    """The developer's local-model and clinical-root settings never reach a
+    test (or a CLI it spawns): each test that needs one sets it. The config
+    file is pointed at an empty file, so ~/.vcfclick/config.toml is never
+    read."""
+    keys = (
+        "VCFCLICK_CLINICAL_ROOTS",
+        "VCFCLICK_CONFIG",
+        "VCFCLICK_LLM_ENDPOINT",
+        "VCFCLICK_LLM_MODEL",
+    )
+    saved = {k: os.environ.pop(k) for k in keys if k in os.environ}
+    empty = tmp_path_factory.mktemp("config") / "empty.toml"
+    empty.write_text("")
+    os.environ["VCFCLICK_CONFIG"] = str(empty)
+    yield
+    os.environ.pop("VCFCLICK_CONFIG", None)
+    os.environ.update(saved)
+
+
 @pytest.fixture
 def isolated_annotation_db(tmp_path, monkeypatch) -> Path:
     """A fresh annotation store for one test, so the ClinVar loader /
