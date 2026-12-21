@@ -246,6 +246,7 @@ _START, _END = "<!-- summary:start -->", "<!-- summary:end -->"
 _LAST_GROUP = re.compile(r"\[([^\[\]]*)\]\s*$")
 _PMID_ANY = re.compile(r"PMID\s*:?\s*(\d+)", re.I)
 _ID_SHAPE = re.compile(r"^(?:PMID:\d+|[REAC]\d+)$")
+_CLASS = ("pathogenic", "benign", "vus", "lp", "lb", "uncertain")
 
 
 def _block(md: str) -> str:
@@ -292,8 +293,15 @@ def audit(args) -> None:
         "kept": 0,
         "dropped": 0,
         "second_pass_rejected": 0,
+        "shipped_class_word_not_in_cited_facts": 0,
+        "cases_with_a_displayed_pmid": 0,
+        "json_shipped_sentences": 0,
+        "json_shipped_uncited": 0,
+        "json_displayed_pmids_outside_cache": 0,
         "model_s_total": 0.0,
     }
+    distinct_pmids: set[int] = set()
+    shipped_lines: list[str] = []
     reasons: dict[str, int] = {}
     model_ids = set()
     per_case = []
@@ -310,7 +318,8 @@ def audit(args) -> None:
         md = (rep / f"{cid}.on.md").read_text()
         rec = json.loads((rep / f"{cid}.on.md.summary.json").read_text())
         model_ids.add(rec.get("model_id"))
-        facts = {f["id"] for f in rec["facts"]["items"]}
+        fact_text = {f["id"]: f["text"] for f in rec["facts"]["items"]}
+        facts = set(fact_text)
         block = _block(md)
         sentences = [x[2:] for x in block.splitlines() if x.startswith("- ")]
         t["cases_with_a_kept_sentence"] += bool(sentences)
@@ -324,14 +333,31 @@ def audit(args) -> None:
             t["shipped_bad_id_shape"] += sum(1 for i in ids if not _ID_SHAPE.match(i))
             t["shipped_id_not_in_facts"] += sum(1 for i in ids if i not in facts)
             t["sentences_citing_a_pmid"] += any(i.startswith("PMID") for i in ids)
-        for m in _PMID_ANY.finditer(block):
-            t["displayed_pmids"] += 1
-            t["displayed_pmids_outside_cache"] += int(m.group(1)) not in cache
+            claim = line[: m.start()] if m else line
+            cited = " ".join(fact_text.get(i, "") for i in ids).lower()
+            cited_words = set(re.findall(r"[a-z0-9]+", cited))
+            words = set(re.findall(r"[a-z0-9]+", claim.replace("\\", "").lower()))
+            t["shipped_class_word_not_in_cited_facts"] += any(
+                w in words and w not in cited_words for w in _CLASS
+            )
+            shipped_lines.append(f"{cid}\t{line}")
+        shown = [int(m.group(1)) for m in _PMID_ANY.finditer(block)]
+        t["displayed_pmids"] += len(shown)
+        t["displayed_pmids_outside_cache"] += sum(1 for p in shown if p not in cache)
+        t["cases_with_a_displayed_pmid"] += bool(shown)
+        distinct_pmids.update(shown)
         t["md_identical_without_summary"] += (
             _cut_md(md) == (rep / f"{cid}.off.md").read_text()
         )
         on = json.loads((rep / f"{cid}.on.json").read_text())
-        on.pop("summary", None)
+        sec = on.pop("summary", None) or {}
+        for x in sec.get("sentences", []):
+            t["json_shipped_sentences"] += 1
+            t["json_shipped_uncited"] += not _LAST_GROUP.search(x["text"])
+        json_text = json.dumps(sec)
+        t["json_displayed_pmids_outside_cache"] += sum(
+            1 for m in _PMID_ANY.finditer(json_text) if int(m.group(1)) not in cache
+        )
         t["json_identical_without_summary"] += (
             json.dumps(on, indent=2, ensure_ascii=False) + "\n"
             == (rep / f"{cid}.off.json").read_text()
@@ -357,10 +383,12 @@ def audit(args) -> None:
         **t,
         "drop_reasons": dict(sorted(reasons.items(), key=lambda x: -x[1])),
         "cases_with_pmids_in_facts": sum(1 for c in per_case if c["pmids_in_facts"]),
+        "distinct_displayed_pmids": len(distinct_pmids),
         "model_ids": sorted(str(m) for m in model_ids),
         "cached_pmids_in_store": len(cache),
     }
     (args.out / "audit.json").write_text(json.dumps(s, indent=2) + "\n")
+    (args.out / "shipped.tsv").write_text("".join(x + "\n" for x in shipped_lines))
     (args.out / "audit_cases.jsonl").write_text(
         "".join(json.dumps(x) + "\n" for x in per_case)
     )

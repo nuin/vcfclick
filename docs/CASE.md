@@ -188,7 +188,14 @@ attribution lines. Off by default. Research preview, not clinical.
   the facts sheet: the case file, the log and the rank and evidence JSON
   do not change.
 - The model writes sentences, each ending in a citation group:
-  `GENEA is the top-ranked candidate with score 13.09 [R1].`
+  `GENEA is the top-ranked candidate with score 13.09 [R1].` When the
+  cache holds PMIDs for the rank 1 gene, the request asks for a last
+  sentence that names the gene and cites two of them.
+- The prompt runs to about 15,000 tokens on an exome case. The server
+  must load the model with a context at least that long (Ollama:
+  `OLLAMA_CONTEXT_LENGTH=32768`, or a larger default on a machine with the
+  memory). A shorter context cuts the facts without an error; the
+  record's `response.usage.prompt_tokens` shows what the server read.
 
 The verifier (cli/case_summary.py) drops a sentence when:
 
@@ -205,6 +212,8 @@ The verifier (cli/case_summary.py) drops a sentence when:
 | `variant_not_cited` | names a `CHROM:POS:REF:ALT` no cited fact is about |
 | `pmid_not_cited` | names a PMID in its text that it does not cite |
 | `pmid_subject_absent` | cites a PMID without naming the gene or variant it is cached for |
+| `class_not_cited` | uses Pathogenic, Benign, VUS, LP, LB or Uncertain and no cited fact has that word |
+| `two_sentences` | holds a sentence end (`.`, `!`, `?` and a space) before its citation group |
 | `unknown_symbol` | uses an upper-case symbol (a gene name, an acronym) that appears nowhere in the facts sheet and is not an ACMG term or criterion code |
 | `over_limit` | comes after the 12th kept sentence |
 
@@ -212,8 +221,9 @@ A token with a letter in it (`TBX5`, `PM2`, `c.80G>A`, `HP:0001250`,
 `rs123`) is an identifier and holds no number. The verifier checks
 citations, numbers, dates and the genes, variants and PMIDs a sentence
 names. It does not check wording: "rare" and "absent" read the same to
-it, and a PMID is checked for its gene or variant, not for what the paper
-says.
+it, "an autosomal recessive disease" passes when a cited fact names the
+disease but not its mode, and a PMID is checked for its gene or variant,
+not for what the paper says. A kept sentence is cited, not proven.
 
 A second pass, written apart from the first, rechecks each kept line as
 it ships: its own scanners for the citation group, IDs and numbers, a
