@@ -182,18 +182,62 @@ def endpoint_host(url: str) -> tuple[str, bool]:
     return host, (mapped or ip).is_loopback
 
 
+def _check_host(endpoint: str, allow_remote: bool) -> None:
+    host, loopback = endpoint_host(endpoint)
+    if not loopback and not allow_remote:
+        raise LLMError(
+            f"endpoint host {host!r} is not loopback: the case facts would leave "
+            "this machine"
+        )
+
+
+def _opener() -> urllib.request.OpenerDirector:
+    """No proxy (a proxy would see the facts), no redirect."""
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
+
+
+def model_digest(
+    endpoint: str, model: str, *, allow_remote: bool = False, timeout: float = 20.0
+) -> str | None:
+    """The digest of `model` as the server lists it, or None when the server
+    has no such list. Ollama lists its models with digests at /api/tags,
+    beside its OpenAI-compatible /v1; a name such as qwen2.5:7b-instruct
+    can be retagged to another build, the digest cannot. Sends no facts."""
+    _check_host(endpoint, allow_remote)
+    root = endpoint.rstrip("/")
+    if root.endswith("/v1"):
+        root = root[: -len("/v1")]
+    req = urllib.request.Request(
+        root + "/api/tags", headers={"user-agent": "vcfclick"}, method="GET"
+    )
+    try:
+        with _opener().open(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode())
+    except (urllib.error.URLError, OSError, ValueError):
+        return None
+    names = {model, model + ":latest"}
+    for m in (data or {}).get("models") or []:
+        if not isinstance(m, dict):
+            continue
+        if m.get("name") in names or m.get("model") in names:
+            d = m.get("digest")
+            return str(d) if d else None
+    return None
+
+
 def chat_completion(
     endpoint: str,
     model: str,
     messages: list[dict],
     *,
+    allow_remote: bool = False,
     timeout: float = LOCAL_TIMEOUT_S,
 ) -> dict:
     """POST `messages` to `<endpoint>/chat/completions` and return the
-    decoded response body. Temperature 0, seed 0, no API key. The caller
-    decides whether a non-loopback host is allowed (endpoint_host).
-    Raises LLMError."""
-    endpoint_host(endpoint)
+    decoded response body. Temperature 0, seed 0, no API key. A host that
+    is not loopback raises LLMError unless `allow_remote` (the CLI's
+    --allow-remote-endpoint). Raises LLMError."""
+    _check_host(endpoint, allow_remote)
     url = endpoint.rstrip("/") + "/chat/completions"
     payload = {
         "model": model,
@@ -209,9 +253,8 @@ def chat_completion(
         headers={"content-type": "application/json", "user-agent": "vcfclick"},
         method="POST",
     )
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
     try:
-        with opener.open(req, timeout=timeout) as resp:
+        with _opener().open(req, timeout=timeout) as resp:
             raw = resp.read().decode()
     except urllib.error.HTTPError as e:
         detail = ""

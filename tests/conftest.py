@@ -123,8 +123,8 @@ def _session_annotation_store(tmp_path_factory):
 def _no_developer_llm_or_clinical_config(tmp_path_factory):
     """The developer's local-model and clinical-root settings never reach a
     test (or a CLI it spawns): each test that needs one sets it. The config
-    file is pointed at a path that does not exist, so ~/.vcfclick/config.toml
-    is never read."""
+    file is pointed at an empty file, so ~/.vcfclick/config.toml is never
+    read."""
     keys = (
         "VCFCLICK_CLINICAL_ROOTS",
         "VCFCLICK_CONFIG",
@@ -132,9 +132,9 @@ def _no_developer_llm_or_clinical_config(tmp_path_factory):
         "VCFCLICK_LLM_MODEL",
     )
     saved = {k: os.environ.pop(k) for k in keys if k in os.environ}
-    os.environ["VCFCLICK_CONFIG"] = str(
-        tmp_path_factory.mktemp("config") / "absent.toml"
-    )
+    empty = tmp_path_factory.mktemp("config") / "empty.toml"
+    empty.write_text("")
+    os.environ["VCFCLICK_CONFIG"] = str(empty)
     yield
     os.environ.pop("VCFCLICK_CONFIG", None)
     os.environ.update(saved)

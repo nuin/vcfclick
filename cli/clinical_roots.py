@@ -10,12 +10,15 @@ The roots are the union of:
 
 - `VCFCLICK_CLINICAL_ROOTS`: directories separated by `:` (os.pathsep);
 - `clinical_roots` in the config files, a TOML list of strings: the file
-  `VCFCLICK_CONFIG` names when it is set; else both `~/.vcfclick/config.toml`
+  `VCFCLICK_CONFIG` names when it is set (it must exist: a missing file
+  would silently drop every root it lists); else both `~/.vcfclick/config.toml`
   (the default home, read even when VCFCLICK_HOME points elsewhere, so a
   home moved under a root is still refused) and
   `$VCFCLICK_HOME/config.toml`.
 
-Every path is resolved (symlinks followed, `~` expanded) before the
+Every root must be an absolute path (or start with `~`): a relative one
+would resolve against the working directory of each run. Every path is
+resolved (symlinks followed, `~` expanded) before the
 comparison, which is by path components: `/data/clinic2` is not under
 `/data/clinic`.
 """
@@ -41,7 +44,13 @@ def config_paths() -> list[Path]:
 
     env = os.environ.get(CONFIG_ENV)
     if env:
-        return [Path(env).expanduser()]
+        path = Path(env).expanduser()
+        if not path.is_file():
+            raise ConfigError(
+                f"{CONFIG_ENV}={env}: no such file; unset it or point it at the "
+                "config file"
+            )
+        return [path]
     out = [Path.home() / ".vcfclick" / "config.toml"]
     home = Path(storage.VCFCLICK_HOME) / "config.toml"
     if _resolve(home) != _resolve(out[0]):
@@ -53,14 +62,24 @@ def _resolve(p: str | Path) -> Path:
     return Path(os.path.realpath(Path(p).expanduser()))
 
 
+def _root(raw: str, where: str) -> Path:
+    path = Path(raw).expanduser()
+    if not path.is_absolute():
+        raise ConfigError(
+            f"{where}: clinical root {raw!r} is a relative path; give it in full"
+        )
+    return _resolve(path)
+
+
 def configured_roots() -> list[tuple[Path, str]]:
     """(resolved root, where it was set) for every configured root, env
-    first. Raises ConfigError for an unreadable config file or a
-    `clinical_roots` that is not a list of strings."""
+    first. Raises ConfigError for an unreadable config file, a missing
+    VCFCLICK_CONFIG file, a relative root, or a `clinical_roots` that is
+    not a list of strings."""
     out: list[tuple[Path, str]] = []
     for part in (os.environ.get(ROOTS_ENV) or "").split(os.pathsep):
         if part.strip():
-            out.append((_resolve(part.strip()), ROOTS_ENV))
+            out.append((_root(part.strip(), ROOTS_ENV), ROOTS_ENV))
     for cfg in config_paths():
         if not cfg.is_file():
             continue
@@ -71,7 +90,7 @@ def configured_roots() -> list[tuple[Path, str]]:
         roots = doc.get(CONFIG_KEY, [])
         if not isinstance(roots, list) or not all(isinstance(r, str) for r in roots):
             raise ConfigError(f"{cfg}: {CONFIG_KEY} must be a list of strings")
-        out += [(_resolve(r), str(cfg)) for r in roots if r.strip()]
+        out += [(_root(r.strip(), str(cfg)), str(cfg)) for r in roots if r.strip()]
     return out
 
 

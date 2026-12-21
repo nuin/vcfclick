@@ -532,14 +532,16 @@ def _summary_intro(s: Mapping) -> str:
         if s.get("model_id") and s["model_id"] != s["model"]
         else ""
     )
+    if s.get("model_digest"):
+        model += f" (digest {str(s['model_digest'])[:12]})"
     return (
         f"Written by the local model {model} at {s['endpoint']} from the facts "
         f"of this report. The verifier kept {s['kept']} sentences and dropped "
         f"{s['dropped']}; the record beside the report holds the prompt, the "
         "response and each dropped sentence with its reason. Each sentence "
-        "cites facts by ID. The verifier checks the IDs, PMIDs, numbers, genes "
-        "and variants a sentence names against the facts it cites; it does "
-        "not check the wording."
+        "cites facts by ID. The verifier checks the IDs, PMIDs, numbers, genes, "
+        "variants and ACMG criteria a sentence names against the facts it "
+        "cites; it does not check the wording."
     )
 
 

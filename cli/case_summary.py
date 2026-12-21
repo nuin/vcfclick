@@ -84,6 +84,8 @@ DROP_REASONS = (
     "pmid_subject_absent",
     "over_cited",
     "unknown_symbol",
+    "criterion_not_cited",
+    "criterion_status",
     "class_not_cited",
     "two_sentences",
     "over_limit",
@@ -134,13 +136,22 @@ def _flatten(value, prefix: str = "", depth: int = 0) -> list[str]:
     return out
 
 
+# keys whose numbers state no quantity: a genotype code is not a count
+_NOT_QUANTITIES = frozenset({"gt", "rank"})
+
+
 def _numeric_leaves(value) -> list:
     if isinstance(value, bool) or value is None:
         return []
     if isinstance(value, int | float):
         return [value]
     if isinstance(value, Mapping):
-        return [n for v in value.values() for n in _numeric_leaves(v)]
+        return [
+            n
+            for k, v in value.items()
+            if str(k).lower() not in _NOT_QUANTITIES
+            for n in _numeric_leaves(v)
+        ]
     if isinstance(value, list | tuple):
         return [n for v in value for n in _numeric_leaves(v)]
     return []
@@ -218,7 +229,9 @@ def _candidate_fact(c: Mapping) -> Fact:
     if c.get("acmg_class"):
         parts.append(f"rank ACMG class {c['acmg_class']}")
     parts.append("variants " + "; ".join(_variant_text(v) for v in c["variants"]))
-    values = [c["rank"], c.get("score")] + [v.get("gt") for v in c["variants"]]
+    # the rank and the genotype codes are not quantities a sentence may
+    # state as a count; a rank is checked against ref["rank"] only
+    values = [c.get("score")]
     return Fact(
         f"R{c['rank']}",
         "candidate",
@@ -255,7 +268,7 @@ def _evidence_fact(fid: str, key: str, rec: Mapping, item: Mapping) -> Fact:
         genes=_item_genes(item, rec),
         variants=[key],
         values=_numeric_leaves(item.get("value")),
-        ref={"variant": key, "code": item["code"]},
+        ref={"variant": key, "code": item["code"], "met": item.get("met")},
     )
 
 
@@ -283,7 +296,11 @@ def _acmg_fact(fid: str, key: str, rec: Mapping) -> Fact | None:
         genes=list(rec.get("genes") or []),
         variants=[key],
         values=[x for x in values if isinstance(x, int | float)],
-        ref={"variant": key, "acmg": "engine"},
+        ref={
+            "variant": key,
+            "acmg": "engine",
+            "criteria": {c["code"]: c.get("met") for c in criteria if c.get("code")},
+        },
     )
 
 
@@ -309,7 +326,15 @@ def _classification_fact(fid: str, c: Mapping, genes: list[str]) -> Fact:
         genes=genes,
         variants=[c["variant"]],
         values=[x for x in [acmg.get("points")] if isinstance(x, int | float)],
-        ref={"variant": c["variant"], "classification": "curator"},
+        ref={
+            "variant": c["variant"],
+            "classification": "curator",
+            # an override is met, not_met or a strength (met at it)
+            "criteria": {
+                k: ("not_met" if v == "not_met" else "met")
+                for k, v in (c.get("overrides") or {}).items()
+            },
+        },
     )
 
 
@@ -455,16 +480,49 @@ _NUMBER = re.compile(
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}(?:T[\d:]+Z?)?$")
 _PMID_TEXT = re.compile(r"PMID\s*:?\s*(\d+)", re.I)
 _VARIANT = re.compile(r"[^\s:;,()\[\]]+:[1-9]\d*:[A-Za-z*.<>]+:[A-Za-z*.<>]+")
-_TOKEN_SPLIT = re.compile(r"[\s=/;()\[\]{}\"']+")
+_TOKEN_SPLIT = re.compile(r"[\s=/;()\[\]{}\"'‘’“”]+")
+# inside a token: a label and its value (AF:0.9), a gene and a suffix
+# (SCN5A-related), a hyphenated number word (twenty-one)
+_PIECE_SPLIT = re.compile(r"[-:–—]")
 _STRIP = ".,:;!?…"
-NUMBER_WORDS = {
+_ORDINAL_DIGITS = re.compile(r"^(\d+)(?:st|nd|rd|th)$")
+_LEAD_NUMBER = re.compile(r"^(\d+(?:\.\d+)?)([A-Za-z]{1,4})$")  # 20x, 5kb, 3fold
+_HGVS = re.compile(
+    r"^(?:[A-Za-z0-9_.]+:)?[cgmnrp]\.\S+$|^rs\d+$"
+    r"|^\(?(?:Ala|Arg|Asn|Asp|Cys|Gln|Glu|Gly|His|Ile|Leu|Lys|Met|Phe|Pro|Ser|Thr"
+    r"|Trp|Tyr|Val|Ter)\d+"
+)
+_CRITERION = re.compile(
+    r"\b(PVS1|PS[1-4]|PM[1-6]|PP[1-5]|BA1|BS[1-4]|BP[1-7])(?:_\w+)?\b"
+)
+_CAPS = re.compile(r"^[A-Z][A-Z]+$")  # an upper-case word with no digit
+_ONE_OF = re.compile(r"\bone of\b", re.I)  # "one of the candidates" counts nothing
+
+
+def _word_numbers() -> dict[str, int]:
+    small = (
+        "zero one two three four five six seven eight nine ten eleven twelve "
+        "thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
+    )
+    out = {w: i for i, w in enumerate(small)}
+    tens = "twenty thirty forty fifty sixty seventy eighty ninety".split()
+    out |= {w: 20 + 10 * i for i, w in enumerate(tens)}
+    out |= {"hundred": 100, "thousand": 1000, "million": 1000000}
+    return out
+
+
+NUMBER_WORDS = _word_numbers()
+ORDINALS = {
     w: i
     for i, w in enumerate(
-        "zero _ two three four five six seven eight nine ten eleven twelve "
-        "thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split()
+        "_ first second third fourth fifth sixth seventh eighth ninth tenth".split()
     )
     if w != "_"
 }
+# a ratio word states a number no fact can hold as a value: kept only when a
+# cited fact uses the word itself
+RATIO_WORDS = frozenset("half twice double triple quadruple dozen".split())
+RANK_WORDS = frozenset("rank ranks ranked ranking position".split())
 
 
 def _decimal(token: str) -> tuple[Decimal, bool]:
@@ -478,8 +536,8 @@ def tokens(text: str) -> list[str]:
     out = []
     for raw in _TOKEN_SPLIT.split(text):
         t = raw.strip(_STRIP)
-        # a leading comparison sign or tilde: "<0.01", "~3"
-        t = t.lstrip("<>≤≥~≈")
+        # a leading comparison sign, tilde or hash: "<0.01", "~3", "#1"
+        t = t.lstrip("<>≤≥~≈#")
         if t:
             out.append(t)
     return out
@@ -487,38 +545,104 @@ def tokens(text: str) -> list[str]:
 
 @dataclass
 class Claim:
-    numbers: list[tuple[str, Decimal]] = field(default_factory=list)
+    # (token, value, kind): kind "value" a quantity, "rank" a rank or ordinal
+    numbers: list[tuple[str, Decimal, str]] = field(default_factory=list)
     unparsed: list[str] = field(default_factory=list)
     dates: list[str] = field(default_factory=list)
+    # identifiers no cited fact holds: (token, reason)
+    unknown: list[tuple[str, str]] = field(default_factory=list)
+    ratio_words: list[str] = field(default_factory=list)
 
 
-def read_claim(text: str) -> Claim:
-    """The numbers, dates and unreadable digit strings of a claim. A token
-    with a letter in it (TBX5, PM2, c.80G>A, rs123, HP:0001250) is an
-    identifier and holds no number; so is a CHROM:POS:REF:ALT key."""
+def _identifier_reason(t: str) -> str:
+    if _HGVS.match(t):
+        return "variant_not_cited"
+    if _CRITERION.fullmatch(t):
+        return "criterion_not_cited"
+    return "unknown_symbol"
+
+
+def _read_token(t: str, rank: bool, known: frozenset[str] | None, c: Claim) -> None:
+    low = t.lower()
+    kind = "rank" if rank else "value"
+    if low in NUMBER_WORDS:
+        c.numbers.append((t, Decimal(NUMBER_WORDS[low]), kind))
+        return
+    if low in ORDINALS:
+        c.numbers.append((t, Decimal(ORDINALS[low]), "rank"))
+        return
+    if not any(ch.isdigit() for ch in t):
+        if known is None or t in known:
+            return
+        if low in RATIO_WORDS and low not in known:
+            c.ratio_words.append(t)
+        elif _CAPS.match(t) and t not in known and t not in _ALLOWED_SYMBOLS:
+            c.unknown.append((t, "unknown_symbol"))
+        elif _PIECE_SPLIT.search(t):
+            for piece in _PIECE_SPLIT.split(t):
+                if piece:
+                    _read_token(piece, rank, known, c)
+        return
+    if _NUMBER.match(t):
+        value, pct = _decimal(t)
+        c.numbers.append((t, value / 100 if pct else value, kind))
+        return
+    if _DATE.match(t):
+        c.dates.append(t[:10])
+        return
+    m = _ORDINAL_DIGITS.match(t)
+    if m:
+        c.numbers.append((t, Decimal(m.group(1)), "rank"))
+        return
+    if known is None:
+        # a fact: a token with a letter (TBX5, PM2, c.80G>A) is an identifier
+        if not re.search(r"[A-Za-z]", t):
+            c.unparsed.append(t)
+        return
+    if t in known:
+        return  # an identifier a cited fact holds
+    m = _LEAD_NUMBER.match(t)
+    if m and not _HGVS.match(t):
+        c.numbers.append((m.group(1), Decimal(m.group(1)), kind))
+        return
+    pieces = [x for x in _PIECE_SPLIT.split(t) if x]
+    if len(pieces) > 1 and any(re.search(r"[A-Za-z]", x) for x in pieces):
+        if not _HGVS.match(t):
+            for piece in pieces:
+                _read_token(piece, rank, known, c)
+            return
+    if re.search(r"[A-Za-z]", t):
+        c.unknown.append((t, _identifier_reason(t)))
+    else:
+        c.unparsed.append(t)
+
+
+def read_claim(text: str, known: frozenset[str] | None = None) -> Claim:
+    """The numbers, dates and unreadable digit strings of `text`.
+
+    With `known` (the identifiers of the cited facts) `text` is a claim: a
+    token with a letter and a digit must be one of `known`, or read as a
+    label and a number (AF:0.9), a number and a unit (20x, 3-fold), or a
+    gene and a suffix (SCN5A-related), each part checked; an upper-case
+    word must be one of `known` or an ACMG term. Without `known` it is a
+    fact, and a token with a letter is an identifier holding no number.
+    CHROM:POS:REF:ALT keys and PMIDs are read apart."""
     c = Claim()
     text = _VARIANT.sub(" ", text)
     text = _PMID_TEXT.sub(" ", text)
-    for t in tokens(text):
-        low = t.lower()
-        if low in NUMBER_WORDS:
-            c.numbers.append((t, Decimal(NUMBER_WORDS[low])))
-            continue
-        if not any(ch.isdigit() for ch in t):
-            continue
-        if _NUMBER.match(t):
-            value, pct = _decimal(t)
-            c.numbers.append((t, value / 100 if pct else value))
-        elif _DATE.match(t):
-            c.dates.append(t[:10])
-        elif re.search(r"[A-Za-z]", t):
-            continue  # an identifier
-        else:
-            c.unparsed.append(t)
+    text = _ONE_OF.sub(" of", text)
+    prev = ""
+    for raw in _TOKEN_SPLIT.split(text):
+        t = raw.strip(_STRIP)
+        rank = prev in RANK_WORDS or t.startswith("#")
+        t = t.lstrip("<>≤≥~≈#")
+        if t:
+            _read_token(t, rank, known, c)
+            prev = t.lower()
     return c
 
 
-def _exponent(token: str, value: Decimal) -> int:
+def _exponent(token: str) -> int:
     t = token.replace(",", "").replace("−", "-")
     pct = t.endswith("%")
     d = Decimal(t.rstrip("%"))
@@ -528,11 +652,14 @@ def _exponent(token: str, value: Decimal) -> int:
 
 def number_matches(token: str, value: Decimal, candidates: Iterable) -> bool:
     """True when some candidate, rounded to the precision `token` is written
-    in, equals `value` (half up or half even)."""
-    if token.lower() in NUMBER_WORDS:
+    in, equals `value` (half up or half even). A claimed 0 or 1 written as
+    a whole number or a word needs a candidate equal to it: 0.0004 is not
+    "0" and 0.6 is not "1"."""
+    if token.lower() in NUMBER_WORDS or not _NUMBER.match(token):
         exp = 0
     else:
-        exp = _exponent(token, value)
+        exp = _exponent(token)
+    exact = value == 0 or (value == 1 and exp >= 0)
     q = Decimal(1).scaleb(exp)
     for cand in candidates:
         try:
@@ -541,6 +668,8 @@ def number_matches(token: str, value: Decimal, candidates: Iterable) -> bool:
             continue
         if d == value:
             return True
+        if exact:
+            continue
         try:
             if any(
                 d.quantize(q, rounding=r) == value
@@ -552,17 +681,36 @@ def number_matches(token: str, value: Decimal, candidates: Iterable) -> bool:
     return False
 
 
+# a rank and a genotype code in a fact's text are not quantities
+_NOT_QUANTITY_TEXT = re.compile(r"\brank \d+\b|\bgt=[^\s;,)]+")
+
+
 def fact_numbers(f: Fact) -> list[Decimal]:
     out = [v if isinstance(v, Decimal) else Decimal(repr(v)) for v in f.values]
-    claim = read_claim(f.text)
-    out += [v for _, v in claim.numbers]
+    claim = read_claim(_NOT_QUANTITY_TEXT.sub(" ", f.text))
+    out += [v for _, v, kind in claim.numbers if kind == "value"]
     return out
+
+
+def fact_ranks(f: Fact) -> list[Decimal]:
+    r = f.ref.get("rank") if f.kind == "candidate" else None
+    return [Decimal(int(r))] if isinstance(r, int) else []
 
 
 def fact_dates(f: Fact) -> set[str]:
     return set(read_claim(f.text).dates) | {
         m[:10] for m in re.findall(r"\d{4}-\d{2}-\d{2}", f.text)
     }
+
+
+def fact_identifiers(f: Fact) -> set[str]:
+    """The tokens of a fact's text, their parts split on `- _ , | . :`, its
+    genes and variants: the identifiers a sentence citing it may use."""
+    out = set(f.genes) | set(f.variants)
+    for t in tokens(f.text):
+        out.add(t)
+        out |= {p for p in re.split(r"[-_,|.:]", t) if p}
+    return out
 
 
 def split_sentences(text: str) -> list[str]:
@@ -630,30 +778,69 @@ def _words(text: str) -> set[str]:
     return {w for w in re.split(r"[^a-z0-9]+", text.lower()) if w}
 
 
-# Upper-case words a sentence may use without a fact naming them: ACMG
-# terms and criterion codes, units of the facts. Any other upper-case
-# symbol (a gene name, an acronym) must appear somewhere in the facts sheet.
-_SYMBOL = re.compile(r"^[A-Z][A-Z0-9-]*[A-Z0-9]$")
+# Upper-case words a sentence may use without a cited fact naming them:
+# ACMG and population-genetics terms. Every other upper-case word (a gene,
+# an acronym) and every ACMG criterion code must appear in a cited fact.
 _ALLOWED_SYMBOLS = frozenset(
     "ACMG AMP VUS LP LB DNA RNA PMID PMIDS HGVS ID IDS AF AC AN GQ DP AB MOI "
-    "HPO OMIM SNV LOEUF PLI MANE II III IV AD AR XL XLD XLR "
-    "PVS1 PS1 PS2 PS3 PS4 PM1 PM2 PM3 PM4 PM5 PM6 PP1 PP2 PP3 PP4 PP5 "
-    "BA1 BS1 BS2 BS3 BS4 BP1 BP2 BP3 BP4 BP5 BP6 BP7".split()
+    "HPO OMIM SNV LOEUF PLI MANE II III IV AD AR XL XLD XLR".split()
 )
 
-
-def known_symbols(facts: Mapping[str, Fact]) -> frozenset[str]:
-    words = set(_ALLOWED_SYMBOLS)
-    for f in facts.values():
-        words |= set(tokens(f.text)) | set(f.genes)
-        for t in tokens(f.text):
-            words |= set(re.split(r"[_,|.:]", t))
-    return frozenset(words)
+# criterion status words; "not met" is read before "met"
+_STATUS_NOT = re.compile(
+    r"\bnot[\s_]+met\b|\bunmet\b|\bnot[\s_]+(?:applied|apply|triggered)\b"
+    r"|\bdo(?:es)?\s+not\s+(?:meet|apply)\b|\bnot[\s_]+evaluable\b"
+)
+_STATUS_MET = re.compile(r"\bmet\b|\bmeets\b|\bapplie[sd]\b|\btriggered\b")
 
 
-def check_sentence(
-    s: str, facts: Mapping[str, Fact], symbols: frozenset[str] | None = None
-) -> Verdict:
+def _status(text: str) -> str | None:
+    """met, not_met or None, from the lower-case words of `text` (an
+    upper-case MET is a gene)."""
+    low = re.sub(r"\b[A-Z]{2,}\b", " ", text).lower()
+    if _STATUS_NOT.search(low):
+        return "not_met"
+    if _STATUS_MET.search(low):
+        return "met"
+    return None
+
+
+def fact_criteria(f: Fact) -> dict[str, str]:
+    """{criterion code: met | not_met} that a fact states."""
+    out = {
+        k.split("_")[0]: ("not_met" if v == "not_met" else "met")
+        for k, v in (f.ref.get("criteria") or {}).items()
+        if v in ("met", "not_met") or f.kind == "classification"
+    }
+    code = str(f.ref.get("code") or "")
+    if _CRITERION.fullmatch(code) and f.ref.get("met") in ("met", "not_met"):
+        out[code.split("_")[0]] = f.ref["met"]
+    return out
+
+
+def criterion_reasons(claim: str, cited: Sequence[Fact]) -> list[str]:
+    """A criterion code and the status the claim gives it must be what a
+    cited fact states. The status of a code is read between it and the next
+    code, else from the whole claim."""
+    found = list(_CRITERION.finditer(claim))
+    if not found:
+        return []
+    stated: dict[str, set[str]] = {}
+    for f in cited:
+        for code, st in fact_criteria(f).items():
+            stated.setdefault(code, set()).add(st)
+    whole = _status(claim)
+    out = []
+    for i, m in enumerate(found):
+        code = m.group(1)
+        end = found[i + 1].start() if i + 1 < len(found) else len(claim)
+        st = _status(claim[m.end() : end]) or whole
+        if st is not None and st not in stated.get(code, set()):
+            out.append(f"criterion_status:{code}")
+    return out
+
+
+def check_sentence(s: str, facts: Mapping[str, Fact], symbols=None) -> Verdict:
     claim, ids = parse_sentence(s)
     if not ids:
         return Verdict(s, claim, [], ["uncited"])
@@ -663,23 +850,21 @@ def check_sentence(
     unknown = [i for i in ids if not ID_RE.match(i) or i not in facts]
     reasons += [f"unknown_id:{i}" for i in unknown]
     cited = [facts[i] for i in ids if i not in unknown]
+    known = frozenset().union(*(fact_identifiers(f) for f in cited))
     numbers = [n for f in cited for n in fact_numbers(f)]
-    c = read_claim(claim)
-    for token, value in c.numbers:
-        if not number_matches(token, value, numbers):
+    ranks = [n for f in cited for n in fact_ranks(f)]
+    c = read_claim(claim, known)
+    for token, value, kind in c.numbers:
+        if not number_matches(token, value, ranks if kind == "rank" else numbers):
             reasons.append(f"number_mismatch:{token}")
     reasons += [f"number_unparsed:{t}" for t in c.unparsed]
+    reasons += [f"number_unparsed:{t}" for t in c.ratio_words]
+    reasons += [f"{why}:{t}" for t, why in dict.fromkeys(c.unknown)]
     dates = set().union(*(fact_dates(f) for f in cited)) if cited else set()
     reasons += [f"date_mismatch:{d}" for d in c.dates if d not in dates]
+    reasons += criterion_reasons(claim, cited)
     all_genes = {g for f in facts.values() for g in f.genes}
     cited_genes = {g for f in cited for g in f.genes}
-    if symbols is None:
-        symbols = known_symbols(facts)
-    reasons += [
-        f"unknown_symbol:{t}"
-        for t in dict.fromkeys(tokens(claim))
-        if _SYMBOL.match(t) and t not in symbols
-    ]
     named = _named(claim, sorted(all_genes))
     reasons += [f"gene_not_cited:{g}" for g in named if g not in cited_genes]
     if named:
@@ -710,9 +895,9 @@ def check_sentence(
         if f"PMID:{int(p)}" not in cited_pmids
     ]
     for f in cited:
-        if f.kind == "pmid" and not any(
-            subj in claim or subj.upper() in tokens(claim.upper())
-            for subj in f.subjects
+        if f.kind == "pmid" and not (
+            _named(claim, f.subjects)
+            or _named(claim.upper(), [x.upper() for x in f.subjects])
         ):
             reasons.append(f"pmid_subject_absent:{f.id}")
     return Verdict(s, claim, ids, reasons)
@@ -728,9 +913,8 @@ def verify(text: str, sheet: Mapping) -> dict:
     """Pass 1 over the model's text."""
     facts = {f["id"]: Fact.from_dict(f) for f in sheet["items"]}
     kept, dropped = [], []
-    symbols = known_symbols(facts)
     for s in split_sentences(text):
-        v = check_sentence(s, facts, symbols)
+        v = check_sentence(s, facts)
         (dropped if v.reasons else kept).append(v)
     over = kept[MAX_SENTENCES:]
     for v in over:
@@ -744,44 +928,114 @@ def verify(text: str, sheet: Mapping) -> dict:
 
 # ───────────────────────────── pass 2: recheck ─────────────────────────────
 #
-# Independent of pass 1: scans each shipped line for every bracket group,
-# every ID shape and every digit run with regular expressions of its own,
-# compares numbers in floating point within half a unit of the last digit
-# written, and asks the literature cache for each PMID with its own query.
+# Independent of pass 1: its own scanners over each shipped line. Every
+# bracket group, ID, digit run, number word, identifier and upper-case
+# word is found with regular expressions of its own; numbers compare in
+# floating point within half a unit of the last digit written; a word
+# with a letter and a digit, an upper-case word, a variant key, a date and
+# a criterion code must occur in the text of a cited fact; each PMID is
+# looked up in the literature cache with its own query.
 
 _P2_GROUP = re.compile(r"\[([^\]]*)\]")
 _P2_ID = re.compile(r"PMID:\d+|\b[REAC]\d+\b")
+# a digit run not inside a word (TBX5, c.80G>A); after a label (AF:0.9) or
+# before a unit (20x) it is a number
 _P2_NUM = re.compile(
-    r"(?<![\w.:/>+\-])([-+−]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
-    r"(?:[eE][-+−]?\d+)?)(%?)(?![\w:>]|\.\d|-\d)"
+    r"(?<![A-Za-z0-9_.])([-+−]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
+    r"(?:[eE][-+−]?\d+)?)(%?)(?!\.\d|-\d|\d)"
 )
-_P2_VARIANT = re.compile(r"\S+:\d+:[A-Za-z*.<>]+:[A-Za-z*.<>]+")
+_P2_VARIANT = re.compile(r"[A-Za-z0-9_.]+:\d+:[A-Za-z*.<>]+:[A-Za-z*.<>]+")
 _P2_DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
-_P2_WORDS = re.compile(r"\b(" + "|".join(NUMBER_WORDS) + r")\b", re.I)
+# an ontology term ID holds no quantity; its word is checked as an identifier
+_P2_ONTOLOGY = re.compile(r"\b(?:HP|MONDO|OMIM|MIM|ORPHA|SO|GO|DOID|NCIT):\d+\b")
+_P2_WORD = re.compile(r"[^\s\[\](){};,\"'‘’“”/=]+")
+_P2_CODE = re.compile(r"(?<![A-Za-z0-9])(PVS|PS|PM|PP|BA|BS|BP)(\d)(?![0-9])")
+_P2_TERMS = frozenset(
+    "ACMG AMP VUS LP LB DNA RNA PMID PMIDS HGVS ID IDS AF AC AN GQ DP AB MOI "
+    "HPO OMIM SNV LOEUF PLI MANE II III IV AD AR XL XLD XLR".split()
+)
+_P2_COUNT = {
+    **{
+        w: i
+        for i, w in enumerate(
+            "zero one two three four five six seven eight nine ten eleven "
+            "twelve thirteen fourteen fifteen sixteen seventeen eighteen "
+            "nineteen".split()
+        )
+    },
+    "twenty": 20,
+    "thirty": 30,
+    "forty": 40,
+    "fifty": 50,
+    "sixty": 60,
+    "seventy": 70,
+    "eighty": 80,
+    "ninety": 90,
+    "hundred": 100,
+    "thousand": 1000,
+    "million": 1000000,
+}
+_P2_ORD = {
+    "first": 1,
+    "second": 2,
+    "third": 3,
+    "fourth": 4,
+    "fifth": 5,
+    "sixth": 6,
+    "seventh": 7,
+    "eighth": 8,
+    "ninth": 9,
+    "tenth": 10,
+}
+_P2_RATIO = ("half", "twice", "double", "triple", "quadruple", "dozen")
+_P2_WORDNUM = re.compile(
+    r"(?<![A-Za-z])("
+    + "|".join(sorted({*_P2_COUNT, *_P2_ORD}, key=len, reverse=True))
+    + r")(?![A-Za-z])",
+    re.I,
+)
 
 
-def _p2_numbers(text: str) -> list[tuple[float, float]]:
-    """(value, half unit) of every number in `text`."""
+def _p2_numbers(text: str) -> list[tuple[float, float, bool]]:
+    """(value, half unit, is a rank) of every number in `text`."""
     text = _P2_VARIANT.sub(" ", text)
     text = _P2_DATE.sub(" ", text)
     text = re.sub(r"PMID\s*:?\s*\d+", " ", text, flags=re.I)
+    text = _P2_ONTOLOGY.sub(" ", text)
+    text = re.sub(r"\bone of\b", " ", text, flags=re.I)
     out = []
     for m in _P2_NUM.finditer(text):
         raw = m.group(1).replace(",", "").replace("−", "-")
+        before = text[: m.start()].lower().split()
+        rank = bool(before) and before[-1].strip("#") in (
+            "rank",
+            "ranks",
+            "ranked",
+            "ranking",
+            "position",
+        )
+        rank = rank or text[max(0, m.start() - 1) : m.start()] == "#"
+        after = text[m.end() : m.end() + 2].lower()
+        if after in ("st", "nd", "rd", "th"):
+            rank = True
         mant, _, exp = raw.lower().partition("e")
         decimals = len(mant.split(".")[1]) if "." in mant else 0
         power = -decimals + (int(exp) if exp else 0)
         if abs(power) > 300:
             # not a quantity a fact states (an id such as 123e4567)
-            out.append((float("nan"), 0.0))
+            out.append((float("nan"), 0.0, False))
             continue
         unit = 10.0**power
         value = float(raw)
         if m.group(2):
             value, unit = value / 100, unit / 100
-        out.append((value, unit / 2))
-    for m in _P2_WORDS.finditer(text):
-        out.append((float(NUMBER_WORDS[m.group(1).lower()]), 0.5))
+        out.append((value, unit / 2, rank))
+    for m in _P2_WORDNUM.finditer(text):
+        w = m.group(1).lower()
+        if w in _P2_ORD:
+            out.append((float(_P2_ORD[w]), 0.5, True))
+        else:
+            out.append((float(_P2_COUNT[w]), 0.5, False))
     return out
 
 
@@ -792,9 +1046,80 @@ def _p2_fact_values(f: Mapping) -> list[float]:
             vals.append(float(v))
         except (TypeError, ValueError):
             continue
-    for value, _ in _p2_numbers(f["text"]):
+    text = re.sub(r"\brank \d+|\bgt=[^\s;,)]+", " ", f["text"])
+    # the fact's own numbers: digit runs standing alone (not TBX5's 5)
+    for value, _, _ in _p2_numbers(text):
         vals.append(value)
     return vals
+
+
+def _p2_occurs(word: str, text: str) -> bool:
+    return (
+        re.search(rf"(?<![A-Za-z0-9]){re.escape(word)}(?![A-Za-z0-9])", text)
+        is not None
+    )
+
+
+def _p2_words(body: str, cited_text: str) -> tuple[str, list[str]]:
+    """(body with the identifiers of the cited facts blanked, problems).
+    A word with a letter and a digit, or an upper-case word, that no cited
+    fact holds is a problem unless it reads as a label and a number
+    (AF:0.9) or a number and a unit (20x)."""
+    problems = []
+    out = body
+    for m in _P2_WORD.finditer(body):
+        w = m.group(0).strip(".,:;!?…").lstrip("<>~#")
+        if w.endswith("’s") or w.endswith("'s"):
+            w = w[:-2]
+        if not re.search(r"[A-Za-z]", w):
+            continue
+        if re.fullmatch(r"[-+−]?\d*\.?\d+[eE][-+−]?\d+%?", w):
+            continue  # a number in E notation
+        if re.search(r"\d", w):
+            if _p2_occurs(w, cited_text):
+                out = out.replace(w, " " * len(w), 1)
+                continue
+            for piece in re.split(r"[-:–—]", w):
+                if not piece or not re.search(r"[A-Za-z]", piece):
+                    continue
+                if not re.search(r"\d", piece):
+                    if piece.isupper() and len(piece) > 1:
+                        if piece not in _P2_TERMS and not _p2_occurs(piece, cited_text):
+                            problems.append(f"{piece} is in no cited fact")
+                    continue
+                if re.fullmatch(r"\d+(?:\.\d+)?[A-Za-z]{1,4}", piece) and not (
+                    re.fullmatch(r"\d+(?:\.\d+)?[eE]", piece)
+                ):
+                    continue  # a number and a unit; the number is checked
+                if re.fullmatch(r"[-+]?\d*\.?\d+[eE][-+]?\d+%?", piece):
+                    continue
+                if not _p2_occurs(piece, cited_text):
+                    problems.append(f"{piece} is in no cited fact")
+        else:
+            for piece in re.split(r"[-–—]", w):
+                if (
+                    len(piece) > 1
+                    and piece.isupper()
+                    and piece not in _P2_TERMS
+                    and not _p2_occurs(piece, cited_text)
+                ):
+                    problems.append(f"{piece} is in no cited fact")
+    return out, problems
+
+
+def _p2_status(facts: Sequence[Mapping], code: str) -> set[str]:
+    out = set()
+    for f in facts:
+        ref = f.get("ref") or {}
+        for k, v in (ref.get("criteria") or {}).items():
+            if k.split("_")[0] == code:
+                out.add("not_met" if v == "not_met" else "met")
+        if str(ref.get("code") or "").split("_")[0] == code and ref.get("met") in (
+            "met",
+            "not_met",
+        ):
+            out.add(ref["met"])
+    return out
 
 
 def _p2_pmids_in_cache(pmids: Sequence[int]) -> set[int]:
@@ -861,11 +1186,60 @@ def second_pass(lines: Sequence[str], sheet: Mapping) -> dict:
                 problems.append(f"PMID {p} in the text is not in the literature cache")
             if f"PMID:{int(p)}" not in ids:
                 problems.append(f"PMID {p} in the text is not cited")
+        cited_text = " ".join(
+            [f["text"] for f in cited]
+            + [g for f in cited for g in f.get("genes") or []]
+            + [v for f in cited for v in f.get("variants") or []]
+        )
+        for key in _P2_VARIANT.findall(body):
+            k = key.strip(".,;:")
+            if k not in cited_text:
+                problems.append(f"variant {k} is in no cited fact")
+        for d in _P2_DATE.findall(body):
+            if d not in cited_text:
+                problems.append(f"date {d} is in no cited fact")
+        stripped = _P2_VARIANT.sub(" ", body)
+        stripped = _P2_DATE.sub(" ", stripped)
+        stripped = re.sub(r"PMID\s*:?\s*\d+", " ", stripped, flags=re.I)
+        stripped, word_problems = _p2_words(stripped, cited_text)
+        problems += word_problems
+        low = stripped.lower()
+        for w in _P2_RATIO:
+            if re.search(rf"\b{w}\b", low) and not re.search(
+                rf"\b{w}\b", cited_text.lower()
+            ):
+                problems.append(f"ratio word {w!r} is in no cited fact")
         values = [v for f in cited for v in _p2_fact_values(f)]
-        for value, half in _p2_numbers(body):
-            tol = half + 1e-9 * abs(value)
-            if not any(abs(value - v) <= tol for v in values):
-                problems.append(f"number {value!r} not in the cited facts")
+        ranks = [
+            float(f["ref"]["rank"])
+            for f in cited
+            if f.get("kind") == "candidate"
+            and isinstance((f.get("ref") or {}).get("rank"), int)
+        ]
+        for value, half, is_rank in _p2_numbers(stripped):
+            pool = ranks if is_rank else values
+            # a 0, or a whole 1, needs an equal value: 0.0004 is not 0
+            exact = value == 0.0 or (half >= 0.5 and value == 1.0)
+            tol = 1e-12 if exact else half + 1e-9 * abs(value)
+            if not any(abs(value - v) <= tol for v in pool):
+                kind = "rank" if is_rank else "number"
+                problems.append(f"{kind} {value!r} not in the cited facts")
+        # a criterion and the status the line gives it
+        body_status = re.sub(r"\b[A-Z]{2,}\b", " ", body).lower()
+        if re.search(
+            r"not[\s_]+met|unmet|not[\s_]+appl|not\s+(?:meet|apply)", body_status
+        ):
+            status = "not_met"
+        elif re.search(r"\b(?:met|meets|applies|applied|triggered)\b", body_status):
+            status = "met"
+        else:
+            status = None
+        for m in _P2_CODE.finditer(body):
+            code = m.group(1) + m.group(2)
+            if not _p2_occurs(code, cited_text):
+                problems.append(f"criterion {code} is in no cited fact")
+            elif status and status not in _p2_status(cited, code):
+                problems.append(f"criterion {code} is not {status} in the cited facts")
         if problems:
             rejected.append({"line": line, "problems": problems})
     return {"checked": len(lines), "rejected": rejected}
@@ -874,7 +1248,14 @@ def second_pass(lines: Sequence[str], sheet: Mapping) -> dict:
 # ───────────────────────────── the whole step ─────────────────────────────
 
 
-def summarise(case: cs.Case, model: Mapping, endpoint: str, model_name: str) -> dict:
+def summarise(
+    case: cs.Case,
+    model: Mapping,
+    endpoint: str,
+    model_name: str,
+    *,
+    allow_remote: bool = False,
+) -> dict:
     """Call the model and verify its answer. Returns the record stored
     beside the report (`record`) and the report section (`section`)."""
     from vcfclick_web.llm import (
@@ -882,12 +1263,17 @@ def summarise(case: cs.Case, model: Mapping, endpoint: str, model_name: str) -> 
         LLMError,
         chat_completion,
         completion_text,
+        model_digest,
     )
 
     sheet = facts_sheet(case, model)
     msgs = messages(sheet)
     try:
-        response = chat_completion(endpoint, model_name, msgs)
+        # the build of the model: a name can be retagged, a digest cannot
+        digest = model_digest(endpoint, model_name, allow_remote=allow_remote)
+        response = chat_completion(
+            endpoint, model_name, msgs, allow_remote=allow_remote
+        )
         text = completion_text(response)
     except LLMError as e:
         raise SummaryError(f"summary: {e}") from e
@@ -908,6 +1294,7 @@ def summarise(case: cs.Case, model: Mapping, endpoint: str, model_name: str) -> 
         "summary_version": SUMMARY_VERSION,
         "model": model_name,
         "model_id": model_id,
+        "model_digest": digest,
         "endpoint": endpoint,
         "sentences": [
             {"text": k["line"], "claim": k["claim"], "cites": k["cites"]}
@@ -930,6 +1317,7 @@ def summarise(case: cs.Case, model: Mapping, endpoint: str, model_name: str) -> 
         "endpoint": endpoint,
         "model": model_name,
         "model_id": model_id,
+        "model_digest": digest,
         "request": {
             "messages": msgs,
             "temperature": 0,

@@ -444,7 +444,7 @@ def case_report(
                 write_text_atomic(case.dir / f"report.{out_format}", text)
             # the record stays with the case whenever the case is written
             if record is not None and (save or output is None):
-                write_text_atomic(case.dir / SUMMARY_FILE, record)
+                write_text_atomic(case.dir / SUMMARY_FILE, record, mode=RECORD_MODE)
     else:
         text, record = _report(
             cs.load(name, case_name),
@@ -457,12 +457,18 @@ def case_report(
     if output is not None:
         write_text_atomic(output, text)
         if record is not None:
-            write_text_atomic(output.with_name(output.name + ".summary.json"), record)
+            write_text_atomic(
+                output.with_name(output.name + ".summary.json"),
+                record,
+                mode=RECORD_MODE,
+            )
     else:
         click.echo(text, nl=False)
 
 
 SUMMARY_FILE = "summary.json"
+# the record holds the prompt: sample IDs, HPO terms, genotypes. Owner only.
+RECORD_MODE = 0o600
 
 
 def _check_clinical_roots(name: str, case_name: str) -> None:
@@ -527,7 +533,9 @@ def _report(case, out_format, summary, endpoint, llm_model, allow_remote):
             f"are sent to {host}, off this machine",
             err=True,
         )
-    out = csum.summarise(case, cr.report_model(case), endpoint, llm_model)
+    out = csum.summarise(
+        case, cr.report_model(case), endpoint, llm_model, allow_remote=allow_remote
+    )
     sec = out["section"]
     click.echo(
         f"summary: {sec['kept']} sentences kept, {sec['dropped']} dropped, "

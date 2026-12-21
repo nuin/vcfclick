@@ -80,6 +80,16 @@ def test_odd_endpoints_are_refused(url):
 
 
 class _Stub(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):  # noqa: N802
+        self.server.requests.append({"path": self.path, "body": None})
+        out = json.dumps(self.server.tags).encode()
+        code = 200 if self.path == "/api/tags" else 404
+        self.send_response(code)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(out)))
+        self.end_headers()
+        self.wfile.write(out)
+
     def do_POST(self):  # noqa: N802
         n = int(self.headers.get("content-length") or 0)
         body = json.loads(self.rfile.read(n) or b"{}")
@@ -104,11 +114,15 @@ class _Stub(http.server.BaseHTTPRequestHandler):
 def stub():
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Stub)
     srv.requests, srv.reply, srv.redirect = [], {}, False
+    srv.tags = {"models": [{"name": "qwen2.5:7b-instruct", "digest": DIGEST}]}
     t = threading.Thread(target=srv.serve_forever, daemon=True)
     t.start()
     srv.url = f"http://127.0.0.1:{srv.server_address[1]}/v1"
     yield srv
     srv.shutdown()
+
+
+DIGEST = "845dbda0ea48ed749caafd9e6037047aa19acfcfd82e704d7ca97d631a0b697e"
 
 
 def _reply(text: str, model: str = "stub-model") -> dict:
@@ -134,6 +148,25 @@ def test_the_client_ignores_proxies_and_sends_no_key(stub, monkeypatch):
     assert "key" not in json.dumps(req["body"]).lower()
 
 
+def test_the_client_refuses_a_remote_host_unless_allowed(monkeypatch):
+    """chat_completion itself holds the loopback rule, for any caller."""
+    sent = []
+    monkeypatch.setattr(llm, "_opener", lambda: sent.append(1))
+    msgs = [{"role": "user", "content": "x"}]
+    for url in ("http://10.0.0.5:8000/v1", "https://models.example.org/v1"):
+        with pytest.raises(llm.LLMError, match="not loopback"):
+            llm.chat_completion(url, "m", msgs)
+        with pytest.raises(llm.LLMError, match="not loopback"):
+            llm.model_digest(url, "m")
+    assert sent == []
+
+
+def test_the_digest_is_read_from_the_server_list(stub):
+    assert llm.model_digest(stub.url, "qwen2.5:7b-instruct") == DIGEST
+    assert llm.model_digest(stub.url, "other") is None
+    assert stub.requests[-1]["path"] == "/api/tags"
+
+
 def test_the_client_refuses_a_redirect(stub):
     stub.redirect = True
     try:
@@ -148,7 +181,7 @@ def test_the_summary_path_shares_nothing_with_nl_to_sql():
     import inspect
 
     params = set(inspect.signature(llm.chat_completion).parameters)
-    assert params == {"endpoint", "model", "messages", "timeout"}
+    assert params == {"endpoint", "model", "messages", "allow_remote", "timeout"}
     assert "gemini" not in inspect.getsource(llm.chat_completion)
 
 
@@ -181,12 +214,12 @@ def test_the_summary_path_shares_nothing_with_nl_to_sql():
 def test_a_number_matches_its_fact_at_the_written_precision(token, fact, ok):
     claim = csum.read_claim(f"the value is {token} here")
     assert len(claim.numbers) == 1
-    t, value = claim.numbers[0]
+    t, value, _ = claim.numbers[0]
     assert csum.number_matches(t, value, [Decimal(repr(fact))]) is ok
     # pass 2 agrees, in floating point
     p2 = csum._p2_numbers(f"the value is {token} here")
     assert len(p2) == 1
-    v, half = p2[0]
+    v, half, _ = p2[0]
     assert (abs(v - fact) <= half + 1e-9 * abs(v)) is ok
 
 
@@ -218,10 +251,11 @@ def _sheet() -> dict:
             "R1",
             "candidate",
             "rank 1; gene GENEA; tier most_likely; score 15.3213; variants "
-            "chr1:1000:A:G (missense_variant, gt=1)",
+            "chr1:1000:A:G (missense_variant, c.80G>A, p.Arg27His, gt=1)",
             genes=["GENEA"],
             variants=["chr1:1000:A:G"],
-            values=[1, 15.3213, 1],
+            values=[15.3213],
+            ref={"rank": 1},
         ),
         csum.Fact(
             "R2",
@@ -229,7 +263,8 @@ def _sheet() -> dict:
             "rank 2; gene GENEB; score 9.5; variants chr1:2000:C:T",
             genes=["GENEB"],
             variants=["chr1:2000:C:T"],
-            values=[2, 9.5],
+            values=[9.5],
+            ref={"rank": 2},
         ),
         csum.Fact(
             "E1",
@@ -247,6 +282,32 @@ def _sheet() -> dict:
             genes=["GENEA"],
             variants=["chr1:1000:A:G"],
             values=[3],
+        ),
+        csum.Fact(
+            "E2",
+            "evidence",
+            "chr1:1000:A:G PS3 not_met; source functional 2026-12-14",
+            genes=["GENEA"],
+            variants=["chr1:1000:A:G"],
+            ref={"variant": "chr1:1000:A:G", "code": "PS3", "met": "not_met"},
+        ),
+        csum.Fact(
+            "A2",
+            "acmg",
+            "chr1:1000:A:G engine ACMG: 2 points, class VUS; criteria met: "
+            "PM2_Moderate (2 points)",
+            genes=["GENEA"],
+            variants=["chr1:1000:A:G"],
+            values=[2, 2],
+            ref={"criteria": {"PM2": "met", "PS3": "not_met"}},
+        ),
+        csum.Fact(
+            "PMID:31000002",
+            "pmid",
+            "cached for GENEA; title: NKX2-5 and GENEA in heart; year 2020; journal j",
+            genes=["GENEA"],
+            subjects=["GENEA"],
+            values=[31000002, 2020],
         ),
         csum.Fact(
             "PMID:31000001",
@@ -269,10 +330,16 @@ ADVERSARIAL_UNIT = [
     ("GENEA has AF 0.0005 [E1]", ["number_mismatch"]),
     (
         "GENEA has score 15.3213 [R9]",
-        ["unknown_id", "number_mismatch", "gene_not_cited"],
+        ["unknown_id", "number_mismatch", "gene_not_cited", "unknown_symbol"],
     ),
-    ("GENEA is in PMID 31000002 [PMID:31000002]", ["unknown_id", "gene_not_cited"]),
-    ("GENEB ranks first [R1]", ["gene_not_cited", "cited_other_gene"]),
+    (
+        "GENEA is in PMID 31000003 [PMID:31000003]",
+        ["unknown_id", "gene_not_cited", "unknown_symbol"],
+    ),
+    (
+        "GENEB ranks first [R1]",
+        ["gene_not_cited", "cited_other_gene", "unknown_symbol"],
+    ),
     ("GENEA ranks first [R1; R2]", ["cited_other_gene"]),
     ("chr1:2000:C:T ranks first [R1]", ["variant_not_cited"]),
     ("A paper supports it [PMID:31000001]", ["pmid_subject_absent"]),
@@ -288,13 +355,87 @@ ADVERSARIAL_UNIT = [
     ("GENEA is VUS. 3 points are listed [A1]", ["two_sentences"]),
     ("GENEA's variant is Pathogenic [A1]", ["class_not_cited"]),
     ("GENEA's variant is class VUS [A1]", []),
-    ("GENEB-related disease ranks first [R1]", ["gene_not_cited", "cited_other_gene"]),
-    ("GENEA has 3 points under ACMG, with PM2 [A1]", []),
+    (
+        "GENEB-related disease ranks first [R1]",
+        ["gene_not_cited", "cited_other_gene", "unknown_symbol"],
+    ),
+    ("GENEA has 3 points under ACMG, with PM2 [A1]", ["criterion_not_cited"]),
+    ("GENEA has 2 points under ACMG, with PM2 [A2]", []),
+    ("GENEA ranks second [R2; R1]", ["cited_other_gene"]),
+    ("GENEA carries c.80G>A (p.Arg27His) [R1]", []),
+    ("GENEA has PM2 met [A2]", []),
+    ("GENEA has PS3 not met [E2]", []),
+    ("NKX2-5 and GENEA are named in a paper [PMID:31000002]", []),
     (
         "GENEA ranks first [R1; E1; A1; R2; PMID:31000001]",
         ["over_cited", "cited_other_gene"],
     ),
 ]
+
+
+# Sentences that name a number, variant, gene or criterion the cited facts
+# do not hold, each written the way a model wrote it in review.
+REVIEW_CASES = [
+    ("GENEA has gnomAD AF:0.9 [E1]", {"number_mismatch"}),
+    ("GENEA has DP:35 and GQ:99 [E1]", {"number_mismatch"}),
+    ("GENEA has AF-0.9 in gnomAD [E1]", {"number_mismatch"}),
+    ("GENEA PS3 is met [E2]", {"criterion_status"}),
+    ("GENEA has PM2 not met [A2]", {"criterion_status"}),
+    ("GENEA meets PVS1 [A2]", {"criterion_not_cited", "criterion_status"}),
+    ("GENEA carries c.999A>T [R1]", {"variant_not_cited"}),
+    ("GENEA carries rs999999 [R1]", {"variant_not_cited"}),
+    ("GENEA carries p.Gly12Ala [R1]", {"variant_not_cited"}),
+    ("GENEA is seen in 1 sample [R1]", {"number_mismatch"}),
+    ("GENEA AF 0 in gnomAD [E1]", {"number_mismatch"}),
+    ("GENEA AF 0.0 in gnomAD [E1]", {"number_mismatch"}),
+    ("GENEA is seen in thirty families [R1]", {"number_mismatch"}),
+    ("GENEA is seen in one family [R1]", {"number_mismatch"}),
+    ("GENEA is seen in twenty-one families [R1]", {"number_mismatch"}),
+    ("GENEA shows 20x coverage [R1]", {"number_mismatch"}),
+    ("GENEA shows a 3-fold rise [R1]", {"number_mismatch"}),
+    ("GENEA is twice as common [E1]", {"number_unparsed"}),
+    ("GENEA ranks second [R1]", {"number_mismatch"}),
+    ("GENEA is the 2nd candidate [R1]", {"number_mismatch"}),
+    ("NKX2-5 is the top candidate [R1]", {"unknown_symbol", "number_mismatch"}),
+    ("SCN5A-related disease is likely [R1]", {"unknown_symbol"}),
+    ("Scn5a is the top candidate [R1]", {"unknown_symbol"}),
+    ("SCN5A’s variant is the top candidate [R1]", {"unknown_symbol"}),
+    ("GENEAB is in a paper [PMID:31000001]", {"unknown_symbol", "pmid_subject_absent"}),
+    ("HP:0001250 fits GENEA [R1]", {"unknown_symbol", "number_mismatch"}),
+]
+
+
+@pytest.mark.parametrize("sentence, reasons", REVIEW_CASES)
+def test_both_passes_refuse_an_unsupported_claim(sentence, reasons, monkeypatch):
+    res = csum.verify(f"- {sentence}", _sheet())
+    assert res["kept"] == []
+    got = {r.split(":")[0] for d in res["dropped"] for r in d["reasons"]}
+    assert got == reasons
+    # pass 2 rejects the same line on its own reading
+    monkeypatch.setattr(csum, "_p2_pmids_in_cache", lambda p: set(p))
+    claim, ids = csum.parse_sentence(sentence)
+    line = f"{claim}. [{'; '.join(ids)}]"
+    assert [r["line"] for r in csum.second_pass([line], _sheet())["rejected"]] == [line]
+
+
+def test_a_gene_in_a_paper_title_is_not_a_fact_of_another_citation():
+    """NKX2-5 is in a cached title; a sentence citing only R1 may not name it."""
+    res = csum.verify("- NKX2-5 ranks first [R1]", _sheet())
+    assert res["kept"] == []
+    res = csum.verify("- NKX2-5 is named with GENEA [PMID:31000002]", _sheet())
+    assert len(res["kept"]) == 1
+
+
+def test_a_pmid_subject_is_a_whole_word():
+    facts = {
+        "PMID:111": csum.Fact(
+            "PMID:111", "pmid", "cached for MYC; title: t", ["MYC"], [], ["MYC"]
+        ),
+    }
+    v = csum.check_sentence("MYCN is in a paper [PMID:111]", facts)
+    assert any(r.startswith("pmid_subject_absent") for r in v.reasons)
+    v = csum.check_sentence("MYC is in a paper [PMID:111]", facts)
+    assert v.reasons == []
 
 
 @pytest.mark.parametrize("sentence, reasons", ADVERSARIAL_UNIT)
@@ -343,8 +484,29 @@ def test_pass_two_catches_what_reaches_it(monkeypatch):
 @pytest.fixture
 def roots_env(tmp_path, monkeypatch):
     monkeypatch.delenv(ROOTS_ENV, raising=False)
+    (tmp_path / "config.toml").write_text("")
     monkeypatch.setenv(CONFIG_ENV, str(tmp_path / "config.toml"))
     return tmp_path
+
+
+def test_a_missing_config_file_stops_the_run(roots_env, monkeypatch):
+    """A VCFCLICK_CONFIG that names no file would drop every root it lists."""
+    monkeypatch.setenv(CONFIG_ENV, str(roots_env / "typo.tml"))
+    with pytest.raises(ConfigError, match="no such file"):
+        under_root({"db": roots_env})
+    monkeypatch.setenv(CONFIG_ENV, str(roots_env))  # a directory
+    with pytest.raises(ConfigError, match="no such file"):
+        under_root({"db": roots_env})
+
+
+@pytest.mark.parametrize("where", ["env", "file"])
+def test_a_relative_root_stops_the_run(roots_env, monkeypatch, where):
+    if where == "env":
+        monkeypatch.setenv(ROOTS_ENV, "clinic")
+    else:
+        (roots_env / "config.toml").write_text('clinical_roots = ["clinic"]\n')
+    with pytest.raises(ConfigError, match="relative"):
+        under_root({"db": roots_env})
 
 
 def test_a_path_under_an_env_root_is_refused(roots_env, monkeypatch):
@@ -523,7 +685,10 @@ def test_the_summary_changes_nothing_else(world, stub, fmt, tmp_path):
     assert rec["request"]["messages"][0]["content"] == csum.SYSTEM_PROMPT
     assert rec["response"] == _responses()["qwen"]
     assert rec["verifier"]["second_pass"]["rejected"] == []
+    assert rec["model_digest"] == DIGEST
     assert "sentences kept" in r.stderr
+    # the record holds the prompt: owner-only
+    assert (tmp_path / f"r.{fmt}.summary.json").stat().st_mode & 0o777 == 0o600
 
 
 def test_rank_and_evidence_json_are_unchanged(world, stub, tmp_path):
@@ -583,8 +748,10 @@ def test_the_record_goes_into_the_case_without_o(world, stub):
     r = _cli(world, "db", "case", "report", "t", "gold", "--summary", "--endpoint",
              stub.url, "--model", "m")  # fmt: skip
     assert "<!-- summary:start -->" in r.stdout
-    rec = json.loads((world[0] / "cases/t/gold/summary.json").read_text())
+    path = world[0] / "cases/t/gold/summary.json"
+    rec = json.loads(path.read_text())
     assert rec["case"] == "gold" and rec["model"] == "m"
+    assert path.stat().st_mode & 0o777 == 0o600
 
 
 def test_save_keeps_the_record_with_the_case(world, stub, tmp_path):
@@ -628,7 +795,12 @@ def test_the_environment_names_endpoint_and_model(world, stub, tmp_path):
     _cli(world, "db", "case", "report", "t", "gold", "-o", str(tmp_path / "r.md"),
          "--summary", env={"VCFCLICK_LLM_ENDPOINT": stub.url,
                            "VCFCLICK_LLM_MODEL": "env-model"})  # fmt: skip
-    assert stub.requests[n]["body"]["model"] == "env-model"
+    # GET /api/tags (the digest), then the POST
+    assert [r["path"] for r in stub.requests[n:]] == [
+        "/api/tags",
+        "/v1/chat/completions",
+    ]
+    assert stub.requests[n + 1]["body"]["model"] == "env-model"
     r = _cli(world, "db", "case", "report", "t", "gold", "--summary", ok=False)
     assert r.returncode == 2 and "--model" in r.stderr
 
