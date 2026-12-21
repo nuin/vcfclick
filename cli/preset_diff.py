@@ -89,7 +89,10 @@ def diff_document(a_run, b_run, a_label: dict, b_label: dict, database: str) -> 
         both: dict = {}
         only_a: dict = {}
         only_b: dict = {}
-        for model in dict.fromkeys([*a_models, *b_models]):
+        from cli.trio_output import MODELS
+
+        # in the document's model order, whichever preset runs each
+        for model in [m for m in MODELS if m in a_models or m in b_models]:
             ka = _keys(a, model) if model in a_models else []
             kb = _keys(b, model) if model in b_models else []
             sa, sb = set(ka), set(kb)

@@ -292,3 +292,31 @@ def test_a_scope_without_any_entry_is_not_bound(vcfclick_home, tmp_path, backend
         w for w in doc["effective"]["warnings"] if w["code"] == "consequence_not_loaded"
     ]
     assert "removes every site" in w["message"]
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_funnel_and_near_miss_name_the_consequence_gates(
+    vcfclick_home, tmp_path, backend
+):
+    """Each consequence key is its own funnel step and near-miss gate: 100
+    (missense, MODERATE) fails only --min-impact HIGH, 300 (stop_gained, HIGH)
+    only --consequence missense_variant, 200 and 400 fail both."""
+    _build(vcfclick_home, backend, tmp_path)
+    doc = _doc(
+        _trio(
+            vcfclick_home, backend, "--category", "denovo", "--funnel",
+            "--near-miss", "5", "--consequence", "missense_variant",
+            "--min-impact", "HIGH",
+        )
+    )  # fmt: skip
+    funnel = doc["funnel"]["models"]["denovo"]["steps"]
+    steps = [(s["gate"], s["remaining"]) for s in funnel]
+    assert steps[0] == ("model", 4)
+    assert steps[-2:] == [("consequence", 1), ("min_impact", 0)]
+    assert doc["models"]["denovo"]["count"] == 0
+    near = doc["near_miss"]["denovo"]
+    assert {g: [r["pos"] for r in rows] for g, rows in near.items()} == {
+        "consequence": [300],
+        "min_impact": [100],
+    }
+    assert near["min_impact"][0]["required"] == {"min_impact": "HIGH"}
