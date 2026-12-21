@@ -352,7 +352,11 @@ def _xlinked_result(analysis) -> tuple[dict, list[str]]:
         return result, [reason, *notes]
     rows = analysis.x_rows()
     result["sql"] = xlinked_sql(
-        analysis.trio, analysis.gates, ctx.proband_sex, ctx.region_build
+        analysis.trio,
+        analysis.gates,
+        ctx.proband_sex,
+        ctx.region_build,
+        scope=analysis.scope,
     )
     result["rows"] = [
         [r.chrom, r.pos, r.ref, r.alt, r.proband_gt, r.father_gt, r.mother_gt,
@@ -521,11 +525,14 @@ def trio(
     min_ab: float | None = None,
     max_ab: float | None = None,
     preset: str | None = None,
+    require_bound: bool | None = None,
 ) -> dict:
     # A parameter left out was not typed: it takes the preset's value, else
     # the default (`db trio` without the flag). `max_af` omitted also lets
     # the cohort-derived AF auto-skip apply; a value is always honoured.
     # `preset` is a preset NAME (`NAME@FINGERPRINT` pins it), never a path.
+    # `require_bound=false` is `--no-require-bound-gates`: a preset that
+    # needs every gate to bind still runs where one cannot.
     if category is not None and category not in CATEGORIES:
         return {"error": f"unknown category {category!r}"}
     try:
@@ -543,6 +550,7 @@ def trio(
                 ("min_ab", min_ab),
                 ("max_ab", max_ab),
                 ("category", category),
+                ("require_bound", require_bound),
             )
             if v is not None
         }
@@ -673,11 +681,13 @@ def segregate(
     max_unaffected_carriers: int = 0,
     limit: int = 200,
     preset: str | None = None,
+    require_bound: bool | None = None,
 ) -> dict:
     # A filter left out was not typed: the preset's value, else the default
     # (`db segregate` without the flag). `max_af` omitted: the default 0.01,
     # which a cohort-derived INFO/AF skips; a value is always honoured.
-    # `preset` is a preset NAME, never a path.
+    # `preset` is a preset NAME, never a path. `require_bound=false` is
+    # `--no-require-bound-gates`.
     try:
         from cli.segregation_api import segregate_api
 
@@ -696,6 +706,7 @@ def segregate(
             max_unaffected_carriers=max_unaffected_carriers,
             limit=limit,
             preset=preset,
+            require_bound=require_bound,
         )
         return {**doc, **_segregation_envelope(doc)}
     except click.ClickException as e:

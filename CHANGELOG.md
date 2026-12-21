@@ -23,7 +23,22 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   preset, never invent a value and report name, revision, fingerprint,
   overridden keys, warnings and skipped keys. Names only (a path is
   refused before any file is read), the CLI's resolver, no
-  `--preset-skip-unavailable`, no write route or tool.
+  `--preset-skip-unavailable`, no write route or tool. A preset's title
+  (200 characters) and description (500) are cut, and `meta` and `x_`
+  values left out, in the web and MCP list and show; the MCP tools mark
+  that text as the author's. `require_bound=false` on `/api/trio`,
+  `/api/segregate` and the MCP `segregate` tool is
+  `--no-require-bound-gates`, so `strict-denovo` runs where a gate cannot
+  bind; the page has a checkbox for it. An override outside the
+  registry's range (`gene_flank`, `gnomad_max_af`, the X and posterior
+  keys) is refused.
+
+- The `preset` echo's `meta.approved_by` and `approved_on` are cut at 200
+  characters (CLI, web and MCP).
+
+- `/api/trio` and `/api/segregate` refuse a NaN or infinite filter value
+  (`max_af: must be a finite number`); before, `/api/trio` failed with a
+  generic error and `/api/segregate` ran with it.
 
 - `db case report --summary [--endpoint URL] [--model NAME]
   [--allow-remote-endpoint]` (docs/CASE.md): a short summary block from a
@@ -501,7 +516,8 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   the same `TrioAnalysis` as `db trio`: the gnomAD filter (the comphet
   path passed `gnomad_max_af=None`), a gene or region scope (the row
   models ran plain SQL with no Python post-filter) and the strictness
-  gates, so the web keeps the candidates the CLI keeps.
+  gates, so the web keeps the candidates the CLI keeps. The X-linked
+  model's `sql` field holds the scope its rows were found with.
 
 - PVS1 no longer types an in-frame deletion or insertion as nonsense: the
   reference stop moves by length / 3 codons. Held-out PVS1 false positives

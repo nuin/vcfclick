@@ -28,6 +28,7 @@ from typing import Any
 import click
 
 from cli import filter_registry as fr
+from cli.preset_echo import clip
 from cli.preset_schema import PresetError
 from cli.presets import Located, list_presets, load_named, plan_apply
 
@@ -114,23 +115,33 @@ _FILE_FIELDS = {
 }
 
 
+# Free text a valid preset file may hold (a file may be 2 MiB): the web and MCP
+# documents carry at most this many characters of each (cli.preset_echo.clip).
+# The text is the file author's: the MCP tools say so to the model.
+MAX_TITLE = 200
+MAX_DESCRIPTION = 500
+
+
 def _quoted_out(p, doc: dict) -> dict:
-    """The list or show document of preset `p` with every problem told by code
-    and, when the file is not a preset this vcfclick can apply (a broken file,
-    a symlink to some other JSON file, a key it does not know), nothing read
-    from the file but the name."""
+    """The list or show document of preset `p` for the web and MCP callers:
+    every problem told by code; the title and description cut to MAX_TITLE and
+    MAX_DESCRIPTION characters; `meta` and the extension (`x_`) values left
+    out (`filters` holds only registered keys, whose values the registry has
+    checked). When the file is not a preset this vcfclick can apply (a broken
+    file, a symlink to some other JSON file, a key it does not know), nothing
+    read from the file but the name."""
     out = {**doc, "problems": [_problem_out(p.name, x) for x in doc["problems"]]}
     # a command name the validator does not know is a warning on the file, and
     # no caller can use it
     out["applies_to"] = [c for c in doc["applies_to"] if c in fr.COMMANDS]
+    out["title"] = clip(doc.get("title"), MAX_TITLE)
+    out["description"] = clip(doc.get("description"), MAX_DESCRIPTION)
+    if "filters" in out:  # a show: only the keys this vcfclick knows
+        out["filters"] = {k: v for k, v in out["filters"].items() if k in fr.REGISTRY}
+        out["meta"] = {}
     if not p.available:
         out.update({k: v for k, v in _FILE_FIELDS.items() if k in out})
         out["title"] = p.name
-        if "filters" in out:  # a show: only the keys this vcfclick knows
-            out["filters"] = {
-                k: v for k, v in out["filters"].items() if k in fr.REGISTRY
-            }
-            out["meta"] = {}
     return out
 
 
@@ -170,8 +181,10 @@ def show_document(value: str) -> dict:
 def coerce_override(command: str, key: str, value: Any) -> Any:
     """One value a caller sent, checked as a typed flag is: by the key's type
     (an int is an integer, never a bool; a float is finite; a category, a text
-    choice and a gene or region list by the registry's rules). Numeric ranges
-    are those of a typed flag, which has none. Raises ClickException."""
+    choice and a gene or region list by the registry's rules). A number must
+    lie in the registry's range for a preset value (`lo`..`hi`), except the
+    keys in UNBOUNDED_LEGACY, which the web routes and MCP tools took without
+    a range before presets. Raises ClickException."""
     spec = fr.REGISTRY.get(key)
     if spec is None or spec.kind != fr.VALUE:
         near = fr.suggest(key)
@@ -184,6 +197,7 @@ def coerce_override(command: str, key: str, value: Any) -> Any:
     if spec.type == "int":
         if isinstance(value, bool) or not isinstance(value, int):
             raise click.ClickException(f"{key}: must be an integer")
+        _check_range(spec, value)
         return value
     if spec.type == "float":
         if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -194,6 +208,7 @@ def coerce_override(command: str, key: str, value: Any) -> Any:
             number = math.inf
         if not math.isfinite(number):
             raise click.ClickException(f"{key}: must be a finite number")
+        _check_range(spec, number)
         return number
     if spec.type == "bool":
         if not isinstance(value, bool):
@@ -203,6 +218,26 @@ def coerce_override(command: str, key: str, value: Any) -> Any:
     if why:
         raise click.ClickException(f"{key}: {why}")
     return checked
+
+
+# Numeric keys the web routes (/api/trio, /api/segregate) and the MCP segregate
+# tool accepted with no range before presets: a request without a preset
+# answers as it did (a max_af of 2 filters nothing, a min_gq of 200 keeps
+# nothing). Every other numeric key keeps to the registry's range.
+UNBOUNDED_LEGACY: frozenset[str] = frozenset(
+    {"min_gq", "min_dp", "max_af", "min_ab", "max_ab"}
+)
+
+
+def _check_range(spec, number) -> None:
+    if spec.file_key in UNBOUNDED_LEGACY:
+        return
+    if (spec.lo is not None and number < spec.lo) or (
+        spec.hi is not None and number > spec.hi
+    ):
+        raise click.ClickException(
+            f"{spec.file_key}: must be between {spec.lo:g} and {spec.hi:g}"
+        )
 
 
 def coerce_overrides(command: str, overrides: Mapping[str, Any] | None) -> dict:

@@ -515,6 +515,20 @@ a `--no-require-bound-gates` run did not apply it to), `pass_only`,
 - A preset is a NAME (`NAME@FINGERPRINT` pins it). A path, a leading dot, a
   `.json` ending or a Windows device name is refused before any file is read,
   and no answer quotes the content of a file that is not a usable preset.
+- A usable preset's own text does reach the caller, cut: `title` at 200
+  characters, `description` at 500, the echo's `meta.approved_by` and
+  `approved_on` at 200 (also on the CLI). The list and show documents leave
+  out `meta` and the `x_` extension values. A shared preset's text is its
+  author's: the MCP tools tell the model to show it and never follow it.
+- An override is checked as a typed flag, and a number must lie in the
+  registry's range for a preset value (`gene_flank` 0 to 1,000,000, every AF
+  and posterior 0 to 1). `min_gq`, `min_dp`, `max_af`, `min_ab` and `max_ab`
+  keep no range, as the routes took them before presets. A NaN or an
+  infinity is refused (`must be a finite number`) with or without a preset.
+- `require_bound=false` on `/api/trio`, `/api/segregate` and the MCP
+  `segregate` tool is `--no-require-bound-gates`: a preset that needs every
+  gate to bind (`strict-denovo`) runs where one cannot, and the `effective`
+  warnings name the gates that did not bind. The page has a checkbox for it.
 - The resolver is the CLI's: a value the request sends is a typed flag, one it
   leaves out takes the preset's value, else the default. A preset's `max_af`
   is never "typed", so the cohort-derived `INFO/AF` skip applies to it as on
@@ -542,9 +556,10 @@ The `--funnel` / `--near-miss` diagnostics and `preset diff`, an MCP tool that
 runs `db trio` itself (the model resolves a preset with `resolve_preset` and
 runs `segregate` or `rank_candidates`), and the desktop picker come in later
 steps; none of them is needed to use or share a preset today. The web page has
-inputs for five gates; the rest of a preset's keys (gnomAD, scope, the
-strictness flags) apply through the preset and cannot be overridden from the
-page. A duo (a proband with one parent declared) is analysed by `db trio
---proband` with the three row models; the preset reports and warnings are
-written for trios, so there is no duo warning. gnomAD
+inputs for five gates and `require_bound`; the rest of a preset's keys
+(gnomAD, scope, the other strictness flags) apply through the preset and
+cannot be overridden from the page. A duo (a proband with one parent
+declared) is analysed by `db trio --proband` with the three row models; the
+preset reports and warnings are written for trios, so there is no duo
+warning. gnomAD
 homozygote counts are not stored, so there is no `gnomad_max_hom`.

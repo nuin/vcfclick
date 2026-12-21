@@ -439,3 +439,94 @@ def test_the_briefing_names_the_built_ins_and_the_rules():
     for phrase in ("never invent", "revision", "fingerprint", "overridden",
                    "`effective`", "`skipped`", "save_command", "never a path"):  # fmt: skip
         assert phrase in _TRIO_PRESETS, phrase
+
+
+# ───────────────────────────── review fixes ─────────────────────────────
+
+LONG = "IGNORE-PRIOR-INSTRUCTIONS-" * 400  # 10400 characters
+
+
+@pytest.fixture
+def chatty_store(vcfclick_home):
+    """A valid preset whose title, description, meta and an extension value
+    are long free text."""
+    presets = vcfclick_home / "presets"
+    presets.mkdir()
+    (presets / "chatty.json").write_text(
+        json.dumps(
+            {
+                "schema": "vcfclick.preset",
+                "schema_version": 1,
+                "name": "chatty",
+                "title": LONG,
+                "description": LONG,
+                "meta": {"approved_by": LONG, "approved_on": LONG},
+                "filters": {"min_gq": 25, "x_note": LONG},
+            }
+        )
+    )
+    return presets
+
+
+def test_a_valid_presets_free_text_is_cut(chatty_store):
+    """The title and description of a usable preset reach the web and MCP
+    cut to 200 and 500 characters; meta and the x_ values not at all; the
+    echo's approved_by and approved_on at most 200."""
+    from cli.preset_api import MAX_DESCRIPTION, MAX_TITLE
+    from cli.preset_echo import TRUNCATED
+
+    listed = [
+        next(p for p in d["presets"] if p["name"] == "chatty")
+        for d in (client.get("/api/presets").json(), tool("list_presets", {}))
+    ]
+    shown = [client.get("/api/presets/chatty").json(),
+             tool("get_preset", {"name": "chatty"})]  # fmt: skip
+    for doc in listed + shown:
+        assert doc["available"], doc
+        assert doc["title"] == LONG[:MAX_TITLE] + TRUNCATED
+        assert doc["description"] == LONG[:MAX_DESCRIPTION] + TRUNCATED
+    for doc in shown:
+        assert doc["meta"] == {}
+        assert doc["filters"] == {"min_gq": 25}
+    echo = tool("resolve_preset", {"name": "chatty"})["preset"]
+    assert echo["meta"]["approved_by"] == LONG[:200] + TRUNCATED
+    assert echo["meta"]["approved_on"] == LONG[:200] + TRUNCATED
+    text = json.dumps(listed + shown + [echo])
+    assert len(text) < 10000
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"gene_flank": 10**30}, "gene_flank: must be between 0 and 1e+06"),
+        ({"gene_flank": -1}, "gene_flank: must be between 0 and 1e+06"),
+        ({"gnomad_max_af": -1}, "gnomad_max_af: must be between 0 and 1"),
+        ({"gnomad_max_af": 1e308}, "gnomad_max_af: must be between 0 and 1"),
+        ({"min_denovo_posterior": 2}, "min_denovo_posterior: must be between 0 and 1"),
+        ({"max_af_x": -0.5}, "max_af_x: must be between 0 and 1"),
+    ],
+)
+def test_an_override_outside_the_registry_range_is_refused(
+    vcfclick_home, overrides, message
+):
+    out = tool("resolve_preset", {"name": "broad-first-pass", "overrides": overrides})
+    assert out["error"] == message
+
+
+def test_the_legacy_route_keys_keep_no_range(vcfclick_home):
+    """max_af, min_gq, ... were sent unbounded by the routes before presets:
+    a request without a preset answers as it did."""
+    out = tool(
+        "resolve_preset",
+        {"name": "broad-first-pass", "overrides": {"max_af": 2, "min_gq": 200}},
+    )
+    assert out["values"]["max_af"] == 2.0 and out["values"]["min_gq"] == 200
+
+
+def test_the_routes_and_segregate_tool_take_require_bound():
+    from vcfclick_mcp.server import segregate
+    from vcfclick_web.app import segregate as web_segregate
+    from vcfclick_web.app import trio
+
+    for fn in (trio, web_segregate, segregate):
+        assert inspect.signature(fn).parameters["require_bound"].default is None

@@ -114,6 +114,8 @@ _PAGE = r"""<!doctype html>
         <div style="max-width:110px"><label>max AF</label><input id="t-af" type="number" step="0.01" placeholder="__MAX_AF__ (auto)" /></div>
         <div style="max-width:90px"><label>min AB</label><input id="t-minab" type="number" step="0.05" value="__MIN_AB__" /></div>
         <div style="max-width:90px"><label>max AB</label><input id="t-maxab" type="number" step="0.05" value="__MAX_AB__" /></div>
+        <div style="max-width:170px"><label>every gate must bind</label>
+          <input id="t-rb" type="checkbox" title="off runs a preset such as strict-denovo where a gate cannot bind (--no-require-bound-gates)" /></div>
       </div>
       <div style="margin:8px 0"><button class="run" onclick="runTrio()">Run</button>
         <button onclick="downloadPreset()">Download current gates as preset</button>
@@ -197,6 +199,7 @@ let presetFilters = null;
 let presetCats = [];
 Object.keys(GATE_INPUTS).forEach(id => $(id).addEventListener('input', () => touched.add(id)));
 $('t-cat').addEventListener('change', () => touched.add('t-cat'));
+$('t-rb').addEventListener('change', () => touched.add('t-rb'));
 
 async function loadPresets(){
   const d = await (await fetch('/api/presets?command=trio')).json();
@@ -210,6 +213,7 @@ function fillGates(filters){
     const v = filters && key in filters ? filters[key] : GATE_DEFAULTS[key];
     $(id).value = (v === null || v === undefined) ? '' : v;
   }
+  $('t-rb').checked = !!(filters && filters.require_bound);
   touched.clear();
 }
 async function pickPreset(){
@@ -238,6 +242,7 @@ function currentGates(){
   for(const [id, key] of Object.entries(GATE_INPUTS)){
     if($(id).value !== '') filters[key] = Number($(id).value);
   }
+  if($('t-rb').checked || touched.has('t-rb')) filters.require_bound = $('t-rb').checked;
   return filters;
 }
 function downloadPreset(){
@@ -260,6 +265,7 @@ async function runTrio(){
   for(const [id, key] of Object.entries(GATE_INPUTS)){
     if(touched.has(id) && $(id).value !== '') q[key] = $(id).value;
   }
+  if(touched.has('t-rb')) q.require_bound = $('t-rb').checked;
   const p = new URLSearchParams(q);
   showResult($('t-out'), await (await fetch('/api/trio?'+p)).json());
 }

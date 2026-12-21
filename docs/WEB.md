@@ -55,8 +55,11 @@ Stop the server with `Ctrl-C`.
   and `/api/segregate` applies a preset as `--preset NAME` does on the CLI. A
   filter parameter left out of the request takes the preset's value, else the
   default; one sent wins, and the response's `preset` object lists it under
-  `overridden`. Names only: a path, a leading dot or a `.json` ending is
-  refused before any file is read. There is no route that writes a preset.
+  `overridden`. `require_bound=false` is `--no-require-bound-gates`, for a
+  preset such as `strict-denovo` where a gate cannot bind. Names only: a
+  path, a leading dot or a `.json` ending is refused before any file is read.
+  A preset's title is cut at 200 characters and its description at 500;
+  `meta` and `x_` values are left out. There is no route that writes a preset.
   See [PRESETS.md](PRESETS.md#on-the-web-and-over-mcp).
 - **Trio** — pick a proband (the list is the probands of the loaded
   pedigree, by the rule `db trio` uses: a child with both parents declared

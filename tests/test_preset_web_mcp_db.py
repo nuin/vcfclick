@@ -75,6 +75,16 @@ def world(request, tmp_path_factory):
             home, backend, "preset", "save", "dn-only",
             "--category", "denovo", "--min-gq", "25",
         )  # fmt: skip
+        x_in = TRUTH["sites"]["x_in"]
+        xdoc = {
+            "filters": {
+                "category": ["xlinked"],
+                "regions": [f"chrX:{x_in['pos']}-{x_in['pos']}"],
+            }
+        }
+        spec = base / "xregion.json"
+        spec.write_text(json.dumps(xdoc))
+        run_cli(home, backend, "preset", "save", "xregion", "--from-json", str(spec))
     return World(home, backend, ann)
 
 
@@ -388,3 +398,71 @@ def test_web_and_mcp_segregate_with_a_preset_match_the_cli(world):
         "from": "flag",
         "bound": True,
     }
+
+
+# ───────────────────────────── review fixes ─────────────────────────────
+
+
+def test_the_xlinked_sql_shown_is_the_scoped_one(world):
+    """/api/trio for xlinked reports the SQL that holds the preset's region,
+    the one its rows come from (x_rows applies the scope)."""
+    todo = [["/api/trio", {"proband": "CHILD", "preset": "xregion"}]]
+    doc = calls(world, "c", todo)[web_key(*todo[0])]
+    assert "error" not in doc, doc
+    pos = str(TRUTH["sites"]["x_in"]["pos"])
+    assert doc["sql"] is not None and pos in doc["sql"]
+    cli = cli_trio(world, "xregion", "xlinked")
+    assert web_names(doc, "xlinked") == {
+        NAME_AT[(c["chrom"], c["pos"])] for c in cli["models"]["xlinked"]["candidates"]
+    }
+    assert "x_out" not in web_names(doc, "xlinked")
+
+
+def test_require_bound_false_runs_strict_denovo_where_a_gate_cannot_bind(world):
+    """strict-denovo needs every gate to bind; on the segregation fixture
+    (chr1, which the gnomAD store does not cover) the gnomAD gate cannot.
+    The web and MCP refuse it as the CLI does, and require_bound=false runs it
+    as --no-require-bound-gates does."""
+    trio = {"proband": "S1", "preset": "strict-denovo", "category": "denovo"}
+    got = calls(
+        world, "s",
+        [["/api/trio", trio], ["/api/trio", {**trio, "require_bound": False}]],
+    )  # fmt: skip
+    refused = got[web_key("/api/trio", trio)]
+    assert "--no-require-bound-gates" in refused.get("error", ""), refused
+    ran = got[web_key("/api/trio", {**trio, "require_bound": False})]
+    assert "error" not in ran, ran
+    with mock.patch.dict(os.environ, {"VCFCLICK_ANNOTATIONS_DB": str(world.ann)}):
+        r = run_cli(
+            world.home, world.backend, "db", "trio", "s", "--proband", "S1",
+            "--preset", "strict-denovo", "--category", "denovo",
+            "--no-require-bound-gates", "--format", "json",
+        )  # fmt: skip
+    cli = json.loads(r.stdout)
+    cli_rows = {(c["chrom"], c["pos"]) for c in cli["models"]["denovo"]["candidates"]}
+    assert {(r[0], r[1]) for r in ran["rows"]} == cli_rows
+    for key in ("preset", "effective"):
+        assert ran[key] == cli[key], key
+
+    seg = {"preset": "strict-denovo", "family": "fam1"}
+    mcp_args = {"name": "segregate", "args": {**seg, "require_bound": False}}
+    todo = [
+        ["/api/segregate", seg],
+        ["/api/segregate", {**seg, "require_bound": False}],
+        ["mcp", {"name": "segregate", "args": seg}],
+        ["mcp", mcp_args],
+    ]
+    got = calls(world, "s", todo)
+    for refused in (got[web_key(*todo[0])], got[("mcp", json.dumps(todo[2][1]))]):
+        assert "--no-require-bound-gates" in refused.get("error", ""), refused
+    with mock.patch.dict(os.environ, {"VCFCLICK_ANNOTATIONS_DB": str(world.ann)}):
+        r = run_cli(
+            world.home, world.backend, "db", "segregate", "s", "--family", "fam1",
+            "--preset", "strict-denovo", "--no-require-bound-gates",
+            "--format", "json", "--limit", "200",
+        )  # fmt: skip
+    cli_seg = json.loads(r.stdout)
+    for doc in (got[web_key(*todo[1])], got[("mcp", json.dumps(mcp_args))]):
+        assert "error" not in doc, doc
+        for key in ("preset", "effective", "models"):
+            assert doc[key] == cli_seg[key], key

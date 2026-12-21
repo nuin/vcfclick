@@ -43,12 +43,14 @@ def segregate_api(
     build: str = "auto",
     tolerate_unaffected_carriers: bool = False,
     preset: str | None = None,
+    require_bound: bool | None = None,
 ) -> dict:
     """The `db segregate` document. `tolerate_unaffected_carriers` (the
     ACMG PP1 reading of a reduced-penetrance gene) lists a site whatever
     number of unaffected children carry it, without the command's check
     that some unaffected filter stays in force. `preset` is a preset name;
-    a filter argument that is not None is a typed flag and wins over it."""
+    a filter argument that is not None is a typed flag and wins over it
+    (`require_bound=False` is `--no-require-bound-gates`)."""
     from cli import segregation as seg
     from cli.family_checks import trio_af_gate
     from cli.filter_registry import cross_key_problems
@@ -79,6 +81,7 @@ def segregate_api(
             ("min_ab", min_ab),
             ("max_ab", max_ab),
             ("allow_unresolved", allow_unresolved),
+            ("require_bound", require_bound),
         )
         if v is not None
     }
