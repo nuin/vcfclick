@@ -638,7 +638,9 @@ def gate_failures(
             if p is not None and p < gates.min_denovo_posterior:
                 out[k].append("denovo_posterior")
     phenotype = analysis.phenotype
-    if phenotype is not None and phenotype.min_score is not None:
+    if model == "comphet":
+        _comphet_gene_failures(analysis, [k for k in unique if not out[k]], out)
+    elif phenotype is not None and phenotype.min_score is not None:
         for k in unique:
             if not out[k] and not phenotype.keep(phenotype.site(k[0], k[1])[0]):
                 out[k].append("phenotype")
@@ -646,6 +648,58 @@ def gate_failures(
         if not out[k]:
             out[k].append("comphet_partner" if model == "comphet" else "other")
     return out
+
+
+def _comphet_gene_failures(
+    analysis: TrioAnalysis, keys: Sequence[tuple], out: dict[tuple, list[str]]
+) -> None:
+    """The gene-level gates of compound het for `keys`, variants that pass
+    every variant gate: the run's candidates are grouped by gene as
+    `comphet_genes` groups them, then a key fails `scope` when the scope's
+    inclusions (--genes / --region, cli/scope.keep_gene) keep none of its
+    genes, and `phenotype` when --hpo-min-score (rank_genes, per gene) keeps
+    none of its paired, in-scope genes. A key that fails neither is left
+    empty: its genes lack a partner (`comphet_partner`)."""
+    from annotations.db import GeneIndex
+    from cli.scope import drop_excluded
+    from cli.trio_analysis import _comphet_sql
+
+    scope = analysis.scope
+    phenotype = analysis.phenotype
+    include = scope is not None and scope.include is not None
+    by_score = phenotype is not None and phenotype.min_score is not None
+    if not keys or not (include or by_score):
+        return
+    sql = _comphet_sql(
+        analysis.trio, analysis.gates, x_guard=analysis.x_guard_sql(), scope=scope
+    )
+    rows = drop_excluded(query_rows(analysis.session, sql), scope)
+    if analysis.gnomad_max_af is not None:
+        rows = _gnomad_filter(rows, analysis.gnomad_max_af)
+    index = GeneIndex()
+    # every candidate gene, paired or not: {symbol: {origin: [variant, ...]}}
+    genes: dict[str, dict[str, list]] = {}
+    for chrom, pos, ref, alt, af, origin in rows:
+        if origin not in ("paternal", "maternal"):
+            continue
+        for gr in index.at(chrom, int(pos)):
+            entry = genes.setdefault(gr.gene_symbol, {"paternal": [], "maternal": []})
+            entry[origin].append((chrom, pos, ref, alt, af))
+    for key in keys:
+        symbols = sorted({gr.gene_symbol for gr in index.at(key[0], key[1])})
+        if include:
+            symbols = [s for s in symbols if scope.keep_gene(s, _variants(genes, s))]
+            if not symbols:
+                out[key].append("scope")
+                continue
+        paired = [s for s in symbols if s in genes and all(genes[s].values())]
+        if by_score and paired and not phenotype.rank_genes(paired):
+            out[key].append("phenotype")
+
+
+def _variants(genes: dict, symbol: str) -> list:
+    entry = genes.get(symbol, {})
+    return [*entry.get("paternal", []), *entry.get("maternal", [])]
 
 
 # ─────────────────────────────── db trio hook ───────────────────────────────

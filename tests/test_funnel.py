@@ -52,8 +52,9 @@ def world(request, tmp_path_factory):
         conn = get_connection()  # in-process DuckDB, never a chDB session
         conn.execute(
             "INSERT INTO refseq_genes VALUES "
-            "('G1', 'chr1', 13000, 14000, '+', 'id', 'protein_coding')"
-        )
+            "('G1', 'chr1', 13000, 14000, '+', 'id', 'protein_coding'), "
+            "('G2', 'chr1', 900000, 901000, '+', 'id2', 'protein_coding')"
+        )  # G2 carries no planted site: a gene scope that drops G1
         for pos, (af, popmax) in make_preset_vcf.GNOMAD.items():
             conn.execute(
                 "INSERT INTO gnomad_af (chrom, pos, ref, alt, af, af_grpmax) "
@@ -389,6 +390,23 @@ def test_preset_diff_text(world):
     out = diff(world, "broad-first-pass", "strict-denovo").stdout
     assert "denovo: 8 under both, 10 only under A, 0 only under B" in out
     assert "  only A  chr1:2000 A>G  removed by B: quality_proband" in out
+
+
+@pytest.mark.parametrize(
+    "scope",
+    [("--genes", "G2"), ("--region", "chr1:1-10050")],
+    ids=["genes", "region"],
+)
+def test_preset_diff_names_an_include_scope_for_compound_het(world, scope):
+    # B is rare-recessive with a scope that keeps no variant of G1: the G1
+    # pair is removed by the scope, not by a missing partner
+    name = "rr-" + scope[0].strip("-")
+    cli(world, "preset", "save", name, "--from-preset", "rare-recessive",
+        *scope, "--force")  # fmt: skip
+    doc = diff(world, "rare-recessive", name, "--format", "json")
+    only_a = {e["pos"]: e["removed_by"] for e in doc["only_a"]["comphet"]}
+    assert only_a == {13100: ["scope"], 13500: ["scope"]}
+    assert doc["only_b"]["comphet"] == []
 
 
 def test_preset_diff_needs_one_selector(world):

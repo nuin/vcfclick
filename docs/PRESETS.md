@@ -544,8 +544,10 @@ returned rows count too: `scope`, `gnomad`, `denovo_posterior` (value
 presets on one database, each exactly as `db trio --preset` would, and lists
 per model the candidates only one of them keeps, each with the gates of the
 other preset that remove it. `model_not_run`: the other preset's category does
-not include the model; `comphet_partner`: the variant passes every gate but
-its gene has no partner from the other parent; `xlinked_gates`: the X model's
+not include the model; for compound het, `scope` when the other preset's
+`--genes` / `--region` keeps none of the variant's genes; `comphet_partner`:
+the variant passes every gate and its gene is in scope, but the gene has no
+partner from the other parent; `xlinked_gates`: the X model's
 gates, which are not broken down. `--format json` gives `{"database", "a",
 "b", "trio", "both", "only_a", "only_b"}` (a `trios` list with `--family`);
 `--no-require-bound-gates` is passed to both runs.
