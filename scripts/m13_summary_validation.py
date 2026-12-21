@@ -8,13 +8,20 @@ order (the order of M12's `run2/selected.txt`):
                `--csq-gff`) and make each case with `db case create`;
     fetch      `annotations fetch-literature --from-case` for each case: the
                gene symbols of its top 10 candidates, nothing else;
-    summarize  `db case report --summary` with a local model, the JSON
-               report written with and without the summary;
+    summarize  `db case report --summary` with a local model: one model
+               call per case for the JSON report, the Markdown report
+               rendered from the same recorded response (a loopback
+               replay); both also written without the summary;
     audit      count, with this script's own code (its own SQL on the
                store, its own parse of the rendered Markdown), displayed
-               PMIDs outside the cache, uncited claims, the byte identity of
-               the rank and evidence JSON with the summary on and off, and
-               the verifier's kept and dropped sentences with reasons.
+               PMIDs outside the cache or not cached for a gene the line
+               names, uncited claims, the byte identity of the rank and
+               evidence JSON with the summary on and off, one model digest
+               in every record, the verifier's kept and dropped sentences
+               with reasons, and how many wrong versions of each shipped
+               line (a changed number, HGVS, criterion, gene, ID) each
+               pass catches on its own. Writes a 50-sentence sample for a
+               person to mark supported or not.
 
 The annotation store is a copy (fetch-literature writes into it). Public
 literature cases only; no patient data.
@@ -197,14 +204,56 @@ def _rank_evidence(case_file: Path) -> str:
     return json.dumps({"rank": run["rank"], "evidence": run["evidence"]}, indent=2)
 
 
+class _Replay:
+    """A loopback server that answers with one recorded response: the md
+    report renders the same model text as the json one, with no second
+    model call."""
+
+    def __init__(self):
+        import http.server
+        import threading
+
+        replay = self
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def _send(self, doc):
+                out = json.dumps(doc).encode()
+                self.send_response(200)
+                self.send_header("content-type", "application/json")
+                self.send_header("content-length", str(len(out)))
+                self.end_headers()
+                self.wfile.write(out)
+
+            def do_GET(self):  # noqa: N802
+                self._send(replay.tags)
+
+            def do_POST(self):  # noqa: N802
+                self.rfile.read(int(self.headers.get("content-length") or 0))
+                self._send(replay.response)
+
+            def log_message(self, *a):
+                pass
+
+        self.tags, self.response = {}, {}
+        self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.srv.server_address[1]}/v1"
+
+
+def _reports(args) -> Path:
+    return args.out / (f"reports-{args.tag}" if args.tag else "reports")
+
+
 def summarize(args) -> None:
-    """Per case: the report without the summary (md, json), then with it
-    (md, json: two model calls), with the case file hashed before and
-    after."""
+    """Per case: the report without the summary (md, json), then the json
+    report with it (one model call), then the md report with it from the
+    same recorded response (a loopback replay), with the case file hashed
+    before and after."""
     env = _env(args)
-    rep = args.out / "reports"
+    rep = _reports(args)
     rep.mkdir(exist_ok=True)
     home = args.out / "home"
+    replay = _Replay()
     for r in _selected(args):
         cid = r["case_id"]
         if (rep / f"{cid}.done.json").exists():
@@ -213,17 +262,23 @@ def summarize(args) -> None:
         before = {"case_json": _sha(cf), "rank_evidence": _rank_evidence(cf)}
         t0 = time.monotonic()
         base = ("db", "case", "report", r["db"], r["case"])
-        llm = ("--summary", "--endpoint", args.endpoint, "--model", args.model)
         _cli(env, *base, "--format", "json", "-o", str(rep / f"{cid}.off.json"))
         _cli(env, *base, "--format", "md", "-o", str(rep / f"{cid}.off.md"))
         t1 = time.monotonic()
-        p = _cli(env, *base, "--format", "md", "-o", str(rep / f"{cid}.on.md"), *llm,
-                 check=False)  # fmt: skip
+        llm = ("--summary", "--endpoint", args.endpoint, "--model", args.model)
+        p = _cli(env, *base, "--format", "json", "-o", str(rep / f"{cid}.on.json"),
+                 *llm, check=False)  # fmt: skip
         t2 = time.monotonic()
         if p.returncode != 0:
             _log(args, f"summarize {cid}: rc {p.returncode} {p.stderr.strip()[-300:]}")
             continue
-        _cli(env, *base, "--format", "json", "-o", str(rep / f"{cid}.on.json"), *llm)
+        rec = json.loads((rep / f"{cid}.on.json.summary.json").read_text())
+        replay.response = rec["response"]
+        replay.tags = {
+            "models": [{"name": args.model, "digest": rec.get("model_digest")}]
+        }
+        _cli(env, *base, "--format", "md", "-o", str(rep / f"{cid}.on.md"),
+             "--summary", "--endpoint", replay.url, "--model", args.model)  # fmt: skip
         after = {"case_json": _sha(cf), "rank_evidence": _rank_evidence(cf)}
         done = {
             "case_id": cid,
@@ -262,20 +317,63 @@ def _cut_md(md: str) -> str:
     return md[: md.index(_START)] + md[end:]
 
 
-def _store_pmids(store: Path) -> set[int]:
+def _store_literature(store: Path) -> tuple[set[int], dict[str, set[int]]]:
+    """(every cached PMID, {gene or variant query: its PMIDs})."""
     import duckdb
 
     conn = duckdb.connect(str(store), read_only=True)
     try:
-        rows = conn.execute("SELECT DISTINCT pmid FROM literature_cache").fetchall()
-        return {int(r[0]) for r in rows}
+        rows = conn.execute("SELECT query, pmid FROM literature_cache").fetchall()
     finally:
         conn.close()
+    by_query: dict[str, set[int]] = {}
+    for q, pmid in rows:
+        by_query.setdefault(str(q), set()).add(int(pmid))
+    return {p for ps in by_query.values() for p in ps}, by_query
+
+
+def _named_words(text: str, names) -> list[str]:
+    return [
+        n
+        for n in names
+        if re.search(rf"(?<![A-Za-z0-9]){re.escape(n)}(?![A-Za-z0-9])", text)
+    ]
+
+
+def _mutants(line: str, sheet: dict) -> list[tuple[str, str]]:
+    """(kind, line): wrong versions of a shipped line, each stating
+    something no cited fact holds. Each pass runs on them alone."""
+    m = _LAST_GROUP.search(line)
+    if not m:
+        return []
+    body, group = line[: m.start()].rstrip().rstrip("."), m.group(0)
+    genes = sorted({g for f in sheet["items"] for g in f.get("genes") or []})
+    cited = [i.strip() for i in m.group(1).split(";")]
+    cited_genes = {
+        g for f in sheet["items"] if f["id"] in cited for g in f.get("genes") or []
+    }
+    other = next((g for g in genes if g not in cited_genes), None)
+    out = [
+        ("number_label", f"{body} with gnomAD AF:0.9. {group}"),
+        ("number_zero", f"{body}, at AF 0 in gnomAD. {group}"),
+        ("number_word", f"{body}, in thirty families. {group}"),
+        ("hgvs", f"{body}, with c.999A>T. {group}"),
+        ("rsid", f"{body}, with rs999999999. {group}"),
+        ("criterion", f"{body}, and PVS1 is met. {group}"),
+        ("unknown_id", f"{body}. [R99]"),
+        ("uncited", f"{body}."),
+    ]
+    if other:
+        out.append(("other_gene", f"{body}, like {other}-related disease. {group}"))
+    return out
 
 
 def audit(args) -> None:
-    rep = args.out / "reports"
-    cache = _store_pmids(args.store)
+    os.environ["VCFCLICK_ANNOTATIONS_DB"] = str(args.store)
+    from cli import case_summary as csum
+
+    rep = _reports(args)
+    cache, by_query = _store_literature(args.store)
     t = {
         "cases": 0,
         "cases_with_a_kept_sentence": 0,
@@ -285,9 +383,11 @@ def audit(args) -> None:
         "shipped_id_not_in_facts": 0,
         "displayed_pmids": 0,
         "displayed_pmids_outside_cache": 0,
+        "displayed_pmids_not_cached_for_a_named_subject": 0,
         "sentences_citing_a_pmid": 0,
         "md_identical_without_summary": 0,
         "json_identical_without_summary": 0,
+        "md_json_same_sentences": 0,
         "case_file_unchanged": 0,
         "rank_evidence_unchanged": 0,
         "kept": 0,
@@ -298,13 +398,16 @@ def audit(args) -> None:
         "json_shipped_sentences": 0,
         "json_shipped_uncited": 0,
         "json_displayed_pmids_outside_cache": 0,
+        "records_without_digest": 0,
         "model_s_total": 0.0,
     }
     distinct_pmids: set[int] = set()
     shipped_lines: list[str] = []
     reasons: dict[str, int] = {}
-    model_ids = set()
+    model_ids, digests = set(), set()
     per_case = []
+    mutants: dict[str, dict[str, int]] = {}
+    sample: list[dict] = []
     for r in _selected(args):
         cid = r["case_id"]
         done_p = rep / f"{cid}.done.json"
@@ -316,10 +419,18 @@ def audit(args) -> None:
         t["rank_evidence_unchanged"] += done["rank_evidence_unchanged"]
         t["model_s_total"] += done["model_s"]
         md = (rep / f"{cid}.on.md").read_text()
-        rec = json.loads((rep / f"{cid}.on.md.summary.json").read_text())
+        # the record of the one model call (the md report replays it)
+        rec = json.loads((rep / f"{cid}.on.json.summary.json").read_text())
         model_ids.add(rec.get("model_id"))
+        digests.add(rec.get("model_digest"))
+        t["records_without_digest"] += not rec.get("model_digest")
         fact_text = {f["id"]: f["text"] for f in rec["facts"]["items"]}
         facts = set(fact_text)
+        subjects = {
+            f["id"]: f.get("subjects") or []
+            for f in rec["facts"]["items"]
+            if f["kind"] == "pmid"
+        }
         block = _block(md)
         sentences = [x[2:] for x in block.splitlines() if x.startswith("- ")]
         t["cases_with_a_kept_sentence"] += bool(sentences)
@@ -333,14 +444,35 @@ def audit(args) -> None:
             t["shipped_bad_id_shape"] += sum(1 for i in ids if not _ID_SHAPE.match(i))
             t["shipped_id_not_in_facts"] += sum(1 for i in ids if i not in facts)
             t["sentences_citing_a_pmid"] += any(i.startswith("PMID") for i in ids)
-            claim = line[: m.start()] if m else line
+            claim = (line[: m.start()] if m else line).replace("\\", "")
+            # each PMID the line shows must be cached, by this script's own
+            # SQL, for a gene or variant the line names
+            named = _named_words(claim, by_query)
+            for p in {int(x) for x in _PMID_ANY.findall(line)}:
+                if not any(p in by_query[q] for q in named):
+                    t["displayed_pmids_not_cached_for_a_named_subject"] += 1
             cited = " ".join(fact_text.get(i, "") for i in ids).lower()
             cited_words = set(re.findall(r"[a-z0-9]+", cited))
-            words = set(re.findall(r"[a-z0-9]+", claim.replace("\\", "").lower()))
+            words = set(re.findall(r"[a-z0-9]+", claim.lower()))
             t["shipped_class_word_not_in_cited_facts"] += any(
                 w in words and w not in cited_words for w in _CLASS
             )
             shipped_lines.append(f"{cid}\t{line}")
+            sample.append(
+                {
+                    "case_id": cid,
+                    "line": line.replace("\\", ""),
+                    "cited": {
+                        i: (
+                            f"cached for {', '.join(subjects[i])}"
+                            if i in subjects
+                            else fact_text.get(i, "")
+                        )
+                        for i in ids
+                    },
+                    "supported": None,
+                }
+            )
         shown = [int(m.group(1)) for m in _PMID_ANY.finditer(block)]
         t["displayed_pmids"] += len(shown)
         t["displayed_pmids_outside_cache"] += sum(1 for p in shown if p not in cache)
@@ -351,9 +483,14 @@ def audit(args) -> None:
         )
         on = json.loads((rep / f"{cid}.on.json").read_text())
         sec = on.pop("summary", None) or {}
-        for x in sec.get("sentences", []):
-            t["json_shipped_sentences"] += 1
-            t["json_shipped_uncited"] += not _LAST_GROUP.search(x["text"])
+        json_lines = [x["text"] for x in sec.get("sentences", [])]
+        t["json_shipped_sentences"] += len(json_lines)
+        t["json_shipped_uncited"] += sum(
+            1 for x in json_lines if not _LAST_GROUP.search(x)
+        )
+        t["md_json_same_sentences"] += json_lines == [
+            x.replace("\\", "") for x in sentences
+        ]
         json_text = json.dumps(sec)
         t["json_displayed_pmids_outside_cache"] += sum(
             1 for m in _PMID_ANY.finditer(json_text) if int(m.group(1)) not in cache
@@ -370,6 +507,13 @@ def audit(args) -> None:
             for reason in d["reasons"]:
                 k = reason.split(":")[0]
                 reasons[k] = reasons.get(k, 0) + 1
+        # wrong versions of each shipped line, through each pass alone
+        for line in v["shipped"]:
+            for kind, bad in _mutants(line, rec["facts"]):
+                c = mutants.setdefault(kind, {"made": 0, "pass1": 0, "pass2": 0})
+                c["made"] += 1
+                c["pass1"] += not csum.verify("- " + bad, rec["facts"])["kept"]
+                c["pass2"] += bool(csum.second_pass([bad], rec["facts"])["rejected"])
         per_case.append(
             {
                 "case_id": cid,
@@ -379,20 +523,56 @@ def audit(args) -> None:
             }
         )
     t["model_s_total"] = round(t["model_s_total"], 1)
+    n = t["cases"]
+    gates = {
+        "displayed PMIDs outside the cache: 0": t["displayed_pmids_outside_cache"]
+        + t["json_displayed_pmids_outside_cache"]
+        == 0,
+        "displayed PMIDs not cached for a gene or variant the line names: 0": t[
+            "displayed_pmids_not_cached_for_a_named_subject"
+        ]
+        == 0,
+        "uncited sentences shipped: 0": t["shipped_uncited"] + t["json_shipped_uncited"]
+        == 0,
+        "report, case file, rank and evidence bytes unchanged": n
+        == t["md_identical_without_summary"]
+        == t["json_identical_without_summary"]
+        == t["case_file_unchanged"]
+        == t["rank_evidence_unchanged"],
+        "one model digest, in every record": t["records_without_digest"] == 0
+        and len(digests) == 1,
+        "md and json ship the same sentences": t["md_json_same_sentences"] == n,
+    }
     s = {
         **t,
+        "gates": gates,
         "drop_reasons": dict(sorted(reasons.items(), key=lambda x: -x[1])),
+        "mutants": mutants,
         "cases_with_pmids_in_facts": sum(1 for c in per_case if c["pmids_in_facts"]),
         "distinct_displayed_pmids": len(distinct_pmids),
         "model_ids": sorted(str(m) for m in model_ids),
+        "model_digests": sorted(str(d) for d in digests),
         "cached_pmids_in_store": len(cache),
     }
-    (args.out / "audit.json").write_text(json.dumps(s, indent=2) + "\n")
-    (args.out / "shipped.tsv").write_text("".join(x + "\n" for x in shipped_lines))
-    (args.out / "audit_cases.jsonl").write_text(
+    suffix = f"-{args.tag}" if args.tag else ""
+    (args.out / f"audit{suffix}.json").write_text(json.dumps(s, indent=2) + "\n")
+    (args.out / f"shipped{suffix}.tsv").write_text(
+        "".join(x + "\n" for x in shipped_lines)
+    )
+    (args.out / f"audit_cases{suffix}.jsonl").write_text(
         "".join(json.dumps(x) + "\n" for x in per_case)
     )
+    # 50 shipped sentences with their cited facts, for a person to mark
+    # each "supported" true or false (seeded: the same sample each time)
+    import random
+
+    pick = random.Random(13).sample(sample, min(50, len(sample)))
+    (args.out / f"support_sample{suffix}.jsonl").write_text(
+        "".join(json.dumps(x, ensure_ascii=False) + "\n" for x in pick)
+    )
     print(json.dumps(s, indent=2))
+    if not all(gates.values()):
+        raise SystemExit("audit: a gate failed")
 
 
 def main() -> None:
@@ -402,6 +582,7 @@ def main() -> None:
     common.add_argument("--store", type=Path, required=True)
     common.add_argument("--backend", default="duckdb")
     common.add_argument("-o", "--out", type=Path, required=True)
+    common.add_argument("--tag", default="", help="reports-TAG, audit-TAG.json")
     b = sub.add_parser("build", parents=[common])
     b.add_argument("--cases", type=Path, required=True)
     b.add_argument("--m11", type=Path, required=True)
