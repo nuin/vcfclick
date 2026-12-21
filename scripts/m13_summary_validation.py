@@ -33,6 +33,7 @@ literature cases only; no patient data.
     uv run python scripts/m13_summary_validation.py fetch --store ... -o ...
     uv run python scripts/m13_summary_validation.py summarize --store ... \\
         --model qwen2.5:7b-instruct -o ...
+    uv run python scripts/m13_summary_validation.py rerender --store ... -o ...
     uv run python scripts/m13_summary_validation.py audit --store ... -o ...
 
 Resumable: each phase skips a case it has already done.
@@ -291,6 +292,36 @@ def summarize(args) -> None:
         }
         (rep / f"{cid}.done.json").write_text(json.dumps(done, indent=2) + "\n")
         _log(args, f"summarize {cid}: {p.stderr.strip()} ({done['model_s']} s)")
+
+
+def rerender(args) -> None:
+    """Rerun the verifier on every summarized case from its recorded model
+    response (a loopback replay; no model call): the json and md reports
+    and their records are rewritten by the current code. The record of the
+    model call is kept first as <case>.model.json."""
+    env = _env(args)
+    rep = _reports(args)
+    replay = _Replay()
+    n = 0
+    for r in _selected(args):
+        cid = r["case_id"]
+        if not (rep / f"{cid}.done.json").exists():
+            continue
+        kept = rep / f"{cid}.model.json"
+        if not kept.exists():
+            kept.write_text((rep / f"{cid}.on.json.summary.json").read_text())
+        rec = json.loads(kept.read_text())
+        replay.response = rec["response"]
+        replay.tags = {
+            "models": [{"name": rec["model"], "digest": rec.get("model_digest")}]
+        }
+        base = ("db", "case", "report", r["db"], r["case"])
+        for fmt in ("json", "md"):
+            _cli(env, *base, "--format", fmt, "-o", str(rep / f"{cid}.on.{fmt}"),
+                 "--summary", "--endpoint", replay.url, "--model",
+                 rec["model"])  # fmt: skip
+        n += 1
+    _log(args, f"rerender: {n} cases verified again from their recorded responses")
 
 
 # ───────────────────────────── audit ─────────────────────────────
@@ -593,13 +624,19 @@ def main() -> None:
     s = sub.add_parser("summarize", parents=[common])
     s.add_argument("--endpoint", default="http://localhost:11434/v1")
     s.add_argument("--model", required=True)
+    sub.add_parser("rerender", parents=[common])
     sub.add_parser("audit", parents=[common])
     args = ap.parse_args()
     args.out = args.out.resolve()
     args.store = args.store.resolve()
-    {"build": build, "fetch": fetch, "summarize": summarize, "audit": audit}[args.cmd](
-        args
-    )
+    phases = {
+        "build": build,
+        "fetch": fetch,
+        "summarize": summarize,
+        "rerender": rerender,
+        "audit": audit,
+    }
+    phases[args.cmd](args)
 
 
 if __name__ == "__main__":

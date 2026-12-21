@@ -418,6 +418,26 @@ def test_both_passes_refuse_an_unsupported_claim(sentence, reasons, monkeypatch)
     assert [r["line"] for r in csum.second_pass([line], _sheet())["rejected"]] == [line]
 
 
+def test_a_list_index_is_not_a_value(monkeypatch):
+    """`[0].gene=GENEA` in a flattened item holds no 0: "AF 0" stays
+    unsupported."""
+    sheet = _sheet()
+    sheet["items"].append(
+        csum.Fact(
+            "E9",
+            "evidence",
+            "chr1:1000:A:G GENE_MOI met; [0].gene=GENEA, [0].moi=AD, "
+            "[1].gene=GENEA; source gencc 2026-12-17",
+            genes=["GENEA"],
+            variants=["chr1:1000:A:G"],
+        ).as_dict()
+    )
+    assert csum.verify("- GENEA AF 0 in gnomAD [E9]", sheet)["kept"] == []
+    monkeypatch.setattr(csum, "_p2_pmids_in_cache", lambda p: set(p))
+    line = "GENEA AF 0 in gnomAD. [E9]"
+    assert csum.second_pass([line], sheet)["rejected"]
+
+
 def test_a_gene_in_a_paper_title_is_not_a_fact_of_another_citation():
     """NKX2-5 is in a cached title; a sentence citing only R1 may not name it."""
     res = csum.verify("- NKX2-5 ranks first [R1]", _sheet())

@@ -681,8 +681,9 @@ def number_matches(token: str, value: Decimal, candidates: Iterable) -> bool:
     return False
 
 
-# a rank and a genotype code in a fact's text are not quantities
-_NOT_QUANTITY_TEXT = re.compile(r"\brank \d+\b|\bgt=[^\s;,)]+")
+# a rank, a genotype code and a list index ("[0].gene=") in a fact's text
+# are not quantities
+_NOT_QUANTITY_TEXT = re.compile(r"\brank \d+\b|\bgt=[^\s;,)]+|\[\d+\]")
 
 
 def fact_numbers(f: Fact) -> list[Decimal]:
@@ -1046,7 +1047,7 @@ def _p2_fact_values(f: Mapping) -> list[float]:
             vals.append(float(v))
         except (TypeError, ValueError):
             continue
-    text = re.sub(r"\brank \d+|\bgt=[^\s;,)]+", " ", f["text"])
+    text = re.sub(r"\brank \d+|\bgt=[^\s;,)]+|\[\d+\]", " ", f["text"])
     # the fact's own numbers: digit runs standing alone (not TBX5's 5)
     for value, _, _ in _p2_numbers(text):
         vals.append(value)
