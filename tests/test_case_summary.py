@@ -341,6 +341,7 @@ ADVERSARIAL_UNIT = [
     ("GENEA is reported in PMID:31000001 [PMID:31000001]", []),
     ("GENEA is likely the cause.", ["uncited"]),
     ("GENEA has AF 0.0005 [E1]", ["number_mismatch"]),
+    ("GENEA has PM2 met and PS3 not met [A2; E2]", []),
     (
         "GENEA has score 15.3213 [R9]",
         ["unknown_id", "number_mismatch", "gene_not_cited", "unknown_symbol"],
@@ -421,6 +422,9 @@ REVIEW_CASES = [
     ("GENEA INSILICO_BENIGN is not evaluable [E3]", {"criterion_status"}),
     ("Genea is the top candidate [R1]", {"unknown_symbol"}),
     ("GENEA has a call with gt=2 [R1]", {"number_mismatch"}),
+    # a code with no status of its own takes the list's trailing status
+    ("GENEA PS3 and PM2 are met [E2; A2]", {"criterion_status"}),
+    ("GENEA PM2 is met, PS3 too [A2; E2]", {"criterion_status"}),
 ]
 
 
@@ -435,6 +439,23 @@ def test_both_passes_refuse_an_unsupported_claim(sentence, reasons, monkeypatch)
     claim, ids = csum.parse_sentence(sentence)
     line = f"{claim}. [{'; '.join(ids)}]"
     assert [r["line"] for r in csum.second_pass([line], _sheet())["rejected"]] == [line]
+
+
+def test_a_genotype_is_stripped_only_when_it_equals_a_cited_one(monkeypatch):
+    sheet = _sheet()
+    for item in sheet["items"]:
+        if item["id"] == "R1":
+            item["text"] = item["text"].replace("gt=1)", "gt=1/1)")
+    sentence = "GENEA has a call with gt=1 and 7 reads [R1]"
+    res = csum.verify(f"- {sentence}", sheet)
+    assert res["kept"] == []
+    monkeypatch.setattr(csum, "_p2_pmids_in_cache", lambda p: set(p))
+    claim, ids = csum.parse_sentence(sentence)
+    line = f"{claim}. [{'; '.join(ids)}]"
+    assert csum.second_pass([line], sheet)["rejected"]
+    # the exact cited code is still read as a copy, not a count
+    ok = "GENEA ranks first with chr1:1000:A:G (missense_variant, gt=1/1) [R1]"
+    assert len(csum.verify(f"- {ok}", sheet)["kept"]) == 1
 
 
 def test_a_list_index_is_not_a_value(monkeypatch):

@@ -844,12 +844,27 @@ def criterion_reasons(claim: str, cited: Sequence[Fact]) -> list[str]:
     if not found:
         return []
     whole = _status(claim)
+    own = [
+        _status(
+            claim[m.end() : found[i + 1].start() if i + 1 < len(found) else len(claim)]
+        )
+        for i, m in enumerate(found)
+    ]
     out = []
     for i, m in enumerate(found):
         code = next(g for g in m.groups() if g)
-        end = found[i + 1].start() if i + 1 < len(found) else len(claim)
-        # the whole claim's status speaks for a code only when it names one
-        st = _status(claim[m.end() : end]) or (whole if len(found) == 1 else None)
+        st = own[i]
+        if st is None and code in stated:
+            # a code no status follows takes the next stated one (a list
+            # sharing a trailing status), else the one before it, else the
+            # claim's: every code a cited fact gives a status is checked
+            st = next((x for x in own[i:] if x is not None), None)
+            st = st or next((x for x in reversed(own[:i]) if x is not None), None)
+            st = st or whole
+        if st is None and len(found) == 1:
+            st = whole
+        # any other code no fact gives a status (a band label) is checked
+        # only on a status of its own
         if st is not None and st not in stated.get(code, set()):
             out.append(f"criterion_status:{code}")
     return out
@@ -870,7 +885,8 @@ def check_sentence(s: str, facts: Mapping[str, Fact], symbols=None) -> Verdict:
     ranks = [n for f in cited for n in fact_ranks(f)]
     cited_text = " ".join(f.text for f in cited)
     # a genotype code copied from a cited fact states no count
-    body = _GT.sub(lambda m: " " if m.group(0) in cited_text else m.group(0), claim)
+    cited_gt = set(_GT.findall(cited_text))
+    body = _GT.sub(lambda m: " " if m.group(0) in cited_gt else m.group(0), claim)
     c = read_claim(body, known)
     for token, value, kind in c.numbers:
         if not number_matches(token, value, ranks if kind == "rank" else numbers):
@@ -1230,15 +1246,16 @@ def second_pass(lines: Sequence[str], sheet: Mapping) -> dict:
         )
         for key in _P2_VARIANT.findall(body):
             k = key.strip(".,;:")
-            if k not in cited_text:
+            if not _p2_occurs(k, cited_text):
                 problems.append(f"variant {k} is in no cited fact")
         for d in _P2_DATE.findall(body):
-            if d not in cited_text:
+            if not _p2_occurs(d, cited_text):
                 problems.append(f"date {d} is in no cited fact")
         # a genotype code copied verbatim from a cited fact
+        cited_gt = set(re.findall(r"gt=[0-9./|]+", cited_text))
         body_n = re.sub(
             r"gt=[0-9./|]+",
-            lambda m: " " if m.group(0) in cited_text else m.group(0),
+            lambda m: " " if m.group(0) in cited_gt else m.group(0),
             body,
         )
         # a gene of the sheet in another spelling (Mitf for MITF)
@@ -1288,11 +1305,25 @@ def second_pass(lines: Sequence[str], sheet: Mapping) -> dict:
             pat = rf"(?<![A-Za-z0-9_]){re.escape(code)}(?![A-Za-z0-9_])"
             spans += [(m.start(), m.end(), code, f) for m in re.finditer(pat, body)]
         spans.sort(key=lambda x: x[0])
+        own = [
+            _p2_said(body[end : spans[k + 1][0] if k + 1 < len(spans) else len(body)])
+            for k, (_, end, _c, _f) in enumerate(spans)
+        ]
+        whole = _p2_said(body)
         for k, (_, end, code, f) in enumerate(spans):
-            stop = spans[k + 1][0] if k + 1 < len(spans) else len(body)
-            status = _p2_said(body[end:stop])
+            status = own[k]
+            has_status = (f is not None and (f.get("ref") or {}).get("met")) or (
+                f is None and bool(_p2_status(cited, code))
+            )
+            if status is None and has_status:
+                # next stated status, else the one before, else the line's
+                status = next((x for x in own[k:] if x is not None), None)
+                status = status or next(
+                    (x for x in reversed(own[:k]) if x is not None), None
+                )
+                status = status or whole
             if status is None and len(spans) == 1:
-                status = _p2_said(body)
+                status = whole
             if f is None:
                 if not _p2_occurs(code, cited_text):
                     problems.append(f"criterion {code} is in no cited fact")
