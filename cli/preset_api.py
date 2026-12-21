@@ -1,0 +1,350 @@
+"""Presets for callers that are not the command line: the web API and the MCP
+server.
+
+Names only. `locate_name` is `cli.presets.load_named`: a value with a path
+separator, a leading dot, a `.json` ending or a Windows device name is refused
+before the file system is touched, and no message quotes a file's content. A
+caller never skips an unknown key (`skip_unavailable` is False here, with no
+way to turn it on): a preset this vcfclick cannot apply in full is an error.
+
+The precedence rule is the command line's (`fr.resolve_filters_from_values`):
+a value the caller sent > the preset > the default. "Sent" means the request
+carried the parameter; a value a preset supplied is never explicit, so a
+preset's max_af stays subject to the cohort-derived-AF skip as on the command
+line.
+
+Read-only: nothing here writes a preset. `save_command` returns the
+`vcfclick preset save` command line a user can run instead.
+"""
+
+from __future__ import annotations
+
+import math
+import shlex
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+from typing import Any
+
+import click
+
+from cli import filter_registry as fr
+from cli.preset_schema import PresetError
+from cli.presets import Located, list_presets, load_named, plan_apply
+
+# Keys of `db trio` / `db segregate` that are not a Gates field: each is
+# applied by the caller (the category picks the models, gnomad_max_af is the
+# Python gnomAD filter, require_bound is the gate report, the scope keys build
+# a cli.scope.Scope, the segregation policy keys are SegOptions fields).
+# tests/test_preset_api.py fails when a registered key is in neither place.
+NON_GATE_KEYS: frozenset[str] = frozenset(
+    {
+        "category",
+        "gnomad_max_af",
+        "require_bound",
+        "genes",
+        "exclude_genes",
+        "gene_flank",
+        "regions",
+        "exclude_regions",
+        "partial_calls",
+        "parent_phenotype",
+        "allow_unresolved",
+    }
+)
+
+
+def api_error(e: Exception) -> click.ClickException:
+    """A PresetError (or ScopeError) as the ClickException the web and MCP
+    callers already turn into {"error": message}."""
+    return click.ClickException(str(e))
+
+
+# ───────────────────────────── listing and showing ─────────────────────────────
+
+
+def list_document(command: str | None = None) -> dict:
+    """`vcfclick preset list --format json`: every preset with its problems
+    (a broken file is listed, never hidden), optionally only those meant for
+    `command`."""
+    from cli.preset_cmds import _summary
+
+    if command is not None and command not in fr.COMMANDS:
+        raise click.ClickException(f"command must be one of {', '.join(fr.COMMANDS)}")
+    items = [
+        p
+        for p in list_presets()
+        if command is None or not p.applies_to or command in p.applies_to
+    ]
+    return {"schema_version": 1, "presets": [_quoted_out(_summary(p)) for p in items]}
+
+
+# The problem a file's declared name raises quotes that name; here it says
+# what happened without it.
+_NAME_MISMATCH = "the file declares another name; it is used under its file name"
+
+
+def _quoted_out(doc: dict) -> dict:
+    """A list or show document without text quoted from a file that is not a
+    usable preset: a declared name in a problem, and the title and description
+    of a file with errors (a symlink to some other JSON file, say). A usable
+    preset's own title and description are its content and stay."""
+    problems = [
+        {**p, "message": _NAME_MISMATCH} if p["code"] == "name_mismatch" else p
+        for p in doc["problems"]
+    ]
+    out = {**doc, "problems": problems}
+    if any(p["level"] == "error" for p in problems):
+        out["title"], out["description"] = doc["name"], ""
+    return out
+
+
+def locate_name(value: str) -> Located:
+    """`NAME` or `NAME@FINGERPRINT`, never a path."""
+    try:
+        return load_named(value)
+    except PresetError as e:
+        raise api_error(e) from None
+
+
+def show_document(value: str) -> dict:
+    """`vcfclick preset show NAME --format json` for a usable preset found by
+    name. A preset with errors is not shown here (`list_document` lists it with
+    its problems)."""
+    from cli.preset_cmds import show_document as doc_of
+
+    return _quoted_out(doc_of(locate_name(value).preset))
+
+
+# ───────────────────────────── the caller's values ─────────────────────────────
+
+
+def coerce_override(command: str, key: str, value: Any) -> Any:
+    """One value a caller sent, checked as a typed flag is: by the key's type
+    (an int is an integer, never a bool; a float is finite; a category, a text
+    choice and a gene or region list by the registry's rules). Numeric ranges
+    are those of a typed flag, which has none. Raises ClickException."""
+    spec = fr.REGISTRY.get(key)
+    if spec is None or spec.kind != fr.VALUE:
+        near = fr.suggest(key)
+        hint = f" Did you mean {', '.join(near)}?" if near else ""
+        raise click.ClickException(f"{str(key)[:40]!r} is not a filter key.{hint}")
+    if command not in spec.commands:
+        raise click.ClickException(f"{key} is not a filter of `{command}`")
+    if value is None:
+        raise click.ClickException(f"{key}: null is not a value; leave the key out")
+    if spec.type == "int":
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise click.ClickException(f"{key}: must be an integer")
+        return value
+    if spec.type == "float":
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise click.ClickException(f"{key}: must be a number")
+        try:
+            number = float(value)
+        except OverflowError:
+            number = math.inf
+        if not math.isfinite(number):
+            raise click.ClickException(f"{key}: must be a finite number")
+        return number
+    if spec.type == "bool":
+        if not isinstance(value, bool):
+            raise click.ClickException(f"{key}: must be true or false")
+        return value
+    checked, why = fr.check_value(spec, value)
+    if why:
+        raise click.ClickException(f"{key}: {why}")
+    return checked
+
+
+def coerce_overrides(command: str, overrides: Mapping[str, Any] | None) -> dict:
+    """{file key: value} for every value the caller sent."""
+    if overrides is not None and not isinstance(overrides, Mapping):
+        raise click.ClickException("overrides must be an object of filter keys")
+    return {k: coerce_override(command, k, v) for k, v in (overrides or {}).items()}
+
+
+# ───────────────────────────── resolution ─────────────────────────────
+
+
+@dataclass(frozen=True)
+class Request:
+    """A caller's filters, resolved: what `db trio` / `db segregate` would use
+    for the same preset and the same typed flags."""
+
+    command: str
+    state: Any  # cli.preset_options.PresetState | None
+    resolved: dict[str, fr.Resolved]
+    overridden: list[dict]
+    explicit: dict = field(default_factory=dict)
+
+    @property
+    def values(self) -> dict[str, Any]:
+        return {k: r.value for k, r in self.resolved.items()}
+
+    def sent(self, key: str) -> bool:
+        """Did the caller send this key (the command line's `is_explicit`)?"""
+        return key in self.explicit
+
+
+def resolve_request(
+    command: str, preset: str | None, overrides: Mapping[str, Any] | None = None
+) -> Request:
+    """Resolve a caller's filters for `command`. With a preset, the same steps
+    as `db trio --preset NAME` (`cli.preset_options.build_state` and
+    `resolve_filters`), by name only and with `skip_unavailable` False.
+    Raises ClickException."""
+    from cli.preset_options import PresetState
+
+    explicit = coerce_overrides(command, overrides)
+    state = None
+    if preset is not None:
+        located = locate_name(preset)
+        try:
+            plan = plan_apply(located.preset, command, skip_unavailable=False)
+        except PresetError as e:
+            raise api_error(e) from None
+        state = PresetState(command, located, plan, (), False, located.notes)
+    filters = state.plan.applicable if state else {}
+    ignore = state.plan.ignored if state else ()
+    resolved, overridden = fr.resolve_filters_from_values(
+        command, filters, explicit, ignore
+    )
+    if state:
+        problems = fr.cross_key_problems({k: r.value for k, r in resolved.items()})
+        if problems:
+            raise click.ClickException(
+                f"{'; '.join(problems)} (after applying the preset)"
+            )
+    return Request(command, state, resolved, overridden, explicit)
+
+
+def models_not_run(category: str | Iterable[str]) -> list[str]:
+    """The models a category list leaves out (the echo's `models_not_run`),
+    as cli.trio_gate_report computes them."""
+    from cli.trio_output import MODELS, selected_categories
+
+    wanted = selected_categories(
+        category if isinstance(category, str) else tuple(category)
+    )
+    return [m for m in MODELS if "all" not in wanted and m not in wanted]
+
+
+def preset_document(req: Request) -> dict | None:
+    """The `preset` object a run with these inputs prints, before any data is
+    read: `resolved` carries no `bound` and `notes` only the lookup's notes
+    (both come from the effective-gate report of a run)."""
+    from cli.preset_echo import preset_block
+
+    if req.state is None:
+        return None
+    return preset_block(
+        req.state.located,
+        req.state.plan,
+        req.resolved,
+        req.overridden,
+        command=req.command,
+        skip_unavailable=False,
+        bound=None,
+        notes=list(req.state.notes),
+        models_not_run=models_not_run(req.resolved["category"].value or ["all"])
+        if "category" in req.resolved
+        else [],
+    )
+
+
+def save_command(
+    name: str, base: str | None, overrides: Mapping[str, Any] | None
+) -> str:
+    """The `vcfclick preset save` command line that stores `base` (a preset
+    name, or None) with `overrides` on top under `name`. Nothing is written
+    here: the web and MCP surfaces are read-only."""
+    args = ["vcfclick", "preset", "save", name]
+    if base is not None:
+        args += ["--from-preset", base.partition("@")[0]]
+    for key, value in (overrides or {}).items():
+        spec = fr.REGISTRY[key]
+        on, _, off = spec.flag.partition("/")
+        if spec.type == "bool":
+            args.append(on if value else off)
+        elif spec.type == "regions":
+            for region in value:
+                args += [on, region]
+        elif isinstance(value, (list, tuple)):
+            args += [on, ",".join(str(v) for v in value)]
+        else:
+            args += [on, f"{value:g}" if isinstance(value, float) else str(value)]
+    return shlex.join(args)
+
+
+# ───────────────────────────── what a run applies ─────────────────────────────
+
+
+def trio_gates(values: Mapping[str, Any]):
+    """cli.trio_analysis.Gates from resolved values, field by field as
+    cli.db_trio.TrioOptions.gates and cli.db_segregate.SegregateOptions.gates
+    build them (a key a command does not take keeps the Gates default)."""
+    from cli.trio_analysis import Gates
+
+    fields = {
+        k: values[k]
+        for k in Gates._fields
+        if k in values and k not in ("min_gq", "min_dp", "max_af", "min_ab", "max_ab")
+    }
+    if "consequence" in fields:
+        fields["consequence"] = tuple(fields["consequence"] or ())
+    return Gates(
+        values["min_gq"],
+        values["min_dp"],
+        values["max_af"],
+        values["min_ab"],
+        values["max_ab"],
+        **fields,
+    )
+
+
+def resolved_scope(
+    resolved: Mapping[str, fr.Resolved],
+    state,
+    sess,
+    ingest_id: str,
+    *,
+    build: str = "auto",
+    allow_unresolved: bool = False,
+):
+    """(cli.scope.Scope or None, notes) from the resolved scope values (flag >
+    preset > default) of `db trio`, `db segregate` and the web and MCP callers.
+    Gene lists are resolved here. The descriptive companions (a gene list's
+    label, the regions' build) follow the lists they describe: a typed list
+    replaces the preset's, and its label with it. Raises ClickException."""
+    from cli.scope import SCOPE_KEYS, ScopeError, ScopeRequest, build_scope
+
+    values = {k: resolved[k].value for k in SCOPE_KEYS if k in resolved}
+    if state is not None:
+        filters = state.located.preset.filters
+        for meta, lists in fr.SCOPE_COMPANIONS.items():
+            if meta in filters and any(
+                resolved[of].source == fr.FROM_PRESET for of in lists
+            ):
+                values[meta] = filters[meta]
+    try:
+        request = ScopeRequest.from_values(values, allow_unresolved=allow_unresolved)
+        if not request.any:
+            return None, []
+        needs_build = request.genes or request.exclude_genes or request.regions_build
+        found = database_build(build, sess, ingest_id) if needs_build else None
+        scope = build_scope(request, build=found)
+    except ScopeError as e:
+        raise api_error(e) from None
+    return scope, list(scope.notes)
+
+
+def database_build(option: str, sess, ingest_id: str) -> str:
+    """GRCh37 / GRCh38 / CHM13 when `option` says so or the chrX data proves
+    it, else `unknown` (cli/xchrom.resolve_build)."""
+    from cli.xchrom import BUILDS, resolve_build
+    from cli.xlinked import _max_x_pos
+
+    if option in BUILDS:
+        return option
+    found, _, _ = resolve_build(option, _max_x_pos(sess, ingest_id))
+    return found

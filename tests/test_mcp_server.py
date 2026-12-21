@@ -52,6 +52,9 @@ EXPECTED_TOOLS = {
     "rank_candidates",
     "case_show",
     "fetch_citations",
+    "list_presets",
+    "get_preset",
+    "resolve_preset",
 }
 
 
@@ -103,10 +106,20 @@ def test_tool_argument_schemas_match_signatures():
     assert set(sg) == {
         "family", "father", "mother", "category", "min_gq", "min_dp", "max_af",
         "absent", "allow_unresolved", "max_unaffected_carriers", "limit", "build",
+        "preset",
     }  # fmt: skip
-    assert sg["min_gq"]["type"] == "integer"
-    assert sg["allow_unresolved"]["type"] == "boolean"
+    # a filter left out takes the preset's value, else the default: optional
+    assert {"type": "integer"} in sg["min_gq"]["anyOf"]
+    assert {"type": "null"} in sg["min_gq"]["anyOf"]
+    assert sg["min_gq"]["default"] is None
+    assert {"type": "boolean"} in sg["allow_unresolved"]["anyOf"]
     assert not schemas["segregate"].get("required")
+
+    rp = schemas["resolve_preset"]
+    assert set(rp["properties"]) == {"name", "overrides", "command"}
+    assert rp["required"] == ["name"]
+    assert schemas["get_preset"]["required"] == ["name"]
+    assert not schemas["list_presets"].get("required")
 
     cv = schemas["clinvar_lookup"]["properties"]
     assert cv["chrom"]["type"] == "string"

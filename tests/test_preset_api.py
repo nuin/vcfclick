@@ -1,0 +1,394 @@
+"""The read-only preset surfaces of the web API and the MCP server, in process.
+
+No database: the name-only resolver, the list and show documents, the error
+text (never a file's content), the override checks, the save command, the
+route list (no write endpoint) and the briefing. The parity of the web and MCP
+results with `db trio` / `db segregate` over real data is in
+tests/test_preset_web_mcp_db.py.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import inspect
+import json
+import os
+import shlex
+
+import pytest
+
+from cli import filter_registry as fr
+from cli.builtin_presets import BUILTINS
+
+pytest.importorskip("fastapi")
+pytest.importorskip("httpx")
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from vcfclick_web.app import app  # noqa: E402
+
+client = TestClient(app)
+SENTINEL = "SECRET-CONTENT-7f3a"
+BAD_NAMES = ("/etc/passwd", "../x", "a/b", "x.json", "CON", "con", "nul.txt",
+             ".hidden", "a\\b", "Upper", "")  # fmt: skip
+
+
+def tool(name: str, args: dict):
+    from vcfclick_mcp.server import mcp
+
+    content = asyncio.new_event_loop().run_until_complete(mcp.call_tool(name, args))
+    return json.loads(content[0].text)
+
+
+@pytest.fixture
+def leaky_store(vcfclick_home, tmp_path):
+    """A presets directory holding a corrupt file, a symlink to a file outside
+    it and a preset whose declared name is not a name, each carrying
+    SENTINEL; and one good preset."""
+    presets = vcfclick_home / "presets"
+    presets.mkdir()
+    (presets / "broken.json").write_text("{ not json " + SENTINEL)
+    secret = tmp_path / "secret.txt"
+    secret.write_text(SENTINEL + "\n")
+    os.symlink(secret, presets / "linked.json")
+    (presets / "renamed.json").write_text(
+        json.dumps(
+            {
+                "schema": "vcfclick.preset",
+                "schema_version": 1,
+                "name": SENTINEL + " Not A Name",
+                "filters": {"min_gq": 25},
+            }
+        )
+    )
+    (presets / "good.json").write_text(
+        json.dumps(
+            {
+                "schema": "vcfclick.preset",
+                "schema_version": 1,
+                "name": "good",
+                "filters": {"min_gq": 25, "category": "denovo"},
+            }
+        )
+    )
+    return presets
+
+
+# ───────────────────────────── names only ─────────────────────────────
+
+
+@pytest.mark.parametrize("bad", BAD_NAMES)
+def test_the_resolver_takes_names_only(vcfclick_home, bad):
+    """A path, a dotted or `.json` name, a Windows device name: refused before
+    the file system is touched, on every surface."""
+    import click
+
+    from cli.preset_api import locate_name, resolve_request
+
+    for call in (lambda: locate_name(bad), lambda: resolve_request("trio", bad)):
+        with pytest.raises(click.ClickException) as e:
+            call()
+        assert "not a preset name" in e.value.message
+    for name in ("get_preset", "resolve_preset"):
+        assert "not a preset name" in tool(name, {"name": bad})["error"]
+    trio = client.get("/api/trio", params={"proband": "C", "preset": bad}).json()
+    assert "not a preset name" in trio["error"]
+    seg = client.get("/api/segregate", params={"preset": bad}).json()
+    assert "not a preset name" in seg["error"]
+    if bad and "/" not in bad and "\\" not in bad:  # a slash is another route
+        assert "not a preset name" in client.get(f"/api/presets/{bad}").json()["error"]
+
+
+def test_no_response_quotes_a_files_content(leaky_store):
+    """The corrupt file, the symlinked file and the declared name never come
+    back, in the list, in a show, in a resolve or in a run."""
+    answers = [
+        client.get("/api/presets").json(),
+        tool("list_presets", {}),
+    ]
+    for name in ("broken", "linked", "renamed"):
+        answers += [
+            client.get(f"/api/presets/{name}").json(),
+            tool("get_preset", {"name": name}),
+            tool("resolve_preset", {"name": name}),
+            client.get("/api/trio", params={"proband": "C", "preset": name}).json(),
+        ]
+    text = json.dumps(answers)
+    assert SENTINEL not in text
+    listed = {p["name"]: p for p in answers[0]["presets"]}
+    assert not listed["broken"]["available"] and listed["broken"]["problems"]
+    assert not listed["linked"]["available"]
+    # a declared name that is not a name: used under the file's name
+    assert listed["renamed"]["available"]
+    assert any(p["code"] == "name_mismatch" for p in listed["renamed"]["problems"])
+    assert "cannot be used" in answers[2]["error"]
+
+
+def test_list_and_show_are_the_cli_documents(leaky_store):
+    from click.testing import CliRunner
+
+    from cli.main import cli
+
+    out = CliRunner().invoke(cli, ["preset", "list", "--format", "json"])
+    want = json.loads(out.output)
+    got = client.get("/api/presets").json()
+    assert got == tool("list_presets", {})
+    assert [p["name"] for p in got["presets"]] == [p["name"] for p in want["presets"]]
+    # the same entries, except the text quoted from the three bad files
+    quoted = {"broken", "linked", "renamed"}
+    assert [p for p in got["presets"] if p["name"] not in quoted] == [
+        p for p in want["presets"] if p["name"] not in quoted
+    ]
+    shown = CliRunner().invoke(cli, ["preset", "show", "good", "--format", "json"])
+    assert client.get("/api/presets/good").json() == json.loads(shown.output)
+    assert tool("get_preset", {"name": "good"}) == json.loads(shown.output)
+    # NAME@FINGERPRINT pins the content
+    fp = json.loads(shown.output)["fingerprint"]
+    assert client.get(f"/api/presets/good@{fp}").json()["name"] == "good"
+    wrong = client.get("/api/presets/good@000000000000").json()["error"]
+    assert "not the pinned" in wrong
+
+
+def test_list_by_command_and_a_bad_command(vcfclick_home):
+    names = [
+        p["name"] for p in client.get("/api/presets?command=trio").json()["presets"]
+    ]
+    assert names == list(BUILTINS)
+    assert (
+        "command must be one of" in client.get("/api/presets?command=x").json()["error"]
+    )
+    assert (
+        "command must be"
+        in tool("resolve_preset", {"name": "broad-first-pass", "command": "x"})["error"]
+    )
+
+
+# ───────────────────────────── no skipping, no writing ─────────────────────────────
+
+
+def test_an_unknown_key_is_never_skipped(vcfclick_home):
+    """`--preset-skip-unavailable` exists on the command line only: here a key
+    this vcfclick does not know is an error, on every surface."""
+    presets = vcfclick_home / "presets"
+    presets.mkdir()
+    (presets / "future.json").write_text(
+        json.dumps(
+            {
+                "schema": "vcfclick.preset",
+                "schema_version": 1,
+                "name": "future",
+                "filters": {"min_gq": 25, "max_gnomad_hom": 3},
+            }
+        )
+    )
+    for answer in (
+        tool("resolve_preset", {"name": "future"}),
+        client.get("/api/trio", params={"proband": "C", "preset": "future"}).json(),
+        client.get("/api/segregate", params={"preset": "future"}).json(),
+    ):
+        assert "does not know" in answer["error"]
+    from cli.preset_api import resolve_request
+    from cli.segregation_api import segregate_api
+    from vcfclick_mcp.server import resolve_preset, segregate
+
+    for fn in (resolve_request, segregate_api, resolve_preset, segregate):
+        assert not any("skip" in p for p in inspect.signature(fn).parameters)
+
+
+def test_no_route_writes(vcfclick_home):
+    """The preset routes are GET only, and the POST routes are the three that
+    were there before (query, ask, combine), none of which writes a preset."""
+    methods: dict[str, set] = {}
+    for route in app.routes:
+        for m in getattr(route, "methods", None) or ():
+            methods.setdefault(m, set()).add(route.path)
+    assert {p for p in methods.get("POST", ()) if "preset" in p} == set()
+    assert methods["POST"] == {"/api/query", "/api/nl", "/api/combine"}
+    assert set(methods) <= {"GET", "POST", "HEAD"}
+    assert "/api/presets" in methods["GET"] and "/api/presets/{name}" in methods["GET"]
+    for verb in ("post", "put", "delete", "patch"):
+        r = getattr(client, verb)("/api/presets/good")
+        assert r.status_code == 405, verb
+
+
+# ───────────────────────────── values the caller sends ─────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"min_gqq": 3}, "Did you mean min_gq"),
+        ({"min_gq": True}, "must be an integer"),
+        ({"min_gq": 2.5}, "must be an integer"),
+        ({"max_af": float("nan")}, "finite"),
+        ({"max_af": "0.1"}, "must be a number"),
+        ({"strict_missing": 1}, "true or false"),
+        ({"category": "denovo,nope"}, "not one of"),
+        ({"genes": ["BRCA1", "a b"]}, "not a gene symbol"),
+        ({"regions": ["chr1:5-1"]}, "not a region"),
+        ({"genes_label": "x"}, "not a filter key"),
+        ({"min_gq": None}, "null"),
+        ({"min_ab": 0.8, "max_ab": 0.2}, "after applying the preset"),
+    ],
+)
+def test_overrides_are_checked_as_typed_flags(vcfclick_home, overrides, message):
+    out = tool("resolve_preset", {"name": "broad-first-pass", "overrides": overrides})
+    assert message in out["error"]
+
+
+def test_a_key_another_command_takes_is_refused(vcfclick_home):
+    out = tool(
+        "resolve_preset",
+        {"name": "rare-dominant", "overrides": {"parent_alt_screen": True},
+         "command": "segregate"},
+    )  # fmt: skip
+    assert out["error"] == "parent_alt_screen is not a filter of `segregate`"
+
+
+def test_a_number_takes_the_registry_type(vcfclick_home):
+    """JSON 1 for a float key is 1.0, as `--max-af 1` is: the same fingerprint
+    of the result, the same `resolved` value."""
+    out = tool(
+        "resolve_preset", {"name": "broad-first-pass", "overrides": {"max_af": 1}}
+    )
+    assert out["preset"]["resolved"]["max_af"] == {"value": 1.0, "from": "flag"}
+    assert isinstance(out["values"]["max_af"], float)
+
+
+def test_the_save_command_saves_those_values(vcfclick_home):
+    """resolve_preset writes nothing; the command it returns does, and the
+    saved preset resolves to the same values."""
+    from click.testing import CliRunner
+
+    from cli.main import cli
+
+    overrides = {
+        "min_gq": 33,
+        "max_af": 0.002,
+        "strict_missing": True,
+        "pass_only": False,
+        "category": ["recessive", "comphet"],
+        "genes": ["BRCA1", "TP53"],
+        "regions": ["chr7:100-200", "chr8:1-5"],
+    }
+    out = tool("resolve_preset", {"name": "rare-recessive", "overrides": overrides})
+    assert not (vcfclick_home / "presets").exists()
+    args = shlex.split(out["save_command"].replace("NEWNAME", "mine"))
+    assert args[:4] == ["vcfclick", "preset", "save", "mine"]
+    r = CliRunner().invoke(cli, args[1:])
+    assert r.exit_code == 0, r.output
+    again = tool("resolve_preset", {"name": "mine"})
+    assert again["values"] == out["values"]
+
+
+# ───────────────────────────── every key is applied ─────────────────────────────
+
+
+@pytest.mark.parametrize("command", ["trio", "segregate"])
+def test_every_registered_key_reaches_the_run(command):
+    """A key the web or MCP path does not apply would be a silent widening:
+    each value key of the command is a Gates field (and changing it changes
+    the Gates) or one of the keys the routes apply by hand."""
+    from cli.preset_api import NON_GATE_KEYS, trio_gates
+    from cli.trio_analysis import Gates
+
+    resolved, _ = fr.resolve_filters_from_values(command, {}, {})
+    base = {k: r.value for k, r in resolved.items()}
+    for key in fr.keys_for(command):
+        if key.file_key in NON_GATE_KEYS:
+            continue
+        assert key.file_key in Gates._fields, key.file_key
+        changed = dict(base)
+        if key.type == "bool":
+            changed[key.file_key] = not base[key.file_key]
+        elif key.type == "category":
+            changed[key.file_key] = [key.choices()[0]]
+        elif key.type == "text":
+            changed[key.file_key] = key.choices()[-1]
+        else:
+            changed[key.file_key] = (base[key.file_key] or 0) + 1
+        assert trio_gates(changed) != trio_gates(base), key.file_key
+
+
+def test_the_routes_send_only_what_the_caller_sent():
+    """Every filter parameter of the routes and the segregate tool defaults
+    to None (not sent), so a preset's value is never overridden by a default."""
+    from vcfclick_mcp.server import segregate
+    from vcfclick_web.app import segregate as web_segregate
+    from vcfclick_web.app import trio
+
+    for fn in (trio, web_segregate, segregate):
+        for name, p in inspect.signature(fn).parameters.items():
+            if name in fr.REGISTRY:
+                assert p.default is None, (fn.__name__, name)
+
+
+# ───────────────────────────── 422, the page, the briefing ─────────────────────────────
+
+
+@pytest.mark.parametrize("route", ["/api/trio", "/api/segregate"])
+@pytest.mark.parametrize(
+    ("param", "value", "kind", "msg"),
+    [
+        ("min_gq", "abc", "int_parsing", "Input should be a valid integer, unable to parse string as an integer"),
+        ("min_dp", "1.5", "int_parsing", "Input should be a valid integer, unable to parse string as an integer"),
+        ("min_ab", "x", "float_parsing", "Input should be a valid number, unable to parse string as a number"),
+        ("max_ab", "1e", "float_parsing", "Input should be a valid number, unable to parse string as a number"),
+    ],
+)  # fmt: skip
+def test_a_bad_value_is_the_same_422(route, param, value, kind, msg):
+    """The parameters became optional; a bad value fails as before."""
+    r = client.get(route, params={"proband": "C", param: value})
+    assert r.status_code == 422
+    assert r.json() == {
+        "detail": [{"input": value, "loc": ["query", param], "msg": msg, "type": kind}]
+    }
+
+
+def test_the_page_picks_a_preset_and_downloads_gates():
+    from cli.preset_schema import SCHEMA, SCHEMA_VERSION
+    from vcfclick_web.page import INDEX_HTML
+
+    assert (
+        'id="t-preset"' in INDEX_HTML
+        and "fetch('/api/presets?command=trio')" in INDEX_HTML
+    )
+    assert "Download current gates as preset" in INDEX_HTML
+    assert f"schema:'{SCHEMA}', schema_version:{SCHEMA_VERSION}" in INDEX_HTML
+    assert "vcfclick preset import FILE --as NAME" in INDEX_HTML
+    # only a touched input is sent
+    assert "touched.has(id)" in INDEX_HTML
+    defaults = json.loads(INDEX_HTML.split("const GATE_DEFAULTS = ")[1].split(";")[0])
+    assert defaults == {**{k: fr.DEFAULTS[k] for k in defaults}, "max_af": None}
+
+
+def test_the_downloaded_file_is_one_preset_import_takes(vcfclick_home, tmp_path):
+    """The shape the page builds (all five gates and a category) imports."""
+    from click.testing import CliRunner
+
+    from cli.main import cli
+    from cli.preset_schema import SCHEMA, SCHEMA_VERSION
+
+    doc = {
+        "schema": SCHEMA,
+        "schema_version": SCHEMA_VERSION,
+        "name": "web-gates",
+        "title": "Gates from the vcfclick web page",
+        "filters": {"category": ["denovo"], "min_gq": 25, "min_dp": 10,
+                    "max_af": 0.001, "min_ab": 0.3, "max_ab": 0.7},
+    }  # fmt: skip
+    path = tmp_path / "web-gates.vcfclick-preset.json"
+    path.write_text(json.dumps(doc))
+    r = CliRunner().invoke(cli, ["preset", "import", str(path), "--as", "mine"])
+    assert r.exit_code == 0, r.output
+
+
+def test_the_briefing_names_the_built_ins_and_the_rules():
+    from vcfclick_mcp.server import _TRIO_PRESETS, SCHEMA_DESCRIPTION
+
+    assert _TRIO_PRESETS in SCHEMA_DESCRIPTION
+    for name in BUILTINS:
+        assert name in _TRIO_PRESETS
+    for phrase in ("never invent", "revision", "fingerprint", "overridden",
+                   "`effective`", "`skipped`", "save_command", "never a path"):  # fmt: skip
+        assert phrase in _TRIO_PRESETS, phrase

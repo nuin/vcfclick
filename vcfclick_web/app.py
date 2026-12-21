@@ -17,6 +17,7 @@ import logging
 import os
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import click
 from fastapi import FastAPI
@@ -42,7 +43,7 @@ from storage import (
     table_columns,
     table_exists,
 )
-from cli.trio_analysis import CATEGORIES, DEFAULT_MAX_AF
+from cli.trio_analysis import CATEGORIES
 from storage.sql_guard import is_read_only
 from vcfclick_web.page import INDEX_HTML
 
@@ -287,24 +288,17 @@ _KEEP_REFERENCE_NOTE = (
 )
 
 
-def _comphet_result(
-    sess, trio_ctx, gates, has_reference: bool
-) -> tuple[dict, list[str]]:
+def _comphet_result(analysis) -> tuple[dict, list[str]]:
     """The compound-het model in the same envelope as the row models: one
     table row per candidate variant, grouped under its gene. The model is
     reported per gene (cli.trio_output), so the SQL that ran is the
-    candidate query and the rows come from the gene grouping. Returns the
-    result and any notes for the user."""
-    from cli.trio_analysis import TrioAnalysis, _comphet_sql
+    candidate query and the rows come from the gene grouping, through the
+    route's TrioAnalysis (its gnomAD filter and scope, as `db trio`).
+    Returns the result and any notes for the user."""
+    from cli.trio_analysis import _comphet_sql
     from cli.trio_output import _annotation_status
 
-    analysis = TrioAnalysis(
-        session=sess,
-        trio=trio_ctx,
-        gates=gates,
-        has_reference=has_reference,
-        gnomad_max_af=None,
-    )
+    trio_ctx, gates = analysis.trio, analysis.gates
     genes = analysis.comphet_genes()
     guard = analysis.x_guard_sql()
     rows = [
@@ -314,7 +308,7 @@ def _comphet_result(
         for chrom, pos, ref, alt, af in genes[sym][origin]
     ]
     result = {
-        "sql": _comphet_sql(trio_ctx, gates, x_guard=guard),
+        "sql": _comphet_sql(trio_ctx, gates, x_guard=guard, scope=analysis.scope),
         "columns": ["gene", "origin", "chrom", "pos", "ref", "alt", "af"],
         "rows": rows,
         "row_count": len(rows),
@@ -376,33 +370,184 @@ def _xlinked_result(analysis) -> tuple[dict, list[str]]:
     return result, notes
 
 
+def _trio_category(category: str | None, req) -> str:
+    """The one model /api/trio shows. A category the request names wins;
+    without one, the default `denovo`, or with a preset the single model its
+    category names (a preset of several models needs the request to pick
+    one)."""
+    if category is not None:
+        return category
+    if req.state is None:
+        return "denovo"
+    wanted = req.resolved["category"].value or ["all"]
+    if len(wanted) == 1 and wanted[0] in CATEGORIES:
+        return wanted[0]
+    raise click.ClickException(
+        f"preset {req.state.located.preset.name!r} runs {', '.join(wanted)}; "
+        f"pass category= one of {', '.join(CATEGORIES)}"
+    )
+
+
+def _trio_analysis(sess, trio_ctx, req, category: str, *, has_reference, lacking):
+    """The route's TrioAnalysis, built as `db trio --category CATEGORY` builds
+    it for the same preset and typed flags: every registered gate, the
+    cohort-derived-AF skip, the consequence probe, the gnomAD filter and the
+    gene / region scope, and (for a run with a preset or a strictness gate)
+    the effective-gate report. Returns (analysis, af_gate, af_message,
+    notes)."""
+    from cli.db_trio import _attach_scope
+    from cli.family_checks import trio_af_gate
+    from cli.preset_api import resolved_scope, trio_gates
+    from cli.trio_analysis import AF_GATE_SKIPPED, TrioAnalysis
+    from cli.trio_gate_report import attach_gate_reports, needs_report
+
+    values = req.values
+    ingest_id = trio_ctx.ingest_id
+    af_gate, af_message = trio_af_gate(
+        sess, ingest_id, values["max_af"], explicit=req.sent("max_af")
+    )
+    gates = trio_gates(values)._replace(af_gate=af_gate)
+    if af_gate == AF_GATE_SKIPPED and req.sent("max_af_x"):
+        gates = gates._replace(af_gate_x="cohort_derived_suspected")
+    consequence_keys = tuple(
+        k for k in ("consequence", "min_impact") if getattr(gates, k)
+    )
+    if consequence_keys:
+        from storage.consequences import consequence_sources
+
+        gates = gates._replace(consequence_present=bool(consequence_sources(ingest_id)))
+    scope, notes = resolved_scope(req.resolved, req.state, sess, ingest_id)
+    analysis = TrioAnalysis(
+        session=sess,
+        trio=trio_ctx,
+        gates=gates,
+        has_reference=has_reference,
+        parents_lacking_reference=lacking,
+        gnomad_max_af=values["gnomad_max_af"],
+        scope=scope,
+    )
+    if needs_report(
+        req.state,
+        values["require_bound"],
+        values["strict_missing"],
+        values["parent_alt_screen"],
+        values["pass_only"],
+        consequence_keys,
+    ):
+        options = SimpleNamespace(
+            require_bound=values["require_bound"],
+            strict_missing=values["strict_missing"],
+            parent_alt_screen=values["parent_alt_screen"],
+            pass_only=values["pass_only"],
+            category=(category,),
+        )
+        [analysis] = attach_gate_reports(
+            [analysis],
+            None,
+            options=options,
+            state=req.state,
+            resolved=req.resolved if req.state else None,
+            overridden=req.overridden,
+            require_bound_sent=req.sent("require_bound"),
+        )
+        if scope is not None:
+            _attach_scope(analysis, scope)
+    return analysis, af_gate, af_message, notes
+
+
+def _post_filtered(analysis) -> bool:
+    """Does the row models' candidate set go through a Python filter after
+    the SQL (`TrioAnalysis.detail_rows`: the gnomAD filter, a scope the SQL
+    does not apply exactly, the de novo posterior)?"""
+    return (
+        analysis.gnomad_max_af is not None
+        or analysis.scope is not None
+        or analysis.gates.min_denovo_posterior is not None
+    )
+
+
+def _row_result(analysis, category: str) -> dict:
+    """A row model in the `_run_sql` envelope. The SQL is the one `db trio`
+    runs; when a Python filter acts after it, the rows kept are those of
+    `TrioAnalysis.detail_rows`, the filter `db trio` applies."""
+    from cli.trio_analysis import trio_sql
+
+    sql = trio_sql(
+        category,
+        analysis.trio,
+        analysis.gates,
+        count_only=False,
+        x_guard=analysis.x_guard_sql(),
+        scope=analysis.scope,
+    )
+    result = _run_sql(sql)
+    if _post_filtered(analysis):
+        kept = {
+            (str(r[0]), int(r[1]), str(r[2]), str(r[3]))
+            for r in analysis.detail_rows(category)
+        }
+        result["rows"] = [
+            r
+            for r in result["rows"]
+            if (str(r[0]), int(r[1]), str(r[2]), str(r[3])) in kept
+        ]
+        result["row_count"] = len(result["rows"])
+    return result
+
+
+def _run_echo(analysis, category: str) -> dict:
+    """The `preset`, `effective` and `scope` objects of `db trio --category
+    CATEGORY --format json` for this analysis (empty for a plain run)."""
+    stats = analysis.stats
+    if not (
+        "preset_block" in stats
+        or "effective_block" in stats
+        or analysis.scope is not None
+    ):
+        return {}
+    from cli.trio_output import _trio_json
+
+    doc = _trio_json(analysis, (category,), 1000)
+    return {k: doc[k] for k in ("preset", "effective", "scope") if k in doc}
+
+
 @app.get("/api/trio")
 def trio(
     proband: str,
-    category: str = "denovo",
-    min_gq: int = 20,
-    min_dp: int = 10,
+    category: str | None = None,
+    min_gq: int | None = None,
+    min_dp: int | None = None,
     max_af: float | None = None,
-    min_ab: float = 0.25,
-    max_ab: float = 0.75,
+    min_ab: float | None = None,
+    max_ab: float | None = None,
+    preset: str | None = None,
 ) -> dict:
-    # `max_af` omitted means the default 0.01 *and* that the cohort-derived
-    # AF auto-skip may apply (as for `db trio` without --max-af); a value
-    # is always honoured.
-    if category not in CATEGORIES:
+    # A parameter left out was not typed: it takes the preset's value, else
+    # the default (`db trio` without the flag). `max_af` omitted also lets
+    # the cohort-derived AF auto-skip apply; a value is always honoured.
+    # `preset` is a preset NAME (`NAME@FINGERPRINT` pins it), never a path.
+    if category is not None and category not in CATEGORIES:
         return {"error": f"unknown category {category!r}"}
     try:
-        from cli.db_trio import (
-            Gates,
-            Trio,
-            _resolve_parents,
-            _sole_ingest_id,
-            trio_sql,
-        )
-        from cli.family_checks import trio_af_gate
-        from cli.trio_analysis import TrioAnalysis, parent_reference
+        from cli.db_trio import Trio, _resolve_parents, _sole_ingest_id
+        from cli.preset_api import resolve_request
+        from cli.trio_analysis import parent_reference
         from cli.trio_output import MODELS
 
+        sent = {
+            k: v
+            for k, v in (
+                ("min_gq", min_gq),
+                ("min_dp", min_dp),
+                ("max_af", max_af),
+                ("min_ab", min_ab),
+                ("max_ab", max_ab),
+                ("category", category),
+            )
+            if v is not None
+        }
+        req = resolve_request("trio", preset, sent)
+        category = _trio_category(category, req)
         name = _db_name()
         ingest_id = _sole_ingest_id(name)
         if not ingest_id:
@@ -413,13 +558,6 @@ def trio(
         sess = get_session()
         father, mother = _resolve_parents(sess, ingest_id, proband)
         trio_ctx = Trio(ingest_id, proband, father, mother)
-        threshold = DEFAULT_MAX_AF if max_af is None else max_af
-        af_gate, af_message = trio_af_gate(
-            sess, ingest_id, threshold, explicit=max_af is not None
-        )
-        gates = Gates(min_gq, min_dp, threshold, min_ab, max_ab)._replace(
-            af_gate=af_gate
-        )
         needs_reference = MODELS[category].needs_reference
         has_reference, lacking = (
             parent_reference(sess, ingest_id, (father, mother))
@@ -433,37 +571,32 @@ def trio(
             )
         # The same X context as `db trio`: the X guard on the classic models,
         # and the X-linked model itself.
-        analysis = TrioAnalysis(
-            session=sess,
-            trio=trio_ctx,
-            gates=gates,
+        analysis, af_gate, af_message, scope_notes = _trio_analysis(
+            sess,
+            trio_ctx,
+            req,
+            category,
             has_reference=has_reference,
-            parents_lacking_reference=lacking,
-            gnomad_max_af=None,
+            lacking=lacking,
         )
         if category == "xlinked":
             result, extra = _xlinked_result(analysis)
             notes += extra
         elif category == "comphet":
-            result, extra = _comphet_result(sess, trio_ctx, gates, has_reference)
+            result, extra = _comphet_result(analysis)
             notes += extra
         else:
-            sql = trio_sql(
-                category,
-                trio_ctx,
-                gates,
-                count_only=False,
-                x_guard=analysis.x_guard_sql(),
-            )
-            result = _run_sql(sql)
+            result = _row_result(analysis, category)
         result["father"] = father
         result["mother"] = mother
         result["proband_sex"] = analysis.x_context().proband_sex
         result["af_gate"] = af_gate
         if af_message:
             notes.append(af_message)
+        notes += scope_notes
         if notes:
             result["note"] = " ".join(notes)
+        result.update(_run_echo(analysis, category))
         return result
     except click.ClickException as e:
         # Written for the user (e.g. "no pedigree entry for proband ...").
@@ -529,19 +662,22 @@ def segregate(
     family: str | None = None,
     father: str | None = None,
     mother: str | None = None,
-    category: str = "all",
-    min_gq: int = 20,
-    min_dp: int = 10,
+    category: str | None = None,
+    min_gq: int | None = None,
+    min_dp: int | None = None,
     max_af: float | None = None,
-    min_ab: float = 0.25,
-    max_ab: float = 0.75,
+    min_ab: float | None = None,
+    max_ab: float | None = None,
     absent: str = "strict",
-    allow_unresolved: bool = False,
+    allow_unresolved: bool | None = None,
     max_unaffected_carriers: int = 0,
     limit: int = 200,
+    preset: str | None = None,
 ) -> dict:
-    # `max_af` omitted: the default 0.01, which a cohort-derived INFO/AF skips
-    # (as for `db segregate` without --max-af); a value is always honoured.
+    # A filter left out was not typed: the preset's value, else the default
+    # (`db segregate` without the flag). `max_af` omitted: the default 0.01,
+    # which a cohort-derived INFO/AF skips; a value is always honoured.
+    # `preset` is a preset NAME, never a path.
     try:
         from cli.segregation_api import segregate_api
 
@@ -559,6 +695,7 @@ def segregate(
             allow_unresolved=allow_unresolved,
             max_unaffected_carriers=max_unaffected_carriers,
             limit=limit,
+            preset=preset,
         )
         return {**doc, **_segregation_envelope(doc)}
     except click.ClickException as e:
@@ -569,6 +706,39 @@ def segregate(
         return {
             "error": "segregation analysis failed (details in the vcfclick web log)"
         }
+
+
+# ───────────────────────────── presets (read-only) ─────────────────────────────
+# Names only (cli.preset_api.locate_name): a path, a leading dot or a `.json`
+# ending is refused before the file system is touched, and an error never
+# quotes a file. There is no write route: saving and importing stay on the
+# CLI, and the page builds an importable file in the browser.
+
+
+@app.get("/api/presets")
+def presets(command: str | None = None) -> dict:
+    from cli.preset_api import list_document
+
+    try:
+        return list_document(command)
+    except click.ClickException as e:
+        return {"error": e.message}
+    except Exception:
+        _log.exception("preset list failed")
+        return {"error": "preset list failed (details in the vcfclick web log)"}
+
+
+@app.get("/api/presets/{name}")
+def preset_detail(name: str) -> dict:
+    from cli.preset_api import show_document
+
+    try:
+        return show_document(name)
+    except click.ClickException as e:
+        return {"error": e.message}
+    except Exception:
+        _log.exception("preset read failed")
+        return {"error": "preset read failed (details in the vcfclick web log)"}
 
 
 @app.post("/api/combine")
