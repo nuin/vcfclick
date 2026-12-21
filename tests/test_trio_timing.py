@@ -542,7 +542,9 @@ def test_near_miss_with_gnomad_adds_a_bounded_cost_on_a_synthetic_wgs_store(
     fail at most one SQL gate are fetched (the first few hundred per gate,
     widened only for a gate still short whose own group was cut) and looked up
     in gnomAD in one batch. On the cohort store nearly every inherited het
-    passes every SQL gate, so this is the widest case. Bound as above."""
+    passes every SQL gate, so this is the widest case. Measured at 20,000
+    sites: 0.90 s (plain 0.65) on DuckDB, 1.14 s (0.78) on chDB. Bound as
+    above."""
     n, _ = _wgs_store("cohort", backend, vcfclick_home, tmp_path, monkeypatch)
     _seed_gnomad(n)
     budget = _synthetic_budget(n, _baseline(vcfclick_home, backend))
