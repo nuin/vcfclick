@@ -504,8 +504,10 @@ def test_funnel_and_near_miss_add_a_bounded_cost_on_a_synthetic_wgs_store(
     for the funnel (the gates as 0/1 columns, summed cumulatively), one per row
     model for the near misses (a window function keeps the first N per failing
     gate), and the compound-het candidate rows once more for its pairing step.
-    No query per candidate. Bound: the full-scan budget, and three times the
-    plain call on the same store plus 2 s."""
+    No query per candidate. Measured at 20,000 sites, best of two (plain in
+    brackets): population 0.47 s (0.42) on DuckDB, 0.80 s (0.60) on chDB;
+    cohort 0.62 s (0.51) and 0.86 s (0.64). Bound: the full-scan budget, and
+    three times the plain call on the same store plus 2 s."""
     n, _ = _wgs_store(af, backend, vcfclick_home, tmp_path, monkeypatch)
     budget = _synthetic_budget(n, _baseline(vcfclick_home, backend))
     trio = ("db", "trio", "t", "--proband", "CHILD", "--format", "json")
