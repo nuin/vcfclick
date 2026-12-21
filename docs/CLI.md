@@ -1963,9 +1963,10 @@ source releases that differ; `--internal-frequency` adds the database's
 own allele frequency to BA1 and BS1 at 1,000 or more individuals.
 `report --summary` adds a short summary from a local model (an
 OpenAI-compatible endpoint on this machine, Ollama by default); a
-verifier keeps only sentences whose cited fact IDs, PMIDs and numbers
-check out, and the prompt, response and verifier result are stored beside
-the report. It refuses under a configured clinical root. See
+verifier keeps only sentences whose cited fact IDs, PMIDs, numbers,
+genes, variants and ACMG criteria check out against the facts they cite,
+and the prompt, response, model digest and verifier result are stored
+beside the report (mode 0600). It refuses under a configured clinical root. See
 [CASE.md](CASE.md).
 
 ```bash

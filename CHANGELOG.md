@@ -17,16 +17,21 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   writes from a facts sheet (ranked candidates, evidence items, ACMG
   results, curator classifications, cached PMIDs) and cites fact IDs; a
   verifier drops a sentence that is uncited, cites an unknown ID or PMID,
-  or states a number, date, gene or variant its cited facts do not hold,
-  and a second, separate pass rechecks what ships. The prompt, model id,
-  endpoint, raw response and verifier result are stored beside the report
-  (`summary.json` in the case directory, refused on a finalized case, or
-  `FILE.summary.json` with `-o`). The rest of the report, the case file
+  or states a number, date, gene, HGVS name, rsID, ACMG criterion or
+  criterion status its cited facts do not hold (a claimed 0 needs an
+  exact 0; a rank needs a cited rank), and a second, separate pass
+  rechecks what ships. The prompt, model id, model digest (Ollama
+  `/api/tags`), endpoint, raw response and verifier result are stored
+  beside the report, mode 0600 (`summary.json` in the case directory,
+  refused on a finalized case, or `FILE.summary.json` with `-o`). The rest of the report, the case file
   and `db rank` / `db evidence` JSON are byte-identical with and without
   it. Refused when the database, case directory or `VCFCLICK_HOME`
   resolves under a clinical root (`VCFCLICK_CLINICAL_ROOTS`, or
   `clinical_roots` in `~/.vcfclick/config.toml`,
-  `$VCFCLICK_HOME/config.toml` or `VCFCLICK_CONFIG`).
+  `$VCFCLICK_HOME/config.toml` or `VCFCLICK_CONFIG`; a missing
+  `VCFCLICK_CONFIG` file or a relative root stops the run).
+  `chat_completion` refuses a host that is not loopback unless its caller
+  passes `allow_remote`.
   `vcfclick_web/llm.py` gains the local-model adapter, separate from the
   NL-to-SQL path.
 

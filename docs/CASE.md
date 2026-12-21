@@ -174,7 +174,9 @@ attribution lines. Off by default. Research preview, not clinical.
   `http://localhost:11434/v1`, Ollama) and a model name (`--model`, else
   `VCFCLICK_LLM_MODEL`; required). The host must be loopback (`localhost`,
   127.0.0.0/8, `::1`). Any other host needs `--allow-remote-endpoint`,
-  which prints a warning: the case facts then leave the machine. There is
+  which prints a warning: the case facts then leave the machine. The
+  client itself (`vcfclick_web/llm.chat_completion`) refuses a host that is
+  not loopback unless its caller passes `allow_remote`. There is
   no hosted-provider fallback, and the web UI's bring-your-own keys are
   never read. No API key is sent, `HTTP_PROXY` is ignored and a redirect
   is refused. Temperature 0, seed 0.
@@ -205,35 +207,44 @@ The verifier (cli/case_summary.py) drops a sentence when:
 | `uncited` | ends in no `[ID; ID]` group |
 | `unknown_id` | cites an ID or PMID the facts sheet does not hold |
 | `over_cited` | cites more than 4 IDs |
-| `number_mismatch` | states a number that no cited fact holds at the precision written (`1e-4`, `0.0001` and `0.01%` are one value; `0.92` matches 0.9234, `0.93` does not; number words two to twenty count) |
-| `number_unparsed` | holds a digit string that is not a number, a date or an identifier (`2-3`, `1.2x10^4`) |
+| `number_mismatch` | states a number that no cited fact holds at the precision written (`1e-4`, `0.0001` and `0.01%` are one value; `0.92` matches 0.9234, `0.93` does not). A claimed `0`, or a whole `1`, needs an equal value (0.0004 is not "0"). A rank (`first`, `2nd`, `rank 3`, `#1`) must be the rank of a cited candidate; a candidate's rank and genotype codes are no other number. Number words count from zero to a million (`one`, `thirty`, `twenty-one`; "one of" does not). `AF:0.9`, `DP-35`, `20x` and `3-fold` are numbers |
+| `number_unparsed` | holds a digit string that is not a number, a date or an identifier (`2-3`), or a ratio word (`half`, `twice`, `double`, `triple`) no cited fact uses |
 | `date_mismatch` | states a date no cited fact holds |
 | `gene_not_cited` | names a gene of the facts sheet that no cited fact is about |
 | `cited_other_gene` | names a gene, and cites a fact about another gene only |
-| `variant_not_cited` | names a `CHROM:POS:REF:ALT` no cited fact is about |
+| `variant_not_cited` | names a `CHROM:POS:REF:ALT` no cited fact is about, or an HGVS name (`c.`, `p.`, `g.`, `p.Arg27His`) or rsID no cited fact holds |
+| `criterion_not_cited` | names an ACMG criterion code (`PVS1` to `BP7`) no cited fact holds |
+| `criterion_status` | says a criterion is met or not met, and no cited fact gives it that status (the engine result `A<n>`, a curator override `C<n>`, or an item of that code) |
 | `pmid_not_cited` | names a PMID in its text that it does not cite |
 | `pmid_subject_absent` | cites a PMID without naming the gene or variant it is cached for |
 | `class_not_cited` | uses Pathogenic, Benign, VUS, LP, LB or Uncertain and no cited fact has that word |
 | `two_sentences` | holds a sentence end (`.`, `!`, `?` and a space) before its citation group |
-| `unknown_symbol` | uses an upper-case symbol (a gene name, an acronym) that appears nowhere in the facts sheet and is not an ACMG term or criterion code |
+| `unknown_symbol` | uses an identifier no cited fact holds: an upper-case word (a gene, an acronym) that is not an ACMG or population term (`ACMG`, `VUS`, `AF`, `AD`, `AR`, ...), or a token with a letter and a digit (`Scn5a`, `NKX2-5`, `SCN5A-related`, `SCN5A’s`, `HP:0001250`). Only the cited facts count: a gene in a cached paper title is a fact of that PMID alone |
 | `over_limit` | comes after the 12th kept sentence |
 
-A token with a letter in it (`TBX5`, `PM2`, `c.80G>A`, `HP:0001250`,
-`rs123`) is an identifier and holds no number. The verifier checks
-citations, numbers, dates and the genes, variants and PMIDs a sentence
-names. It does not check wording: "rare" and "absent" read the same to
+A token with a letter and a digit (`TBX5`, `PM2`, `c.80G>A`, `rs123`)
+is an identifier: it must occur in a cited fact's text, genes or
+variants, else the sentence is dropped. A label and a number (`AF:0.9`) or
+a number and a unit (`20x`) is read as a number. The verifier checks
+citations, numbers, dates, criteria and their status, and the genes,
+variants and PMIDs a sentence names. It does not check wording: "rare" and "absent" read the same to
 it, "an autosomal recessive disease" passes when a cited fact names the
 disease but not its mode, and a PMID is checked for its gene or variant,
 not for what the paper says. A kept sentence is cited, not proven.
 
 A second pass, written apart from the first, rechecks each kept line as
-it ships: its own scanners for the citation group, IDs and numbers, a
-floating-point tolerance of half a unit of the last digit written, and its
-own query of the literature cache for every PMID. A line it rejects is
+it ships: its own scanners for the citation group, IDs, numbers, number
+words, ranks, identifiers, upper-case words, variant keys, dates and
+criterion codes and status, a floating-point tolerance of half a unit of
+the last digit written, and its own query of the literature cache for
+every PMID. A line it rejects is
 removed too; the block and the record count those lines.
 
-The record (`summary.json`) holds the summary version, the case clock
-time, the endpoint, the model name and the model id the server returned,
+The record (`summary.json`, mode 0600: it holds sample IDs, HPO terms and
+genotypes) holds the summary version, the case clock time, the endpoint,
+the model name, the model id the server returned and the model digest
+(Ollama's `/api/tags`, beside `/v1`; null for a server with no such list;
+the block shows its first 12 characters),
 the full request (system prompt and facts sheet), the raw response, the
 facts sheet with each fact's values, and the verifier result: kept and
 dropped sentences with reasons, the second pass and the shipped lines. It
@@ -257,9 +268,11 @@ unchanged.
 directory, the case directory or `VCFCLICK_HOME` resolves at or under a
 clinical root. The roots are the union of `VCFCLICK_CLINICAL_ROOTS`
 (directories separated by `:`) and `clinical_roots` in the config files:
-`VCFCLICK_CONFIG` when set, else both `~/.vcfclick/config.toml` and
-`$VCFCLICK_HOME/config.toml`. The first is read even when `VCFCLICK_HOME`
-points elsewhere, so a home moved under a root is still refused:
+`VCFCLICK_CONFIG` when set (a file that does not exist stops the run:
+it would drop every root it lists), else both `~/.vcfclick/config.toml`
+and `$VCFCLICK_HOME/config.toml`. The first is read even when
+`VCFCLICK_HOME` points elsewhere, so a home moved under a root is still
+refused:
 
 ```toml
 clinical_roots = ["/data/clinic", "/Volumes/patients"]
@@ -267,7 +280,8 @@ clinical_roots = ["/data/clinic", "/Volumes/patients"]
 
 Both sides are resolved with symlinks followed, and compared by path
 component (`/data/clinic2` is not under `/data/clinic`). A malformed
-`clinical_roots` stops the run. The report without `--summary` ignores
+`clinical_roots`, or a relative root (`clinic`, which would resolve
+against each run's working directory), stops the run. The report without `--summary` ignores
 the roots.
 
 ## `db case show` and `db case list`
