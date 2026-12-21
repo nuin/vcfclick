@@ -14,7 +14,7 @@ Which JSON outputs are stable for scripts, and the few Python functions usable a
 - **Family / trio analysis** — [`db ped`](#db-ped) · [`db families`](#db-families) · [`db trio`](#db-trio) · [`db segregate`](#db-segregate) · [`db rank`](#db-rank) · [`db case`](#db-case) · [`db qc`](#db-qc) · [`db relatedness`](#db-relatedness)
 - **Filter presets** — [`preset list`](#preset-list) · [`preset show`](#preset-show) · [`preset save`](#preset-save) · [`preset set` / `unset` / `edit` / `rename` / `rm`](#preset-set-unset-edit-rename-rm) · [`preset export` / `import`](#preset-export-import) · [`preset validate`](#preset-validate) · [`preset path`](#preset-path)
 - **Benchmarking** — [`benchmark`](#benchmark) · [`benchmark-cohort`](#benchmark-cohort) · [`benchmark-rank`](#benchmark-rank) · [`benchmark-acmg`](#benchmark-acmg)
-- **Annotations** — [`annotations load`](#annotations-load) · [`annotations load-clinvar`](#annotations-load-clinvar) · [`annotations load-transcripts`](#annotations-load-transcripts) · [`annotations load-gnomad`](#annotations-load-gnomad) · [`annotations load-coverage`](#annotations-load-coverage) · [`annotations load-hgnc`](#annotations-load-hgnc) · [`annotations load-hpo`](#annotations-load-hpo) · [`annotations load-hpo-ontology`](#annotations-load-hpo-ontology) · [`annotations load-gene-disease`](#annotations-load-gene-disease) · [`annotations load-mondo-xref`](#annotations-load-mondo-xref) · [`annotations load-dosage`](#annotations-load-dosage) · [`annotations load-constraint`](#annotations-load-constraint) · [`annotations load-predictor`](#annotations-load-predictor) · [`annotations load-repeats`](#annotations-load-repeats) · [`annotations load-domains`](#annotations-load-domains) · [`annotations load-cspec`](#annotations-load-cspec) · [`annotations hpo-genes`](#annotations-hpo-genes) · [`annotations hpo-check`](#annotations-hpo-check) · [`annotations build-disease-ic`](#annotations-build-disease-ic) · [`annotations hpo-diseases`](#annotations-hpo-diseases) · [`annotations sources`](#annotations-sources)
+- **Annotations** — [`annotations load`](#annotations-load) · [`annotations load-clinvar`](#annotations-load-clinvar) · [`annotations load-transcripts`](#annotations-load-transcripts) · [`annotations load-gnomad`](#annotations-load-gnomad) · [`annotations load-coverage`](#annotations-load-coverage) · [`annotations load-hgnc`](#annotations-load-hgnc) · [`annotations load-hpo`](#annotations-load-hpo) · [`annotations load-hpo-ontology`](#annotations-load-hpo-ontology) · [`annotations load-gene-disease`](#annotations-load-gene-disease) · [`annotations load-mondo-xref`](#annotations-load-mondo-xref) · [`annotations load-dosage`](#annotations-load-dosage) · [`annotations load-constraint`](#annotations-load-constraint) · [`annotations load-predictor`](#annotations-load-predictor) · [`annotations load-repeats`](#annotations-load-repeats) · [`annotations load-domains`](#annotations-load-domains) · [`annotations load-cspec`](#annotations-load-cspec) · [`annotations hpo-genes`](#annotations-hpo-genes) · [`annotations hpo-check`](#annotations-hpo-check) · [`annotations build-disease-ic`](#annotations-build-disease-ic) · [`annotations hpo-diseases`](#annotations-hpo-diseases) · [`annotations sources`](#annotations-sources) · [`annotations fetch-literature`](#annotations-fetch-literature)
 - **Export & sharing** — [`db export`](#db-export) · [`db dump`](#db-dump) · [`db ingest-parquet`](#db-ingest-parquet) · [`db push`](#db-push) · [`db pull`](#db-pull)
 - **Interactive UIs** — [`tui`](#tui) · [`web`](#web)
 
@@ -3788,6 +3788,72 @@ Options:
 
 </details>
 
+### annotations fetch-literature
+
+Caches PMIDs, titles, years and journals per gene symbol (NCBI PubTator3)
+or variant (NCBI LitVar2) in the annotation store. Off by default: nothing
+is sent unless this command runs. It prints every identifier before it is
+sent, refuses anything that is not a gene symbol, rsID or HGVS string, and
+never sends sample ids, case names, HPO terms or genotypes. At most 3
+requests per second, with retries on HTTP 429 and 5xx. A cached query is
+not sent again unless `--refresh`; `--offline` reports cache hits and
+misses without touching the network. Details, including what each option
+sends: [LITERATURE.md](LITERATURE.md).
+
+```bash
+vcfclick annotations fetch-literature --genes BRCA1,PTEN
+vcfclick annotations fetch-literature --variants rs80357906 --variants "BRCA1 c.5266dupC"
+vcfclick annotations fetch-literature --from-case fam1 c1 --dry-run
+vcfclick annotations fetch-literature --from-case fam1 c1 --variants
+vcfclick annotations fetch-literature --genes BRCA1 --offline
+```
+
+Bare `--variants` (no value) with `--from-case` adds the case's candidate
+variants as `GENE c.` HGVS; without it only gene symbols of a case are
+sent. Exit code 2: an identifier was refused and nothing was sent. Exit
+code 1: some queries failed after their retries; the others were cached.
+
+<details><summary>options</summary>
+
+```
+Usage: vcfclick annotations fetch-literature [OPTIONS]
+
+  Cache PMIDs, titles, years and journals per gene or variant.
+
+  Off by default: nothing is sent unless this command runs. Gene symbols go to
+  NCBI PubTator3, rsIDs and HGVS strings to NCBI LitVar2 (and the PMIDs
+  LitVar2 returns to PubTator3, for their titles). Every identifier is printed
+  before it is sent. No sample id, case name, HPO term or genotype is ever
+  sent. At most 3 requests per second; HTTP 429 and 5xx are retried with
+  backoff. A cached query is not sent again unless --refresh. Abstracts are
+  not stored. See docs/LITERATURE.md.
+
+Options:
+  --genes SYM[,SYM...]|@FILE      Gene symbols to look up in NCBI PubTator3.
+                                  Repeatable.
+  --variants RSID|HGVS[,...]|@FILE
+                                  rsIDs or HGVS strings to look up in NCBI
+                                  LitVar2. Repeatable. Bare `--variants` with
+                                  --from-case also sends the case's candidate
+                                  variants as HGVS; without it no variant of a
+                                  case is sent.
+  --from-case DB NAME             Send the gene symbols of the top candidates
+                                  of case NAME of database DB (its latest
+                                  run).
+  --max-per-query INTEGER RANGE   PMIDs kept per gene or variant, in the
+                                  source's order (PubTator3: relevance;
+                                  LitVar2: newest PMID first).  [default: 20;
+                                  1<=x<=200]
+  --refresh                       Fetch again what the cache already holds.
+  --dry-run                       Print what would be sent and what is cached;
+                                  send nothing.
+  --offline                       Never touch the network: report cache hits
+                                  and misses only.
+  --help                          Show this message and exit.
+```
+
+</details>
+
 ### annotations sources
 
 Where each loaded annotation source came from: release, licence (SPDX id),
@@ -3834,11 +3900,14 @@ Usage: vcfclick annotations sources [OPTIONS]
   One row per loader (clinvar, gnomad, gencode_genes, gencode_transcripts,
   hgnc_aliases, hpo, hpo_ontology, clingen_dosage, gnomad_constraint,
   gnomad_coverage) and per gene-disease file (hpoa, hpo_genes_to_disease,
-  gencc, clingen_validity, orphanet_genes, orphanet_phenotypes, mondo_sssom):
-  release, SPDX licence, redistribution (allowed | attribution | no), sha256
-  of the file loaded, load time (UTC) and the vcfclick version that loaded it.
-  A source loaded before vcfclick recorded provenance has no row until it is
-  loaded again. See docs/SOURCES.md.
+  gencc, clingen_validity, orphanet_genes, orphanet_phenotypes, mondo_sssom)
+  and per predictor (alphamissense, revel, bayesdel, cadd, spliceai): release,
+  SPDX licence, redistribution (allowed | attribution | no), sha256 of the
+  file loaded, load time (UTC) and the vcfclick version that loaded it. A
+  source loaded before vcfclick recorded provenance has no row until it is
+  loaded again. The literature sources (pubtator3, litvar2) have a row once
+  `fetch-literature` ran: release is the fetch date, no sha256. See
+  docs/SOURCES.md.
 
 Options:
   --format [text|json]  text: one line per source; json: {"sources": [...]}

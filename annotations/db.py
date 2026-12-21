@@ -429,9 +429,10 @@ class AnnotationStoreUnavailable(RuntimeError):
 
 def _all_ddl() -> str:
     from annotations.acmg_ba1 import TABLE_DDL as ACMG_BA1_DDL
+    from annotations.literature import LITERATURE_SCHEMA_DDL
     from annotations.transcripts import TRANSCRIPTS_SCHEMA_DDL
 
-    return SCHEMA_DDL + TRANSCRIPTS_SCHEMA_DDL + ACMG_BA1_DDL
+    return SCHEMA_DDL + TRANSCRIPTS_SCHEMA_DDL + ACMG_BA1_DDL + LITERATURE_SCHEMA_DDL
 
 
 def ensure_schema(conn: duckdb.DuckDBPyConnection) -> None:

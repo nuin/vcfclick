@@ -30,6 +30,7 @@ The server exposes:
 | `gene_at` | Return genes overlapping one position. |
 | `clinvar_lookup` | Return ClinVar significance for one allele, with review stars, conflict flag, molecular consequence, submitter count, last-evaluated date and MANE Select codon key. |
 | `gnomad_lookup` | Return the gnomAD allele frequency (and popmax) for one allele, with AC, AN, nhomalt, the group-max filtering AF, FILTER and the dataset. |
+| `fetch_citations` | Cached PMIDs, titles, years and journals per gene symbol or variant (rsID or HGVS), each with `status` `cached`, `not_found` or `not_fetched`. Reads the literature cache only and never sends anything; `vcfclick annotations fetch-literature` fills it. See [LITERATURE.md](LITERATURE.md). |
 | `cds_regions_for_gene` | Coding (CDS) ranges for a gene — the coding-only alternative to `position_for_gene`. |
 | `canonical_transcript` | The MANE Select transcript for a gene. |
 | `splice_site_distance` | Distance in bp from a position to the nearest exon/intron boundary. |

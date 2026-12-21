@@ -8,6 +8,18 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `annotations fetch-literature` (docs/LITERATURE.md): PMIDs, titles,
+  years and journals per gene symbol (NCBI PubTator3) or rsID / HGVS
+  (NCBI LitVar2) into new annotation store tables `literature_cache` and
+  `literature_queries`; no abstracts. Off by default. It prints every
+  identifier before it is sent, refuses anything that is not a gene
+  symbol, rsID or HGVS string, and never sends sample ids, case names,
+  HPO terms or genotypes. `--from-case DB NAME` sends the gene symbols of
+  a case's top candidates, and their HGVS only with bare `--variants`. 3
+  requests per second, retries on 429 and 5xx, cache hits skip the
+  network unless `--refresh`, `--offline` and `--dry-run` send nothing.
+  Each fetch writes `pubtator3` / `litvar2` annotation_sources rows
+  (release = fetch date). MCP tool `fetch_citations` reads the cache only.
 - `db case create|show|list|tag|finalize|report` (docs/CASE.md): a saved
   case per proband under `$VCFCLICK_HOME/cases/<db>/<case>/`, outside the
   cohort tables. A run stores the `db rank` list, the evidence and ACMG

@@ -257,6 +257,7 @@ variants_in_gene(symbol, flank=0, limit=200) → variants in the gene with carri
 gene_at(chrom, pos)         → overlapping gene symbols
 clinvar_lookup(chrom, pos, ref, alt) → ClinVar significance
 gnomad_lookup(chrom, pos, ref, alt)  → gnomAD allele frequency (popmax)
+fetch_citations(genes, variants, limit=20) → cached PMIDs per gene / variant (cache only; cite no PMID it did not return)
 
 Use these BEFORE writing SQL whenever the user mentions a gene symbol,
 gene region, or clinical significance. Do not invent gene_symbol or
@@ -567,6 +568,34 @@ def case_show(name: str | None = None, all_runs: bool = False) -> dict:
         return show_document(cs.load(db, name), all_runs=all_runs)
     except cs.CaseError as e:
         return {"error": e.format_message()}
+
+
+@mcp.tool()
+def fetch_citations(
+    genes: list[str] | None = None,
+    variants: list[str] | None = None,
+    limit: int = 20,
+) -> dict:
+    """Cached PMIDs, titles, years and journals per gene symbol and per
+    variant (rsID or HGVS such as `BRCA1 c.5266dupC`), from the literature
+    cache that `vcfclick annotations fetch-literature` fills (NCBI PubTator3
+    for genes, LitVar2 for variants). Reads the cache only: it never sends
+    anything over the network. Each entry has `status`: `cached`,
+    `not_found` (fetched, the source has nothing) or `not_fetched` (ask the
+    user to run fetch-literature; do not guess PMIDs). Cite only the PMIDs
+    returned here. `limit` caps citations per entry (1-200)."""
+    from annotations.db import AnnotationStoreUnavailable
+    from annotations.literature import cached_citations
+
+    limit = max(1, min(int(limit), 200))
+    try:
+        doc = cached_citations(genes or [], variants or [], limit=limit)
+    except AnnotationStoreUnavailable as e:
+        return {"error": str(e)}
+    doc["note"] = (
+        "cache only, nothing fetched; `vcfclick annotations fetch-literature` fills it"
+    )
+    return doc
 
 
 @mcp.tool()

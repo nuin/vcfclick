@@ -1229,7 +1229,8 @@ def annotations_sources(fmt: str) -> None:
     release, SPDX licence, redistribution (allowed | attribution | no), sha256
     of the file loaded, load time (UTC) and the vcfclick version that loaded
     it. A source loaded before vcfclick recorded provenance has no row until it
-    is loaded again.
+    is loaded again. The literature sources (pubtator3, litvar2) have a row
+    once `fetch-literature` ran: release is the fetch date, no sha256.
     See docs/SOURCES.md.
     """
     from annotations.db import AnnotationStoreUnavailable, read_connection
