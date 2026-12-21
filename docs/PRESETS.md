@@ -500,12 +500,75 @@ a `--no-require-bound-gates` run did not apply it to), `pass_only`,
 `parent_alt_screen` and `max_parent_alt_frac`, but only when they are on. See
 [TRIO.md](TRIO.md#machine-readable-output).
 
+## Diagnostics: funnel, near misses and `preset diff`
+
+Three opt-in views answer "why is this variant not in my list?". None of them
+is presettable, and a run without them is unchanged.
+
+`db trio --funnel` lists, per model, how many candidates are left after each
+gate, in the order the query applies them: `model` (the genotype pattern),
+`x_guard`, `quality_proband`, `quality_father`, `quality_mother`,
+`allele_balance`, `population_af`, `pass_only`, `consequence`, `min_impact`,
+`parent_alt_screen`, `scope`, then the steps the run takes on the returned
+rows: `gnomad`, `denovo_posterior`, `phenotype` (`--hpo-min-score`). A gate
+that is off has no step. Compound het continues with `gene_pairing` (a gene
+needs a paternal and a maternal het; counts are genes from here) and
+`scope_genes` (the include scope after the grouping). The last `remaining` is
+the model's count. The X-linked model reports its count without steps: its
+gates are applied together. `models_not_run` gives each model the category
+left out (a preset's `category`, or `--category`) the count it would report
+under the same gates, `null` when it cannot run on this database or family.
+
+```
+funnel (remaining after each gate, in the order applied):
+  denovo: model 18 > quality_proband 15 (-3) > quality_father 15 > quality_mother 15 > allele_balance 13 (-2) > population_af 12 (-1) > pass_only 11 (-1) > parent_alt_screen 10 (-1) > gnomad 9 (-1)
+  not run: recessive 0, dominant 1, comphet 0, xlinked NA
+```
+
+`db trio --near-miss N` lists, per model (`denovo`, `recessive`, `dominant`)
+and gate, up to N variants that fail that gate and pass every other one, SQL
+and gnomAD / scope alike, with the observed and the required value:
+
+```
+near misses (fail exactly one gate):
+  denovo     quality_proband    chr1:2000 A>G  gq=29 dp=40  (needs min_gq=30 min_dp=20)
+  denovo     population_af      chr1:6100 A>G  af=0.0011  (needs max_af=0.001)
+```
+
+A variant failing two gates is not listed. `denovo_posterior` and
+`--hpo-min-score` are not judged here (a near miss may still fail them), and
+compound het and the X-linked model have no near misses.
+
+`vcfclick preset diff A B DBNAME --proband P` (or `--family F`) runs both
+presets on one database, each exactly as `db trio --preset` would, and lists
+per model the candidates only one of them keeps, each with the gates of the
+other preset that remove it. `model_not_run`: the other preset's category does
+not include the model; `comphet_partner`: the variant passes every gate but
+its gene has no partner from the other parent; `xlinked_gates`: the X model's
+gates, which are not broken down. `--format json` gives `{"database", "a",
+"b", "trio", "both", "only_a", "only_b"}` (a `trios` list with `--family`);
+`--no-require-bound-gates` is passed to both runs.
+
+```
+preset diff: A = broad-first-pass (cd3726cc3853), B = strict-denovo (30ffc72499a2)
+database: p  proband: CHILD
+denovo: 8 under both, 10 only under A, 0 only under B
+  only A  chr1:2000 A>G  removed by B: quality_proband
+  only A  chr1:2200 A>G  removed by B: quality_proband, population_af
+```
+
+The funnel costs one extra statement per model (each gate as a 0/1 column,
+summed cumulatively); the near misses one per row model (a window function
+keeps the first N per gate); `tests/test_trio_timing.py` bounds both.
+
 ## Not in this release
 
-The `--funnel` / `--near-miss` diagnostics and `preset diff`, the web and MCP
-preset endpoints (and the web's gene and region scope), and the desktop picker
-come in later steps; none of them is needed to use or share a preset
-today. A duo (a proband with one parent declared) is analysed by `db trio
---proband` with the three row models; the preset reports and warnings are
-written for trios, so there is no duo warning. gnomAD
-homozygote counts are not stored, so there is no `gnomad_max_hom`.
+The web and MCP preset endpoints (and the web's gene and region scope), and
+the desktop picker come in later steps; none of them is needed to use or
+share a preset today. `--funnel` and `--near-miss` are `db trio` options only
+(not `db segregate` or `db case`), the X-linked model has no funnel steps, and
+compound het and the X-linked model have no near misses. A duo (a proband
+with one parent declared) is analysed by `db trio --proband` with the three
+row models; the preset reports and warnings are written for trios, so there is
+no duo warning. gnomAD homozygote counts are not stored, so there is no
+`gnomad_max_hom`.

@@ -1253,6 +1253,18 @@ family](#declaring-a-family-without-a-ped-file) for the rest of the flags).
 - With a preset or `--parent-alt-screen`, each `denovo` candidate also carries
   `parent_alt_reads`: `{"father": {"ref", "alt"}, "mother": {...}}`, the allele
   depths of the parents' stored 0/0 rows (`null` counts where the call has no AD).
+- `--funnel` adds `funnel` after every other key: `models` (per model run:
+  `count`, `unit` (`variants`, or `genes` for comphet), `blocked_reason` and
+  `steps`, each step `{"gate", "unit", "remaining", "removed"}`, the first one
+  `model` without `removed`; `removed` is `null` where comphet's variants
+  become genes; the last `remaining` equals `count`; `xlinked` has no steps
+  and a `note`) and `models_not_run` (`{"model", "count"}` for each model the
+  category left out, `count` `null` for one that cannot run). `--near-miss N`
+  adds `near_miss` after it: `{model: {gate: [{"chrom", "pos", "ref", "alt",
+  "proband_gt", "father_gt", "mother_gt", "value", "required"}]}}` for
+  `denovo`, `recessive` and `dominant`. With a preset, `--funnel` also fills
+  `preset.models_not_run[].count`. Without the flags neither key is present.
+  See [Presets](PRESETS.md#diagnostics-funnel-near-misses-and-preset-diff).
 - A comphet gene is `{"gene", "paternal": [...], "maternal": [...]}`. A reader
   must treat `paternal` and `maternal` as **optional**: a model that cannot tell
   parent of origin leaves them out, and may add `tier`, `k_carried` and
@@ -1274,6 +1286,7 @@ missing or changes type. So:
   whitelists as new (`blocked_reason`, `gates.af_gate`, `trio.family_id`,
   `trio.kind`, `trio.siblings`, the top-level `families` of a no-`--proband`
   list, the `preset` and `effective` objects of a run that uses a preset, the
+  `funnel` and `near_miss` objects of a run with `--funnel` / `--near-miss`, the
   `scope` object and `in_scope` of a run with genes or regions, and
   from step X `models.xlinked`, `x_guard`, `x_guard_excluded` and the four X
   gates, and the `consequence` key of a candidate and the `consequence` and
