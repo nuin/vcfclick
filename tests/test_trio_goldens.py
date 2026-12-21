@@ -65,7 +65,8 @@ ADDED_KEYS = {
     # Applied to every document of a `trios` list.
     # `preset` and `effective` are present only for a run with a preset;
     # `x_guard` (step X) is always present.
-    "document": {"preset", "effective", "x_guard"},
+    # `funnel` and `near_miss` only with `--funnel` / `--near-miss` (Pr-c)
+    "document": {"preset", "effective", "x_guard", "funnel", "near_miss"},
     # a candidate's `consequence` (the worst stored entry) appears only on a
     # store with consequence rows, and the gates' `consequence` / `min_impact`
     # only when the gate is on; neither exists in the pinned stores

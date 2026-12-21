@@ -77,11 +77,53 @@ def _is_bool_or_null(v) -> bool:
     return v is None or isinstance(v, bool)
 
 
+DIAGNOSTIC_KEYS = ["funnel", "near_miss"]
+FUNNEL_MODEL_KEYS = ["count", "unit", "blocked_reason", "steps"]
+NEAR_MISS_KEYS = [
+    "chrom", "pos", "ref", "alt", "proband_gt", "father_gt", "mother_gt",
+    "value", "required",
+]  # fmt: skip
+
+
+def assert_diagnostics(doc: dict) -> None:
+    """The shapes of `funnel` and `near_miss` (cli/funnel.py)."""
+    if "funnel" in doc:
+        f = doc["funnel"]
+        assert list(f) == ["models", "models_not_run"]
+        for model, entry in f["models"].items():
+            keys = FUNNEL_MODEL_KEYS + (["note"] if model == "xlinked" else [])
+            assert list(entry) == keys, model
+            assert entry["unit"] in ("variants", "genes")
+            for i, step in enumerate(entry["steps"]):
+                head = ["gate", "unit", "remaining"]
+                assert list(step) == (head if i == 0 else head + ["removed"])
+                assert _is_int(step["remaining"])
+                assert step.get("removed") is None or _is_int(step["removed"])
+        for m in f["models_not_run"]:
+            assert list(m) == ["model", "count"]
+            assert m["count"] is None or _is_int(m["count"])
+    if "near_miss" in doc:
+        for model, by_gate in doc["near_miss"].items():
+            for gate, rows in by_gate.items():
+                assert isinstance(gate, str) and rows, (model, gate)
+                for r in rows:
+                    assert list(r) == NEAR_MISS_KEYS
+                    _check_variant({**r, "af": None})
+                    assert isinstance(r["value"], dict)
+                    assert isinstance(r["required"], dict)
+
+
 def assert_preset_objects(doc: dict) -> None:
     """The optional `preset` and `effective` objects of a run that used a preset
     (or insisted on a gate): present at the end of the document, never in the
     middle, with the shapes an app decodes."""
     extra = list(doc)[len(TOP_LEVEL) :]
+    # the diagnostics (`db trio --funnel`, `--near-miss`) come last of all
+    diagnostics = [k for k in extra if k in DIAGNOSTIC_KEYS]
+    assert extra[len(extra) - len(diagnostics) :] == diagnostics, extra
+    assert diagnostics in ([], ["funnel"], ["near_miss"], DIAGNOSTIC_KEYS)
+    assert_diagnostics(doc)
+    extra = extra[: len(extra) - len(diagnostics)]
     assert extra in ([], ["effective"], ["preset", "effective"]), extra
     if "preset" in doc:
         p = doc["preset"]

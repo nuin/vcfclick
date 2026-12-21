@@ -70,6 +70,7 @@ from cli.trio_output import _trio_json, omitted_models, trio_text
 from cli.trio_phenotype import _phenotype_candidate as _phenotype_candidate
 from cli.trio_select import make_pick, select_trios
 from cli.xchrom import BUILD_CHOICES
+import cli.funnel  # noqa: F401,E402  (registers the diagnostics hook, last)
 
 
 @dataclass(frozen=True)
@@ -121,6 +122,8 @@ class TrioOptions:
     hpo_weight: tuple[str, ...] = ()
     hpo_exclude: tuple[str, ...] = ()
     parentage: str | None = None
+    funnel: bool = False
+    near_miss: int | None = None
 
     @property
     def gates(self) -> Gates:
@@ -272,6 +275,23 @@ class TrioOptions:
     "not_evaluable per parent, in the `parentage` object of the JSON and a "
     "header line. require: refuse the run unless every parent is ok.",
 )
+@click.option(
+    "--funnel",
+    is_flag=True,
+    help="Add a `funnel`: per model, the candidates left after each gate in the "
+    "order the gates are applied, and the count of each model the run left out "
+    "(`models_not_run`). Diagnostic; extra queries.",
+)
+@click.option(
+    "--near-miss",
+    "near_miss",
+    type=click.IntRange(1, 1000),
+    default=None,
+    metavar="N",
+    help="Add `near_miss`: up to N variants per model and gate that fail that "
+    "gate alone, with the observed and the required value (denovo, recessive, "
+    "dominant). Diagnostic; extra queries.",
+)
 @preset_option()
 @command_options(TrioOptions)
 def db_trio(options: TrioOptions) -> None:
@@ -279,6 +299,43 @@ def db_trio(options: TrioOptions) -> None:
     a trio, with genotype quality gates and an AF rarity filter. Without
     --proband, every proband in the pedigree is analysed in turn (--family
     limits that to one family, --all-trios widens it to every child)."""
+    picks, analyses = prepare_analyses(options)
+    if options.funnel or options.near_miss:
+        from cli.funnel import attach_diagnostics
+
+        for analysis in analyses:
+            attach_diagnostics(
+                analysis,
+                options.category,
+                funnel=options.funnel,
+                near_miss=options.near_miss,
+            )
+    if options.out_format == "json":
+        docs = [_trio_json(a, options.category, options.limit) for a in analyses]
+        if options.proband is not None:
+            result = docs[0]
+        else:
+            result = {
+                "trios": docs,
+                "families": list(dict.fromkeys(p.family_id for p in picks)),
+            }
+        click.echo(json.dumps(result, indent=2))
+        return
+    several = len({p.family_id for p in picks}) > 1
+    for i, (pick, analysis) in enumerate(zip(picks, analyses, strict=True)):
+        if i:
+            click.echo()
+        if several:
+            click.echo(f"family: {pick.family_id}")
+        trio_text(analysis, options.category)
+
+
+def prepare_analyses(options: TrioOptions) -> tuple[list, list[TrioAnalysis]]:
+    """(picks, analyses) of a `db trio` run: the probands it covers and one
+    TrioAnalysis each, with every gate resolved (flag > preset > default) and
+    the run's notes, refusals and reports done. Runs under the command's Click
+    context (`click.get_current_context()`); `preset diff` calls it twice, once
+    per preset, under a context made by `db_trio.make_context`."""
     from cli.pedigree_load import load_pedigree_graph
     from storage import db_path, get_session
 
@@ -444,24 +501,7 @@ def db_trio(options: TrioOptions) -> None:
                 *stats.get("text_header", ()),
                 _phenotype_header(phenotype),
             ]
-    if options.out_format == "json":
-        docs = [_trio_json(a, options.category, options.limit) for a in analyses]
-        if options.proband is not None:
-            result = docs[0]
-        else:
-            result = {
-                "trios": docs,
-                "families": list(dict.fromkeys(p.family_id for p in picks)),
-            }
-        click.echo(json.dumps(result, indent=2))
-        return
-    several = len({p.family_id for p in picks}) > 1
-    for i, (pick, analysis) in enumerate(zip(picks, analyses, strict=True)):
-        if i:
-            click.echo()
-        if several:
-            click.echo(f"family: {pick.family_id}")
-        trio_text(analysis, options.category)
+    return picks, analyses
 
 
 def _build_scope(
