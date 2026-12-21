@@ -500,12 +500,51 @@ a `--no-require-bound-gates` run did not apply it to), `pass_only`,
 `parent_alt_screen` and `max_parent_alt_frac`, but only when they are on. See
 [TRIO.md](TRIO.md#machine-readable-output).
 
+## On the web and over MCP
+
+`vcfclick web` and the MCP server read presets; neither writes one.
+
+| | Web | MCP |
+|---|---|---|
+| List (`preset list --format json`) | `GET /api/presets[?command=trio]` | `list_presets(command=None)` |
+| Show (`preset show NAME --format json`) | `GET /api/presets/NAME` | `get_preset(name)` |
+| Resolve, without data | | `resolve_preset(name, overrides=None, command="trio")` |
+| Run `db trio` with a preset | `GET /api/trio?preset=NAME&category=MODEL` | |
+| Run `db segregate` with a preset | `GET /api/segregate?preset=NAME` | `segregate(preset=NAME)` |
+
+- A preset is a NAME (`NAME@FINGERPRINT` pins it). A path, a leading dot, a
+  `.json` ending or a Windows device name is refused before any file is read,
+  and no answer quotes the content of a file that is not a usable preset.
+- The resolver is the CLI's: a value the request sends is a typed flag, one it
+  leaves out takes the preset's value, else the default. A preset's `max_af`
+  is never "typed", so the cohort-derived `INFO/AF` skip applies to it as on
+  the command line. A key this vcfclick does not know is an error: there is no
+  `--preset-skip-unavailable` here.
+- `/api/trio` shows one model. A request without `category` takes the
+  preset's model when the preset names exactly one, and is refused when it
+  names several. The run is `db trio --category MODEL`: the same gates,
+  gnomAD filter and gene / region scope, and the same `preset`, `effective`
+  and `scope` objects in the response. The page's preset menu fills the gate
+  inputs and sends only the ones you change; *Download current gates as
+  preset* writes a file for `vcfclick preset import FILE --as NAME`.
+- `resolve_preset` returns the `preset` object a run with the same inputs
+  prints, without `bound` and the gate report's notes (both need the data),
+  the resolved `values`, and `save_command`: the `vcfclick preset save NEWNAME
+  --from-preset NAME ...` command that stores the result. The MCP briefing
+  tells the model to use a named preset, never invent a value, and report the
+  preset's name, revision, fingerprint, overridden keys, `effective` warnings
+  and skipped keys.
+- `rank_candidates(preset=NAME)` already took a preset name; it is unchanged.
+
 ## Not in this release
 
-The `--funnel` / `--near-miss` diagnostics and `preset diff`, the web and MCP
-preset endpoints (and the web's gene and region scope), and the desktop picker
-come in later steps; none of them is needed to use or share a preset
-today. A duo (a proband with one parent declared) is analysed by `db trio
+The `--funnel` / `--near-miss` diagnostics and `preset diff`, an MCP tool that
+runs `db trio` itself (the model resolves a preset with `resolve_preset` and
+runs `segregate` or `rank_candidates`), and the desktop picker come in later
+steps; none of them is needed to use or share a preset today. The web page has
+inputs for five gates; the rest of a preset's keys (gnomAD, scope, the
+strictness flags) apply through the preset and cannot be overridden from the
+page. A duo (a proband with one parent declared) is analysed by `db trio
 --proband` with the three row models; the preset reports and warnings are
 written for trios, so there is no duo warning. gnomAD
 homozygote counts are not stored, so there is no `gnomad_max_hom`.
