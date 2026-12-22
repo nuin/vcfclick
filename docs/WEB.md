@@ -48,6 +48,12 @@ Stop the server with `Ctrl-C`.
   parameters, and `preset=NAME`) and returns its JSON plus a
   `columns`/`rows` table; `/api/meta` lists the eligible `sibships` (family,
   parents and children with their phenotype).
+- **Compare labelled samples** — `POST /api/compare` runs
+  [`db compare`](COMPARE.md) with a JSON body (`affected`, `unaffected`,
+  `compare`, `groups`, `family`, `calling`, `absent`, `view`, `classes`,
+  `carrier_set`, `explain`, `limit`, `preset`, and `filters` with filter keys
+  as typed flags) and returns its JSON. Read-only; POST only because of the
+  sample lists. No compare file is read or written.
 - **Presets** — `GET /api/presets` lists the presets (`preset list --format
   json`, a broken file listed with its problems) and `GET /api/presets/NAME`
   shows one (`preset show --format json`); `?command=trio` keeps the ones

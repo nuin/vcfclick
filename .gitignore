@@ -79,3 +79,6 @@ workspace-*.md
 # Case files hold patient identifiers and phenotype terms (db case, docs/CASE.md)
 *.case.json
 cases/
+
+# Compare files hold sample identifiers (db compare, docs/COMPARE.md)
+*.compare.json

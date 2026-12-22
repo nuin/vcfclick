@@ -8,6 +8,22 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `db compare` (docs/COMPARE.md): label 2 to 32 samples of one ingestion
+  affected / unaffected / compare, optionally in up to 8 groups, and get
+  each variant's class (`shared`, `excluded_by_unaffected`, `near_shared`,
+  `private`, `partial`, `other`), a status for shared rows (`consistent`,
+  `consistent_inferred`, `compatible`), one call per labelled sample, the
+  filter funnel, the carrier-pattern table, callability QC, identity
+  against the pedigree and `--explain` per locus. Reference is read from
+  absence only with `--calling joint` (or `--absent called`). Filter
+  options come from the preset registry (`--preset` works); new preset keys
+  `model`, `min_affected`, `min_groups`, `group_by`, `max_other_alleles`,
+  `panel_mode`, `min_status`. `--write-compare-file` / `--compare-file`
+  keep a run's labels and options (`$VCFCLICK_HOME/compare/<db>/`), with
+  unknown keys kept on a round trip. `POST /api/compare` and the MCP
+  `compare` tool return the same JSON, read-only. In a cohort under 50
+  samples whose INFO/AF cannot be checked, the default `--max-af` is not
+  applied (`af_unverified_small_cohort`).
 - `db trio --lineage` (docs/TRIO.md#grandparent-lineage): each dominant
   candidate and compound-het allele gains a `lineage` object naming the
   grandparent it came through (`confirmed`, `ambiguous`,
@@ -578,6 +594,10 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- The `db segregate` member-state SQL now lives in `cli/sample_states.py`
+  and `cli/sample_verdict.py`, shared with `db compare`; its SQL text is
+  unchanged. A preset whose `applies_to` names `case` reads as `compare`,
+  with a `renamed_command` warning from `preset validate`.
 - `/api/trio` and `/api/segregate` filter parameters (`min_gq`, `min_dp`,
   `min_ab`, `max_ab`, `category`, `allow_unresolved`) and the MCP
   `segregate` tool's `min_gq`, `min_dp`, `category`, `allow_unresolved`
