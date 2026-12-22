@@ -1,0 +1,12 @@
+##fileformat=VCFv4.3
+##contig=<ID=chr1,length=248956422>
+##contig=<ID=chrX,length=156040895>
+##contig=<ID=chrM,length=16569>
+##INFO=<ID=AF,Number=A,Type=Float,Description="Allele frequency">
+##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	H1	H2	H3
+chr1	100	.	A	G	50	PASS	AF=0.001	GT	1|0	0|1	0/1
+chr1	200	.	A	G	50	PASS	AF=0.001	GT	0|1	1|1	./1
+chr1	300	.	A	G	50	PASS	AF=0.001	GT	1/0/1	0|1	0/0
+chrX	400	.	A	G	50	PASS	AF=0.001	GT	1	0|1	0
+chrM	500	.	A	G	50	PASS	AF=0.001	GT	1	0	1

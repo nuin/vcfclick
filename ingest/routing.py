@@ -74,6 +74,29 @@ FORMAT_SCALAR = {
     "PQ": "pq",
 }
 
+# `db ingest --phasing`: which phased het calls get `genotypes.alt_hap`.
+#   auto         a phased het with an integer FORMAT/PS (read-backed phase
+#                blocks, VCF 4.3), unless the header declares GATK-style
+#                local phase tags (LOCAL_PHASE_TAGS): their '|' calls are not
+#                block phase, so nothing is recorded
+#   statistical  every phased het, PS or not (a file the user says was
+#                population-phased on this cohort: one block per chromosome)
+#   off          none
+PHASING_POLICIES: tuple[str, ...] = ("auto", "statistical", "off")
+LOCAL_PHASE_TAGS: tuple[str, ...] = ("PGT", "PID", "HP")
+
+
+def effective_phasing(policy: str, declared_format: set[str] | frozenset[str]) -> str:
+    """The policy the row builder applies, from the one asked for and the
+    FORMAT tags the header declares: `auto` on a file with GATK local phase
+    tags becomes `off`."""
+    if policy not in PHASING_POLICIES:
+        raise ValueError(f"unknown phasing policy {policy!r}")
+    if policy == "auto" and declared_format & set(LOCAL_PHASE_TAGS):
+        return "off"
+    return policy
+
+
 FORMAT_PAIR = {
     "AD": ("ad_ref", "ad_alt"),
     "ADF": ("adf_ref", "adf_alt"),

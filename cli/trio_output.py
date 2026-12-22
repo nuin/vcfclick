@@ -659,6 +659,11 @@ def outside_note(analysis, chrom: str, pos) -> str:
 
 def _build_comphet(render: Render) -> dict:
     analysis, limit = render.analysis, render.limit
+    run = analysis.stats.get("comphet_phase")
+    if run is not None:  # read-backed phase (cli/comphet.py)
+        from cli.comphet_output import build_comphet_phase
+
+        return build_comphet_phase(render, run)
     genes = analysis.comphet_genes()
     entries = [
         phenotype_gene_keys(
@@ -682,12 +687,18 @@ def _build_comphet(render: Render) -> dict:
 
 
 def _summary_comphet(analysis: TrioAnalysis) -> str:
-    genes = analysis.comphet_genes()
+    run = analysis.stats.get("comphet_phase")
+    genes = analysis.comphet_genes() if run is None else run.result()["genes"]
     note = "" if analysis.has_reference else reference_needs(analysis)
     return f"  {'comphet':10s} {len(genes):>6}{note}  genes"
 
 
 def _detail_comphet(analysis: TrioAnalysis) -> None:
+    run = analysis.stats.get("comphet_phase")
+    if run is not None:  # read-backed phase (cli/comphet.py)
+        from cli.comphet_output import detail_comphet_phase
+
+        return detail_comphet_phase(analysis, run)
     genes = analysis.comphet_genes()
     click.echo(f"\ncomphet candidate genes: {len(genes)}")
     for sym in analysis.gene_order(genes):

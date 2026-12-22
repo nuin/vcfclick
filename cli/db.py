@@ -23,6 +23,7 @@ for _module in (
     "cli.db_rank",
     "cli.db_case",
     "cli.db_qc",
+    "cli.db_phase",
     "cli.db_relatedness",
     "cli.db_gene",
     "cli.db_export",

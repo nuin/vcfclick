@@ -79,6 +79,7 @@ _EXPECTED_SCHEMAS = {
 _OPTIONAL_COLUMNS = {
     "variants": frozenset(VARIANTS_CALLED_COLUMNS),
     "samples": frozenset({"ref_rows_kept"}),
+    "genotypes": frozenset({"alt_hap"}),
 }
 
 # Server-side default column present on every ReplacingMergeTree table

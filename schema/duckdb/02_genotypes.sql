@@ -52,5 +52,11 @@ CREATE TABLE genotypes (
     -- Overflow for non-reserved FORMAT fields.
     format_extra MAP(VARCHAR, VARCHAR),
 
-    ingested_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    ingested_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+
+    -- ALT haplotype of a phased diploid het (see schema/02_genotypes.sql).
+    -- Declared after ingested_at, unlike the chDB DDL, because DuckDB's
+    -- ALTER TABLE ADD COLUMN can only append: a database upgraded in place
+    -- (storage.upgrade_schema) has the same column order as a fresh one.
+    alt_hap      UTINYINT
 );

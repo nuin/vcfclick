@@ -685,6 +685,124 @@ register(
     )
 )
 
+# ───────────────────────────── the keys of Ph ─────────────────────────────
+# Read-backed phase for compound het (cli/comphet.py). Only `db trio` reads
+# them; every default leaves a run without phase data as it was.
+
+PHASE_MODES: tuple[str, ...] = ("auto", "read-backed", "off")
+
+register(
+    FilterKey(
+        "phase",
+        "phase",
+        "--phase",
+        "text",
+        "auto",
+        "Ph",
+        ("trio",),
+        choices=lambda: PHASE_MODES,
+        help="Compound het with the proband's phase (genotypes.alt_hap, see "
+        "`db ingest --phasing`). auto: transmission, read-backed and (if "
+        "ingested) statistical phase, used when the proband has phase data or "
+        "a phase option is given; read-backed: statistical phase ignored; off: "
+        "the transmission-only model.",
+    )
+)
+register(
+    FilterKey(
+        "min_phase_pq",
+        "min_phase_pq",
+        "--min-phase-pq",
+        "int",
+        None,
+        "Ph",
+        ("trio",),
+        lo=0,
+        hi=65535,
+        help="Split a phase block at every call whose PQ is below this: two "
+        "variants compare only when no weaker link lies between them. Off by "
+        "default (PQ semantics differ by phaser).",
+    )
+)
+register(
+    FilterKey(
+        "comphet_unphased",
+        "comphet_unphased",
+        "--comphet-unphased/--no-comphet-unphased",
+        "bool",
+        False,
+        "Ph",
+        ("trio",),
+        widening=False,
+        help="Also list compound-het genes whose best pair is only `possible` "
+        "(phase and transmission both unresolved).",
+    )
+)
+register(
+    FilterKey(
+        "max_gene_variants",
+        "max_gene_variants",
+        "--max-gene-variants",
+        "int",
+        50,
+        "Ph",
+        ("trio",),
+        lo=2,
+        hi=1000,
+        help="Per gene, the variants (best evidence first) whose pairs are "
+        "judged and listed, and the most pairs listed; `pairs_truncated` says "
+        "when it binds.",
+    )
+)
+register(
+    FilterKey(
+        "stat_min_ac",
+        "stat_min_ac",
+        "--stat-min-ac",
+        "int",
+        None,
+        "Ph",
+        ("trio",),
+        lo=1,
+        hi=1_000_000,
+        help="Statistical (population) phase may make a pair `probable` only "
+        "when both variants have at least this cohort alt-allele count. Off by "
+        "default: statistical phase of rare variants is near a coin flip, so it "
+        "stays `possible`.",
+    )
+)
+register(
+    FilterKey(
+        "close_bp",
+        "close_bp",
+        "--close-bp",
+        "int",
+        50,
+        "Ph",
+        ("trio",),
+        lo=0,
+        hi=1_000_000,
+        help="Pairs closer than this many bases are flagged `close_pair`, and "
+        "statistical phase is not used for them.",
+    )
+)
+register(
+    FilterKey(
+        "phaser_pedigree_aware",
+        "phaser_pedigree_aware",
+        "--phaser-pedigree-aware/--no-phaser-pedigree-aware",
+        "bool",
+        False,
+        "Ph",
+        ("trio",),
+        presettable=False,
+        widening=False,
+        help="Declare that the statistical phaser used the pedigree: a "
+        "statistically phased pair may be `probable`, and agreement with "
+        "transmission is not reported as independent evidence.",
+    )
+)
+
 # ───────────────────────────── the keys of S ─────────────────────────────
 # `db segregate`: sibling segregation (cli/segregation.py).
 
