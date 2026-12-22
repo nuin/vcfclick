@@ -530,3 +530,28 @@ def test_the_routes_and_segregate_tool_take_require_bound():
 
     for fn in (trio, web_segregate, segregate):
         assert inspect.signature(fn).parameters["require_bound"].default is None
+
+
+def test_a_lineage_preset_says_these_routes_do_not_compute_it(vcfclick_home):
+    """lineage resolves from the preset, but the web and MCP trio routes never
+    compute it: the answer says so, and is silent when lineage is off."""
+    from cli.preset_api import LINEAGE_NOT_COMPUTED, lineage_note, resolve_request
+
+    presets = vcfclick_home / "presets"
+    presets.mkdir()
+    (presets / "grand.json").write_text(
+        json.dumps(
+            {
+                "schema": "vcfclick.preset",
+                "schema_version": 1,
+                "name": "grand",
+                "filters": {"category": ["dominant"], "lineage": True},
+            }
+        )
+    )
+    out = tool("resolve_preset", {"name": "grand"})
+    assert out["preset"]["resolved"]["lineage"]["value"] is True
+    assert out["note"] == LINEAGE_NOT_COMPUTED
+    assert lineage_note(resolve_request("trio", "grand")) == LINEAGE_NOT_COMPUTED
+    assert lineage_note(resolve_request("trio", "rare-recessive")) is None
+    assert "note" not in tool("resolve_preset", {"name": "rare-recessive"})
