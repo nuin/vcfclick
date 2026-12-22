@@ -64,6 +64,7 @@ from cli.trio_analysis import _comphet_genes as _comphet_genes
 from cli.trio_analysis import trio_sql as trio_sql
 import cli.denovo_posterior  # noqa: F401  (registers the output hooks)
 import cli.parentage  # noqa: F401  (registers the document hook)
+import cli.trio_lineage  # noqa: F401  (registers the --lineage hooks)
 from cli.trio_gate_output import show_parent_reads
 from cli.trio_gate_report import attach_gate_reports, needs_report
 from cli.trio_output import _trio_json, omitted_models, trio_text
@@ -124,6 +125,9 @@ class TrioOptions:
     parentage: str | None = None
     funnel: bool = False
     near_miss: int | None = None
+    lineage: bool = False
+    lineage_min_gq: int = 30
+    lineage_min_dp: int = 20
 
     @property
     def gates(self) -> Gates:
@@ -346,6 +350,14 @@ def prepare_analyses(options: TrioOptions) -> tuple[list, list[TrioAnalysis]]:
             "--family and --all-trios choose which children to analyse; "
             "they cannot be combined with --proband."
         )
+    if not options.lineage:
+        ctx = click.get_current_context()
+        for param, flag in (
+            ("lineage_min_gq", "--lineage-min-gq"),
+            ("lineage_min_dp", "--lineage-min-dp"),
+        ):
+            if is_explicit(ctx, param):
+                raise click.UsageError(f"{flag} needs --lineage.")
     if options.min_denovo_posterior is not None and not (
         0.0 <= options.min_denovo_posterior <= 1.0
     ):
@@ -501,7 +513,26 @@ def prepare_analyses(options: TrioOptions) -> tuple[list, list[TrioAnalysis]]:
                 *stats.get("text_header", ()),
                 _phenotype_header(phenotype),
             ]
+    if options.lineage:
+        _enable_lineage(options, graph, analyses)
     return picks, analyses
+
+
+def _enable_lineage(options: TrioOptions, graph, analyses) -> None:
+    """--lineage on every analysis (cli/trio_lineage.py)."""
+    from cli.trio_lineage import LineageGates, enable
+
+    gates = options.gates
+    lineage_gates = LineageGates(
+        min_gq=options.lineage_min_gq,
+        min_dp=options.lineage_min_dp,
+        carrier_gq=gates.min_gq,
+        carrier_dp=gates.min_dp,
+        min_ab=gates.min_ab,
+        max_ab=gates.max_ab,
+    )
+    for analysis in analyses:
+        enable(analysis, graph, lineage_gates, options.category)
 
 
 def _build_scope(

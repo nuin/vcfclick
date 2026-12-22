@@ -35,7 +35,9 @@ from cli.presets import Located, list_presets, load_named, plan_apply
 # Keys of `db trio` / `db segregate` that are not a Gates field: each is
 # applied by the caller (the category picks the models, gnomad_max_af is the
 # Python gnomAD filter, require_bound is the gate report, the scope keys build
-# a cli.scope.Scope, the segregation policy keys are SegOptions fields).
+# a cli.scope.Scope, the segregation policy keys are SegOptions fields; the
+# lineage keys only annotate `db trio` candidates and narrow nothing, and the
+# web and MCP trio routes do not compute lineage).
 # tests/test_preset_api.py fails when a registered key is in neither place.
 NON_GATE_KEYS: frozenset[str] = frozenset(
     {
@@ -50,6 +52,9 @@ NON_GATE_KEYS: frozenset[str] = frozenset(
         "partial_calls",
         "parent_phenotype",
         "allow_unresolved",
+        "lineage",
+        "lineage_min_gq",
+        "lineage_min_dp",
     }
 )
 

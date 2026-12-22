@@ -825,6 +825,107 @@ same rows within the same second would hit). A cache file that cannot be
 read or has another shape is ignored and rewritten. Deleting the file is
 always safe.
 
+### Grandparent lineage
+
+`db trio --lineage` labels each dominant candidate, and each allele of a
+compound-het gene, with the grandparent it came through. It needs the
+grandparents declared in the pedigree (`db ped --parents F=PGF,PGM`, or a PED
+row for the parent) and sequenced in the same ingestion, and stored 0/0 rows
+(`--keep-reference`). It is off by default; a run without it prints what it
+always did.
+
+```bash
+vcfclick db trio fam1 --proband C1 --lineage
+vcfclick db trio fam1 --proband C1 --lineage --format json
+```
+
+The candidate's parent X is the one who carries it (`father_gt` or
+`mother_gt` above 0). Each of X's parents is read at the site as one class:
+
+| Class | Rule |
+|---|---|
+| zero | a stored 0/0 with GQ >= `--lineage-min-gq` (30) and DP >= `--lineage-min-dp` (20), both present, and no alt read (`ad_alt` 0 or absent) |
+| carrier | a stored 0/1 or 1/1 that passes the run's `--min-gq` / `--min-dp` (a missing value passes); a 0/1 with allele depths must sit inside `--min-ab`..`--max-ab` |
+| unknown | anything else, with a reason: `no_call` (no stored row), `weak_reference` (a 0/0 under the zero gate, or with alt reads), `low_quality_carrier`, `low_ab_carrier`, `low_mq` (a recorded MQ under 40), `not_sequenced` |
+
+The zero gate is stricter than the variant gate because tens of true new
+mutations per genome sit among thousands of inherited candidates: one missed
+grandparent call in a few hundred would outnumber them. The absence of a row
+is never proof of 0/0, even where the sparse store could say so, because only
+a stored row carries GQ, DP and AD.
+
+| X | Grandparents | Status |
+|---|---|---|
+| any | both unknown | `unknown` (`grandparents_unknown`) |
+| 0/1 | one carrier, the other zero | `confirmed`, that grandparent |
+| 0/1 | a 1/1 carrier (it must have passed the alt) | `confirmed`, that grandparent; both 1/1 is `inconsistent` |
+| 0/1 | both zero | `arose_in_parent_candidate` |
+| 0/1 | otherwise | `ambiguous`, with the origins left in `candidates` (a grandparent, or `arose_in_parent`) |
+| 1/1 | either zero | `inconsistent`, `note: deletion_or_upd_possible` |
+| 1/1 | both carriers | `confirmed`, `grandparent: both` |
+| 1/1 | otherwise | `ambiguous`, with the verified `carriers` |
+
+Before that rule, in order: a candidate off the autosomes (chrX, chrY, chrM)
+is `unknown` (`sex_chromosome`); every candidate is `unknown`
+(`parentage_suspect`) when the proband's own trio fails the Mendelian-error
+check below; a side without a sequenced grandparent is `unknown`
+(`no_grandparents`); a side where X or a grandparent has no stored 0/0 rows
+is `unknown` (`needs_keep_reference`); a side whose own trio (X; grandfather,
+grandmother) fails the check is `unknown` (`parentage_suspect`). X's own 0/1
+outside the allele-balance band adds `possible_parental_mosaic: true`.
+
+**The Mendelian-error check.** For the proband's trio and each parent's trio,
+over the autosomal sites where every member has a stored call (0/0, 0/1 or
+1/1) passing the run's GQ / DP gate and one of them carries the alt, it counts
+the sites no transmission explains: a carrier child of two 0/0 parents, a 0/0
+child of a 1/1 parent, a 1/1 child of a 0/0 parent, a 0/1 child of two 1/1
+parents (the autosomal rules of `bcftools +mendelian2`). `ok` below 2%, `warn`
+from 2%, `suspect` from 5% with at least 10 errors, `insufficient` under 100
+informative sites, `unverified` when a member has no stored 0/0 rows. A true
+trio sits near 0.1-0.5% (new mutations plus genotyping errors); a wrong parent
+gives tens of percent. The cuts are this feature's choice, not published
+values. This check is separate from `--parentage` (KING-robust kinship, above)
+and works on a gene panel where kinship cannot be judged.
+
+**What the labels are not.** A trio already gives the parent of origin and
+the cis / trans phase of a compound het; lineage does not change either. It
+checks the transmission chain one generation up and offers a candidate
+germline origin. It is never de novo evidence (PS2/PM6) or in-trans evidence
+(PM3): those need confirmed parentage and review. `db evidence --acmg`,
+`db rank` and the web and MCP trio routes do not compute or read it.
+`arose_in_parent_candidate` is expected in the tens per genome; hundreds point
+to grandparent call quality or a parentage problem.
+
+JSON (additive; `models` keeps its keys). A dominant candidate gains
+`lineage` when the proband has at least one sequenced grandparent:
+
+```json
+"lineage": {"parent": "paternal", "status": "confirmed",
+            "grandparent": "paternal_grandfather", "sample": "PGF",
+            "reason": null}
+```
+
+`candidates` appears on `ambiguous`, `carriers` on an `ambiguous` 1/1 parent,
+`note` on an `inconsistent` 1/1 parent, `possible_parental_mosaic` only when
+true. Each compound-het allele gains the same object and each gene a
+`lineage_status`: `confirmed` when every allele is, else the first of
+`inconsistent`, `arose_in_parent_candidate`, `ambiguous`, `unknown` that an
+allele has. A gene whose status is `arose_in_parent_candidate` is still an
+in-trans pair. `models.dominant` and `models.comphet` gain
+`lineage: {enabled, reason, summary, note}` (`reason`: `no_grandparents`,
+`parentage_suspect`, `needs_keep_reference` or null; `summary`: the count of
+each status over every candidate, not only the listed ones). The document
+gains `lineage: {grandparents, links, note}`, one link per checked trio
+(`child`, `father`, `mother`, `n_informative`, `n_errors`, `rate`,
+`verdict`, `reason`), and `gates` gains `lineage_min_gq` and
+`lineage_min_dp`. Text: a `lineage=...` suffix on each line of
+`--category dominant`, and after the counts one `lineage (dominant):` and one
+`lineage (comphet alleles):` line of status counts, a `lineage parentage:`
+line per link and the note above.
+
+`lineage`, `lineage_min_gq` and `lineage_min_dp` are preset keys. None of
+them narrows a run.
+
 ### Older databases
 
 A database that predates the pedigree table says `no pedigree loaded` (from
@@ -1219,6 +1320,9 @@ family](#declaring-a-family-without-a-ped-file) for the rest of the flags).
   is skipped), `min_hemi_ab`, `max_parent_alt_reads` and `af_gate_x` (the X
   cap's own state, one of the `af_gate` values: `af_gate`, unless a typed
   `--max-af-x` is applied while `--max-af` is skipped).
+- With `--lineage`, `gates` ends with `lineage_min_gq` and `lineage_min_dp`,
+  and the document, `models.dominant`, `models.comphet` and their candidates
+  gain the `lineage` keys of [Grandparent lineage](#grandparent-lineage).
 - With a preset (`--preset`) the document ends with a `preset` object (what ran:
   name, source, revision, fingerprint, the filters requested and the value each
   filter took with where it came from, what a flag overrode, what was skipped)

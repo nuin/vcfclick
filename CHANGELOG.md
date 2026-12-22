@@ -8,6 +8,18 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `db trio --lineage` (docs/TRIO.md#grandparent-lineage): each dominant
+  candidate and compound-het allele gains a `lineage` object naming the
+  grandparent it came through (`confirmed`, `ambiguous`,
+  `arose_in_parent_candidate`, `inconsistent`, `unknown`) when the pedigree
+  declares sequenced grandparents. A grandparent 0/0 counts only with GQ >=
+  `--lineage-min-gq` (30), DP >= `--lineage-min-dp` (20) and no alt read. A
+  Mendelian-error check of the proband's and each parent's trio turns a
+  `suspect` link's labels to `unknown`. Candidate labels only: never PS2/PM6
+  or PM3 evidence, and `db evidence` / `db rank` do not read them. Off by
+  default; a run without the flag and without a preset is byte-identical.
+  New preset keys `lineage`, `lineage_min_gq`, `lineage_min_dp`, which a
+  preset run's `preset.resolved` now lists.
 - `db trio --funnel` and `db trio --near-miss N` (docs/PRESETS.md,
   "Diagnostics"): per model, the candidates left after each gate in the
   order the query applies them, ending at the model's count, plus the count
