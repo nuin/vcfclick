@@ -498,6 +498,10 @@ Options:
                                   Parse CSQ / ANN / BCSQ INFO fields into the
                                   consequences table (see `db ingest --help`).
                                   [default: record-consequences]
+  --phasing [auto|statistical|off]
+                                  Which phased het calls record
+                                  genotypes.alt_hap, for every file (see `db
+                                  ingest --help`).  [default: auto]
   --help                          Show this message and exit.
 ```
 

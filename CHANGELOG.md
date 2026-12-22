@@ -24,6 +24,10 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   `--phase off`, `db trio` output is unchanged. `db phase` summarises the
   phase per sample and the block-parity concordance per trio child.
   Dumps and bundles carry `alt_hap`; an older vcfclick refuses them.
+  `db evidence` / `db acmg` run the phase path for a phased proband, and
+  PM3 drops an in-trans partner whose pair phase reports as cis or a
+  conflict. `db ingest-batch --phasing` sets the policy for every file.
+  Under `--funnel`, the comphet count is the phase path's, with a `note`.
 - `db trio --funnel` and `db trio --near-miss N` (docs/PRESETS.md,
   "Diagnostics"): per model, the candidates left after each gate in the
   order the query applies them, ending at the model's count, plus the count

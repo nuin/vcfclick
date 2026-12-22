@@ -317,3 +317,114 @@ def test_fixtures_are_reproducible(tmp_path):
         "phase_expected.json",
     ):
         assert (tmp_path / name).read_bytes() == (FIXTURES / name).read_bytes(), name
+
+
+_PARTNERS = """
+import json, sys
+from cli.acmg_family import in_trans_partners
+from cli.evidence_analysis import _trio_document
+from cli.trio_analysis import _sole_ingest_id
+from storage import get_readonly_session
+
+sess = get_readonly_session()
+doc, _ = _trio_document(
+    sess, _sole_ingest_id(None), "P1", build="auto", limit=1000, cache_path=None
+)
+model = doc["models"]["comphet"]
+keys = [
+    (h["chrom"], int(h["pos"]), h["ref"], h["alt"])
+    for g in model["genes"]
+    for side in ("paternal", "maternal")
+    for h in g.get(side) or []
+]
+out = in_trans_partners(model, keys)
+print(json.dumps({f"{k[1]}": [p["key"][1] for p in v] for k, v in out.items()}))
+"""
+
+
+def test_evidence_pm3_partners_follow_the_phase_path(store):
+    """`db evidence` / `--acmg` build their trio document with the phase path,
+    and PM3's in-trans partners leave out a pair phase reports as a conflict
+    (T08, T16: transmission trans, read-backed cis) or cis (T15)."""
+    partners = {}
+    for db in ("ph", "noph"):
+        env = {
+            **os.environ,
+            "VCFCLICK_HOME": str(store.home),
+            "VCFCLICK_BACKEND": store.backend,
+            "VCFCLICK_ANNOTATIONS_DB": str(store.ann),
+            "VCFCLICK_DB_NAME": db,
+        }
+        r = subprocess.run(
+            [sys.executable, "-c", _PARTNERS], cwd=REPO, env=env,
+            capture_output=True, text=True, timeout=CLI_TIMEOUT_S,
+        )  # fmt: skip
+        assert r.returncode == 0, r.stderr
+        partners[db] = json.loads(r.stdout)
+    for pos in ("8001000", "8005000", "16001000", "16005000", "15001000"):
+        assert pos not in partners["ph"], pos
+        assert pos in partners["noph"], pos  # the transmission-only model
+    assert partners["ph"]["1001000"] == [1005000]
+    assert partners["ph"]["1005000"] == [1001000]
+
+
+def test_funnel_count_on_the_phase_path(store):
+    doc = json.loads(
+        store.trio("ph", "--category", "comphet", "--funnel", "--format", "json").stdout
+    )
+    entry = doc["funnel"]["models"]["comphet"]
+    assert entry["count"] == doc["models"]["comphet"]["count"] == 16
+    assert "transmission-only" in entry["note"]
+    assert entry["steps"][-1]["remaining"] < entry["count"]
+    plain = json.loads(
+        store.trio(
+            "noph", "--category", "comphet", "--funnel", "--format", "json"
+        ).stdout
+    )
+    assert "note" not in plain["funnel"]["models"]["comphet"]
+    text = store.trio("ph", "--category", "comphet", "--funnel").stdout
+    assert "genes found by the proband's phase are not broken down: 16 genes)" in text
+
+
+_XVCF = """##fileformat=VCFv4.3
+##contig=<ID=chr1,length=248956422>
+##contig=<ID=chrX,length=156040895>
+##INFO=<ID=AF,Number=A,Type=Float,Description="Allele frequency">
+##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">
+##FORMAT=<ID=PS,Number=1,Type=Integer,Description="Phase set">
+##FORMAT=<ID=GQ,Number=1,Type=Integer,Description="Genotype quality">
+##FORMAT=<ID=DP,Number=1,Type=Integer,Description="Depth">
+##FORMAT=<ID=AD,Number=R,Type=Integer,Description="Allele depths">
+#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tF1\tM1\tP2
+chr1\t1001000\t.\tA\tG\t50\tPASS\tAF=0.001\tGT:PS:GQ:DP:AD\t0/1:.:60:30:15,15\t0/0:.:60:30:30,0\t1|0:1001000:60:30:15,15
+chrX\t5000000\t.\tA\tG\t50\tPASS\tAF=0.001\tGT:PS:GQ:DP:AD\t./.:.:.:.:.\t0/1:.:60:30:15,15\t0|1:1001000:60:30:15,15
+"""
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_chrx_rows_count_alike_on_both_backends(tmp_path, backend):
+    """A female proband's chrX het whose father has no stored row: the phase
+    path's query carries no X guard (it read the father's LEFT JOINed gt,
+    0 on chDB and NULL on DuckDB), so both backends skip the row and note it."""
+    if backend == "chdb" and os.environ.get("VCFCLICK_BACKEND") == "duckdb":
+        pytest.skip("chDB variant skipped under VCFCLICK_BACKEND=duckdb")
+    vcf = tmp_path / "x.vcf"
+    vcf.write_text(_XVCF)
+    ped = tmp_path / "x.ped"
+    ped.write_text(
+        "fam1\tF1\t0\t0\t1\t1\nfam1\tM1\t0\t0\t2\t1\nfam1\tP2\tF1\tM1\t2\t2\n"
+    )
+    s = Store(tmp_path / "home", backend, Path(os.environ["VCFCLICK_ANNOTATIONS_DB"]))
+    s.home.mkdir()
+    s.run("db", "create", "x")
+    s.run(
+        "db", "ingest", "x", str(vcf), "--cohort", "c", "--ingest-id", "g1",
+        "--keep-reference", "--serial",
+    )  # fmt: skip
+    s.run("db", "ped", "x", str(ped))
+    out = s.run(
+        "db", "trio", "x", "--proband", "P2", "--category", "comphet",
+        "--phase", "read-backed", "--format", "json",
+    )  # fmt: skip
+    model = json.loads(out.stdout)["models"]["comphet"]
+    assert model["notes"] == ["non_autosomal_skipped"]

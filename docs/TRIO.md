@@ -1288,6 +1288,9 @@ family](#declaring-a-family-without-a-ped-file) for the rest of the flags).
   `denovo`, `recessive` and `dominant`. With a preset, `--funnel` also fills
   `preset.models_not_run[].count`. Without the flags neither key is present.
   See [Presets](PRESETS.md#diagnostics-funnel-near-misses-and-preset-diff).
+  On the phase path (docs/PHASE.md) `funnel.models.comphet` carries a
+  `note`: its steps break down the transmission-only model, so the last
+  `remaining` can differ from `count`.
 - A comphet gene is `{"gene", "paternal": [...], "maternal": [...]}`. A reader
   must treat `paternal` and `maternal` as **optional**: a model that cannot tell
   parent of origin leaves them out, and may add `tier`, `k_carried` and

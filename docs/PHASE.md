@@ -38,6 +38,8 @@ still count as read-backed), or drop the tags from the header first. The ingest
 log says how many calls each source recorded, and suggests
 `--phasing statistical` when phased calls without `PS` were skipped.
 
+`db ingest-batch --phasing` applies one policy to every file of the batch.
+
 Haploid calls (male non-PAR chrX, chrY, chrM), hom calls, partial calls
 (`.|1`) and other ploidies get NULL.
 
@@ -153,8 +155,15 @@ are unchanged.
 but nothing recorded), `statistical_candidate` (phased calls without `PS`,
 nothing recorded) or `unphased`.
 
-`db evidence`, `db rank` and `db acmg` read the transmission-only model;
-phase does not feed PM3.
+`db evidence` and `db acmg` run the phase path with the defaults when the
+proband has phase data. PM3 credits a partner from the transmission-only
+halves, less a pair the phase path reports as `cis` or as a conflict; a
+pair it does not list keeps the transmission label `trans_confirmed`. A pair
+only phase found (empty halves) adds no PM3 partner. `db rank` reads the
+transmission-only model.
+
+Under `--funnel`, `funnel.models.comphet.count` is the phase path's gene
+count, and a `note` says the steps break down the transmission-only model.
 
 ## `db phase`
 

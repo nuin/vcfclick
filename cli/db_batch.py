@@ -130,6 +130,14 @@ def _parse_manifest(path: Path, default_cohort: str) -> list[_BatchEntry]:
     help="Parse CSQ / ANN / BCSQ INFO fields into the consequences table "
     "(see `db ingest --help`).",
 )
+@click.option(
+    "--phasing",
+    type=click.Choice(["auto", "statistical", "off"]),
+    default="auto",
+    show_default=True,
+    help="Which phased het calls record genotypes.alt_hap, for every file "
+    "(see `db ingest --help`).",
+)
 def db_ingest_batch(
     name: str,
     from_dir: Path | None,
@@ -137,6 +145,7 @@ def db_ingest_batch(
     cohort: str | None,
     record_missing: bool,
     record_consequences: bool,
+    phasing: str,
 ) -> None:
     """Ingest many per-sample VCFs into NAME as one cohort."""
     from storage import db_path
@@ -182,6 +191,7 @@ def db_ingest_batch(
                 ingest_id=entry.ingest_id,
                 record_missing=record_missing,
                 record_consequences=record_consequences,
+                phasing=phasing,
             )
             successes.append(entry)
         except Exception as e:

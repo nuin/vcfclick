@@ -457,17 +457,23 @@ def has_alt_hap(sess) -> bool:
 
 def proband_has_phase(sess, ingest_id: str, proband: str, mode: str) -> bool:
     """Does the proband have any recorded alt_hap (read-backed only, in
-    read-backed mode)? One row is enough."""
+    read-backed mode)? One row is enough.
+
+    Ingest sets alt_hap only on a call it stores with phased = 1, so an
+    unphased proband is answered by a `phased` probe first: that column
+    predates alt_hap and is in every part of an upgraded store's sample-major
+    projection, which an alt_hap filter cannot use."""
     from storage import query_rows, sql_quote_str
 
-    extra = " AND ps IS NOT NULL" if mode == "read-backed" else ""
-    sql = (
+    who = (
         "SELECT 1 FROM genotypes WHERE "
         f"ingest_id = {sql_quote_str(ingest_id)} "
         f"AND sample_id = {sql_quote_str(proband)} "
-        f"AND alt_hap IS NOT NULL{extra} LIMIT 1"
     )
-    return bool(query_rows(sess, sql))
+    if not query_rows(sess, who + "AND phased = 1 LIMIT 1"):
+        return False
+    extra = " AND ps IS NOT NULL" if mode == "read-backed" else ""
+    return bool(query_rows(sess, who + f"AND alt_hap IS NOT NULL{extra} LIMIT 1"))
 
 
 def attach(analyses: list, ctx, options) -> None:
@@ -504,12 +510,34 @@ def attach(analyses: list, ctx, options) -> None:
             analysis.stats["comphet_phase"] = PhaseRun(analysis, popts, column)
 
 
+def attach_default(analysis) -> None:
+    """The phase path of `attach` under the registry defaults, for callers
+    that build their own TrioAnalysis (`db evidence`, `db acmg`): it runs
+    only for a trio whose proband has phase data, so an unphased proband's
+    document does not change."""
+    from cli.filter_registry import DEFAULTS
+
+    if analysis.trio.kind != "trio" or DEFAULTS["phase"] == "off":
+        return
+    popts = PhaseOptions(
+        mode=DEFAULTS["phase"], **{p: DEFAULTS[p] for p in PHASE_PARAMS[1:]}
+    )
+    sess, trio = analysis.session, analysis.trio
+    if has_alt_hap(sess) and proband_has_phase(
+        sess, trio.ingest_id, trio.proband, popts.mode
+    ):
+        analysis.stats["comphet_phase"] = PhaseRun(analysis, popts, True)
+
+
 def candidate_sql(trio, gates, *, x_guard: str | None, scope, column: bool) -> str:
     """The proband's eligible hets with their phase and each parent's call.
 
     The proband's row `g` carries every gate the transmission-only model puts
-    on it (quality, allele balance, rarity, FILTER, consequence, the X guard,
-    the scope's exclusions: `_where_parts` of a family without parents). The
+    on it (quality, allele balance, rarity, FILTER, consequence, the scope's
+    exclusions: `_where_parts` of a family without parents). The callers pass
+    no X guard: it reads the parents' columns, which an unmatched LEFT JOIN
+    fills with 0 on chDB and NULL on DuckDB, and decode() skips every
+    non-autosome row anyway. The
     parents are LEFT JOINed, so a parent with no row (or a failed gate, or a
     0/0 with alt reads) is unknown rather than a dropped site; an unmatched
     LEFT JOIN reads gt = 0 on chDB, so the parent's sample_id is selected and
@@ -675,7 +703,7 @@ class PhaseRun:
         sql = candidate_sql(
             a.trio,
             a.gates,
-            x_guard=a.x_guard_sql(),
+            x_guard=None,  # decode() skips every non-autosome row
             scope=a.scope,
             column=self.column_present,
         )
