@@ -329,6 +329,19 @@ def test_every_registered_key_reaches_the_run(command):
         assert trio_gates(changed) != trio_gates(base), key.file_key
 
 
+def test_every_mosaic_key_reaches_the_mosaic_gates():
+    """The mosaic keys are applied by hand (NON_GATE_KEYS): each one changes
+    the MosaicGates the CLI and /api/trio build."""
+    from cli.trio_mosaic import mosaic_gates
+
+    keys = [k for k in fr.keys_for("trio") if k.file_key.startswith("mosaic_")]
+    assert len(keys) == 8
+    base = mosaic_gates({})
+    for key in keys:
+        value = "any" if key.type == "text" else 0.2 if key.type == "float" else 3
+        assert mosaic_gates({key.file_key: value}) != base, key.file_key
+
+
 def test_the_routes_send_only_what_the_caller_sent():
     """Every filter parameter of the routes and the segregate tool defaults
     to None (not sent), so a preset's value is never overridden by a default."""
@@ -370,7 +383,8 @@ def test_a_preset_of_several_models_needs_a_category(vcfclick_home):
     out = client.get("/api/trio", params={"proband": "C", "preset": "rare-recessive"})
     assert out.json() == {
         "error": "preset 'rare-recessive' runs recessive, comphet, xlinked; "
-        "pass category= one of denovo, recessive, dominant, comphet, xlinked"
+        "pass category= one of denovo, recessive, dominant, comphet, xlinked, "
+        "mosaic"
     }
 
 

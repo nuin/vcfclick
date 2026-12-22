@@ -146,7 +146,9 @@ def _variants(model_doc) -> list[dict]:
     return out
 
 
-@pytest.mark.parametrize("model", list(MODELS))
+# The opt-in mosaic model is not in a default run; tests/test_trio_mosaic.py
+# plants its own scope.
+@pytest.mark.parametrize("model", [m for m in MODELS if MODELS[m].in_all is None])
 def test_planted_out_of_scope_rows_never_come_back(runs, model):
     plain, scoped, forced = runs
     scope = planted_scope()

@@ -50,6 +50,18 @@ NON_GATE_KEYS: frozenset[str] = frozenset(
         "partial_calls",
         "parent_phenotype",
         "allow_unresolved",
+        # the mosaic model's keys: /api/trio builds its MosaicGates from them
+        # (cli/trio_mosaic.mosaic_gates) for category=mosaic; `mosaic` only adds
+        # fields to the CLI's de novo candidates
+        "mosaic",
+        "mosaic_min_ab",
+        "mosaic_max_ab",
+        "mosaic_min_dp",
+        "mosaic_min_alt",
+        "mosaic_min_gq",
+        "mosaic_parent_max_alt",
+        "mosaic_parent_min_dp",
+        "mosaic_parent_evidence",
     }
 )
 

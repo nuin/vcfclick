@@ -6,7 +6,7 @@ import json
 
 from cli.filter_registry import DEFAULTS
 from cli.preset_schema import SCHEMA, SCHEMA_VERSION
-from cli.trio_analysis import CATEGORIES
+from cli.trio_analysis import CATEGORIES, OPT_IN_CATEGORIES
 
 # The gate inputs of the Trio tab, by filter key: their defaults are the
 # registry's, the values `db trio` uses for a flag not typed.
@@ -14,7 +14,9 @@ _GATE_KEYS = ("min_gq", "min_dp", "max_af", "min_ab", "max_ab")
 # The Trio tab's category list is the CLI's: one definition
 # (cli.trio_analysis.CATEGORIES), rendered into the page here so the two
 # cannot drift. tests/test_trio_categories.py ties them together.
-_TRIO_CATEGORY_OPTIONS = "".join(f"<option>{c}</option>" for c in CATEGORIES)
+_TRIO_CATEGORY_OPTIONS = "".join(
+    f"<option>{c}</option>" for c in CATEGORIES + OPT_IN_CATEGORIES
+)
 
 _PAGE = r"""<!doctype html>
 <html lang="en">

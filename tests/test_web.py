@@ -664,3 +664,24 @@ def test_segregate_on_a_database_without_a_pedigree_table(trio_web_store):
     _query("DROP TABLE pedigree")
     d = client.get("/api/segregate").json()
     assert "no pedigree loaded" in d["error"]
+
+
+def test_trio_endpoint_serves_the_mosaic_model(trio_web_store):
+    """category=mosaic lists the 13 planted mosaics of tests/fixtures/mosaic.vcf
+    with their read-count columns, as `db trio --category mosaic` does."""
+    import json
+
+    trio_web_store(FIX / "mosaic.vcf", ped=FIX / "mosaic.ped")
+    truth = json.loads((FIX / "mosaic_truth.json").read_text())
+    want = sorted(t["pos"] for t in truth.values() if t["mosaic"])
+    d = client.get("/api/trio", params={"proband": "PRO", "category": "mosaic"}).json()
+    assert "error" not in d, d
+    assert sorted(r[1] for r in d["rows"]) == want and d["row_count"] == 13
+    cols = d["columns"]
+    for col in ("ab", "alt_reads", "depth", "proband_gq", "pl_ref"):
+        assert col in cols, col
+    row = next(r for r in d["rows"] if r[1] == 20_000_100)
+    assert (row[cols.index("alt_reads")], row[cols.index("depth")]) == (12, 100)
+    assert "false positives" in d["note"]
+    typo = client.get("/api/trio", params={"proband": "PRO", "category": "mosiac"})
+    assert typo.json() == {"error": "unknown category 'mosiac'"}

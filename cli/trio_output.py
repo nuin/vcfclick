@@ -52,6 +52,7 @@ import click
 
 from cli.trio_analysis import (
     CATEGORIES,
+    OPT_IN_CATEGORIES,
     TrioAnalysis,
     check_blocked_reason,
 )
@@ -489,6 +490,12 @@ class ModelSpec:
     # cli.scope.SCOPE_AWARE_BUILDERS with the model, and walked by
     # tests/test_scope_models_drift.py.
     scope_builder: Callable | None = None
+    # An opt-in model (mosaic): `all` includes it only when this says the
+    # run asked for it; None for a model `all` always runs.
+    in_all: Callable[[object], bool] | None = None
+    # The model's own blocked_reason for an analysis (None: it can run), when
+    # it has reasons beyond needs_reference / needs_genes.
+    blocked: Callable[[object], str | None] | None = None
 
 
 MODELS: dict[str, ModelSpec] = {}
@@ -529,6 +536,9 @@ def model_blockers(
     """Every `blocked_reason` that stops `spec` from running on this database,
     the reference requirement first (the JSON reports only that one when both
     apply). Empty when the model can run."""
+    if spec.blocked is not None:
+        reason = spec.blocked(analysis)
+        return [reason] if reason else []
     out = []
     if _legacy_blocked(spec.needs_reference, analysis):
         out.append("needs_keep_reference")
@@ -730,8 +740,13 @@ from cli.trio_xlinked_output import XLINKED_MODEL  # noqa: E402
 
 register_model(XLINKED_MODEL)
 
+# The opt-in mosaic model (cli/trio_mosaic_output.py), after xlinked.
+from cli.trio_mosaic_output import MOSAIC_MODEL  # noqa: E402
+
+register_model(MOSAIC_MODEL)
+
 # The registry and the shared CATEGORIES constant describe the same models.
-if tuple(MODELS) != CATEGORIES:
+if tuple(MODELS) != CATEGORIES + OPT_IN_CATEGORIES:
     raise RuntimeError(f"model registry {tuple(MODELS)} != CATEGORIES {CATEGORIES}")
 
 
@@ -750,9 +765,20 @@ def _applicable(
 ) -> list[ModelSpec]:
     wanted = selected_categories(category)
     return [
+        spec for spec in run_models(analysis, wanted) if spec.applies(analysis.trio)
+    ]
+
+
+def run_models(analysis, category: str | Sequence[str]) -> list[ModelSpec]:
+    """The models `category` names for this analysis, whether or not they
+    apply to its family: every model for `all` except an opt-in one the run
+    did not ask for."""
+    wanted = selected_categories(category)
+    return [
         spec
         for spec in MODELS.values()
-        if ("all" in wanted or spec.name in wanted) and spec.applies(analysis.trio)
+        if spec.name in wanted
+        or ("all" in wanted and (spec.in_all is None or spec.in_all(analysis)))
     ]
 
 
@@ -765,8 +791,8 @@ def omitted_models(analysis: TrioAnalysis, category: str | Sequence[str]) -> lis
         return []
     return [
         spec.name
-        for spec in MODELS.values()
-        if ("all" in wanted or spec.name in wanted) and not spec.applies(analysis.trio)
+        for spec in run_models(analysis, wanted)
+        if not spec.applies(analysis.trio)
     ]
 
 

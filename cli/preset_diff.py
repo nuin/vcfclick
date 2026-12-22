@@ -50,6 +50,10 @@ def _keys(analysis, model: str) -> list[tuple]:
         )
     if model == "xlinked":
         return [(r.chrom, int(r.pos), r.ref, r.alt) for r in analysis.x_rows()]
+    if model == "mosaic":
+        from cli.trio_mosaic import rows
+
+        return [(r[0], int(r[1]), r[2], r[3]) for r in rows(analysis)]
     return [(r[0], int(r[1]), r[2], r[3]) for r in analysis.detail_rows(model)]
 
 
@@ -65,8 +69,8 @@ def _removed(other, model: str, keys: list[tuple], runs: bool) -> dict:
 
     if not runs:
         return {k: [NOT_RUN] for k in keys}
-    if model == "xlinked":
-        return {k: ["xlinked_gates"] for k in keys}
+    if model in ("xlinked", "mosaic"):
+        return {k: [f"{model}_gates"] for k in keys}
     return gate_failures(other, model, keys)
 
 
