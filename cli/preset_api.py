@@ -316,6 +316,20 @@ def resolve_request(
     return Request(command, state, resolved, overridden, explicit)
 
 
+LINEAGE_NOT_COMPUTED = (
+    "the preset sets lineage, which the web and MCP trio routes do not "
+    "compute: no candidate carries a lineage label; run `vcfclick db trio "
+    "--lineage` for grandparent labels"
+)
+
+
+def lineage_note(req: Request) -> str | None:
+    """The note for a trio request whose preset turns lineage on: these
+    routes resolve the key but never compute it (cli/trio_lineage.py)."""
+    r = req.resolved.get("lineage")
+    return LINEAGE_NOT_COMPUTED if r is not None and r.value is True else None
+
+
 def models_not_run(category: str | Iterable[str]) -> list[str]:
     """The models a category list leaves out (the echo's `models_not_run`),
     as cli.trio_gate_report computes them."""

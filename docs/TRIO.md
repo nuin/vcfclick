@@ -869,7 +869,9 @@ Before that rule, in order: a candidate off the autosomes (chrX, chrY, chrM)
 is `unknown` (`sex_chromosome`); every candidate is `unknown`
 (`parentage_suspect`) when the proband's own trio fails the Mendelian-error
 check below; a side without a sequenced grandparent is `unknown`
-(`no_grandparents`); a side where X or a grandparent has no stored 0/0 rows
+(`no_grandparents`); in a duo every candidate is `unknown`
+(`other_parent_absent`: the duo models never read the absent parent, who may
+have transmitted the allele, so no grandparent is credited); a side where X or a grandparent has no stored 0/0 rows
 is `unknown` (`needs_keep_reference`); a side whose own trio (X; grandfather,
 grandmother) fails the check is `unknown` (`parentage_suspect`). X's own 0/1
 outside the allele-balance band adds `possible_parental_mosaic: true`.
@@ -892,7 +894,9 @@ the cis / trans phase of a compound het; lineage does not change either. It
 checks the transmission chain one generation up and offers a candidate
 germline origin. It is never de novo evidence (PS2/PM6) or in-trans evidence
 (PM3): those need confirmed parentage and review. `db evidence --acmg`,
-`db rank` and the web and MCP trio routes do not compute or read it.
+`db rank` and the web and MCP trio routes do not compute or read it; when a
+preset sets `lineage`, the web `/api/trio` answer and the MCP `resolve_preset`
+answer carry a `note` saying no label was computed.
 `arose_in_parent_candidate` is expected in the tens per genome; hundreds point
 to grandparent call quality or a parentage problem.
 
@@ -913,7 +917,7 @@ true. Each compound-het allele gains the same object and each gene a
 allele has. A gene whose status is `arose_in_parent_candidate` is still an
 in-trans pair. `models.dominant` and `models.comphet` gain
 `lineage: {enabled, reason, summary, note}` (`reason`: `no_grandparents`,
-`parentage_suspect`, `needs_keep_reference` or null; `summary`: the count of
+`parentage_suspect`, `other_parent_absent`, `needs_keep_reference` or null; `summary`: the count of
 each status over every candidate, not only the listed ones). The document
 gains `lineage: {grandparents, links, note}`, one link per checked trio
 (`child`, `father`, `mother`, `n_informative`, `n_errors`, `rate`,
@@ -924,7 +928,9 @@ gains `lineage: {grandparents, links, note}`, one link per checked trio
 line per link and the note above.
 
 `lineage`, `lineage_min_gq` and `lineage_min_dp` are preset keys. None of
-them narrows a run.
+them narrows a run. Because every registered key is resolved, a `db trio --preset NAME
+--format json` run without `--lineage` now lists these three keys under
+`preset.resolved` (`from: default`); nothing else in that document changes.
 
 ### Older databases
 

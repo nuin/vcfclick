@@ -39,7 +39,9 @@ The rule, for parent genotype gt_X and grandparents a (grandfather) and b:
 Before the rule, in order: a candidate off the autosomes is unknown
 (`sex_chromosome`); every candidate is unknown (`parentage_suspect`) when the
 Mendelian-error check of the proband's trio is `suspect`; a side with no
-sequenced grandparent is unknown (`no_grandparents`); a side where X or a
+sequenced grandparent is unknown (`no_grandparents`); in a duo every
+candidate is unknown (`other_parent_absent`: the duo models never read the
+absent parent, who may have transmitted the allele); a side where X or a
 sequenced grandparent has no stored 0/0 rows is unknown
 (`needs_keep_reference`); a side whose own link (X; grandfather, grandmother)
 is `suspect` is unknown (`parentage_suspect`). X's own het row outside the band
@@ -476,6 +478,8 @@ class LineageRun:
             return "no_grandparents"
         if self.links().get("trio", {}).get("verdict") == "suspect":
             return "parentage_suspect"
+        if self.analysis.trio.kind != "trio":
+            return "other_parent_absent"
         ref = self.reference()
         if not any(
             self.parent_of(side) is not None
@@ -509,6 +513,10 @@ class LineageRun:
             return {**unknown, "reason": "parentage_suspect"}
         if parent is None or not (gf or gm):
             return {**unknown, "reason": "no_grandparents"}
+        if self.analysis.trio.kind != "trio":
+            # a duo's dominant model never reads the absent parent, who may
+            # have transmitted the allele: no grandparent can be credited
+            return {**unknown, "reason": "other_parent_absent"}
         ref = self.reference()
         if not all(ref.get(s, False) for s in (parent, gf, gm) if s):
             return {**unknown, "reason": "needs_keep_reference"}

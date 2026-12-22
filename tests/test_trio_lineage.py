@@ -214,13 +214,14 @@ def world(request, tmp_path_factory):
             )
         conn.close()
     vcf = write_vcf(base / "lineage.vcf", fx.SAMPLES, fx.sites(), contigs=fx.CONTIGS)
-    for name, f_father, c1_father in (
-        ("base", "PGF", "F"),
-        ("swap_f", "UGF", "F"),  # F's declared father is unrelated
-        ("swap_c1", "PGF", "UGF"),  # C1's declared father is unrelated
+    for name, f_father, c1_father, c1_mother in (
+        ("base", "PGF", "F", "M"),
+        ("swap_f", "UGF", "F", "M"),  # F's declared father is unrelated
+        ("swap_c1", "PGF", "UGF", "M"),  # C1's declared father is unrelated
+        ("duo", "PGF", "F", "0"),  # C1's mother is not declared
     ):
         (base / f"{name}.ped").write_text(
-            fx.ped(f_father=f_father, c1_father=c1_father)
+            fx.ped(f_father=f_father, c1_father=c1_father, c1_mother=c1_mother)
         )
     w = World(home, backend, ann, base)
     for name, keep in (("t", True), ("sparse", False)):
@@ -426,3 +427,30 @@ def test_suspect_proband_trio_downgrades_everything(world, swapped):
     for c in candidates:
         assert c["lineage"]["status"] == "unknown"
         assert c["lineage"]["reason"] == "parentage_suspect"
+
+
+def test_duo_credits_no_grandparent(world, swapped):
+    """A father-only duo: the duo dominant model never reads the absent
+    mother, so a paternal grandparent label would overstate the data."""
+    swapped("duo")
+    doc = trio(world, "--lineage")
+    block = doc["models"]["dominant"]["lineage"]
+    assert block["reason"] == "other_parent_absent"
+    candidates = doc["models"]["dominant"]["candidates"]
+    expected = fx.expected_dominant()
+    # the planted paternal candidates the trio labels confirmed are still found
+    assert any(
+        expected.get(c["pos"], {}).get("status") == "confirmed"
+        and expected[c["pos"]]["parent"] == "paternal"
+        for c in candidates
+    )
+    for c in candidates:
+        assert c["lineage"]["status"] == "unknown", c["pos"]
+        assert c["lineage"]["reason"] == "other_parent_absent", c["pos"]
+    assert block["summary"]["unknown"] == len(candidates)
+    r = cli(
+        world, "db", "trio", "t", "--proband", "C1", "--lineage",
+        "--category", "dominant",
+    )  # fmt: skip
+    assert "lineage=confirmed" not in r.stdout
+    assert "lineage=unknown:other_parent_absent" in r.stdout

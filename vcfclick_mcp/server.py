@@ -544,7 +544,12 @@ def resolve_preset(
     import click
 
     from cli import filter_registry as fr
-    from cli.preset_api import preset_document, resolve_request, save_command
+    from cli.preset_api import (
+        lineage_note,
+        preset_document,
+        resolve_request,
+        save_command,
+    )
     from cli.preset_echo import compact
 
     if command not in ("trio", "segregate"):
@@ -554,7 +559,7 @@ def resolve_preset(
     except click.ClickException as e:
         return {"error": e.message}
     base = req.state.located.preset.name
-    return {
+    out = {
         "command": command,
         "preset": preset_document(req),
         "values": {
@@ -564,6 +569,9 @@ def resolve_preset(
         },
         "save_command": save_command("NEWNAME", base, req.explicit),
     }
+    if note := lineage_note(req):
+        out["note"] = note
+    return out
 
 
 @mcp.tool()

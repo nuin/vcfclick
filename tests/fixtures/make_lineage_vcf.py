@@ -213,7 +213,7 @@ def sites() -> list[Site]:
     return sorted(out, key=lambda s: (CONTIGS.index(s.chrom), s.pos))
 
 
-def ped(*, f_father: str = "PGF", c1_father: str = "F") -> str:
+def ped(*, f_father: str = "PGF", c1_father: str = "F", c1_mother: str = "M") -> str:
     rows = [
         ("famA", "PGF", "0", "0", 1, 0),
         ("famA", "PGM", "0", "0", 2, 0),
@@ -222,7 +222,7 @@ def ped(*, f_father: str = "PGF", c1_father: str = "F") -> str:
         ("famA", "UGF", "0", "0", 1, 0),
         ("famA", "F", f_father, "PGM", 1, 1),
         ("famA", "M", "MGF", "MGM", 2, 1),
-        ("famA", "C1", c1_father, "M", 1, 2),
+        ("famA", "C1", c1_father, c1_mother, 1, 2),
         ("famB", "FB", "0", "0", 1, 0),
         ("famB", "MB", "0", "0", 2, 0),
         ("famB", "K1", "FB", "MB", 1, 2),

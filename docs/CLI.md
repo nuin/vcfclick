@@ -1180,7 +1180,8 @@ grandparents: `confirmed`, `ambiguous`, `arose_in_parent_candidate`,
 `inconsistent` or `unknown`. A grandparent 0/0 counts as proof only with GQ
 >= `--lineage-min-gq` (30) and DP >= `--lineage-min-dp` (20) and no alt read.
 A Mendelian-error check of the proband's trio and of each parent's own trio
-turns the labels of a `suspect` link to `unknown`. The labels are candidates
+turns the labels of a `suspect` link to `unknown`; in a duo every label is
+`unknown` (`other_parent_absent`). The labels are candidates
 for review, never de novo (PS2/PM6) or in-trans (PM3) evidence; see
 [TRIO.md](TRIO.md#grandparent-lineage).
 
