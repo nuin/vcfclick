@@ -30,7 +30,11 @@ it depends on the policy:
 
 Under `auto`, a header that declares GATK local phase tags (`PGT`, `PID`,
 `HP`) records nothing: HaplotypeCaller's local phase is not a read-backed
-block, and `|` there does not mean what a phaser's `|` means. The ingest
+block, and `|` there does not mean what a phaser's `|` means. The check is
+on the header, so a GATK file phased afterwards by WhatsHap that still
+declares `PGT`/`PID` records nothing under `auto` either: ingest it with
+`--phasing statistical`, which records every phased het (calls with a `PS`
+still count as read-backed), or drop the tags from the header first. The ingest
 log says how many calls each source recorded, and suggests
 `--phasing statistical` when phased calls without `PS` were skipped.
 
@@ -166,7 +170,9 @@ block-parity concordance. In each block, each het one parent alone explains
 is informative; the block's majority mapping of haplotype 1 to the father
 or mother is its phase, and sites that agree are concordant.
 `blocks_with_discordance` counts blocks with any disagreeing site; fewer
-than 10 informative sites is `insufficient`. A pedigree-aware phaser scores
+than 10 informative sites is `insufficient`. A site is informative only
+when both parents have a stored row there, so the check needs the parents'
+`0/0` calls (`--keep-reference`); a sparse store reports 0. A pedigree-aware phaser scores
 near 100% by construction. Read-only; takes no `--preset`.
 
 ## SQL

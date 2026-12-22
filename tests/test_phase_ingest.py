@@ -171,6 +171,7 @@ def test_effective_phasing_policy():
 
     assert effective_phasing("auto", {"PS", "GQ"}) == "auto"
     assert effective_phasing("auto", {"PS", "PGT", "PID"}) == "off"
+    assert effective_phasing("auto", {"PS", "HP"}) == "off"  # HP alone also
     assert effective_phasing("statistical", {"PGT"}) == "statistical"
     with pytest.raises(ValueError):
         effective_phasing("sometimes", set())

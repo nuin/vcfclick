@@ -248,6 +248,20 @@ def test_statistical_phase(store):
     assert _genes(rb)["T08"]["phase_discordant"] is False
 
 
+def test_phase_keys_round_trip_through_a_preset(store):
+    """The registered phase keys save, apply (echoed as [preset]) and reach
+    the run; phaser_pedigree_aware is not presettable."""
+    store.run("preset", "save", "phtest", "--min-phase-pq", "20", "--comphet-unphased")
+    model = store.comphet("ph", "--preset", "phtest")
+    assert model["phase"]["min_phase_pq"] == 20
+    assert model["phase"]["unphased_listed"] is True
+    text = store.trio("ph", "--category", "comphet", "--preset", "phtest").stdout
+    assert "min_phase_pq=20 [preset]" in text and "comphet_unphased=on [preset]" in text
+    bad = store.run("preset", "save", "phbad", "--phaser-pedigree-aware", ok=False)
+    assert bad.returncode != 0
+    assert "phaser_pedigree_aware cannot be part of a preset" in bad.stderr
+
+
 def test_statistical_candidate_hint(store):
     model = store.comphet("statauto", "--phase", "auto")
     assert model["phase"]["hint"] == "statistical_candidate"
