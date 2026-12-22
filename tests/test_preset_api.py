@@ -544,3 +544,15 @@ def test_the_routes_and_segregate_tool_take_require_bound():
 
     for fn in (trio, web_segregate, segregate):
         assert inspect.signature(fn).parameters["require_bound"].default is None
+
+
+def test_models_not_run_leaves_the_opt_in_mosaic_model_out():
+    """As on the CLI without --mosaic: a preset's echo never says the mosaic
+    model was left out, and it is not "not run" when the preset runs it."""
+    from cli.preset_api import models_not_run
+
+    assert models_not_run(["denovo"]) == ["recessive", "dominant", "comphet", "xlinked"]
+    assert models_not_run(["mosaic"]) == [
+        "denovo", "recessive", "dominant", "comphet", "xlinked"
+    ]  # fmt: skip
+    assert models_not_run(["all"]) == []

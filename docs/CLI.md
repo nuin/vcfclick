@@ -2241,7 +2241,7 @@ Options:
   --title TEXT                    A short title.
   --description TEXT              What the preset is for.
   --force                         Replace a preset of that name.
-  --category [denovo|recessive|dominant|comphet|xlinked|all]
+  --category [denovo|recessive|dominant|comphet|xlinked|mosaic|all]
                                   Inheritance model: a name, a comma list
                                   (recessive,comphet) or 'all'. 'all' prints
                                   per-model candidate counts.
@@ -2314,6 +2314,34 @@ Options:
   --max-parent-alt-reads INTEGER  xlinked de novo: most alt reads a parent's
                                   stored 0/0 may carry (a missing allele depth
                                   passes).
+  --mosaic / --no-mosaic          Run the mosaic model (low allele-balance de
+                                  novo calls) with --category all, and add
+                                  allele-balance evidence (ab, p_het,
+                                  siblings, warnings) to the de novo
+                                  candidates. --category mosaic implies it.
+  --mosaic-min-ab FLOAT           mosaic: lowest allele balance of the
+                                  proband's het call (inclusive).
+  --mosaic-max-ab FLOAT           mosaic: allele balance ceiling (exclusive).
+                                  Default: --min-ab, so a het call is in de
+                                  novo or in mosaic, never both; a value above
+                                  --min-ab is capped there.
+  --mosaic-min-dp INTEGER         mosaic: lowest proband depth, ref + alt
+                                  allele depths.
+  --mosaic-min-alt INTEGER        mosaic: fewest alt reads in the proband.
+  --mosaic-min-gq INTEGER         mosaic: lowest proband GQ (a call without GQ
+                                  passes). The parents use --min-gq. A
+                                  candidate with GQ or PL(0/0) under 10
+                                  carries low_gq.
+  --mosaic-parent-max-alt INTEGER
+                                  mosaic: most alt reads in each parent's 0/0.
+  --mosaic-parent-min-dp INTEGER  mosaic: lowest depth of each parent's 0/0
+                                  (allele depths; DP for a 0/0 without them
+                                  under --mosaic-parent-evidence any).
+  --mosaic-parent-evidence [ad|any]
+                                  mosaic: ad: both parents' 0/0 carry allele
+                                  depths. any: also a 0/0 without them (a gVCF
+                                  reference block), tagged
+                                  parent_alt_unchecked.
   --genes SYMBOL[,SYMBOL...]      Only variants inside these genes: symbols
                                   (any case), Ensembl gene ids (ENSG...) and,
                                   after `vcfclick annotations load-hgnc`,

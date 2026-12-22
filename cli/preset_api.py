@@ -325,13 +325,20 @@ def resolve_request(
 
 def models_not_run(category: str | Iterable[str]) -> list[str]:
     """The models a category list leaves out (the echo's `models_not_run`),
-    as cli.trio_gate_report computes them."""
+    as cli.trio_gate_report computes them. An opt-in model (mosaic) is not
+    "left out" unless something asked for it, as on the CLI without
+    --mosaic."""
+    from cli.trio_analysis import OPT_IN_CATEGORIES
     from cli.trio_output import MODELS, selected_categories
 
     wanted = selected_categories(
         category if isinstance(category, str) else tuple(category)
     )
-    return [m for m in MODELS if "all" not in wanted and m not in wanted]
+    return [
+        m
+        for m in MODELS
+        if "all" not in wanted and m not in wanted and m not in OPT_IN_CATEGORIES
+    ]
 
 
 def preset_document(req: Request) -> dict | None:

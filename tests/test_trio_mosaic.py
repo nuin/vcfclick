@@ -368,6 +368,25 @@ def test_the_mosaic_screen_preset(world):
     assert d["preset"]["resolved"]["mosaic_min_dp"] == {"value": 30, "from": "preset"}
 
 
+def test_preset_diff_against_a_preset_without_the_model(world):
+    home, backend = world
+    r = run_cli(home, backend, "preset", "diff", "mosaic-screen", "rare-dominant",
+                "m", "--proband", "PRO", "--format", "json")  # fmt: skip
+    d = json.loads(r.stdout)
+    only_a = d["only_a"]["mosaic"]
+    assert {NAME_AT[(c["chrom"], c["pos"], c["alt"])] for c in only_a} == MOSAIC
+    assert all(c["removed_by"] == ["model_not_run"] for c in only_a)
+    assert d["both"]["mosaic"] == 0 and len(d["only_b"]["denovo"]) == 6
+
+
+def test_db_segregate_has_no_mosaic_model(world):
+    home, backend = world
+    r = run_cli(home, backend, "db", "segregate", "m", "--preset", "mosaic-screen",
+                ok=False)  # fmt: skip
+    assert r.returncode == 2 and "Traceback" not in r.stderr
+    assert "'mosaic' is not one of" in r.stderr
+
+
 def test_funnel_and_models_not_run(world):
     d = doc(world, "--category", "mosaic", "--funnel")
     assert d["funnel"]["models"]["mosaic"]["count"] == 13

@@ -685,3 +685,33 @@ def test_trio_endpoint_serves_the_mosaic_model(trio_web_store):
     assert "false positives" in d["note"]
     typo = client.get("/api/trio", params={"proband": "PRO", "category": "mosiac"})
     assert typo.json() == {"error": "unknown category 'mosiac'"}
+
+
+def test_a_preset_s_mosaic_gate_reaches_the_web_mosaic_model(trio_web_store):
+    """The mosaic keys are applied by hand (NON_GATE_KEYS): a user preset's
+    mosaic_min_alt 4 admits N04 (4 alt reads) on /api/trio."""
+    import json
+
+    trio_web_store(FIX / "mosaic.vcf", ped=FIX / "mosaic.ped")
+    subprocess.run(
+        [VCFCLICK_BIN, "preset", "save", "m4", "--from-preset", "mosaic-screen",
+         "--mosaic-min-alt", "4"],
+        env=dict(os.environ), capture_output=True, text=True, check=True,
+    )  # fmt: skip
+    truth = json.loads((FIX / "mosaic_truth.json").read_text())
+    n04 = truth["N04"]["pos"]
+    base = client.get("/api/trio", params={"proband": "PRO", "preset": "mosaic-screen"})
+    assert n04 not in [r[1] for r in base.json()["rows"]]
+    d = client.get("/api/trio", params={"proband": "PRO", "preset": "m4"}).json()
+    assert "error" not in d, d
+    assert n04 in [r[1] for r in d["rows"]] and d["row_count"] == 14
+
+
+def test_segregate_refuses_the_mosaic_screen_preset(trio_web_store):
+    """db segregate has no mosaic model: its route says so, no traceback."""
+    trio_web_store(FIX / "mosaic.vcf", ped=FIX / "mosaic.ped")
+    d = client.get("/api/segregate", params={"preset": "mosaic-screen"}).json()
+    assert d == {
+        "error": "unknown category 'mosaic'; choose from denovo, recessive, "
+        "dominant, comphet, xlinked, all"
+    }
