@@ -889,6 +889,59 @@ register(
     )
 )
 
+# ───────────────────────────── the keys of P3 ─────────────────────────────
+# Grandparent lineage (cli/trio_lineage.py): an annotation, so none widens.
+
+register(
+    FilterKey(
+        "lineage",
+        "lineage",
+        "--lineage/--no-lineage",
+        "bool",
+        False,
+        "P3",
+        ("trio",),
+        widening=False,
+        help="Label each dominant candidate and compound-het allele with the "
+        "grandparent it came through, when the pedigree declares sequenced "
+        "grandparents: confirmed, ambiguous, arose_in_parent_candidate, "
+        "inconsistent or unknown. A candidate label only, never de novo or "
+        "in-trans evidence. Needs stored 0/0 rows (--keep-reference).",
+    )
+)
+register(
+    FilterKey(
+        "lineage_min_gq",
+        "lineage_min_gq",
+        "--lineage-min-gq",
+        "int",
+        30,
+        "P3",
+        ("trio",),
+        lo=0,
+        hi=10000,
+        widening=False,
+        help="--lineage: lowest GQ of a grandparent's stored 0/0 that proves "
+        "it does not carry the allele (a missing GQ fails).",
+    )
+)
+register(
+    FilterKey(
+        "lineage_min_dp",
+        "lineage_min_dp",
+        "--lineage-min-dp",
+        "int",
+        20,
+        "P3",
+        ("trio",),
+        lo=0,
+        hi=10000,
+        widening=False,
+        help="--lineage: lowest DP of a grandparent's stored 0/0 that proves "
+        "it does not carry the allele (a missing DP fails).",
+    )
+)
+
 DEFAULTS: dict[str, Any] = {
     k.file_key: k.default for k in REGISTRY.values() if k.default is not DERIVED
 }

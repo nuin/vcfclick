@@ -1176,6 +1176,17 @@ child and both parents (trio model; see
 keeps the candidates that reach `P` and turns the field on. A candidate with no
 PL has `denovo_posterior: null`, passes the gate unjudged, and the run warns.
 
+`--lineage` labels each dominant candidate and each compound-het allele with
+the grandparent it came through, when the pedigree declares sequenced
+grandparents: `confirmed`, `ambiguous`, `arose_in_parent_candidate`,
+`inconsistent` or `unknown`. A grandparent 0/0 counts as proof only with GQ
+>= `--lineage-min-gq` (30) and DP >= `--lineage-min-dp` (20) and no alt read.
+A Mendelian-error check of the proband's trio and of each parent's own trio
+turns the labels of a `suspect` link to `unknown`; in a duo every label is
+`unknown` (`other_parent_absent`). The labels are candidates
+for review, never de novo (PS2/PM6) or in-trans (PM3) evidence; see
+[TRIO.md](TRIO.md#grandparent-lineage).
+
 `--parentage check` tests each declared parent against the proband with the
 KING-robust kinship and IBS0 of `db relatedness` (same markers: autosomal
 A/C/G/T SNVs, PASS, cohort MAF >= 0.01). Each parent is `ok` (IBS0
@@ -1428,6 +1439,20 @@ Options:
                                   --region).
   --exclude-region REGION         Leave out variants inside this region,
                                   chrN:FROM-TO (repeatable).
+  --lineage / --no-lineage        Label each dominant candidate and compound-
+                                  het allele with the grandparent it came
+                                  through, when the pedigree declares
+                                  sequenced grandparents: confirmed,
+                                  ambiguous, arose_in_parent_candidate,
+                                  inconsistent or unknown. A candidate label
+                                  only, never de novo or in-trans evidence.
+                                  Needs stored 0/0 rows (--keep-reference).
+  --lineage-min-gq INTEGER        --lineage: lowest GQ of a grandparent's
+                                  stored 0/0 that proves it does not carry the
+                                  allele (a missing GQ fails).  [default: 30]
+  --lineage-min-dp INTEGER        --lineage: lowest DP of a grandparent's
+                                  stored 0/0 that proves it does not carry the
+                                  allele (a missing DP fails).  [default: 20]
   --allow-unresolved-genes        Run even when tokens of --genes / --exclude-
                                   genes resolve to no gene (by default a list
                                   of 20 or fewer may miss none, a longer one

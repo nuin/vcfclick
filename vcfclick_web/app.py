@@ -585,7 +585,7 @@ def trio(
         return {"error": f"unknown category {category!r}"}
     try:
         from cli.db_trio import Trio, _resolve_parents, _sole_ingest_id
-        from cli.preset_api import resolve_request
+        from cli.preset_api import lineage_note, resolve_request
         from cli.trio_analysis import parent_reference
         from cli.trio_output import MODELS
 
@@ -653,6 +653,8 @@ def trio(
         if af_message:
             notes.append(af_message)
         notes += scope_notes
+        if lineage := lineage_note(req):
+            notes.append(lineage)
         if notes:
             result["note"] = " ".join(notes)
         result.update(_run_echo(analysis, category))
