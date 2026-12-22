@@ -66,6 +66,25 @@ def world(request, tmp_path_factory):
     )
     ingest("x", xvcf, "--keep-reference")
     run_cli(home, backend, "db", "ped", "x", str(PED))
+    # the parents' autosomal 0/0 calls lose their allele depths; their chrX
+    # 0/0 calls keep them
+    xad = home / "xad.vcf"
+    out = []
+    for ln in lines:
+        f = ln.split("\t")
+        if not ln.startswith(("#", "chrX")):
+            keys = f[8].split(":")
+            for i in (10, 11):
+                vals = f[i].split(":")
+                if vals[0] == "0/0":
+                    f[i] = ":".join(
+                        "." if k in ("AD", "ADF", "ADR") else v
+                        for k, v in zip(keys, vals)
+                    )
+        out.append("\t".join(f))
+    xad.write_text("\n".join(out) + "\n")
+    ingest("xad", xad, "--keep-reference")
+    run_cli(home, backend, "db", "ped", "xad", str(PED))
     duo = home / "duo.ped"
     duo.write_text("FAM1\tDAD\t0\t0\t1\t1\nFAM1\tPRO\tDAD\t0\t2\t2\n")
     ingest("duo", VCF, "--keep-reference")
@@ -257,6 +276,48 @@ def test_a_duo_is_needs_parents(world):
 def test_a_chrx_only_store_is_no_autosomes(world):
     m = doc(world, "--category", "mosaic", db="x")["models"]["mosaic"]
     assert m["blocked_reason"] == "no_autosomes"
+
+
+def test_parent_allele_depths_on_chrx_alone_are_needs_parent_ad(world):
+    m = doc(world, "--category", "mosaic", db="xad")["models"]["mosaic"]
+    assert (m["blocked_reason"], m["count"]) == ("needs_parent_ad", 0)
+    m = doc(world, "--category", "mosaic", "--mosaic-parent-evidence", "any",
+            db="xad")["models"]["mosaic"]  # fmt: skip
+    assert m["blocked"] is False
+
+
+# ─────────────────────────── the gate report ───────────────────────────
+
+
+def test_the_gate_report_says_min_dp_and_max_ab_do_not_bind_mosaic(world):
+    base = doc(world, "--category", "mosaic")["models"]["mosaic"]
+    r = trio(world, "--category", "mosaic", "--min-dp", "90",
+             "--require-bound-gates", "--format", "json")  # fmt: skip
+    d = json.loads(r.stdout)
+    assert names(d["models"]["mosaic"]) == names(base) == MOSAIC
+    eff = d["effective"]
+    assert eff["dp"]["bound"] is False
+    na = {w["key"]: w for w in eff["warnings"] if w["code"] == "gate_not_applicable"}
+    assert set(na) == {"min_dp", "max_ab"}
+    assert "--mosaic-min-dp" in na["min_dp"]["message"]
+    assert not any(w["code"] == "thin_coverage" for w in eff["warnings"])
+    assert "min_dp=90 enforced" not in r.stderr
+    # a model that reads --min-dp still has it bound
+    d = doc(world, "--category", "denovo", "--min-dp", "90", "--require-bound-gates")
+    d = d["effective"]
+    assert d["dp"]["bound"] is True
+    assert not any(w["code"] == "gate_not_applicable" for w in d["warnings"])
+
+
+def test_gate_reads_of_the_mosaic_model():
+    from cli.effective_gates import gate_reads
+
+    assert gate_reads("min_dp", ["mosaic"]) == []
+    assert gate_reads("min_gq", ["mosaic"]) == [
+        ("mosaic", {"father": ("ref",), "mother": ("ref",)})
+    ]
+    assert gate_reads("min_ab", ["mosaic"]) == [("mosaic", {"proband": ("het",)})]
+    assert gate_reads("parent_alt_screen", ["mosaic"]) == []
 
 
 # ─────────────────────────── qc ───────────────────────────
@@ -505,6 +566,15 @@ def test_the_ceiling():
     assert tm.ceiling(g._replace(max_ab=0.4), 0.35) == 0.35
     assert tm.ceiling_problem(g, 0.04).endswith("raise --min-ab.")
     assert tm.ceiling_problem(g, 0.25) is None
+
+
+def test_a_sibling_just_under_the_het_floor_is_not_germline():
+    # 4999/20000 = 0.24995 is stored as ab 0.25 but is below --min-ab 0.25
+    (s,) = tm.sibling_entries([("SIB", 1, 15001, 4999)])
+    assert s["ab"] == 0.25
+    assert tm._germline(s, 0.25) is False
+    (s,) = tm.sibling_entries([("SIB", 1, 15000, 5000)])
+    assert tm._germline(s, 0.25) is True
 
 
 def test_fixture_is_generated_by_its_script(tmp_path):

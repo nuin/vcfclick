@@ -25,7 +25,10 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   presettable. A model that cannot run says why (`blocked_reason`:
   `needs_parents`, `needs_keep_reference`, `needs_ad`, `needs_parent_ad`,
   `no_autosomes`). `/api/trio?category=mosaic` on the web UI and the MCP
-  briefing name the model. Expect false positives; confirm orthogonally.
+  briefing name the model. The gate report of a mosaic-only run marks
+  `--min-dp` and `--max-ab` `gate_not_applicable` (the model reads
+  `--mosaic-min-dp` and uses `--min-ab` as its ceiling). Expect false
+  positives; confirm orthogonally.
 - New built-in preset `mosaic-screen` (revision 1, fingerprint
   2373e453910b): the mosaic model alone, with `pass_only`, `max_af` 0.001,
   `gnomad_max_af` 0.0001 and the mosaic gates at their defaults. The four

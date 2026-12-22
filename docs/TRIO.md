@@ -597,6 +597,11 @@ stored 0/0 calls, so the model needs `--keep-reference` like de novo, and
 `--max-af`, `--gnomad-max-af`, `--pass-only`, `--consequence` /
 `--min-impact`, and `--genes` / `--region` scopes.
 
+The model ignores `--min-dp` and `--max-ab`. The gate report of a run that
+selects only `mosaic` marks both `gate_not_applicable` (bound false, never a
+refusal), so `--require-bound-gates` does not count them as enforced.
+`--min-gq` is judged on the parents' 0/0 rows only.
+
 The proband GQ gate is off by default because a caller's GQ for a 10% call
 is low by construction: the call is only a weak het. A candidate with GQ or
 PL(0/0) under 10 carries the `low_gq` warning instead.
@@ -616,8 +621,8 @@ a note on stderr and zero candidates. The checks run in this order:
 | `needs_parents` | the trio has no two parents (a duo) |
 | `needs_keep_reference` | a parent has no stored 0/0 calls (ingested without `--keep-reference`) |
 | `needs_ad` | no proband call carries allele depths |
-| `needs_parent_ad` | under `ad`: a parent has no 0/0 call with allele depths (reference blocks `0/0:.:.`) |
 | `no_autosomes` | no proband call on chr1-22 |
+| `needs_parent_ad` | under `ad`: a parent has no autosomal 0/0 call with allele depths (reference blocks `0/0:.:.`) |
 
 The GIAB trio of the validation below is `needs_parent_ad`: its parents'
 0/0 calls come from reference blocks without AD. With

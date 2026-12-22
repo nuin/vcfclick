@@ -933,7 +933,19 @@ _SITE_ROWS: dict[str, dict[str, tuple[str, ...]]] = {
     # report does not know the proband's sex here, so it reads the daughter's
     # roles, a son's father included (judged, never gating: stricter, not looser)
     "xlinked": {"proband": (HET, ALT), "father": (REF, ALT), "mother": _ANY},
+    # the mosaic model (cli/trio_mosaic.where_parts): a proband het, parents 0/0
+    "mosaic": {"proband": (HET,), "father": (REF,), "mother": (REF,)},
 }
+# A model that reads a gate on fewer rows than `_SITE_ROWS`, by gate key. The
+# mosaic model holds the proband to its own --mosaic-min-dp / --mosaic-min-gq,
+# so --min-dp reads no row of it and --min-gq only the parents' 0/0.
+_GATE_ROWS: dict[tuple[str, str], dict[str, tuple[str, ...]]] = {
+    ("mosaic", "min_dp"): {},
+    ("mosaic", "min_gq"): {"father": (REF,), "mother": (REF,)},
+}
+# The models that read --min-ab as a ceiling and never apply --max-ab: the
+# mosaic model keeps the het calls below --min-ab (cli/trio_mosaic.ceiling).
+_NO_AB_TOP: frozenset[str] = frozenset({"mosaic"})
 # The roles whose het calls a model holds to the allele-balance band without
 # strict_missing: the proband always; the X model a het mother too.
 _AB_ROLES: dict[str, tuple[str, ...]] = {"xlinked": ("proband", "mother")}
@@ -966,7 +978,9 @@ def gate_reads(
     out: list[Read] = []
     for model in models:
         rows = _SITE_ROWS.get(model) or dict.fromkeys(_ROLES, _ANY)
-        if key == "parent_alt_screen":
+        if (model, key) in _GATE_ROWS:
+            read = dict(_GATE_ROWS[model, key])
+        elif key == "parent_alt_screen":
             read = (
                 {r: (REF,) for r in ("father", "mother")} if model == "denovo" else {}
             )
@@ -1264,8 +1278,15 @@ def build_report(
             "min_gq", "gq", "GQ", f"min_gq={gates.min_gq}", "no model reads a call"
         )
     if gates.min_dp > 0:
+        mosaic_only = bool(selected) and set(selected) <= _NO_AB_TOP
         check_format(
-            "min_dp", "dp", "DP", f"min_dp={gates.min_dp}", "no model reads a call"
+            "min_dp",
+            "dp",
+            "DP",
+            f"min_dp={gates.min_dp}",
+            "it reads the proband's depth from --mosaic-min-dp"
+            if mosaic_only
+            else "no model reads a call",
         )
     if gates.ab_requested:
         check_format(
@@ -1277,6 +1298,14 @@ def build_report(
             "proband call is not allele-balance gated)",
         )
         bound["max_ab"] = bound["min_ab"]
+        top = [m for m, _ in gate_reads("min_ab", categories) if m not in _NO_AB_TOP]
+        if bound["min_ab"] and gates.max_ab < 1 and not top:
+            not_applicable(
+                "max_ab",
+                f"max_ab={gates.max_ab:g}",
+                f"it keeps the het calls below min_ab={gates.min_ab:g} and has no "
+                "upper allele-balance bound",
+            )
 
     screen_reads = gate_reads("parent_alt_screen", categories)
     if gates.parent_alt_screen and not screen_reads:

@@ -299,10 +299,10 @@ def blocked_reason(
 ) -> str | None:
     """Why the model cannot run for this trio, in this order: needs_parents
     (a duo), needs_keep_reference (a parent without stored 0/0 rows),
-    needs_ad (no allele depths on any proband call), needs_parent_ad (`ad`
-    mode: a parent with no 0/0 row that carries allele depths, such as a
-    reference block `0/0:.:.`), no_autosomes (no proband call on chr1-22).
-    One LIMIT 1 probe each."""
+    needs_ad (no allele depths on any proband call), no_autosomes (no
+    proband call on chr1-22), needs_parent_ad (`ad` mode: a parent with no
+    autosomal 0/0 row that carries allele depths, such as reference blocks
+    `0/0:.:.`). One LIMIT 1 probe each."""
     from storage import sql_quote_str
     from storage.contigs import AUTOSOME_NAMES
     from storage.sql import str_list
@@ -320,15 +320,16 @@ def blocked_reason(
 
     if not _exists(session, sample(trio.proband) + " AND ad_alt IS NOT NULL"):
         return "needs_ad"
-    if mosaic.parent_evidence == "ad":
-        for parent in (trio.father, trio.mother):
-            if not _exists(
-                session, sample(parent) + " AND gt = 0 AND ad_alt IS NOT NULL"
-            ):
-                return "needs_parent_ad"
     autosomes = f" AND chrom IN ({str_list(AUTOSOME_NAMES)})"
     if not _exists(session, sample(trio.proband) + autosomes):
         return "no_autosomes"
+    if mosaic.parent_evidence == "ad":
+        # on the autosomes, where the model reads them: a parent whose only
+        # 0/0 rows with allele depths are on chrX or chrM is still blocked
+        for parent in (trio.father, trio.mother):
+            probe = " AND gt = 0 AND ad_alt IS NOT NULL" + autosomes
+            if not _exists(session, sample(parent) + probe):
+                return "needs_parent_ad"
     return None
 
 
@@ -548,7 +549,8 @@ def _germline(sibling: dict, het_min_ab: float) -> bool:
     the het floor, or a het whose allele balance is unknown."""
     if sibling["gt"] == 2 or sibling["ab"] is None:
         return True
-    return sibling["ab"] >= het_min_ab
+    # the unrounded ratio: `ab` is rounded for output, and 0.24995 is not 0.25
+    return sibling["alt_reads"] / sibling["depth"] >= het_min_ab
 
 
 def add_chip_gene(out: dict) -> dict:
