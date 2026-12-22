@@ -234,7 +234,13 @@ def db_compare(**kw) -> None:
     which differ, and who carries what (one column per sample)."""
     from cli import compare_file as cf
     from cli import filter_registry as fr
-    from cli.compare_run import CompareRequest, resolve_ingest, run_compare
+    from cli.compare_run import (
+        CompareRequest,
+        echo_blocks,
+        resolve_ingest,
+        run_compare,
+        scope_for,
+    )
     from storage import db_path, get_session
 
     name = kw["name"]
@@ -315,8 +321,16 @@ def db_compare(**kw) -> None:
         name=file_doc.get("name") if file_doc else None,
         source=source,
     )
-    _echo(req, state, resolved, overridden, file_options, file_doc)
-    req.scope = _scope(req, resolved, state, sess, ingest_id, kw)
+    echo_blocks(req, state, resolved, overridden, file_options, file_doc)
+    req.scope = scope_for(
+        req,
+        resolved,
+        state,
+        sess,
+        ingest_id,
+        build=kw["build"],
+        allow_unresolved=kw["allow_unresolved_genes"],
+    )
     doc = run_compare(sess, req)
     if kw["write_compare_file"]:
         path = cf.resolve_path(name, kw["write_compare_file"])
@@ -357,83 +371,6 @@ def db_compare(**kw) -> None:
         )
         click.echo(f"note: compare file written to {path}", err=True)
     _emit(doc, kw["out_format"])
-
-
-def _echo(req, state, resolved, overridden, file_options, file_doc) -> None:
-    """The top-level `preset` and `effective` objects, and the compare-file
-    warnings (a preset over a file option; a recorded preset that changed)."""
-    from cli import filter_registry as fr
-    from cli.preset_echo import preset_block, resolved_block
-    from cli.warning_codes import warning
-
-    if state is not None:
-        req.preset_block = preset_block(
-            state.located,
-            state.plan,
-            resolved,
-            overridden,
-            command="compare",
-            skip_unavailable=state.skip_unavailable,
-            notes=state.notes,
-        )
-        for key in state.plan.applicable:
-            spec = fr.REGISTRY[key]
-            if spec.param in file_options and resolved[key].source == fr.FROM_PRESET:
-                req.warnings.append(
-                    warning(
-                        "preset_overrides_compare_option",
-                        key,
-                        f"the preset sets {key} over the compare file's value",
-                    )
-                )
-        for item in req.preset_block["skipped"]:
-            if item["widening"]:
-                req.warnings.append(
-                    warning("skipped_widening", item["key"], item["message"])
-                )
-    if state is not None or file_doc is not None:
-        req.effective_block = {
-            "resolved": resolved_block(resolved, None),
-            "overridden": overridden,
-        }
-    if file_doc is not None:
-        from cli.presets import locate
-
-        presets = (file_doc.get("filters") or {}).get("presets") or []
-        for p in presets:
-            if not isinstance(p, dict) or not isinstance(p.get("name"), str):
-                continue
-            try:
-                now = locate(p["name"]).preset.fingerprint
-            except Exception:  # noqa: BLE001 - a preset that is gone
-                now = None
-            if p.get("fingerprint") and now != p.get("fingerprint"):
-                req.warnings.append(
-                    warning(
-                        "preset_changed",
-                        None,
-                        f"preset {p['name']!r} is not the one this compare file "
-                        "recorded (fingerprint changed or preset missing); the "
-                        "file's resolved options are used",
-                    )
-                )
-
-
-def _scope(req, resolved, state, sess, ingest_id, kw):
-    from cli.preset_api import resolved_scope
-
-    scope, notes = resolved_scope(
-        resolved,
-        state,
-        sess,
-        ingest_id,
-        build=kw["build"],
-        allow_unresolved=kw["allow_unresolved_genes"],
-    )
-    req.notes += list(notes)
-    if scope is not None:
-        req.warnings += [dict(w) for w in scope.warnings]
-    return scope
 
 
 def _emit(doc: dict, out_format: str) -> None:

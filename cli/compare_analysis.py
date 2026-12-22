@@ -307,7 +307,7 @@ def count_columns(d: Design, x_col: str = "is_x") -> list[tuple[str, str]]:
 
 def verdict_columns(d: Design) -> list[tuple[str, str]]:
     """(expression, alias) over count_columns: pass_j, poss_j, n_pass, n_poss,
-    comp, inf. Each group: poss = c >= 1 and c + p >= K; pass = poss and no
+    comp, inferred (not `inf`: the ClickHouse infinity literal). Each group: poss = c >= 1 and c + p >= K; pass = poss and no
     excluding unaffected (its own or a global one)."""
     cols: list[tuple[str, str]] = []
     pass_terms, poss_terms, comp_terms, inf_terms = [], [], [], []
@@ -326,7 +326,7 @@ def verdict_columns(d: Design) -> list[tuple[str, str]]:
     comp = " OR ".join([*comp_terms, "r_glob > 0"])
     cols.append((f"CASE WHEN {comp} THEN 1 ELSE 0 END", "comp"))
     inf = " OR ".join([*inf_terms, "i_glob > 0"])
-    cols.append((f"CASE WHEN {inf} THEN 1 ELSE 0 END", "inf"))
+    cols.append((f"CASE WHEN {inf} THEN 1 ELSE 0 END", "inferred"))
     return cols
 
 
@@ -345,7 +345,7 @@ def class_columns(d: Design) -> list[tuple[str, str]]:
     )
     status = (
         f"CASE WHEN n_pass < {m} THEN -1 WHEN comp = 1 THEN 2 "
-        "WHEN inf = 1 THEN 1 ELSE 0 END"
+        "WHEN inferred = 1 THEN 1 ELSE 0 END"
     )
     excl = "CASE WHEN n_excl = 1 THEN excl_w ELSE 0 END"
     return [(cls, "cls"), (status, "status"), (excl, "excl_single")]
@@ -364,13 +364,11 @@ def layered_select(
     l1 = f"SELECT {', '.join(k1)} FROM ({inner}) t"
     verdict = verdict_columns(d)
     k2 = [f"k.{c} AS {c}" for c in names1] + [f"{e} AS {a}" for e, a in verdict]
-    names2 = [*names1, *(a for _, a in verdict)]
     l2 = f"SELECT {', '.join(k2)} FROM ({l1}) k"
     final = class_columns(d)
     pass_cols = [f"pass_{j}" for j in range(len(d.groups))]
     out = [*keep, "n_pass", "carry_mask", "n_hom", *pass_cols]
     k3 = [f"w.{c} AS {c}" for c in out] + [f"{e} AS {a}" for e, a in final]
-    del names2
     return f"SELECT {', '.join(k3)} FROM ({l2}) w"
 
 

@@ -101,6 +101,32 @@ class NlBody(BaseModel):
     model: str = ""
 
 
+class CompareBody(BaseModel):
+    """`db compare` labels and options; `filters` holds filter keys as typed
+    flags ({"min_gq": 30}), a key left out takes the preset's value, else the
+    default. No caller SQL."""
+
+    affected: list[str] = []
+    unaffected: list[str] = []
+    compare: list[str] = []
+    groups: dict[str, list[str]] = {}
+    family: str | None = None
+    calling: str = "unknown"
+    absent: str = "auto"
+    view: str = "summary"
+    classes: list[str] = []
+    carrier_set: list[str] = []
+    explain: list[str] = []
+    sort: str = "rank"
+    limit: int = 500
+    qc: bool = True
+    identity: bool = True
+    build: str = "auto"
+    preset: str | None = None
+    filters: dict = {}
+    allow_unresolved_genes: bool = False
+
+
 class CombineBody(BaseModel):
     first: str
     second: str
@@ -719,6 +745,21 @@ def segregate(
         return {
             "error": "segregation analysis failed (details in the vcfclick web log)"
         }
+
+
+@app.post("/api/compare")
+def compare(body: CompareBody) -> dict:
+    """`db compare --format json` on the active database, read-only (POST
+    for the label lists; nothing is written)."""
+    try:
+        from cli.compare_api import compare_api
+
+        return compare_api(**body.model_dump())
+    except click.ClickException as e:
+        return {"error": e.message}
+    except Exception:
+        _log.exception("compare failed")
+        return {"error": "compare failed (details in the vcfclick web log)"}
 
 
 # ───────────────────────────── presets (read-only) ─────────────────────────────

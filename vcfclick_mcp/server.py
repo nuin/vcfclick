@@ -159,6 +159,16 @@ _TRIO_SIBSHIP = """\
    autosomal models skip chrX; the tool's `xlinked` model reads non-PAR
    chrX with the sex of each child from the pedigree, so use it, not SQL."""
 
+_TRIO_COMPARE = """\
+   COMPARE: to ask which variants 2 to 32 labelled samples share (affected
+   relatives, or a few affected unrelated people) with no proband and no
+   parent logic, use the `compare` tool (CLI: `vcfclick db compare`), not
+   hand-written SQL: it applies the
+   same member states as `segregate`, one call per labelled sample in every
+   row, and says whether a reference was stored or read from absence.
+   Shared is not evidence of causality: close relatives share about half
+   their rare variants by descent; read `design.relationships`."""
+
 _TRIO_PRESETS = f"""\
    PRESETS: a preset is a named, versioned set of filter values for
    `db trio` and `db segregate` (GQ, DP, allele balance, rarity, models,
@@ -183,6 +193,7 @@ _TRIO_CONVENTION = "\n\n".join(
         _TRIO_PEDIGREE,
         _TRIO_FAMILIES,
         _TRIO_SIBSHIP,
+        _TRIO_COMPARE,
         _TRIO_MODELS,
         _TRIO_XLINKED,
         _TRIO_DENOVO_CAVEAT,
@@ -485,6 +496,70 @@ def segregate(
         return {"error": e.message}
 
 
+@mcp.tool()
+def compare(
+    affected: list[str] | None = None,
+    unaffected: list[str] | None = None,
+    compare: list[str] | None = None,
+    groups: dict[str, list[str]] | None = None,
+    family: str | None = None,
+    calling: str = "unknown",
+    absent: str = "auto",
+    view: str = "summary",
+    classes: list[str] | None = None,
+    carrier_set: list[str] | None = None,
+    explain: list[str] | None = None,
+    limit: int = 200,
+    build: str = "auto",
+    preset: str | None = None,
+    filters: dict | None = None,
+) -> dict:
+    """Compare 2 to 32 labelled samples of one ingestion, with no proband and
+    no parent logic: `affected` (at least one), `unaffected` (a carrier
+    excludes a variant) and `compare` (a column only), optionally in up to 8
+    `groups` ({name: [samples]}; affected samples in no group form `main`),
+    or seeded from a pedigree `family`. Each variant carried by a labelled
+    sample gets a class: shared (every affected of a group carries it and no
+    unaffected of that group, or with no group, does), excluded_by_unaffected,
+    near_shared (all affected but one), private (one affected only), partial,
+    other (compare samples only; counted). A shared row has a status:
+    consistent (stored evidence), consistent_inferred (an unaffected 0/0 read
+    from absence: `calling="joint"` on a sparse store), compatible (an
+    unresolved call). `view`: summary (counts and ten shared rows), shared,
+    different, patterns (with `carrier_set`), all. `explain` takes
+    CHROM:POS:REF:ALT loci. Every row has one call per labelled sample.
+    `filters` holds filter keys as typed flags ({"min_gq": 30, "max_af":
+    0.01}); `preset` is a preset name. In a small cohort (< 50 samples) the
+    default max_af is not applied unless INFO/AF is shown to be a population
+    frequency or `filters.max_af` is sent. Shared is not evidence of
+    causality: relatives share variants by descent. Same JSON as `vcfclick
+    db compare --format json`."""
+    import click
+
+    from cli.compare_api import compare_api
+
+    try:
+        return compare_api(
+            affected=affected,
+            unaffected=unaffected,
+            compare=compare,
+            groups=groups,
+            family=family,
+            calling=calling,
+            absent=absent,
+            view=view,
+            classes=classes,
+            carrier_set=carrier_set,
+            explain=explain,
+            limit=limit,
+            build=build,
+            preset=preset,
+            filters=filters,
+        )
+    except click.ClickException as e:
+        return {"error": e.message}
+
+
 # ───────────────────────────── presets (read-only) ─────────────────────────────
 # Names only, through the resolver `db trio --preset NAME` uses
 # (cli.preset_api); an unknown key is never skipped. No tool writes a preset.
@@ -533,7 +608,7 @@ def get_preset(name: str) -> dict:
 def resolve_preset(
     name: str, overrides: dict | None = None, command: str = "trio"
 ) -> dict:
-    """The values a run of `command` (trio or segregate) would use with preset
+    """The values a run of `command` (trio, segregate or compare) would use with preset
     NAME and `overrides` ({filter key: value}, each treated as a typed flag,
     e.g. {"min_gq": 30, "genes": ["BRCA1"]}): the `preset` object `db trio
     --format json` prints (name, revision, fingerprint, `resolved` value and
@@ -552,8 +627,8 @@ def resolve_preset(
     )
     from cli.preset_echo import compact
 
-    if command not in ("trio", "segregate"):
-        return {"error": "command must be trio or segregate"}
+    if command not in ("trio", "segregate", "compare"):
+        return {"error": "command must be trio, segregate or compare"}
     try:
         req = resolve_request(command, name, overrides)
     except click.ClickException as e:
