@@ -106,6 +106,9 @@
       "dominant": [
         "dom_pat"
       ]
+    },
+    "mosaic-screen": {
+      "mosaic": []
     }
   },
   "note": "hand-written; see make_preset_vcf.py for the reason of each site"
