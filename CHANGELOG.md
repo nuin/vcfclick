@@ -8,6 +8,28 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Mosaic de novo model (docs/TRIO.md#mosaic-de-novo): `db trio --category
+  mosaic` lists proband het calls with a low allele balance
+  (`--mosaic-min-ab` 0.05 up to, not including, `--min-ab`) whose parents'
+  0/0 calls show no alt read, on autosomes, with read counts, a
+  Clopper-Pearson bound on parental alt fraction, a germline-het binomial
+  score (`p_het`), sibling carriers, warnings (`low_gq`, `strand_bias`,
+  `weak_parent_evidence`, `sibling_germline`, ...) and a `qc` block with a
+  contamination flag. It never overlaps the de novo list. Opt-in:
+  `--category all` runs it only with `--mosaic`, which also adds `ab`,
+  `p_het`, `siblings` and `warnings` (`skewed_het`, `shared_with_sibling`)
+  to de novo candidates; a run without either is byte-identical. New gates
+  `--mosaic-min-ab`, `--mosaic-max-ab`, `--mosaic-min-dp`,
+  `--mosaic-min-alt`, `--mosaic-min-gq`, `--mosaic-parent-max-alt`,
+  `--mosaic-parent-min-dp`, `--mosaic-parent-evidence ad|any`, all
+  presettable. A model that cannot run says why (`blocked_reason`:
+  `needs_parents`, `needs_keep_reference`, `needs_ad`, `needs_parent_ad`,
+  `no_autosomes`). `/api/trio?category=mosaic` on the web UI and the MCP
+  briefing name the model. Expect false positives; confirm orthogonally.
+- New built-in preset `mosaic-screen` (revision 1, fingerprint
+  2373e453910b): the mosaic model alone, with `pass_only`, `max_af` 0.001,
+  `gnomad_max_af` 0.0001 and the mosaic gates at their defaults. The four
+  existing built-ins are unchanged.
 - `db trio --funnel` and `db trio --near-miss N` (docs/PRESETS.md,
   "Diagnostics"): per model, the candidates left after each gate in the
   order the query applies them, ending at the model's count, plus the count
