@@ -11,7 +11,7 @@ Which JSON outputs are stable for scripts, and the few Python functions usable a
 - **Databases** — [`db create`](#db-create) · [`db list`](#db-list) · [`db info`](#db-info) · [`db path`](#db-path) · [`db rm`](#db-rm) · [`db query`](#db-query) · [`db stats`](#db-stats) · [`db diff`](#db-diff) · [`db gene`](#db-gene) · [`db optimize`](#db-optimize)
 - **Ingesting variants** — [`db ingest`](#db-ingest) · [`db ingest-batch`](#db-ingest-batch) · [`merge`](#merge) · [`combine`](#combine) · [`discover`](#discover)
 - **Population genetics** — [`db panel`](#db-panel) · [`db popgen`](#db-popgen) ([`summary`](#db-popgen-summary) · [`sfs`](#db-popgen-sfs) · [`fst`](#db-popgen-fst) · [`windows`](#db-popgen-windows) · [`pca`](#db-popgen-pca))
-- **Family / trio analysis** — [`db ped`](#db-ped) · [`db families`](#db-families) · [`db trio`](#db-trio) · [`db segregate`](#db-segregate) · [`db rank`](#db-rank) · [`db case`](#db-case) · [`db qc`](#db-qc) · [`db relatedness`](#db-relatedness)
+- **Family / trio analysis** — [`db ped`](#db-ped) · [`db families`](#db-families) · [`db trio`](#db-trio) · [`db segregate`](#db-segregate) · [`db rank`](#db-rank) · [`db case`](#db-case) · [`db phase`](#db-phase) · [`db qc`](#db-qc) · [`db relatedness`](#db-relatedness)
 - **Filter presets** — [`preset list`](#preset-list) · [`preset show`](#preset-show) · [`preset save`](#preset-save) · [`preset set` / `unset` / `edit` / `rename` / `rm`](#preset-set-unset-edit-rename-rm) · [`preset export` / `import`](#preset-export-import) · [`preset validate`](#preset-validate) · [`preset diff`](#preset-diff) · [`preset path`](#preset-path)
 - **Benchmarking** — [`benchmark`](#benchmark) · [`benchmark-cohort`](#benchmark-cohort) · [`benchmark-rank`](#benchmark-rank) · [`benchmark-acmg`](#benchmark-acmg)
 - **Annotations** — [`annotations load`](#annotations-load) · [`annotations load-clinvar`](#annotations-load-clinvar) · [`annotations load-transcripts`](#annotations-load-transcripts) · [`annotations load-gnomad`](#annotations-load-gnomad) · [`annotations load-coverage`](#annotations-load-coverage) · [`annotations load-hgnc`](#annotations-load-hgnc) · [`annotations load-hpo`](#annotations-load-hpo) · [`annotations load-hpo-ontology`](#annotations-load-hpo-ontology) · [`annotations load-gene-disease`](#annotations-load-gene-disease) · [`annotations load-mondo-xref`](#annotations-load-mondo-xref) · [`annotations load-dosage`](#annotations-load-dosage) · [`annotations load-constraint`](#annotations-load-constraint) · [`annotations load-predictor`](#annotations-load-predictor) · [`annotations load-repeats`](#annotations-load-repeats) · [`annotations load-domains`](#annotations-load-domains) · [`annotations load-cspec`](#annotations-load-cspec) · [`annotations hpo-genes`](#annotations-hpo-genes) · [`annotations hpo-check`](#annotations-hpo-check) · [`annotations build-disease-ic`](#annotations-build-disease-ic) · [`annotations hpo-diseases`](#annotations-hpo-diseases) · [`annotations sources`](#annotations-sources) · [`annotations fetch-literature`](#annotations-fetch-literature)
@@ -449,6 +449,18 @@ Options:
                                   indexable by bcftools). A `chr` prefix that
                                   differs between the VCF, GFF3 and FASTA is
                                   reconciled.
+  --phasing [auto|statistical|off]
+                                  Which phased het calls record which
+                                  haplotype carries the ALT
+                                  (genotypes.alt_hap, read by `db trio
+                                  --phase` and `db phase`). auto: a phased het
+                                  with a FORMAT/PS phase-set id (read-backed
+                                  phasing such as WhatsHap); nothing when the
+                                  header declares GATK local phase tags (PGT,
+                                  PID, HP). statistical: every phased het, PS
+                                  or not (a file population-phased on this
+                                  cohort: one block per chromosome). off:
+                                  none.  [default: auto]
   --help                          Show this message and exit.
 ```
 
@@ -1394,6 +1406,40 @@ Options:
                                   --region).
   --exclude-region REGION         Leave out variants inside this region,
                                   chrN:FROM-TO (repeatable).
+  --phase [auto|read-backed|off]  Compound het with the proband's phase
+                                  (genotypes.alt_hap, see `db ingest
+                                  --phasing`). auto: transmission, read-backed
+                                  and (if ingested) statistical phase, used
+                                  when the proband has phase data or a phase
+                                  option is given; read-backed: statistical
+                                  phase ignored; off: the transmission-only
+                                  model.  [default: auto]
+  --min-phase-pq INTEGER          Split a phase block at every call whose PQ
+                                  is below this: two variants compare only
+                                  when no weaker link lies between them. Off
+                                  by default (PQ semantics differ by phaser).
+  --comphet-unphased / --no-comphet-unphased
+                                  Also list compound-het genes whose best pair
+                                  is only `possible` (phase and transmission
+                                  both unresolved).
+  --max-gene-variants INTEGER     Per gene, the variants (best evidence first)
+                                  whose pairs are judged and listed, and the
+                                  most pairs listed; `pairs_truncated` says
+                                  when it binds.  [default: 50]
+  --stat-min-ac INTEGER           Statistical (population) phase may make a
+                                  pair `probable` only when both variants have
+                                  at least this cohort alt-allele count. Off
+                                  by default: statistical phase of rare
+                                  variants is near a coin flip, so it stays
+                                  `possible`.
+  --close-bp INTEGER              Pairs closer than this many bases are
+                                  flagged `close_pair`, and statistical phase
+                                  is not used for them.  [default: 50]
+  --phaser-pedigree-aware / --no-phaser-pedigree-aware
+                                  Declare that the statistical phaser used the
+                                  pedigree: a statistically phased pair may be
+                                  `probable`, and agreement with transmission
+                                  is not reported as independent evidence.
   --allow-unresolved-genes        Run even when tokens of --genes / --exclude-
                                   genes resolve to no gene (by default a list
                                   of 20 or fewer may miss none, a longer one
@@ -2014,6 +2060,34 @@ report DB CASE [--format md|html|json] [-o FILE] [--save]
        [--summary [--endpoint URL] [--model NAME] [--allow-remote-endpoint]]
 reanalyze DB CASE [--store PATH] [--format text|json] [--save]
        [--internal-frequency/--no-internal-frequency] [--fasta FILE]
+```
+
+</details>
+
+### db phase
+
+What phase each sample carries (`genotypes.alt_hap`, recorded at ingest by `--phasing`): het calls, phased hets, read-backed and statistical alt_hap, phased hets left unattributed, and the read-backed blocks (count, median and longest span). Per trio child of the pedigree, block-parity concordance with Mendelian transmission (a QC of the phaser). Read-only; takes no `--preset`. See [PHASE.md](PHASE.md).
+
+```bash
+vcfclick db phase fam1
+vcfclick db phase fam1 --sample P1 --region chr7:117000000-117400000 --format json
+```
+
+<details><summary>options</summary>
+
+```
+Usage: vcfclick db phase [OPTIONS] NAME
+
+  Report the phase each sample carries (genotypes.alt_hap), its blocks, and
+  per trio child how well the phase agrees with transmission. Read-only.
+
+Options:
+  --ingest-id TEXT       The ingestion (default: the sole one).
+  --sample TEXT          Only these samples (repeatable); a trio is checked
+                         when its child is listed.
+  --region chrN:FROM-TO  Only calls inside this 1-based inclusive region.
+  --format [text|json]   [default: text]
+  --help                 Show this message and exit.
 ```
 
 </details>

@@ -35,7 +35,10 @@ from cli.presets import Located, list_presets, load_named, plan_apply
 # Keys of `db trio` / `db segregate` that are not a Gates field: each is
 # applied by the caller (the category picks the models, gnomad_max_af is the
 # Python gnomAD filter, require_bound is the gate report, the scope keys build
-# a cli.scope.Scope, the segregation policy keys are SegOptions fields).
+# a cli.scope.Scope, the segregation policy keys are SegOptions fields; the
+# phase keys of step Ph are cli/comphet.PhaseOptions fields, read only by
+# `db trio`: the web and MCP routes run compound het without phase, which
+# lists no more than the phase path does, so leaving them out never widens).
 # tests/test_preset_api.py fails when a registered key is in neither place.
 NON_GATE_KEYS: frozenset[str] = frozenset(
     {
@@ -50,6 +53,13 @@ NON_GATE_KEYS: frozenset[str] = frozenset(
         "partial_calls",
         "parent_phenotype",
         "allow_unresolved",
+        "phase",
+        "min_phase_pq",
+        "comphet_unphased",
+        "max_gene_variants",
+        "stat_min_ac",
+        "close_bp",
+        "phaser_pedigree_aware",
     }
 )
 

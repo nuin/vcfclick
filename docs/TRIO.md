@@ -98,10 +98,33 @@ vcfclick annotations load          # GENCODE gene coordinates
 vcfclick db trio fam1 --proband CHILD --category comphet
 ```
 
-Parent-of-origin here is genotype-based (no read-backed phasing), so it
-is honest candidate filtering: it cannot distinguish true *trans* from
-two variants that happen to be on the same parental copy. The annotation
-store path can be overridden with `VCFCLICK_ANNOTATIONS_DB`.
+Parent-of-origin here is genotype-based. A paternal-only and a
+maternal-only het must sit on different parental copies, so a pair the
+model reports is in *trans* by Mendelian transmission (barring a wrong
+parental genotype). What genotypes cannot place is a variant both parents
+carry, a de novo partner or a variant with a missing parental call. The
+annotation store path can be overridden with `VCFCLICK_ANNOTATIONS_DB`.
+
+**Read-backed phase** (`--phase`, [PHASE.md](PHASE.md)) places those: when
+the proband's VCF carries phased calls with a FORMAT/PS phase set (WhatsHap,
+a long-read caller) and the ingest recorded them (`genotypes.alt_hap`,
+`db ingest --phasing`), each pair gets a relation (`trans`, `cis`,
+`unknown`), a confidence (`confirmed`, `probable`, `possible`) and a basis,
+and a read-backed phase that disagrees with transmission is listed as a
+`CONFLICT`, never dropped. Every gene the model above reports is still
+listed with its `paternal` and `maternal` halves. On a store or a proband
+without phase data, and with `--phase off`, the output is the one above,
+byte for byte.
+
+| Option | Default | |
+|---|---|---|
+| `--phase auto\|read-backed\|off` | `auto` | `read-backed` ignores statistical phase; `off` is the model above |
+| `--min-phase-pq N` | off | split a phase block at each call with PQ < N |
+| `--comphet-unphased` | off | also list pairs that are only `possible` (unphased, unresolved) |
+| `--max-gene-variants N` | 50 | variants judged per gene (best evidence first), and pairs listed |
+| `--stat-min-ac N` | off | statistical phase may reach `probable` when both variants have cohort AC >= N |
+| `--close-bp N` | 50 | flag pairs closer than N bp; statistical phase is not used for them |
+| `--phaser-pedigree-aware` | off | the statistical phaser used the pedigree (not a preset key) |
 
 ## Consequence gate
 
