@@ -1200,6 +1200,8 @@ def build_report(
     thin-coverage sentence."""
     warnings: list[dict] = []
     bound: dict[str, bool] = {}
+    # gates whose selected models drop a call without the field, strict or not
+    fails_missing: set[str] = set()
     selected = CATEGORIES if "all" in categories else tuple(categories)
 
     def not_applicable(key: str, shown: str, why: str) -> None:
@@ -1263,7 +1265,8 @@ def build_report(
         else:
             bound[key] = True
             if lowest < 1.0:
-                outcome = "fail" if gates.strict_for(key) else "pass"
+                strict = gates.strict_for(key) or key in fails_missing
+                outcome = "fail" if strict else "pass"
                 warnings.append(
                     warning(
                         "gate_partial",
@@ -1289,17 +1292,25 @@ def build_report(
             else "no model reads a call",
         )
     if gates.ab_requested:
+        strict_ab = gates.strict_for("min_ab")
+        ab_models = [m for m, _ in gate_reads("min_ab", categories, strict=strict_ab)]
+        # the mosaic model alone: --min-ab is its ceiling, --max-ab is unread, and
+        # a proband call without allele depths is no candidate of it
+        ceiling_only = bool(ab_models) and set(ab_models) <= _NO_AB_TOP
+        if ceiling_only:
+            fails_missing.add("min_ab")
         check_format(
             "min_ab",
             "ad",
             "AD",
-            f"min_ab={gates.min_ab:g}/max_ab={gates.max_ab:g}",
+            f"min_ab={gates.min_ab:g}"
+            if ceiling_only
+            else f"min_ab={gates.min_ab:g}/max_ab={gates.max_ab:g}",
             "the band judges heterozygous calls and they read none (a homozygous-alt "
             "proband call is not allele-balance gated)",
         )
         bound["max_ab"] = bound["min_ab"]
-        top = [m for m, _ in gate_reads("min_ab", categories) if m not in _NO_AB_TOP]
-        if bound["min_ab"] and gates.max_ab < 1 and not top:
+        if bound["min_ab"] and gates.max_ab < 1 and ceiling_only:
             not_applicable(
                 "max_ab",
                 f"max_ab={gates.max_ab:g}",

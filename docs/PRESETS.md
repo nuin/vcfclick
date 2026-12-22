@@ -45,7 +45,9 @@ read in at least 20 reads. It sets the mosaic keys to their defaults
 (`mosaic_min_ab` 0.05, `mosaic_min_dp` 30, `mosaic_min_alt` 5,
 `mosaic_parent_max_alt` 0, `mosaic_parent_min_dp` 20, `mosaic_parent_evidence`
 `ad`) and leaves `mosaic_max_ab` out, so the ceiling follows `min_ab` and the
-list never overlaps the de novo list of the same `min_ab`. Its **does not
+list never overlaps the de novo list of the same `min_ab`. The model reads
+neither `min_dp` nor `max_ab`, so each run's gate report marks the default
+values of both `gate_not_applicable`. Its **does not
 cover** says to expect false positives. The four presets above do not run
 the mosaic model and are unchanged; their **does not cover** already says
 they do not look for mosaic variants.

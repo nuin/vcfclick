@@ -302,6 +302,11 @@ def test_the_gate_report_says_min_dp_and_max_ab_do_not_bind_mosaic(world):
     assert "--mosaic-min-dp" in na["min_dp"]["message"]
     assert not any(w["code"] == "thin_coverage" for w in eff["warnings"])
     assert "min_dp=90 enforced" not in r.stderr
+    # --min-ab is the ceiling alone, and a proband call without AD is dropped
+    (ab,) = [w for w in eff["warnings"] if w["key"] == "min_ab"]
+    assert ab["code"] == "gate_partial"
+    assert ab["message"].startswith("min_ab=0.25 enforced")
+    assert ab["message"].endswith("(a call with no AD counts as a fail)")
     # a model that reads --min-dp still has it bound
     d = doc(world, "--category", "denovo", "--min-dp", "90", "--require-bound-gates")
     d = d["effective"]
