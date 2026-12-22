@@ -1,6 +1,6 @@
 """The one place a filter is declared.
 
-Every value `db trio` (and, later, `db segregate` and the case command) takes
+Every value `db trio`, `db segregate` and `db compare` take
 as a gate or a scope is a `FilterKey` here: its key in a preset file, its
 Click parameter and flag (three different words more often than not: file
 `require_bound`, parameter `require_bound`, flag `--require-bound-gates`),
@@ -30,9 +30,20 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-# The commands a filter can apply to. `case` is the multi-sample case command
-# (`db case`), not an alias for every multi-sample command.
-COMMANDS: tuple[str, ...] = ("trio", "segregate", "case")
+# The commands a filter can apply to. `compare` is the multi-sample comparison
+# (`db compare`), not an alias for every multi-sample command.
+COMMANDS: tuple[str, ...] = ("trio", "segregate", "compare")
+
+# Command ids a saved preset may still name: the family plan called the
+# comparison `case` until `db case` became the M12 case record. A preset whose
+# applies_to names `case` is read as `compare` (and `preset show` says so).
+LEGACY_COMMANDS: dict[str, str] = {"case": "compare"}
+
+
+def canonical_command(name: str) -> str:
+    """The command id a preset's `applies_to` entry means today."""
+    return LEGACY_COMMANDS.get(name, name)
+
 
 # The default for `db trio --max-af` (and the web API's max_af).
 DEFAULT_MAX_AF = 0.01
@@ -157,8 +168,8 @@ NEVER_PRESET: dict[str, str] = {
             "unaffected",
             "compare",
             "group",
-            "case",
-            "write_case",
+            "compare_file",
+            "write_compare_file",
             "since",
             "max_samples",
         ),
@@ -175,6 +186,10 @@ NEVER_PRESET: dict[str, str] = {
             "class",
             "carrier_set",
             "explain",
+            "sort",
+            "max_sql_rows",
+            "qc",
+            "identity",
         ),
         _OUTPUT,
     ),
@@ -696,7 +711,7 @@ register(
         "float",
         0.85,
         "S",
-        ("segregate",),
+        ("segregate", "compare"),
         lo=0.0,
         hi=1.0,
         help="Lowest alt fraction (alt reads / all reads) of an AFFECTED child's "
@@ -712,7 +727,7 @@ register(
         "text",
         "strict",
         "S",
-        ("segregate",),
+        ("segregate", "compare"),
         choices=lambda: ("strict", "ignore"),
         help="strict: at a site where some sample has a partial call ('0/.', "
         "'./1') a stored 0/0 is not proof of reference, so a candidate that "
@@ -807,6 +822,122 @@ register(
 DEFAULTS: dict[str, Any] = {
     k.file_key: k.default for k in REGISTRY.values() if k.default is not DERIVED
 }
+
+
+# ───────────────────────────── the keys of Cs1 ─────────────────────────────
+# `db compare`: parent-free set logic over 2 to 32 labelled samples
+# (cli/compare_analysis.py). Labels, groups, the compare file and the calling
+# declaration are never presettable (NEVER_PRESET).
+
+_COUNT_RE = re.compile(r"^(all|[1-9][0-9]?)$")
+
+
+def _count_problem(value: str) -> str | None:
+    return None if _COUNT_RE.fullmatch(str(value)) else "must be 'all' or 1..99"
+
+
+register(
+    FilterKey(
+        "model",
+        "model",
+        "--model",
+        "text",
+        "any",
+        "Cs1",
+        ("compare",),
+        choices=lambda: ("any", "recessive"),
+        help="any: affected samples carry the variant (het or hom-alt) and "
+        "unaffected ones do not; a hom-alt affected is listed and flagged. "
+        "recessive: every required affected sample is hom-alt and no unaffected "
+        "one is (het carriers allowed); autosomes only.",
+    )
+)
+register(
+    FilterKey(
+        "min_affected",
+        "min_affected",
+        "--min-affected",
+        "text",
+        "all",
+        "Cs1",
+        ("compare",),
+        help="How many affected samples of each group must carry the variant: "
+        "'all' or N (a group smaller than N needs all of its own).",
+    )
+)
+register(
+    FilterKey(
+        "min_groups",
+        "min_groups",
+        "--min-groups",
+        "text",
+        None,
+        "Cs1",
+        ("compare",),
+        help="How many groups must pass the rule for `shared`: N or 'all' (default 1).",
+    )
+)
+register(
+    FilterKey(
+        "group_by",
+        "group_by",
+        "--group-by",
+        "text",
+        "none",
+        "Cs1",
+        ("compare",),
+        choices=lambda: ("none", "family"),
+        widening=False,
+        help="family: each pedigree family_id is a group (samples with no "
+        "pedigree row go to `main`); explicit --group wins per sample.",
+    )
+)
+register(
+    FilterKey(
+        "max_other_alleles",
+        "max_other_alleles",
+        "--max-other-alleles",
+        "int",
+        None,
+        "Cs1",
+        ("compare",),
+        lo=0,
+        hi=100000,
+        help="Drop sites where the cohort carries more than N alt alleles "
+        "outside the labelled samples (variants.ac_called less the labelled "
+        "alt alleles; a site without ac_called passes).",
+    )
+)
+register(
+    FilterKey(
+        "panel_mode",
+        "panel_mode",
+        "--panel-mode",
+        "text",
+        "filter",
+        "Cs1",
+        ("compare",),
+        choices=lambda: ("filter", "flag"),
+        help="filter: a gene list or region scope removes rows outside it. "
+        "flag: rows outside are kept with in_scope false (counts cover both).",
+    )
+)
+register(
+    FilterKey(
+        "min_status",
+        "min_status",
+        "--min-status",
+        "text",
+        "compatible",
+        "Cs1",
+        ("compare",),
+        choices=lambda: ("consistent", "consistent_inferred", "compatible"),
+        widening=False,
+        help="List only shared rows at this status or better: consistent "
+        "(stored proof), consistent_inferred (reference inferred from absence), "
+        "compatible (an unresolved sample; the default lists all).",
+    )
+)
 
 
 # ──────────────────────────────── lookups ────────────────────────────────

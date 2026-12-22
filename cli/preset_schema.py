@@ -399,7 +399,16 @@ def _check_text_fields(doc: dict, out: dict, bad: Callable) -> None:
         else:
             out["applies_to"] = list(applies)
             for a in applies:
-                if a not in fr.COMMANDS:
+                if a in fr.LEGACY_COMMANDS:
+                    bad(
+                        "renamed_command",
+                        f"applies_to names {a!r}, now called "
+                        f"{fr.LEGACY_COMMANDS[a]!r}; read as "
+                        f"{fr.LEGACY_COMMANDS[a]!r}",
+                        "applies_to",
+                        WARN,
+                    )
+                elif a not in fr.COMMANDS:
                     bad(
                         "unknown_command",
                         f"applies_to names {a[:20]!r}, which is not one of "

@@ -75,6 +75,19 @@ CODES: dict[str, str] = {
     "sex_ambiguous": WARNING,
     # the data names a sex contig vcfclick does not interpret (chrXY, PAR, ...)
     "unsupported_contig": WARNING,
+    # `db compare`: INFO/AF could not be checked against the cohort's own
+    # frequency in a small cohort, so the default --max-af was not applied
+    "af_unverified_small_cohort": WARNING,
+    # `db compare`: a labelled sample is a callability outlier (cli/compare_checks.py)
+    "qc_outlier": WARNING,
+    # `db compare`: a labelled pair's kinship, or a sample's chrX sex, disagrees
+    # with what is declared
+    "identity_mismatch": WARNING,
+    # `db compare`: the preset changed a value the compare file set
+    "preset_overrides_compare_option": INFO,
+    # `db compare`: the preset a compare file names no longer has the
+    # fingerprint the file recorded
+    "preset_changed": WARNING,
 }
 
 

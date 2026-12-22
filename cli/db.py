@@ -19,6 +19,7 @@ for _module in (
     "cli.db_families",
     "cli.db_trio",
     "cli.db_segregate",
+    "cli.db_compare",
     "cli.db_evidence",
     "cli.db_rank",
     "cli.db_case",
