@@ -1,0 +1,370 @@
+{
+ "M01": {
+  "chrom": "chr2",
+  "pos": 20000100,
+  "ref": "A",
+  "alt": "G",
+  "mosaic": true,
+  "denovo": false,
+  "warnings": [],
+  "why": "AB 0.12 at DP 100"
+ },
+ "M02": {
+  "chrom": "chr2",
+  "pos": 20000200,
+  "ref": "A",
+  "alt": "G",
+  "mosaic": true,
+  "denovo": false,
+  "warnings": [],
+  "why": "AB 0.20 at DP 50"
+ },
+ "M03": {
+  "chrom": "chr2",
+  "pos": 20000300,
+  "ref": "A",
+  "alt": "G",
+  "mosaic": true,
+  "denovo": false,
+  "warnings": [],
+  "why": "DP exactly 30"
+ },
+ "M04": {
+  "chrom": "chr2",
+  "pos": 20000400,
+  "ref": "A",
+  "alt": "G",
+  "mosaic": true,
+  "denovo": false,
+  "warnings": [
+   "low_gq"
+  ],
+  "why": "AB exactly 0.05, alt exactly 5, GQ 2"
+ },
+ "M05": {
+  "chrom": "chr2",
+  "pos": 20000500,
+  "ref": "A",
+  "alt": "G",
+  "mosaic": true,
+  "denovo": false,
+  "warnings": [
+   "low_gq"
+  ],
+  "why": "at the caller's 0/0 vs 0/1 crossover"
+ },
+ "M06": {
+  "chrom": "chr2",
+  "pos": 20000600,
+  "ref": "A",
+  "alt": "G",
+  "mosaic": true,
+  "denovo": false,
+  "warnings": [
+   "strand_bias"
+  ],
+  "why": "every alt read forward, Fisher p 9.6e-4"
+ },
+ "M07": {
+  "chrom": "chr2",
+  "pos": 20000700,
+  "ref": "AT",
+  "alt": "A",
+  "mosaic": true,
+  "denovo": false,
+  "warnings": [
+   "indel"
+  ],
+  "why": "a deletion"
+ },
+ "M08": {
+  "chrom": "chr2",
+  "pos": 20000800,
+  "ref": "A",
+  "alt": "G",
+  "mosaic": true,
+  "denovo": false,
+  "warnings": [
+   "weak_parent_evidence"
+  ],
+  "why": "father 25x: bound 0.113"
+ },
+ "M09": {
+  "chrom": "chr2",
+  "pos": 20000900,
+  "ref": "A",
+  "alt": "G",
+  "mosaic": true,
+  "denovo": false,
+  "warnings": [
+   "strand_bias"
+  ],
+  "why": "10F/2R alt, Fisher p 0.034"
+ },
+ "M10": {
+  "chrom": "chr2",
+  "pos": 20001000,
+  "ref": "A",
+  "alt": "G",
+  "mosaic": true,
+  "denovo": false,
+  "warnings": [],
+  "why": "father 40x: bound 0.072, under the 0.10 warning"
+ },
+ "N01": {
+  "chrom": "chr2",
+  "pos": 20001100,
+  "ref": "A",
+  "alt": "G",
+  "mosaic": false,
+  "denovo": true,
+  "warnings": [],
+  "why": "AB 0.5"
+ },
+ "N02": {
+  "chrom": "chr2",
+  "pos": 20001200,
+  "ref": "A",
+  "alt": "G",
+  "mosaic": false,
+  "denovo": true,
+  "warnings": [],
+  "why": "AB exactly 0.25 goes to denovo, not mosaic"
+ },
+ "N03": {
+  "chrom": "chr2",
+  "pos": 20001300,
+  "ref": "A",
+  "alt": "G",
+  "mosaic": false,
+  "denovo": false,
+  "warnings": [],
+  "why": "3 alt reads, AB 0.03"
+ },
+ "N04": {
+  "chrom": "chr2",
+  "pos": 20001400,
+  "ref": "A",
+  "alt": "G",
+  "mosaic": false,
+  "denovo": false,
+  "warnings": [],
+  "why": "4 alt reads"
+ },
+ "N05": {
+  "chrom": "chr2",
+  "pos": 20001500,
+  "ref": "A",
+  "alt": "G",
+  "mosaic": false,
+  "denovo": false,
+  "warnings": [],
+  "why": "DP 25"
+ },
+ "N06": {
+  "chrom": "chr2",
+  "pos": 20001600,
+  "ref": "A",
+  "alt": "G",
+  "mosaic": false,
+  "denovo": false,
+  "warnings": [],
+  "why": "one alt read in the father"
+ },
+ "N07": {
+  "chrom": "chr2",
+  "pos": 20001700,
+  "ref": "A",
+  "alt": "G",
+  "mosaic": false,
+  "denovo": false,
+  "warnings": [],
+  "why": "mother DP 12"
+ },
+ "N08": {
+  "chrom": "chr2",
+  "pos": 20001800,
+  "ref": "A",
+  "alt": "G",
+  "mosaic": false,
+  "denovo": false,
+  "warnings": [],
+  "why": "father no-call"
+ },
+ "N09": {
+  "chrom": "chr2",
+  "pos": 20001900,
+  "ref": "A",
+  "alt": "G",
+  "mosaic": false,
+  "denovo": false,
+  "warnings": [],
+  "why": "father 0/1"
+ },
+ "N12": {
+  "chrom": "chr2",
+  "pos": 20002200,
+  "ref": "A",
+  "alt": "G",
+  "mosaic": false,
+  "denovo": true,
+  "warnings": [],
+  "why": "GT only: a denovo candidate, never mosaic"
+ },
+ "N13": {
+  "chrom": "chr2",
+  "pos": 20002300,
+  "ref": "A",
+  "alt": "G",
+  "mosaic": false,
+  "denovo": true,
+  "warnings": [],
+  "why": "hom-alt"
+ },
+ "N14": {
+  "chrom": "chr2",
+  "pos": 20002400,
+  "ref": "A",
+  "alt": "G",
+  "mosaic": false,
+  "denovo": false,
+  "warnings": [],
+  "why": "INFO/AF 0.20"
+ },
+ "N15": {
+  "chrom": "chr2",
+  "pos": 20002500,
+  "ref": "A",
+  "alt": "G",
+  "mosaic": false,
+  "denovo": false,
+  "warnings": [],
+  "why": "mother GQ 10"
+ },
+ "N16": {
+  "chrom": "chr2",
+  "pos": 20002600,
+  "ref": "A",
+  "alt": "G",
+  "mosaic": false,
+  "denovo": false,
+  "warnings": [],
+  "why": "proband 0/0 with 12 alt reads: the model's blind spot"
+ },
+ "N17": {
+  "chrom": "chr2",
+  "pos": 20002700,
+  "ref": "A",
+  "alt": "G",
+  "mosaic": false,
+  "denovo": false,
+  "warnings": [],
+  "why": "AB 0.9, above --max-ab"
+ },
+ "N18": {
+  "chrom": "chr2",
+  "pos": 20002800,
+  "ref": "A",
+  "alt": "G",
+  "mosaic": false,
+  "denovo": false,
+  "warnings": [],
+  "why": "INFO/AF 1/(2*4): the cohort-singleton signature"
+ },
+ "N19": {
+  "chrom": "chr2",
+  "pos": 20002900,
+  "ref": "A",
+  "alt": "G",
+  "mosaic": false,
+  "denovo": false,
+  "warnings": [],
+  "why": "GIAB-style parents without depths"
+ },
+ "S01": {
+  "chrom": "chr2",
+  "pos": 20003000,
+  "ref": "A",
+  "alt": "G",
+  "mosaic": true,
+  "denovo": false,
+  "warnings": [
+   "sibling_germline"
+  ],
+  "why": "sibling germline het"
+ },
+ "S02": {
+  "chrom": "chr2",
+  "pos": 20003100,
+  "ref": "A",
+  "alt": "G",
+  "mosaic": false,
+  "denovo": true,
+  "warnings": [],
+  "why": "germline het in both children"
+ },
+ "S03": {
+  "chrom": "chr2",
+  "pos": 20003200,
+  "ref": "A",
+  "alt": "G",
+  "mosaic": true,
+  "denovo": false,
+  "warnings": [
+   "sibling_low_af"
+  ],
+  "why": "sibling low-AB call"
+ },
+ "D30": {
+  "chrom": "chr2",
+  "pos": 20003300,
+  "ref": "A",
+  "alt": "G",
+  "mosaic": false,
+  "denovo": true,
+  "warnings": [],
+  "why": "AB 0.30 at DP 100"
+ },
+ "X01": {
+  "chrom": "chr2",
+  "pos": 20003400,
+  "ref": "A",
+  "alt": "G",
+  "mosaic": true,
+  "denovo": false,
+  "warnings": [
+   "multiallelic_locus"
+  ],
+  "why": "the father carries the other ALT"
+ },
+ "X02": {
+  "chrom": "chr2",
+  "pos": 20003400,
+  "ref": "A",
+  "alt": "T",
+  "mosaic": false,
+  "denovo": false,
+  "warnings": [],
+  "why": "the other ALT, carried by the father"
+ },
+ "N11": {
+  "chrom": "chrM",
+  "pos": 5000,
+  "ref": "A",
+  "alt": "G",
+  "mosaic": false,
+  "denovo": false,
+  "warnings": [],
+  "why": "chrM: heteroplasmy"
+ },
+ "N10": {
+  "chrom": "chrX",
+  "pos": 30000000,
+  "ref": "A",
+  "alt": "G",
+  "mosaic": false,
+  "denovo": false,
+  "warnings": [],
+  "why": "chrX: autosomes only"
+ }
+}

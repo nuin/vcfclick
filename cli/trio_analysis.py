@@ -25,8 +25,11 @@ ROW_CATEGORIES: tuple[str, ...] = (
 GENE_CATEGORIES: tuple[str, ...] = ("comphet",)  # reported per gene
 # Sex- and region-aware models with their own row shape (cli/xlinked.py).
 X_CATEGORIES: tuple[str, ...] = ("xlinked",)
+# The models `all` runs.
 CATEGORIES: tuple[str, ...] = ROW_CATEGORIES + GENE_CATEGORIES + X_CATEGORIES
-CATEGORY_CHOICES: tuple[str, ...] = CATEGORIES + ("all",)
+# Models `all` runs only when asked (cli/trio_mosaic.py: --mosaic).
+OPT_IN_CATEGORIES: tuple[str, ...] = ("mosaic",)
+CATEGORY_CHOICES: tuple[str, ...] = CATEGORIES + OPT_IN_CATEGORIES + ("all",)
 
 # DEFAULT_MAX_AF, the default for `db trio --max-af` (and the web API's
 # max_af), is declared in cli/filter_registry.py with every other default.
@@ -800,6 +803,9 @@ class TrioAnalysis:
     # cut at --hpo-min-score; the counts the X guard and strict_missing
     # report are taken before that.
     phenotype: Any = None
+    # The mosaic model's gates (cli/trio_mosaic.MosaicGates) when the run asked
+    # for it (--category mosaic, --mosaic), else None.
+    mosaic: Any = None
     # Answers computed once per analysis (the X context, its rows), private.
     _cache: dict = field(default_factory=dict, compare=False, repr=False)
     # Answers that depend on the ingest only (cli/xlinked.build_context), one

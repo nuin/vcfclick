@@ -121,6 +121,93 @@ def log_clamp_count(n: int, tag: str) -> None:
         )
 
 
+# Phased het calls seen by `_alt_hap` since the last take_phase_counts():
+# alt_hap recorded with a PS (read-backed), without one (statistical), and
+# a phased diploid het the policy left NULL. Per process, as the clamp
+# count: a parallel worker returns them to the parent.
+_phase_counts = [0, 0, 0]
+
+
+def take_phase_counts() -> tuple[int, int, int]:
+    """(read_backed, statistical, unattributed) since the last call, reset."""
+    global _phase_counts
+    out = tuple(_phase_counts)
+    _phase_counts = [0, 0, 0]
+    return out  # type: ignore[return-value]
+
+
+def add_phase_counts(counts) -> None:
+    """Add a worker's take_phase_counts() to this process's totals."""
+    for i, n in enumerate(counts):
+        _phase_counts[i] += int(n)
+
+
+def resolve_phasing(policy: str, classification: dict) -> str:
+    """The effective `--phasing` policy for a file (routing.effective_phasing),
+    from its header classification, logged when the header changes it."""
+    from ingest.routing import LOCAL_PHASE_TAGS, effective_phasing
+
+    declared = set(classification.get("typed_format", ())) | set(
+        classification.get("extra_format", ())
+    )
+    effective = effective_phasing(policy, declared)
+    if effective != policy:
+        log.info(
+            "[ingest] phase: the header declares %s (local phase), so "
+            "--phasing auto records no alt_hap; --phasing statistical "
+            "records it for every phased het",
+            "/".join(t for t in LOCAL_PHASE_TAGS if t in declared),
+        )
+    return effective
+
+
+def log_phase_counts(counts: tuple[int, int, int], phasing: str, tag: str) -> None:
+    """One line on what `alt_hap` recorded, and the advisory for a file
+    whose phased calls were not used (phased hets, no PS, policy auto)."""
+    read_backed, statistical, unattributed = counts
+    if not any(counts):
+        return
+    log.info(
+        "[%s] phase: %s read-backed, %s statistical, %s phased-but-unattributed",
+        tag,
+        f"{read_backed:,}",
+        f"{statistical:,}",
+        f"{unattributed:,}",
+    )
+    if unattributed and phasing != "statistical":
+        log.info(
+            "[%s] phase: phased calls without PS were not used; re-ingest "
+            "with --phasing statistical if this file is population-phased",
+            tag,
+        )
+
+
+def _alt_hap(matrix, idx: np.ndarray, ps: list, phasing: str) -> list:
+    """`genotypes.alt_hap` of the stored samples `idx`: 1 when the ALT sits
+    on the first haplotype of a phased diploid het (1|0), 2 on the second
+    (0|1), else None. `matrix` is the record's genotype matrix (alleles, then
+    the phase flag); `ps` the stored samples' PS values. Ploidy-safe: a
+    haploid row is padded with -2 and a third allele column must be -2, so
+    only a two-allele call qualifies. Policy `auto` needs a PS on the call,
+    `statistical` does not, `off` records nothing."""
+    m = len(idx)
+    out: list = [None] * m
+    if phasing == "off" or matrix is None or m == 0 or matrix.shape[1] < 3:
+        return out
+    sub = matrix[idx]
+    a0, a1 = sub[:, 0], sub[:, 1]
+    het = (sub[:, -1] == 1) & (a0 >= 0) & (a1 >= 0) & (a0 != a1)
+    if sub.shape[1] > 3:  # a polyploid record: a third allele disqualifies
+        het &= (sub[:, 2:-1] == -2).all(axis=1)
+    for j in np.flatnonzero(het).tolist():
+        if phasing == "statistical" or ps[j] is not None:
+            out[j] = 1 if a0[j] > 0 else 2
+            _phase_counts[0 if ps[j] is not None else 1] += 1
+        else:
+            _phase_counts[2] += 1
+    return out
+
+
 def _bounded(v: int, max_value: int) -> int | None:
     global _clamped
     if v < 0:
@@ -614,6 +701,7 @@ def build_genotype_parts(
     keep_reference: bool | np.ndarray | None = False,
     alleles=None,
     matrix=None,
+    phasing: str = "auto",
 ) -> tuple[np.ndarray, list[list]] | None:
     """The stored samples of one record and its `genotypes` columns from
     `gt` on (GENOTYPES_COLUMNS[6:]), or None when the record carries no GT.
@@ -624,7 +712,8 @@ def build_genotype_parts(
     its `genotype_matrix`, from which gt_types and gt_phases are
     computed instead of decoded again. `keep_reference` is a bool (all
     samples or none) or a per-sample boolean mask: only the masked
-    samples store their 0/0 calls."""
+    samples store their 0/0 calls. `phasing` is the effective
+    `--phasing` policy (ingest.routing.effective_phasing) for `alt_hap`."""
     ref_mask = reference_mask(keep_reference, len(samples))
     derived = types_and_phases(matrix) if matrix is not None else None
     try:
@@ -723,6 +812,13 @@ def build_genotype_parts(
     else:
         cols["format_extra"] = [{} for _ in range(m)]
 
+    if phasing != "off" and m:
+        if matrix is None:
+            matrix = genotype_matrix(variant)
+        cols["alt_hap"] = _alt_hap(matrix, idx, cols["ps"], phasing)
+    else:
+        cols["alt_hap"] = [None] * m
+
     return idx, [cols[c] for c in GENOTYPES_COLUMNS[_GENOTYPE_REST:]]
 
 
@@ -734,12 +830,14 @@ def build_genotype_columns(
     keep_reference: bool | np.ndarray | None = False,
     alleles=None,
     matrix=None,
+    phasing: str = "auto",
 ) -> list[list] | None:
     """`genotypes` rows as one list per column (GENOTYPES_COLUMNS order),
     or None when the record carries no GT."""
     parts = build_genotype_parts(
-        variant, samples, extra_format_fields, keep_reference, alleles, matrix
-    )
+        variant, samples, extra_format_fields, keep_reference, alleles, matrix,
+        phasing,
+    )  # fmt: skip
     if parts is None:
         return None
     idx, rest = parts
@@ -761,10 +859,12 @@ def build_genotype_rows(
     extra_format_fields: list[str],
     ingest_id: str,
     keep_reference: bool | np.ndarray | None = False,
+    phasing: str = "auto",
 ) -> list[list]:
     columns = build_genotype_columns(
-        variant, samples, extra_format_fields, ingest_id, keep_reference
-    )
+        variant, samples, extra_format_fields, ingest_id, keep_reference,
+        phasing=phasing,
+    )  # fmt: skip
     if columns is None:
         return []
     return [list(r) for r in zip(*columns)]
@@ -777,6 +877,7 @@ def build_record_parts(
     ingest_id: str,
     keep_reference: bool | np.ndarray | None = False,
     record_missing: bool = True,
+    phasing: str = "auto",
 ) -> tuple[list, tuple[np.ndarray, list[list]] | None, tuple[int, ...]]:
     """One record as (variant row, genotype parts, missing sample indices).
 
@@ -790,8 +891,9 @@ def build_record_parts(
     counts = NOT_RECORDED if alleles is None else counts_from_alleles(alleles)
     variant_row = build_variant_row(variant, ingest_id, counts)
     genotype_parts = build_genotype_parts(
-        variant, samples, extra_format_fields, keep_reference, alleles, matrix
-    )
+        variant, samples, extra_format_fields, keep_reference, alleles, matrix,
+        phasing,
+    )  # fmt: skip
     return variant_row, genotype_parts, counts.missing if record_missing else ()
 
 
@@ -802,12 +904,14 @@ def build_record_columns(
     ingest_id: str,
     keep_reference: bool | np.ndarray | None = False,
     record_missing: bool = True,
+    phasing: str = "auto",
 ) -> tuple[list, list[list] | None, list[list] | None]:
     """The `build_record_rows` result with the genotype and missing rows
     as column lists (None for no rows), and the allele matrix read once."""
     variant_row, parts, missing = build_record_parts(
-        variant, samples, extra_format_fields, ingest_id, keep_reference, record_missing
-    )
+        variant, samples, extra_format_fields, ingest_id, keep_reference,
+        record_missing, phasing,
+    )  # fmt: skip
     genotype_cols = None
     if parts is not None:
         idx, rest = parts
@@ -844,13 +948,15 @@ def build_record_rows(
     ingest_id: str,
     keep_reference: bool | np.ndarray | None = False,
     record_missing: bool = True,
+    phasing: str = "auto",
 ) -> tuple[list, list[list], list[list]]:
     """All rows one decomposed record contributes: (variant row,
     genotype rows, missing-genotype rows). Shared by the serial and
     parallel loaders so both stay byte-identical."""
     variant_row, gcols, mcols = build_record_columns(
-        variant, samples, extra_format_fields, ingest_id, keep_reference, record_missing
-    )
+        variant, samples, extra_format_fields, ingest_id, keep_reference,
+        record_missing, phasing,
+    )  # fmt: skip
     genotype_rows = [list(r) for r in zip(*gcols)] if gcols else []
     missing_rows = [list(r) for r in zip(*mcols)] if mcols else []
     return variant_row, genotype_rows, missing_rows

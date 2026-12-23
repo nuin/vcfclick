@@ -37,6 +37,20 @@ vcfclick preset import id-panel.vcfclick-preset.json                        # a 
 | `strict-denovo` | denovo | 30 / 20 | 0.30-0.70 | 0.001 | 0.0001 | `strict_missing`, `require_bound`, `pass_only`, `parent_alt_screen` |
 | `rare-recessive` | recessive, comphet, xlinked | 20 / 10 | 0.25-0.75 | 0.01 | 0.01 | warn-only |
 | `rare-dominant` | dominant, denovo | 25 / 12 | 0.25-0.75 | 0.001 | 0.0001 | warn-only |
+| `mosaic-screen` | mosaic | 20 (parents) / - | proband 0.05 up to `min_ab` 0.25 | 0.001 | 0.0001 | `pass_only`; mosaic gates at their defaults |
+
+`mosaic-screen` (revision 1) runs only the opt-in [mosaic model](TRIO.md#mosaic-de-novo):
+a low allele-balance proband het with two parents whose 0/0 calls show no alt
+read in at least 20 reads. It sets the mosaic keys to their defaults
+(`mosaic_min_ab` 0.05, `mosaic_min_dp` 30, `mosaic_min_alt` 5,
+`mosaic_parent_max_alt` 0, `mosaic_parent_min_dp` 20, `mosaic_parent_evidence`
+`ad`) and leaves `mosaic_max_ab` out, so the ceiling follows `min_ab` and the
+list never overlaps the de novo list of the same `min_ab`. The model reads
+neither `min_dp` nor `max_ab`, so each run's gate report marks the default
+values of both `gate_not_applicable`. Its **does not
+cover** says to expect false positives. The four presets above do not run
+the mosaic model and are unchanged; their **does not cover** already says
+they do not look for mosaic variants.
 
 Three built-ins apply to [`db compare`](COMPARE.md) only:
 
@@ -527,8 +541,9 @@ rows: `gnomad`, `denovo_posterior`, `phenotype` (`--hpo-min-score`). A gate
 that is off has no step. Compound het continues with `gene_pairing` (a gene
 needs a paternal and a maternal het; counts are genes from here) and
 `scope_genes` (the include scope after the grouping). The last `remaining` is
-the model's count. The X-linked model reports its count without steps: its
-gates are applied together. `models_not_run` gives each model the category
+the model's count. The X-linked and mosaic models report their count without
+steps: their gates are applied together. `models_not_run` lists the mosaic
+model only when `--mosaic` asks for it. `models_not_run` gives each model the category
 left out (a preset's `category`, or `--category`) the count it would report
 under the same gates, `null` when it cannot run on this database or family.
 
@@ -560,8 +575,8 @@ other preset that remove it. `model_not_run`: the other preset's category does
 not include the model; for compound het, `scope` when the other preset's
 `--genes` / `--region` keeps none of the variant's genes; `comphet_partner`:
 the variant passes every gate and its gene is in scope, but the gene has no
-partner from the other parent; `xlinked_gates`: the X model's
-gates, which are not broken down. `--format json` gives `{"database", "a",
+partner from the other parent; `xlinked_gates` / `mosaic_gates`: the X or
+mosaic model's gates, which are not broken down. `--format json` gives `{"database", "a",
 "b", "trio", "both", "only_a", "only_b"}` (a `trios` list with `--family`);
 `--no-require-bound-gates` is passed to both runs.
 

@@ -26,9 +26,13 @@ PINNED = {
     "compare-gene-level-unrelated": (1, "a5be809770c1"),
     "compare-comphet-gene": (1, "82c4abd7f59b"),
     "compare-known-pathogenic": (1, "084bc64fbe25"),
+    "mosaic-screen": (1, "2373e453910b"),
 }
 # the `db trio` built-ins; the compare ones apply to `db compare` only
-TRIO = ("broad-first-pass", "strict-denovo", "rare-recessive", "rare-dominant")
+TRIO = (
+    "broad-first-pass", "strict-denovo", "rare-recessive", "rare-dominant",
+    "mosaic-screen",
+)  # fmt: skip
 COMPARE = tuple(n for n in PINNED if n not in TRIO)
 
 
@@ -69,8 +73,11 @@ def test_every_built_in_is_a_valid_starting_point_with_its_limits_in_words(name)
         return
     assert set(b.filters) <= gates | {
         "category", "strict_missing", "require_bound", "pass_only",
-        "parent_alt_screen",
+        "parent_alt_screen", "mosaic_min_ab", "mosaic_min_dp", "mosaic_min_alt",
+        "mosaic_parent_max_alt", "mosaic_parent_min_dp", "mosaic_parent_evidence",
     }  # fmt: skip
+    # mosaic_max_ab is derived from min_ab: a preset must not freeze it
+    assert "mosaic_max_ab" not in b.filters
 
 
 @pytest.mark.parametrize("name", PINNED)
@@ -102,15 +109,25 @@ def test_strict_denovo_says_where_its_gates_do_not_reach():
 
 
 def test_every_registered_model_is_run_or_excluded():
-    """A built-in whose category list omits a registered model must say why."""
+    """A built-in whose category list omits a registered model must say why.
+    An opt-in model (mosaic) runs only when a built-in names it ('all' does
+    not include it); a built-in that does not must exclude it with a reason
+    or say in its does-not-cover text that it does not look for it."""
     for name, b in BUILTINS.items():
         if "trio" not in b.applies_to:
             assert not b.excludes, name
             continue
         run = set(builtin_preset(name).categories)
-        for model in MODELS:
-            if "all" in run or model in run:
+        for model, spec in MODELS.items():
+            runs = model in run or (
+                "all" in run and (spec.in_all is None or b.filters.get(model) is True)
+            )
+            if runs:
                 assert model not in b.excludes, (name, model)
+            elif spec.in_all is not None and model not in b.excludes:
+                assert f"{model} variants are not looked for" in b.does_not_cover or (
+                    f", {model};" in b.does_not_cover
+                ), f"{name} omits the opt-in {model} without saying so"
             else:
                 assert b.excludes.get(model), f"{name} omits {model} without a reason"
         assert set(b.excludes) <= set(MODELS), f"{name} excludes a model that is gone"
@@ -183,3 +200,20 @@ def test_the_compare_built_ins_run_on_db_compare_only():
             assert "blocked when no rarity filter ran" in b.does_not_cover
     assert BUILTINS["compare-comphet-gene"].filters["model"] == "comphet"
     assert BUILTINS["compare-known-pathogenic"].filters["rescue_min_stars"] == 2
+
+
+def test_mosaic_screen_is_a_new_name_that_runs_only_the_mosaic_model():
+    """Step M added the mosaic model as a NEW built-in; the four before it kept
+    their revision and fingerprint (they say mosaic is not looked for)."""
+    b = BUILTINS["mosaic-screen"]
+    assert b.filters["category"] == ["mosaic"]
+    assert set(b.excludes) == set(MODELS) - {"mosaic"}
+    assert not b.filters.get("require_bound") and not b.filters.get("strict_missing")
+    assert "expect false positives" in b.title
+    for name in (
+        "broad-first-pass",
+        "strict-denovo",
+        "rare-recessive",
+        "rare-dominant",
+    ):
+        assert "mosaic" in BUILTINS[name].does_not_cover.lower(), name

@@ -338,3 +338,28 @@ def test_manifest_rejects_duplicate_ingest_ids(vcfclick_home, tmp_path):
         expect_failure=True,
     )
     assert "duplicate ingest_id" in r.stderr
+
+
+def test_phasing_applies_to_every_file(vcfclick_home, tmp_path):
+    """`--phasing statistical` records alt_hap for phased hets without PS,
+    which the default `auto` leaves NULL."""
+    stat = FIXTURES / "phase_family_stat.vcf"
+    counts = {}
+    for policy in ("auto", "statistical"):
+        manifest = tmp_path / f"{policy}.tsv"
+        manifest.write_text(f"sample_id\tvcf_path\ncase_001\t{stat}\n")
+        db = f"b_{policy}"
+        _vc(vcfclick_home, "db", "create", db)
+        _vc(
+            vcfclick_home, "db", "ingest-batch", db, "--manifest", str(manifest),
+            "--cohort", "c", "--phasing", policy,
+        )  # fmt: skip
+        counts[policy] = int(
+            _query(
+                vcfclick_home,
+                db,
+                "SELECT count(*) FROM genotypes WHERE alt_hap IS NOT NULL",
+            ).strip()
+        )
+    assert counts["auto"] == 0
+    assert counts["statistical"] > 0

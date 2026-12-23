@@ -305,10 +305,25 @@ def comphet_funnel(analysis: TrioAnalysis) -> list[dict]:
 def model_count(analysis: TrioAnalysis, model: str) -> int:
     """The count `db trio` reports for `model` (genes for compound het)."""
     if model == "comphet":
+        run = analysis.stats.get("comphet_phase")
+        if run is not None:  # the phase path's genes (cli/comphet.py)
+            return len(run.result()["genes"])
         return len(analysis.comphet_genes())
     if model == "xlinked":
         return len(analysis.x_rows())
+    if model == "mosaic":
+        from cli.trio_mosaic import rows
+
+        return len(rows(analysis))
     return int(analysis.count(model))
+
+
+# a phase-path compound het run: `count` is the genes `models.comphet` lists,
+# the steps break down the transmission-only model
+_PHASE_NOTE = (
+    "the steps count the transmission-only model; genes found by the "
+    "proband's phase are not broken down"
+)
 
 
 def funnel_entry(analysis: TrioAnalysis, model: str, blocked: str | None) -> dict:
@@ -316,20 +331,24 @@ def funnel_entry(analysis: TrioAnalysis, model: str, blocked: str | None) -> dic
     model could not run (null when it could)."""
     count = model_count(analysis, model)
     unit = "genes" if model == "comphet" else "variants"
-    if model == "xlinked":
+    if model in ("xlinked", "mosaic"):
+        what = "X model" if model == "xlinked" else "mosaic model"
         return {
             "count": count,
             "unit": unit,
             "blocked_reason": blocked,
             "steps": [],
-            "note": "the X model's gates are applied together; not broken down",
+            "note": f"the {what}'s gates are applied together; not broken down",
         }
     steps = (
         comphet_funnel(analysis)
         if model == "comphet"
         else row_model_funnel(analysis, model)
     )
-    return {"count": count, "unit": unit, "blocked_reason": blocked, "steps": steps}
+    out = {"count": count, "unit": unit, "blocked_reason": blocked, "steps": steps}
+    if model == "comphet" and "comphet_phase" in analysis.stats:
+        out["note"] = _PHASE_NOTE
+    return out
 
 
 def _blocked(analysis: TrioAnalysis, spec, genes_loaded: bool) -> str | None:
@@ -345,14 +364,15 @@ def not_run_counts(analysis: TrioAnalysis, category, genes_loaded: bool) -> list
     """`models_not_run`: each model `--category` (or the preset's category)
     left out, with the count it would report under the same gates; null for a
     model that does not apply to this family or cannot run on this database."""
-    from cli.trio_output import MODELS, selected_categories
+    from cli.trio_output import run_models, selected_categories
 
     wanted = selected_categories(category)
     if "all" in wanted:
         return []
     probe = _probe(analysis)
     out = []
-    for spec in MODELS.values():
+    # every model `all` would run (an opt-in one only when asked for)
+    for spec in run_models(analysis, ("all", *wanted)):
         if spec.name in wanted:
             continue
         count = None
@@ -785,7 +805,10 @@ def diagnostic_lines(analysis: TrioAnalysis) -> list[str]:
                 removed = step.get("removed")
                 cut = f" (-{removed})" if removed else ""
                 bits.append(f"{step['gate']} {step['remaining']}{unit}{cut}")
-            lines.append(f"  {model}: " + " > ".join(bits))
+            note = (
+                f" ({entry['note']}: {entry['count']} genes)" if "note" in entry else ""
+            )
+            lines.append(f"  {model}: " + " > ".join(bits) + note)
         not_run = funnel["models_not_run"]
         if not_run:
             lines.append(

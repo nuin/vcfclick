@@ -1,0 +1,514 @@
+{
+ "T01": {
+  "gene": "T01",
+  "chrom": "chr1",
+  "start": 1000000,
+  "end": 1100000,
+  "truth": "trans",
+  "expect": [
+   "trans",
+   "confirmed",
+   "transmission+phase"
+  ],
+  "flags": {},
+  "unphased": null,
+  "min_pq_20": false,
+  "positions": [
+   1001000,
+   1005000
+  ]
+ },
+ "T02": {
+  "gene": "T02",
+  "chrom": "chr1",
+  "start": 2000000,
+  "end": 2100000,
+  "truth": "trans",
+  "expect": [
+   "trans",
+   "confirmed",
+   "transmission"
+  ],
+  "flags": {},
+  "unphased": null,
+  "min_pq_20": false,
+  "positions": [
+   2001000,
+   2005000
+  ]
+ },
+ "T03": {
+  "gene": "T03",
+  "chrom": "chr1",
+  "start": 3000000,
+  "end": 3100000,
+  "truth": "cis",
+  "expect": null,
+  "flags": {},
+  "unphased": null,
+  "min_pq_20": false,
+  "positions": [
+   3001000,
+   3005000
+  ]
+ },
+ "T04": {
+  "gene": "T04",
+  "chrom": "chr1",
+  "start": 4000000,
+  "end": 4100000,
+  "truth": "trans",
+  "expect": [
+   "trans",
+   "probable",
+   "phase_read_backed"
+  ],
+  "flags": {
+   "parent_carries_pair": [
+    "father"
+   ],
+   "segregation_conflict": true
+  },
+  "unphased": null,
+  "min_pq_20": false,
+  "positions": [
+   4001000,
+   4005000
+  ]
+ },
+ "T05": {
+  "gene": "T05",
+  "chrom": "chr1",
+  "start": 5000000,
+  "end": 5100000,
+  "truth": "cis",
+  "expect": null,
+  "flags": {},
+  "unphased": null,
+  "min_pq_20": false,
+  "positions": [
+   5001000,
+   5005000
+  ]
+ },
+ "T06": {
+  "gene": "T06",
+  "chrom": "chr1",
+  "start": 6000000,
+  "end": 6100000,
+  "truth": "trans",
+  "expect": [
+   "trans",
+   "confirmed",
+   "phase_read_backed"
+  ],
+  "flags": {},
+  "unphased": null,
+  "min_pq_20": false,
+  "positions": [
+   6001000,
+   6005000
+  ]
+ },
+ "T07": {
+  "gene": "T07",
+  "chrom": "chr1",
+  "start": 7000000,
+  "end": 7100000,
+  "truth": "cis",
+  "expect": null,
+  "flags": {},
+  "unphased": null,
+  "min_pq_20": false,
+  "positions": [
+   7001000,
+   7005000
+  ]
+ },
+ "T08": {
+  "gene": "T08",
+  "chrom": "chr1",
+  "start": 8000000,
+  "end": 8100000,
+  "truth": "trans",
+  "expect": [
+   "trans",
+   "probable",
+   "transmission"
+  ],
+  "flags": {
+   "conflict": true,
+   "conflict_with": "read_backed_phase"
+  },
+  "unphased": null,
+  "min_pq_20": false,
+  "positions": [
+   8001000,
+   8005000
+  ]
+ },
+ "T09": {
+  "gene": "T09",
+  "chrom": "chr1",
+  "start": 9000000,
+  "end": 9100000,
+  "truth": "trans",
+  "expect": null,
+  "flags": {},
+  "unphased": [
+   "unknown",
+   "possible",
+   "none"
+  ],
+  "min_pq_20": false,
+  "positions": [
+   9001000,
+   9005000
+  ]
+ },
+ "T10": {
+  "gene": "T10",
+  "chrom": "chr1",
+  "start": 10000000,
+  "end": 10100000,
+  "truth": "trans",
+  "expect": null,
+  "flags": {},
+  "unphased": null,
+  "min_pq_20": false,
+  "positions": [
+   10001000,
+   10005000
+  ]
+ },
+ "T11": {
+  "gene": "T11",
+  "chrom": "chr1",
+  "start": 11000000,
+  "end": 11100000,
+  "truth": "none",
+  "expect": null,
+  "flags": {},
+  "unphased": null,
+  "min_pq_20": false,
+  "positions": [
+   11001000,
+   11005000
+  ]
+ },
+ "T12": {
+  "gene": "T12",
+  "chrom": "chr1",
+  "start": 12000000,
+  "end": 12100000,
+  "truth": "trans",
+  "expect": [
+   "trans",
+   "confirmed",
+   "phase_read_backed"
+  ],
+  "flags": {},
+  "unphased": null,
+  "min_pq_20": true,
+  "positions": [
+   12001000,
+   12005000
+  ]
+ },
+ "T13": {
+  "gene": "T13",
+  "chrom": "chr1",
+  "start": 13000000,
+  "end": 13100000,
+  "truth": "trans",
+  "expect": null,
+  "flags": {},
+  "unphased": null,
+  "min_pq_20": false,
+  "positions": [
+   13001000,
+   13005000
+  ]
+ },
+ "T14": {
+  "gene": "T14",
+  "chrom": "chr1",
+  "start": 14000000,
+  "end": 14100000,
+  "truth": "trans",
+  "expect": [
+   "trans",
+   "confirmed",
+   "phase_read_backed"
+  ],
+  "flags": {},
+  "unphased": null,
+  "min_pq_20": false,
+  "positions": [
+   14001000,
+   14005000
+  ]
+ },
+ "T15": {
+  "gene": "T15",
+  "chrom": "chr1",
+  "start": 15000000,
+  "end": 15100000,
+  "truth": "cis",
+  "expect": [
+   "cis",
+   "probable",
+   "phase_read_backed"
+  ],
+  "flags": {
+   "conflict": true,
+   "conflict_with": "transmission"
+  },
+  "unphased": null,
+  "min_pq_20": false,
+  "positions": [
+   15001000,
+   15005000
+  ]
+ },
+ "T16": {
+  "gene": "T16",
+  "chrom": "chr1",
+  "start": 16000000,
+  "end": 16100000,
+  "truth": "trans",
+  "expect": [
+   "trans",
+   "probable",
+   "transmission"
+  ],
+  "flags": {
+   "conflict": true,
+   "conflict_with": "read_backed_phase"
+  },
+  "unphased": null,
+  "min_pq_20": false,
+  "positions": [
+   16001000,
+   16005000
+  ]
+ },
+ "T17": {
+  "gene": "T17",
+  "chrom": "chr1",
+  "start": 17000000,
+  "end": 17100000,
+  "truth": "cis",
+  "expect": [
+   "trans",
+   "possible",
+   "phase_read_backed"
+  ],
+  "flags": {
+   "conflict": true,
+   "conflict_with": "transmission"
+  },
+  "unphased": null,
+  "min_pq_20": false,
+  "positions": [
+   17001000,
+   17005000
+  ]
+ },
+ "T18": {
+  "gene": "T18",
+  "chrom": "chr1",
+  "start": 18000000,
+  "end": 18100000,
+  "truth": "trans",
+  "expect": [
+   "trans",
+   "probable",
+   "phase_read_backed"
+  ],
+  "flags": {
+   "parent_carries_pair": [
+    "mother"
+   ],
+   "segregation_conflict": false
+  },
+  "unphased": null,
+  "min_pq_20": false,
+  "positions": [
+   18001000,
+   18005000
+  ]
+ },
+ "T19": {
+  "gene": "T19",
+  "chrom": "chr1",
+  "start": 19000000,
+  "end": 19100000,
+  "truth": "trans",
+  "expect": [
+   "trans",
+   "confirmed",
+   "phase_read_backed"
+  ],
+  "flags": {
+   "close_pair": true
+  },
+  "unphased": null,
+  "min_pq_20": false,
+  "positions": [
+   19001000,
+   19001010
+  ]
+ },
+ "T23": {
+  "gene": "T23",
+  "chrom": "chr1",
+  "start": 20000000,
+  "end": 20100000,
+  "truth": "trans",
+  "expect": [
+   "trans",
+   "confirmed",
+   "transmission"
+  ],
+  "flags": {},
+  "unphased": null,
+  "min_pq_20": false,
+  "positions": [
+   20001000,
+   20005000
+  ]
+ },
+ "T24": {
+  "gene": "T24",
+  "chrom": "chr1",
+  "start": 21000000,
+  "end": 21100000,
+  "truth": "trans",
+  "expect": [
+   "trans",
+   "confirmed",
+   "phase_read_backed"
+  ],
+  "flags": {},
+  "unphased": null,
+  "min_pq_20": true,
+  "positions": [
+   21001000,
+   21005000,
+   21009000
+  ]
+ },
+ "SNRPN": {
+  "gene": "SNRPN",
+  "chrom": "chr1",
+  "start": 22000000,
+  "end": 22100000,
+  "truth": "trans",
+  "expect": [
+   "trans",
+   "confirmed",
+   "phase_read_backed"
+  ],
+  "flags": {
+   "imprinted": true
+  },
+  "unphased": null,
+  "min_pq_20": false,
+  "positions": [
+   22001000,
+   22005000
+  ]
+ },
+ "T25": {
+  "gene": "T25",
+  "chrom": "chr1",
+  "start": 23000000,
+  "end": 23100000,
+  "truth": "trans",
+  "expect": [
+   "trans",
+   "confirmed",
+   "phase_read_backed"
+  ],
+  "flags": {
+   "pairs_truncated": true
+  },
+  "unphased": null,
+  "min_pq_20": false,
+  "positions": [
+   23001000,
+   23001100,
+   23001200,
+   23001300,
+   23001400,
+   23001500,
+   23001600,
+   23001700,
+   23001800,
+   23001900,
+   23002000,
+   23002100,
+   23002200,
+   23002300,
+   23002400,
+   23002500,
+   23002600,
+   23002700,
+   23002800,
+   23002900,
+   23003000,
+   23003100,
+   23003200,
+   23003300,
+   23003400,
+   23003500,
+   23003600,
+   23003700,
+   23003800,
+   23003900,
+   23004000,
+   23004100,
+   23004200,
+   23004300,
+   23004400,
+   23004500,
+   23004600,
+   23004700,
+   23004800,
+   23004900,
+   23005000,
+   23005100,
+   23005200,
+   23005300,
+   23005400,
+   23005500,
+   23005600,
+   23005700,
+   23005800,
+   23005900,
+   23006000,
+   23006100,
+   23006200,
+   23006300,
+   23006400,
+   23080000,
+   23085000
+  ]
+ },
+ "MTGENE": {
+  "gene": "MTGENE",
+  "chrom": "chrM",
+  "start": 1,
+  "end": 16569,
+  "truth": "trans",
+  "expect": null,
+  "flags": {},
+  "unphased": null,
+  "min_pq_20": false,
+  "positions": [
+   3000,
+   5000
+  ]
+ }
+}

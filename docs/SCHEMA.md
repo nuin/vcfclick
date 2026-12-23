@@ -413,6 +413,16 @@ artefact.
 | `pl_ref_ref`, `pl_ref_alt`, `pl_alt_alt` | `Nullable(UInt16)` | `FORMAT/PL` |
 | `gl_ref_ref`, `gl_ref_alt`, `gl_alt_alt` | `Nullable(Float32)` | `FORMAT/GL` |
 
+### Phase
+
+| Column | Type | Meaning |
+|---|---|---|
+| `alt_hap` | `Nullable(UInt8)` (DuckDB `UTINYINT`) | which haplotype carries the ALT of a phased diploid het: `1` for `1\|0`, `2` for `0\|1`; NULL for every other call (unphased, hom, haploid, partial, other ploidy) and when the ingest's `--phasing` policy did not record it. `auto` (default) records a call with a `ps`; `statistical` every phased het; `off` none. Added after the other columns: an older database gains it on its next ingest (`upgrade_schema`), with NULL in the rows already there. See [PHASE.md](PHASE.md). |
+
+Two hets of one sample with the same non-NULL `ps` are *cis* when their
+`alt_hap` is equal and *trans* when it differs. A non-NULL `alt_hap` with
+a NULL `ps` is statistical phase (one block per chromosome).
+
 ### Overflow
 
 | Column | Type | Meaning |
@@ -703,8 +713,10 @@ and `populations.parquet` are optional (the last three get their
 `ingest_id` rewritten like the others; the panel rows for that
 `ingest_id` are replaced). A `variants.parquet` without the `n_called` / `an_called` /
 `ac_called` columns — a dump from an older vcfclick — is accepted and
-loads them as NULL. `db pull` likewise imports whatever columns and
-tables an older bundle has.
+loads them as NULL, and so is a `genotypes.parquet` without `alt_hap`.
+`db pull` likewise imports whatever columns and tables an older bundle
+has. The reverse does not hold: a dump or bundle written by this version
+carries `genotypes.alt_hap`, which an older vcfclick refuses.
 
 Sample handling, in order of precedence:
 

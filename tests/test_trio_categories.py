@@ -20,6 +20,7 @@ from cli.trio_analysis import (
     CATEGORY_CHOICES,
     DEFAULT_MAX_AF,
     GENE_CATEGORIES,
+    OPT_IN_CATEGORIES,
     ROW_CATEGORIES,
     X_CATEGORIES,
     _quality_gate,
@@ -30,7 +31,9 @@ def test_the_constant_is_the_row_models_then_the_gene_model():
     # then the sex- and region-aware X model (step X)
     assert CATEGORIES == ROW_CATEGORIES + GENE_CATEGORIES + X_CATEGORIES
     assert X_CATEGORIES == ("xlinked",)
-    assert CATEGORY_CHOICES == CATEGORIES + ("all",)
+    # then the opt-in models `all` runs only when asked (step M)
+    assert OPT_IN_CATEGORIES == ("mosaic",)
+    assert CATEGORY_CHOICES == CATEGORIES + OPT_IN_CATEGORIES + ("all",)
     assert len(set(CATEGORY_CHOICES)) == len(CATEGORY_CHOICES)
 
 
@@ -45,7 +48,11 @@ def test_cli_choices_are_the_constant():
 def test_the_model_registry_is_the_constant():
     from cli.trio_output import MODELS
 
-    assert tuple(MODELS) == CATEGORIES
+    assert tuple(MODELS) == CATEGORIES + OPT_IN_CATEGORIES
+    # an opt-in model says when `all` includes it; the others always are
+    assert [n for n, s in MODELS.items() if s.in_all is not None] == list(
+        OPT_IN_CATEGORIES
+    )
 
 
 def test_the_web_select_lists_every_category_once_in_order():
@@ -54,7 +61,9 @@ def test_the_web_select_lists_every_category_once_in_order():
 
     select = re.search(r'<select id="t-cat">(.*?)</select>', INDEX_HTML, re.S)
     assert select, "the Trio tab has a category select"
-    assert re.findall(r"<option>([^<]*)</option>", select.group(1)) == list(CATEGORIES)
+    assert re.findall(r"<option>([^<]*)</option>", select.group(1)) == list(
+        CATEGORIES + OPT_IN_CATEGORIES
+    )
     assert "__TRIO_CATEGORY_OPTIONS__" not in INDEX_HTML
 
 
@@ -73,7 +82,7 @@ def test_the_web_endpoint_accepts_exactly_the_categories(monkeypatch):
     client = TestClient(app)
     refused = client.get("/api/trio", params={"proband": "C", "category": "nope"})
     assert refused.json() == {"error": "unknown category 'nope'"}
-    for category in CATEGORIES:
+    for category in CATEGORIES + OPT_IN_CATEGORIES:
         out = client.get("/api/trio", params={"proband": "C", "category": category})
         assert "single-ingestion" in out.json()["error"], category
     # "all" is a CLI summary mode, not a web listing
