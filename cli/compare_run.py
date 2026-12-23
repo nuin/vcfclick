@@ -17,6 +17,7 @@ import click
 
 from cli import compare_analysis as ca
 from cli import sample_verdict as sv
+from cli.compare_gene import gene_min_groups
 from cli.compare_sql import (
     CC_AUTOSOME,
     CC_X,
@@ -72,6 +73,7 @@ class CompareRequest:
     classes: tuple[str, ...] = ()
     carrier_set: str | None = None
     explain: tuple[str, ...] = ()
+    explain_genes: tuple[str, ...] = ()
     sort: str = "rank"
     limit: int = DEFAULT_LIMIT
     max_sql_rows: int = DEFAULT_MAX_SQL_ROWS
@@ -625,6 +627,8 @@ def requested_classes(req: CompareRequest) -> tuple[str, ...]:
         return ca.DIFFERENT_CLASSES
     if view == "patterns":
         return ca.SQL_CLASSES if req.carrier_set else ()
+    if view in ca.EXTRA_VIEWS:
+        return ()
     return ca.SQL_CLASSES  # all
 
 
@@ -707,6 +711,11 @@ def run_compare(sess, req: CompareRequest) -> dict:
                 if w["code"] in ("no_population_frequency_filter", "gnomad_not_loaded")
             )
         )
+    level = values.get("level", "variant")
+    if design.model in ca.GENE_MODELS and level != "gene":
+        raise CompareError(f"--model {design.model} needs --level gene")
+    run_genes = level == "gene" or req.view == "genes"
+    run_flagged = req.view in ("flagged", "all")
     scope = req.scope
     panel_filter = values.get("panel_mode", "filter") == "filter"
     plan = SqlPlan(
@@ -743,6 +752,23 @@ def run_compare(sess, req: CompareRequest) -> dict:
     views, annotated, sort_degraded = _views(
         sess, req, plan, agg, want, mask, links, gnomad_on, min_status, other_count
     )
+    rarity_on = bool(af_applied or gnomad_on or other_on)
+    if run_genes:
+        views["genes"] = _genes_view(
+            sess, req, plan, links, gnomad_on, rarity_on, bool(status["genes"])
+        )
+        if not views["genes"]["blocked"]:
+            _warn(
+                req,
+                "gene_level_no_consequence",
+                None,
+                "gene level counts every variant inside a gene's extent (introns "
+                "included): there is no consequence filter",
+            )
+    if run_flagged:
+        views["flagged"] = _flagged_view(
+            sess, req, plan, scope, min_status, bool(status["clinvar"])
+        )
     doc: dict[str, Any] = {
         "design": _design_json(req, design, agg, buckets, rels, graph),
         "keep_reference": all(s in have_ref for s in labelled),
@@ -769,13 +795,18 @@ def run_compare(sess, req: CompareRequest) -> dict:
             ],
         },
         "rules": {
-            "level": "variant",
+            "level": level,
             "model": design.model,
             "min_affected": "all"
             if design.min_affected is None
             else design.min_affected,
             "min_groups": values.get("min_groups"),
             "min_groups_effective": design.m_effective,
+            **(
+                {"gene_min_groups_effective": gene_min_groups(design)}
+                if run_genes
+                else {}
+            ),
             "min_status": min_status,
             "classes": list(want),
             "view": req.view,
@@ -868,6 +899,10 @@ def run_compare(sess, req: CompareRequest) -> dict:
     doc["steps"] = _steps(doc, req)
     if req.explain:
         doc["explain"] = explain(sess, plan, req, scope, min_status)
+    if req.explain_genes:
+        doc["explain_gene"] = explain_genes(
+            sess, plan, req, scope, min_status, bool(status["genes"])
+        )
     sib = sibship(graph, design)
     doc["design"]["sibship"] = sib
     notes = list(dict.fromkeys(req.notes))
@@ -1106,7 +1141,7 @@ def _steps(doc: dict, req: CompareRequest) -> list[dict]:
     checks = "attention" if warn or identity == "attention" else "ready"
     counts = {c["compare_class"]: c["count"] for c in doc["classes"]}
     different = sum(counts[c] for c in ca.DIFFERENT_CLASSES)
-    return [
+    steps = [
         {
             "id": "samples",
             "title": "Samples",
@@ -1154,6 +1189,26 @@ def _steps(doc: dict, req: CompareRequest) -> list[dict]:
             "n_out": doc["views"]["patterns"]["count"],
             "hint": "drill down with --carrier-set S1,S2",
         },
+    ]
+    for vid, title, hint in (
+        ("genes", "Genes", "the rule held per gene (--level gene)"),
+        ("flagged", "Known pathogenic", "ClinVar P/LP carried by an affected sample"),
+    ):
+        v = doc["views"].get(vid)
+        if v is None:
+            continue
+        steps.append(
+            {
+                "id": vid,
+                "title": title,
+                "status": "blocked" if v["blocked"] else "ready",
+                "blocked_reason": v["blocked_reason"],
+                "n_in": None,
+                "n_out": v["count"],
+                "hint": v.get("hint") or hint,
+            }
+        )
+    steps.append(
         {
             "id": "shortlist",
             "title": "Shortlist",
@@ -1161,9 +1216,11 @@ def _steps(doc: dict, req: CompareRequest) -> list[dict]:
             "blocked_reason": None,
             "n_in": None,
             "n_out": None,
-            "hint": "tag variants with `vcfclick db case tag` in a case record",
-        },
-    ]
+            "hint": "tag variants with --tag CHROM:POS:REF:ALT=TAG; the tags are "
+            "kept in the compare file",
+        }
+    )
+    return steps
 
 
 def _provenance() -> dict:
@@ -1444,6 +1501,54 @@ def _views(sess, req, plan, agg, want, mask, links, gnomad_on, min_status, other
 # ───────────────────────────── explain ─────────────────────────────
 
 
+def _stages(r: dict, row: dict, plan: SqlPlan, scope, min_status) -> list[str]:
+    """Every funnel stage that removes the evaluated site `r` (its row_json
+    `row`), in funnel order."""
+    in_contig = {CC_AUTOSOME} | ({CC_X} if plan.x_in_scope else set())
+    states = [int(r[f"st_{i}"]) for i in range(len(plan.design.members))]
+    failing = []
+    if not any(states[i] in sv.CARRIES for i in plan.design.affected) or not int(
+        r["fq"]
+    ):
+        failing.append("quality")
+    if not int(r["fa"]):
+        failing.append("af_gate")
+    if not int(r["fo"]):
+        failing.append("other_alleles")
+    if int(r["cc"]) not in in_contig:
+        failing.append("contig_scope")
+    if (
+        scope is not None
+        and plan.panel_filter
+        and not scope.contains(r["chrom"], int(r["pos"]))
+    ):
+        failing.append("scope")
+    cls = row["compare_class"]
+    if cls != "shared" or (ca.status_rank(row["status"]) > ca.status_rank(min_status)):
+        failing.append("rules")
+    return failing
+
+
+def _explained(r: dict, plan: SqlPlan, scope, min_status) -> dict:
+    row = row_json(r, plan.design, set(), scope)
+    failing = _stages(r, row, plan, scope, min_status)
+    detail = "; ".join(
+        f"{c['sample']}: {c['state']}"
+        + (f" (GQ {c['gq']}, DP {c['dp']})" if c["gq"] is not None else "")
+        for c in row["calls"]
+    )
+    return {
+        "variant": f"{r['chrom']}:{int(r['pos'])}:{r['ref']}:{r['alt']}",
+        "found": True,
+        "calls": row["calls"],
+        "compare_class": row["compare_class"],
+        "status": row["status"],
+        "failing_stages": failing,
+        "dropped_by": failing[0] if failing else None,
+        "detail": detail,
+    }
+
+
 def explain(sess, plan: SqlPlan, req: CompareRequest, scope, min_status) -> list[dict]:
     """Per locus: each labelled sample's state and call, the class and status
     the variant gets, and every funnel stage that removes it."""
@@ -1456,7 +1561,6 @@ def explain(sess, plan: SqlPlan, req: CompareRequest, scope, min_status) -> list
         (r["chrom"], int(r["pos"]), r["ref"], r["alt"]): r
         for r in (decode_row(x, cols) for x in query_rows(sess, sql))
     }
-    in_contig = {CC_AUTOSOME} | ({CC_X} if plan.x_in_scope else set())
     out = []
     for locus in loci:
         text = f"{locus[0]}:{locus[1]}:{locus[2]}:{locus[3]}"
@@ -1485,45 +1589,238 @@ def explain(sess, plan: SqlPlan, req: CompareRequest, scope, min_status) -> list
                 }
             )
             continue
-        row = row_json(r, plan.design, set(), scope)
-        states = [int(r[f"st_{i}"]) for i in range(len(plan.design.members))]
-        failing = []
-        if not any(states[i] in sv.CARRIES for i in plan.design.affected) or not int(
-            r["fq"]
-        ):
-            failing.append("quality")
-        if not int(r["fa"]):
-            failing.append("af_gate")
-        if not int(r["fo"]):
-            failing.append("other_alleles")
-        if int(r["cc"]) not in in_contig:
-            failing.append("contig_scope")
-        if (
-            scope is not None
-            and plan.panel_filter
-            and not scope.contains(r["chrom"], int(r["pos"]))
-        ):
-            failing.append("scope")
-        cls = row["compare_class"]
-        if cls != "shared" or (
-            ca.status_rank(row["status"]) > ca.status_rank(min_status)
-        ):
-            failing.append("rules")
-        detail = "; ".join(
-            f"{c['sample']}: {c['state']}"
-            + (f" (GQ {c['gq']}, DP {c['dp']})" if c["gq"] is not None else "")
-            for c in row["calls"]
+        out.append(_explained(r, plan, scope, min_status))
+    return out
+
+
+# ───────────────────────────── gene level (Cs2) ─────────────────────────────
+
+EXPLAIN_GENE_MAX = 500
+
+
+def _phase_fields(sess) -> tuple[str, ...]:
+    """("ps", "alt_hap") when the genotypes table records read-backed phase
+    (the alt_hap column of step Ph), else ()."""
+    from storage import table_columns
+
+    cols = set(table_columns("genotypes", sess))
+    return ("ps", "alt_hap") if {"ps", "alt_hap"} <= cols else ()
+
+
+def _blocked_view(reason: str, hint: str) -> dict:
+    from cli.trio_analysis import check_blocked_reason
+
+    return {
+        "count": 0,
+        "blocked": True,
+        "blocked_reason": check_blocked_reason(reason),
+        "hint": hint,
+        "truncated": False,
+    }
+
+
+def _genes_view(sess, req, plan, links, gnomad_on, rarity_on, genes_loaded) -> dict:
+    """The `genes` view: gene-level hits (cli/compare_gene.py)."""
+    from cli.compare_gene import Site, gene_rows
+    from cli.compare_sql import cand_sql
+    from cli.trio_analysis import _gnomad_filter
+
+    if not genes_loaded:
+        return _blocked_view(
+            "needs_genes", "load gene annotations: `vcfclick annotations load-genes`"
         )
+    if not rarity_on:
+        return _blocked_view(
+            "needs_rarity_filter",
+            "gene level needs a rarity filter: type --max-af, or give "
+            "--gnomad-max-af (gnomAD loaded) or --max-other-alleles",
+        )
+    extra = _phase_fields(sess)
+    sql = rows_sql(
+        plan,
+        ca.SQL_CLASSES,
+        limit=req.max_sql_rows + 1,
+        sort="position",
+        cand=cand_sql(plan, carriers="ruled"),
+        extra_fields=extra,
+    )
+    cols = result_columns(plan, extra_fields=extra)
+    rows = [decode_row(r, cols) for r in query_rows(sess, sql)]
+    if len(rows) > req.max_sql_rows:
+        raise CompareError(
+            f"--level gene: more than {req.max_sql_rows} sites carry a rare "
+            "variant of a labelled sample; add a gene list, --max-af or a preset"
+        )
+    if plan.scope is not None and plan.panel_filter:
+        rows = [r for r in rows if plan.scope.contains(r["chrom"], int(r["pos"]))]
+    if gnomad_on and rows:
+        keys = [
+            (r["chrom"], int(r["pos"]), r["ref"], r["alt"], i)
+            for i, r in enumerate(rows)
+        ]
+        kept = {k[4] for k in _gnomad_filter(keys, req.values["gnomad_max_af"])}
+        rows = [r for i, r in enumerate(rows) if i in kept]
+    n = len(plan.design.members)
+    sites = []
+    for r in rows:
+        sites.append(
+            Site(
+                r["chrom"],
+                int(r["pos"]),
+                r["ref"],
+                r["alt"],
+                tuple(int(r[f"st_{i}"]) for i in range(n)),
+                is_x=bool(int(r["is_x"])),
+                af=_num(r["af"]),
+                ps=tuple(_int(r[f"ps_{i}"]) for i in range(n)) if extra else (),
+                alt_hap=tuple(_int(r[f"alt_hap_{i}"]) for i in range(n))
+                if extra
+                else (),
+                row=row_json(r, plan.design, links, plan.scope),
+            )
+        )
+    from annotations.db import GeneIndex
+
+    m = gene_min_groups(plan.design)
+    hits, examined = gene_rows(sites, plan.design, GeneIndex().at, m)
+    limit = SUMMARY_ROWS if req.view == "summary" else req.limit
+    counts = {
+        c: sum(1 for h in hits if h["compare_class"] == c)
+        for c in ("shared", "excluded_by_unaffected")
+    }
+    return {
+        "count": counts["shared"],
+        "blocked": False,
+        "blocked_reason": None,
+        "by_class": [{"compare_class": c, "count": k} for c, k in counts.items()],
+        "n_genes_examined": examined,
+        "n_sites": len(sites),
+        "min_groups_effective": m,
+        "phase_available": bool(extra),
+        "listed": min(len(hits), limit),
+        "truncated": len(hits) > limit,
+        "truncated_reason": f"limit {limit}" if len(hits) > limit else None,
+        "genes": hits[:limit],
+    }
+
+
+def _gene_extents(symbol: str) -> list[tuple[str, str, int, int]]:
+    """(symbol as stored, chrom, start, end) of every locus of `symbol`,
+    matched case-insensitively."""
+    from annotations.db import read_connection
+
+    conn = read_connection()
+    try:
+        rows = conn.execute(
+            "SELECT gene_symbol, chrom, start_pos, end_pos FROM refseq_genes "
+            "WHERE lower(gene_symbol) = lower(?) ORDER BY chrom, start_pos",
+            [symbol.strip()],
+        ).fetchall()
+    finally:
+        conn.close()
+    return [(str(a), str(b), int(c), int(d)) for a, b, c, d in rows]
+
+
+def explain_genes(sess, plan, req, scope, min_status, genes_loaded) -> list[dict]:
+    """--explain-gene: `explain` for every variant of a gene at which a
+    labelled sample has a stored row (at most EXPLAIN_GENE_MAX per locus)."""
+    from cli.compare_sql import gene_region_sql
+
+    out = []
+    for symbol in req.explain_genes:
+        if not genes_loaded:
+            out.append(
+                {
+                    "gene": symbol,
+                    "found": False,
+                    "blocked_reason": "needs_genes",
+                    "loci": [],
+                }
+            )
+            continue
+        loci = []
+        for name, chrom, start, end in _gene_extents(symbol):
+            cand = gene_region_sql(
+                plan.design.ingest_id, chrom, start, end, EXPLAIN_GENE_MAX + 1
+            )
+            sql = rows_sql(
+                plan,
+                (),
+                limit=EXPLAIN_GENE_MAX + 1,
+                sort="position",
+                cand=cand,
+                explain=True,
+            )
+            cols = result_columns(plan, explain=True)
+            rows = [decode_row(x, cols) for x in query_rows(sess, sql)]
+            loci.append(
+                {
+                    "gene": name,
+                    "chrom": chrom,
+                    "start": start,
+                    "end": end,
+                    "truncated": len(rows) > EXPLAIN_GENE_MAX,
+                    "variants": [
+                        _explained(r, plan, scope, min_status)
+                        for r in rows[:EXPLAIN_GENE_MAX]
+                    ],
+                }
+            )
         out.append(
-            {
-                "variant": text,
-                "found": True,
-                "calls": row["calls"],
-                "compare_class": cls,
-                "status": row["status"],
-                "failing_stages": failing,
-                "dropped_by": failing[0] if failing else None,
-                "detail": detail,
-            }
+            {"gene": symbol, "found": bool(loci), "blocked_reason": None, "loci": loci}
         )
     return out
+
+
+# ───────────────────────────── flagged (Cs2) ─────────────────────────────
+
+
+def _flagged_view(sess, req, plan, scope, min_status, clinvar_loaded) -> dict:
+    """The `flagged` view: ClinVar P/LP an affected sample carries, with the
+    stages that drop it elsewhere (cli/compare_clinvar.py)."""
+    from cli import compare_clinvar as cc
+
+    if not clinvar_loaded:
+        return _blocked_view(
+            "needs_clinvar", "load ClinVar: `vcfclick annotations load-clinvar`"
+        )
+    min_stars = int(req.values.get("rescue_min_stars", cc.DEFAULT_RESCUE_STARS))
+    loci = cc.plp_loci(min_stars)
+    hits = cc.carried_loci(
+        sess, plan.design.ingest_id, plan.affected, loci, max_rows=req.max_sql_rows
+    )
+    truncated = len(hits) > cc.MAX_FLAGGED
+    hits = hits[: cc.MAX_FLAGGED]
+    rows: list[dict] = []
+    if hits:
+        sql = rows_sql(plan, (), limit=len(hits) + 1, explain_sites=hits)
+        cols = result_columns(plan, explain=True)
+        found = sorted(
+            (decode_row(x, cols) for x in query_rows(sess, sql)),
+            key=lambda r: (r["chrom"], int(r["pos"]), r["ref"], r["alt"]),
+        )
+        for r in found:
+            row = row_json(r, plan.design, set(), scope)
+            rec = cc.clinvar_of((r["chrom"], int(r["pos"]), r["ref"], r["alt"]), loci)
+            row["dropped_by"] = _stages(r, row, plan, scope, min_status)
+            row["clinvar"] = rec["clin_sig"] if rec else None
+            row["review_stars"] = rec["stars"] if rec else None
+            row["clinvar_id"] = rec["clinvar_id"] if rec else None
+            rows.append(row)
+    limit = SUMMARY_ROWS if req.view == "summary" else req.limit
+    if truncated:
+        reason = f"more than {cc.MAX_FLAGGED} loci"
+    else:
+        reason = f"limit {limit}" if len(rows) > limit else None
+    return {
+        "count": len(rows),
+        "blocked": False,
+        "blocked_reason": None,
+        "rescue_min_stars": min_stars,
+        "clinvar_release": cc.release(),
+        "n_rescuable_loci": len(loci),
+        "listed": min(len(rows), limit),
+        "truncated": reason is not None,
+        "truncated_reason": reason,
+        "candidates": rows[:limit],
+    }

@@ -38,7 +38,7 @@ def column_names(doc: dict) -> list[str]:
 def listed_rows(doc: dict) -> list[dict]:
     out: list[dict] = []
     seen = set()
-    for name in ca.COMPARE_VIEWS:
+    for name in (*ca.COMPARE_VIEWS, "flagged"):
         for r in doc["views"].get(name, {}).get("candidates", []) or []:
             key = (r["chrom"], r["pos"], r["ref"], r["alt"])
             if key not in seen:
@@ -152,14 +152,90 @@ def text_report(doc: dict, header: Sequence[str] = ()) -> None:
                     ]
                 )
             )
+    flagged = doc["views"].get("flagged")
+    if flagged is not None:
+        if flagged["blocked"]:
+            click.echo(f"flagged: blocked ({flagged['blocked_reason']})")
+        for r in flagged.get("candidates", []):
+            click.echo(
+                f"flagged {r['chrom']}:{r['pos']}:{r['ref']}:{r['alt']}: "
+                f"{r['clinvar']} ({r['review_stars']} stars); dropped by "
+                f"{', '.join(r['dropped_by']) or 'nothing'}"
+            )
+    genes = doc["views"].get("genes")
+    if genes is not None:
+        if genes["blocked"]:
+            click.echo(f"genes: blocked ({genes['blocked_reason']})")
+        else:
+            click.echo(
+                f"genes: {genes['count']} shared, min groups "
+                f"{genes['min_groups_effective']}"
+            )
+        for g in genes.get("genes", []):
+            click.echo("  " + gene_line(g))
     for e in doc.get("explain", []):
         click.echo(
             f"explain {e['variant']}: {e['compare_class'] or 'not evaluated'}"
             f"{' ' + e['status'] if e['status'] else ''}; dropped by "
             f"{e['dropped_by'] or 'nothing'}; {e['detail']}"
         )
+    for g in doc.get("explain_gene", []):
+        for locus in g["loci"]:
+            for e in locus["variants"]:
+                click.echo(
+                    f"explain {locus['gene']} {e['variant']}: "
+                    f"{e['compare_class'] or 'not evaluated'}; dropped by "
+                    f"{e['dropped_by'] or 'nothing'}; {e['detail']}"
+                )
+        if not g["found"]:
+            click.echo(
+                f"explain {g['gene']}: "
+                + (g["blocked_reason"] or "no such gene in the annotation store")
+            )
+    since = doc.get("since")
+    if since:
+        click.echo(
+            f"since {since['since_run_at']}: {len(since['new'])} new, "
+            f"{len(since['dropped'])} dropped, {len(since['changed'])} changed"
+        )
     for note in doc["notes"]:
         click.echo(f"note: {note}", err=True)
+
+
+def gene_line(g: dict) -> str:
+    samples = "; ".join(
+        f"{grp['group']}: {', '.join(grp['samples'])}"
+        for grp in g["groups"]
+        if grp["qualifies"]
+    )
+    extra = f", {g['phase']} phase" if g.get("phase") else ""
+    return (
+        f"{g['gene']}\t{g['compare_class']}\t{g['n_variants']} variants "
+        f"({g['variants_per_kb']}/kb){extra}\t{samples}"
+    )
+
+
+def _gene_tsv(doc: dict) -> None:
+    click.echo(
+        "\t".join(
+            ["gene", "chrom", "start", "end", "class", "model", "n_variants",
+             "variants_per_kb", "groups_passing", "samples",
+             "qualifying_unaffected", "phase"]
+        )
+    )  # fmt: skip
+    for g in doc["views"]["genes"].get("genes", []):
+        click.echo(
+            "\t".join(
+                str(x)
+                for x in [
+                    g["gene"], g["chrom"], g["start"], g["end"], g["compare_class"],
+                    g["model"], g["n_variants"], g["variants_per_kb"],
+                    g["n_groups_passing"],
+                    ",".join(s for grp in g["groups"] for s in grp["samples"]),
+                    ",".join(g["qualifying_unaffected"]), g["phase"] or "",
+                ]
+            )
+        )  # fmt: skip
 
 
 def tsv_report(doc: dict) -> None:
@@ -174,6 +250,9 @@ def tsv_report(doc: dict) -> None:
         click.echo(f"# preset {doc['preset']['name']} {doc['preset']['fingerprint']}")
     for w in doc["warnings"]:
         click.echo(f"# {w['level']}: {w['message']}")
+    if doc["rules"]["view"] == "genes" and "genes" in doc["views"]:
+        _gene_tsv(doc)
+        return
     names = column_names(doc)
     click.echo(
         "\t".join(
@@ -200,6 +279,13 @@ def tsv_report(doc: dict) -> None:
 
 
 def bed_report(doc: dict) -> None:
+    for g in (doc["views"].get("genes") or {}).get("genes", []):
+        for v in g["variants"]:
+            start = int(v["pos"]) - 1
+            click.echo(
+                f"{v['chrom']}\t{start}\t{start + len(v['ref'])}\t"
+                f"{v['ref']}>{v['alt']}|gene:{g['gene']}"
+            )
     for r in listed_rows(doc):
         start = int(r["pos"]) - 1
         end = start + len(r["ref"])

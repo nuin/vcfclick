@@ -117,6 +117,7 @@ class CompareBody(BaseModel):
     classes: list[str] = []
     carrier_set: list[str] = []
     explain: list[str] = []
+    explain_genes: list[str] = []
     sort: str = "rank"
     limit: int = 500
     qc: bool = True

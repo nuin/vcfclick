@@ -52,6 +52,21 @@ _COHORT_AF = (
 )
 
 
+# What every `db compare` built-in leaves out.
+_COMPARE_LIMITS = (
+    "Shared by affected samples is not evidence of causality or segregation: "
+    "relatives share rare variants by descent. A preset never carries labels, "
+    "groups or --calling. In a cohort of fewer than 50 samples a max_af from a "
+    "preset is not applied unless the cohort-AF probe shows INFO/AF is a "
+    "population frequency (type --max-af to apply it)."
+)
+_GENE_LEVEL_LIMITS = (
+    "Every variant inside a gene's extent counts, introns included; long and "
+    "variable genes collect hits by chance (the gene row shows variants_per_kb). "
+    "The gene level is blocked when no rarity filter ran."
+)
+
+
 @dataclass(frozen=True)
 class BuiltinPreset:
     name: str
@@ -325,6 +340,132 @@ BUILTINS: dict[str, BuiltinPreset] = {
                     "note": "decides about the xlinked model: excluded, and the "
                     "X guard is written down. The filters are unchanged, so the "
                     "fingerprint is too",
+                },
+            ),
+        ),
+        BuiltinPreset(
+            name="compare-gene-level-unrelated",
+            title="Compare: one gene, different variants (unrelated patients)",
+            description=(
+                "Gene-level comparison for affected people who are not related, "
+                "or families that are not: each group's affected samples carry "
+                "their own rare variant in the same gene (allelic heterogeneity). "
+                "Run it with one --group per family or patient."
+            ),
+            revision=1,
+            covers=(
+                "db compare --level gene with model any: a gene where, in at "
+                "least two groups (one group: that group), every affected sample "
+                "carries a rare het or hom-alt variant, and no unaffected sample "
+                "of the group carries one, at GQ >= 20, DP >= 10, allele balance "
+                "0.25-0.75, INFO/AF <= 0.001 and gnomAD popmax <= 0.001."
+            ),
+            does_not_cover=(
+                f"{_GENE_LEVEL_LIMITS} {_COMPARE_LIMITS} {_ABSENT_FROM_GNOMAD} "
+                f"{_COHORT_AF} {_NO_CONSEQUENCE}"
+            ),
+            filters={
+                "level": "gene",
+                "model": "any",
+                "min_gq": 20,
+                "min_dp": 10,
+                "min_ab": 0.25,
+                "max_ab": 0.75,
+                "max_af": 0.001,
+                "gnomad_max_af": 0.001,
+            },
+            applies_to=("compare",),
+            history=(
+                {
+                    "revision": 1,
+                    "fingerprint": "a5be809770c1",
+                    "note": "first release",
+                },
+            ),
+        ),
+        BuiltinPreset(
+            name="compare-comphet-gene",
+            title="Compare: compound het in a gene",
+            description=(
+                "Gene-level compound het across labelled samples: inside each "
+                "group the affected samples carry the same pair of rare hets in "
+                "a gene and no unaffected sample of the group carries both."
+            ),
+            revision=1,
+            covers=(
+                "db compare --level gene with model comphet on the autosomes: "
+                "the same pair of het variants in every affected sample of a "
+                "group, at GQ >= 20, DP >= 10, allele balance 0.25-0.75, INFO/AF "
+                "<= 0.01 and gnomAD popmax <= 0.01. A pair read-backed phase "
+                "shows on one haplotype (cis) does not count."
+            ),
+            does_not_cover=(
+                "Without read-backed phase a pair is `possible`: relatives who "
+                "share a pair share its phase, so a family adds no phase "
+                "evidence. A hom-alt variant is not a pair (use model recessive). "
+                f"chrX is skipped. {_GENE_LEVEL_LIMITS} {_COMPARE_LIMITS} "
+                f"{_ABSENT_FROM_GNOMAD} {_COHORT_AF} {_NO_CONSEQUENCE}"
+            ),
+            filters={
+                "level": "gene",
+                "model": "comphet",
+                "min_gq": 20,
+                "min_dp": 10,
+                "min_ab": 0.25,
+                "max_ab": 0.75,
+                "max_af": 0.01,
+                "gnomad_max_af": 0.01,
+            },
+            applies_to=("compare",),
+            history=(
+                {
+                    "revision": 1,
+                    "fingerprint": "82c4abd7f59b",
+                    "note": "first release",
+                },
+            ),
+        ),
+        BuiltinPreset(
+            name="compare-known-pathogenic",
+            title="Compare: known pathogenic variants (with --view flagged)",
+            description=(
+                "For known disease alleles, some of them common (CFTR, HFE, GJB2): "
+                "a 5% rarity ceiling for the variant views, and the ClinVar "
+                "rescue floor pinned at two review stars. Run it with --view "
+                "flagged to list every ClinVar P/LP an affected sample carries, "
+                "whatever gate dropped it."
+            ),
+            revision=1,
+            covers=(
+                "db compare at GQ >= 20, DP >= 10, allele balance 0.25-0.75, "
+                "INFO/AF <= 0.05 and gnomAD popmax <= 0.05; --view flagged lists "
+                "ClinVar pathogenic or likely pathogenic records (not "
+                "conflicting) with at least 2 review stars that an affected sample "
+                "carries, each with the stages that would drop it."
+            ),
+            does_not_cover=(
+                "ClinVar records below 2 stars, conflicting records and variants "
+                "ClinVar does not hold. The rescue reads the loaded ClinVar "
+                "release, which may be out of date (the view names it). A P/LP "
+                "record can be wrong for this phenotype. "
+                f"{_COMPARE_LIMITS} {_ABSENT_FROM_GNOMAD} {_COHORT_AF} "
+                f"{_NO_CONSEQUENCE}"
+            ),
+            filters={
+                "min_gq": 20,
+                "min_dp": 10,
+                "min_ab": 0.25,
+                "max_ab": 0.75,
+                "max_af": 0.05,
+                "gnomad_max_af": 0.05,
+                "rescue_min_stars": 2,
+            },
+            applies_to=("compare",),
+            history=(
+                {
+                    "revision": 1,
+                    "fingerprint": "084bc64fbe25",
+                    "note": "first release",
                 },
             ),
         ),

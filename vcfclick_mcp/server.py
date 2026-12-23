@@ -171,9 +171,11 @@ _TRIO_COMPARE = """\
 
 _TRIO_PRESETS = f"""\
    PRESETS: a preset is a named, versioned set of filter values for
-   `db trio` and `db segregate` (GQ, DP, allele balance, rarity, models,
-   genes, regions). The built-ins are {", ".join(_BUILTIN_PRESETS)}
-   (starting points, not validated clinical standards); `list_presets`
+   `db trio`, `db segregate` and `db compare` (GQ, DP, allele balance,
+   rarity, models, genes, regions). The built-ins are
+   {", ".join(n for n, b in _BUILTIN_PRESETS.items() if "trio" in b.applies_to)}
+   for `db trio`, and {", ".join(n for n, b in _BUILTIN_PRESETS.items() if "compare" in b.applies_to)}
+   for the `compare` tool (starting points, not validated clinical standards); `list_presets`
    shows them with the user's own and the shared ones. When the user names
    a preset, use it: call `resolve_preset` for its values (and pass
    `preset` to `segregate`, or `rank_candidates` for a ranked trio list),
@@ -509,6 +511,7 @@ def compare(
     classes: list[str] | None = None,
     carrier_set: list[str] | None = None,
     explain: list[str] | None = None,
+    explain_genes: list[str] | None = None,
     limit: int = 200,
     build: str = "auto",
     preset: str | None = None,
@@ -526,8 +529,14 @@ def compare(
     consistent (stored evidence), consistent_inferred (an unaffected 0/0 read
     from absence: `calling="joint"` on a sparse store), compatible (an
     unresolved call). `view`: summary (counts and ten shared rows), shared,
-    different, patterns (with `carrier_set`), all. `explain` takes
-    CHROM:POS:REF:ALT loci. Every row has one call per labelled sample.
+    different, patterns (with `carrier_set`), genes, flagged, all. `explain`
+    takes CHROM:POS:REF:ALT loci, `explain_genes` gene symbols. Gene level:
+    `filters={"level": "gene"}` (model any, recessive or comphet) lists genes
+    where each group's affected samples carry their own rare variants; it is
+    blocked (needs_rarity_filter) unless a rarity filter ran. `flagged` lists
+    ClinVar P/LP variants an affected sample carries whatever gate dropped
+    them, with `dropped_by` (needs_clinvar without ClinVar). Every row has one
+    call per labelled sample.
     `filters` holds filter keys as typed flags ({"min_gq": 30, "max_af":
     0.01}); `preset` is a preset name. In a small cohort (< 50 samples) the
     default max_af is not applied unless INFO/AF is shown to be a population
@@ -551,6 +560,7 @@ def compare(
             classes=classes,
             carrier_set=carrier_set,
             explain=explain,
+            explain_genes=explain_genes,
             limit=limit,
             build=build,
             preset=preset,

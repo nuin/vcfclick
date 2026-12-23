@@ -49,6 +49,8 @@ BLOCKED_REASONS: tuple[str, ...] = (
     "no_x_data",
     "parent_sex_conflict",
     "build_conflict",
+    "needs_rarity_filter",  # db compare --level gene: no rarity filter ran
+    "needs_clinvar",  # db compare --view flagged: ClinVar not loaded
 )
 
 

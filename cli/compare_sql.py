@@ -245,16 +245,21 @@ def phase_a_sql(plan: SqlPlan) -> str:
 # ───────────────────────────── Phase B ─────────────────────────────
 
 
-def cand_sql(plan: SqlPlan) -> str:
-    """The candidate sites: a gated ALT call of an affected sample, FILTER and
+def cand_sql(plan: SqlPlan, carriers: str = "affected") -> str:
+    """The candidate sites: a gated ALT call of an affected sample (with
+    `carriers="ruled"`, of an affected or unaffected sample: the gene level
+    also needs the sites only an unaffected sample carries), FILTER and
     INFO/AF passed, on a contig in scope, inside the scope pushed into SQL
     (filter mode). The other-alleles gate needs every labelled call and acts
     one layer up."""
     from cli.scope import scope_sql
 
+    who = plan.affected
+    if carriers == "ruled":
+        who = [m.sample for m in plan.design.members if m.label != "compare"]
     where = [
         f"a.ingest_id = {plan.ing}",
-        f"a.sample_id IN ({ids(plan.affected)})",
+        f"a.sample_id IN ({ids(who)})",
         "a.gt > 0",
         ok_sql("a", plan),
         contig_scope_sql("a.chrom", plan),
@@ -288,12 +293,42 @@ def _members(plan: SqlPlan) -> list[tuple[str, str]]:
     return [(str(i), m.sample) for i, m in enumerate(plan.design.members)]
 
 
-def _chain(plan: SqlPlan, *, rows: bool, explain_sites=None) -> tuple[list[str], str]:
+def gene_region_sql(
+    ingest_id: str, chrom: str, start: int, end: int, limit: int
+) -> str:
+    """cand for --explain-gene: the ingestion's variants inside one gene,
+    the contig in any of its spellings, at most `limit` (by position)."""
+    from storage.contigs import chrom_aliases
+    from storage.sql import chrom_in_sql
+
+    names = tuple(dict.fromkeys([chrom, *chrom_aliases(chrom)]))
+    return (
+        "SELECT v.chrom AS chrom, v.pos AS pos, v.ref AS ref, v.alt AS alt "
+        f"FROM variants v WHERE v.ingest_id = {q(ingest_id)} AND "
+        f"{chrom_in_sql('v.chrom', names)} AND v.pos >= {int(start)} AND "
+        f"v.pos <= {int(end)} ORDER BY v.pos, v.ref, v.alt LIMIT {int(limit)}"
+    )
+
+
+def _chain(
+    plan: SqlPlan,
+    *,
+    rows: bool,
+    explain_sites=None,
+    cand: str | None = None,
+    explain: bool = False,
+    extra_fields: tuple[str, ...] = (),
+) -> tuple[list[str], str]:
     """(CTEs, inner SELECT) with the state of every member, the site flags and,
-    for `rows`, each member's call."""
+    for `rows`, each member's call. `cand` replaces the candidate statement;
+    `explain` adds the per-site gate flags (fq, fa, fo, cc) and keeps the
+    sites the other-alleles gate drops."""
     members = _members(plan)
-    cand = literal_sites_sql(explain_sites) if explain_sites else cand_sql(plan)
-    fields = ROW_FIELDS if rows else ()
+    if explain_sites:
+        cand, explain = literal_sites_sql(explain_sites), True
+    elif cand is None:
+        cand = cand_sql(plan)
+    fields = (*ROW_FIELDS, *extra_fields) if rows else ()
     fam = fam_sql(
         plan.design.ingest_id,
         plan.samples,
@@ -333,7 +368,7 @@ def _chain(plan: SqlPlan, *, rows: bool, explain_sites=None) -> tuple[list[str],
         inner += [f"s.gp_{sfx} AS gp_{sfx}" for sfx, _ in members]
         for f in fields:
             inner += [f"s.{f}_{sfx} AS {f}_{sfx}" for sfx, _ in members]
-    if explain_sites:
+    if explain:
         inner += [
             f"CASE WHEN {_filter_ok(plan)} THEN 1 ELSE 0 END AS fq",
             f"CASE WHEN {_af_ok(plan)} THEN 1 ELSE 0 END AS fa",
@@ -370,14 +405,16 @@ def agg_sql(plan: SqlPlan) -> str:
     )
 
 
-def row_columns(plan: SqlPlan, explain: bool = False) -> list[str]:
+def row_columns(
+    plan: SqlPlan, explain: bool = False, extra_fields: tuple[str, ...] = ()
+) -> list[str]:
     n = len(plan.design.members)
     cols = [*_BASE]
     if explain:
         cols += ["fq", "fa", "fo", "cc"]
     cols += [f"st_{i}" for i in range(n)]
     cols += [f"gp_{i}" for i in range(n)]
-    for f in ROW_FIELDS:
+    for f in (*ROW_FIELDS, *extra_fields):
         cols += [f"{f}_{i}" for i in range(n)]
     return cols
 
@@ -391,20 +428,31 @@ def rows_sql(
     sort: str = "rank",
     explain_sites=None,
     max_status: int | None = None,
+    cand: str | None = None,
+    explain: bool = False,
+    extra_fields: tuple[str, ...] = (),
 ) -> str:
-    """B-rows: the rows of `classes` (or every row of the explained sites),
-    ordered by the SQL rank keys (class, status, groups passing, affected
-    hom-alt dosage, INFO/AF ascending with NULL last, position), at most
-    `limit`. Columns: row_columns, then n_pass, carry_mask, n_hom, pass_j,
-    cls, status, excl_single."""
-    ctes, inner = _chain(plan, rows=True, explain_sites=explain_sites)
-    keep = row_columns(plan, explain=bool(explain_sites))
+    """B-rows: the rows of `classes` (or every row of the explained sites, or
+    of `cand` with `explain`), ordered by the SQL rank keys (class, status,
+    groups passing, affected hom-alt dosage, INFO/AF ascending with NULL
+    last, position), at most `limit`. Columns: row_columns, then n_pass,
+    carry_mask, n_hom, pass_j, cls, status, excl_single."""
+    explain = explain or bool(explain_sites)
+    ctes, inner = _chain(
+        plan,
+        rows=True,
+        explain_sites=explain_sites,
+        cand=cand,
+        explain=explain,
+        extra_fields=extra_fields,
+    )
+    keep = row_columns(plan, explain=explain, extra_fields=extra_fields)
     body = ca.layered_select(plan.design, inner, keep)
     out = [*keep, "n_pass", "carry_mask", "n_hom"]
     out += [f"pass_{j}" for j in range(len(plan.design.groups))]
     out += ["cls", "status", "excl_single"]
     where = []
-    if not explain_sites:
+    if not explain:
         codes = [ca.SQL_CLASSES.index(c) for c in classes if c in ca.SQL_CLASSES]
         where.append(f"cls IN ({', '.join(str(c) for c in codes) or '-1'})")
         if plan.panel_filter and plan.scope is not None:
@@ -430,8 +478,10 @@ def rows_sql(
     )
 
 
-def result_columns(plan: SqlPlan, explain: bool = False) -> list[str]:
-    out = [*row_columns(plan, explain), "n_pass", "carry_mask", "n_hom"]
+def result_columns(
+    plan: SqlPlan, explain: bool = False, extra_fields: tuple[str, ...] = ()
+) -> list[str]:
+    out = [*row_columns(plan, explain, extra_fields), "n_pass", "carry_mask", "n_hom"]
     out += [f"pass_{j}" for j in range(len(plan.design.groups))]
     return [*out, "cls", "status", "excl_single"]
 

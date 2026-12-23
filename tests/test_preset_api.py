@@ -171,7 +171,11 @@ def test_list_by_command_and_a_bad_command(vcfclick_home):
     names = [
         p["name"] for p in client.get("/api/presets?command=trio").json()["presets"]
     ]
-    assert names == list(BUILTINS)
+    assert names == [n for n, b in BUILTINS.items() if "trio" in b.applies_to]
+    compare = [
+        p["name"] for p in client.get("/api/presets?command=compare").json()["presets"]
+    ]
+    assert "compare-comphet-gene" in compare and "strict-denovo" not in compare
     assert (
         "command must be one of" in client.get("/api/presets?command=x").json()["error"]
     )
