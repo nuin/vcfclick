@@ -246,6 +246,20 @@ genotypes — sparse: ONLY non-reference calls are stored.
   ALT call from a diploid hom-alt, and an_called counts ONE allele for it.
   Hemizygosity is derived from chrom + sex + region at query time (see
   CHROMOSOME X under convention 8).
+  alt_hap: which haplotype carries the ALT of a PHASED diploid het, 1
+  (1|0) or 2 (0|1), NULL otherwise. Two hets of one sample with equal
+  non-NULL ps (the phase block) are cis when alt_hap is equal and trans
+  when it differs. The column is absent in databases ingested before it
+  existed (re-ingest to record it); this idiom covers read-backed phase
+  only and ignores PQ, transmission and contig rules (`db trio --phase`
+  applies them):
+    SELECT a.chrom, a.pos AS pos1, b.pos AS pos2,
+           CASE WHEN a.alt_hap = b.alt_hap THEN 'cis' ELSE 'trans' END AS rel
+    FROM genotypes a JOIN genotypes b
+      ON a.ingest_id = b.ingest_id AND a.sample_id = b.sample_id
+     AND a.chrom = b.chrom AND a.ps = b.ps
+    WHERE a.pos < b.pos AND a.alt_hap IS NOT NULL AND b.alt_hap IS NOT NULL
+      AND a.sample_id = 'S1'
 
 samples — (ingest_id, sample_id, cohort, sex, ref_rows_kept).
   ref_rows_kept: 1 = this sample's 0/0 calls are stored as gt=0 rows,

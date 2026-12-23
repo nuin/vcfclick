@@ -601,6 +601,11 @@ def _half_key(h: dict) -> Key:
     return (h["chrom"], int(h["pos"]), h["ref"], h["alt"])
 
 
+def _key_id(k: Key) -> str:
+    """`chrom:pos:ref:alt`, the id of a comphet phase pair's `a` / `b`."""
+    return ":".join(str(x) for x in k)
+
+
 def _cohort_clnsig(run: AcmgRun, keys: Sequence[Key]) -> dict[Key, str]:
     """{key: INFO/CLNSIG} from the cohort VCF (variants.info_extra)."""
     from cli.predictor_values import _as_dict
@@ -628,14 +633,11 @@ def _cohort_clnsig(run: AcmgRun, keys: Sequence[Key]) -> dict[Key, str]:
     return out
 
 
-@preparer("comphet")
-def prepare_comphet(run: AcmgRun | None, keys: Sequence[Key]) -> dict:
-    """Per key: the in-trans partners the `db trio` comphet model pairs it
-    with (one parent's half against the other's), each with the partner's
-    store items (for its own PM2 and ClinVar) and its cohort INFO/CLNSIG."""
-    if run is None or not run.trio or not keys:
-        return {}
-    model = (run.trio.get("models") or {}).get("comphet") or {}
+def in_trans_partners(model: dict, keys: Sequence[Key]) -> dict[Key, list[dict]]:
+    """Per key of `keys`, its in-trans partners in a `models.comphet` object:
+    one parent's half against the other's in the same gene, less a pair the
+    proband's phase (the gene's `pairs`, on the phase path) reports as cis or
+    as a conflict. A pair `pairs` does not list keeps the transmission label."""
     wanted = set(keys)
     partners: dict[Key, list[dict]] = {}
     for entry in model.get("genes") or []:
@@ -643,11 +645,20 @@ def prepare_comphet(run: AcmgRun | None, keys: Sequence[Key]) -> dict:
             side: [_half_key(h) for h in entry.get(side) or []]
             for side in ("paternal", "maternal")
         }
+        # on the phase path (`pairs`), a pair the proband's phase puts in cis
+        # or flags as a conflict is no in-trans partner
+        not_trans = {
+            frozenset((p["a"], p["b"]))
+            for p in entry.get("pairs") or []
+            if p.get("conflict") or p.get("relation") != "trans"
+        }
         for side, other in (("paternal", "maternal"), ("maternal", "paternal")):
             for k in sides[side]:
                 if k not in wanted:
                     continue
                 for pk in sides[other]:
+                    if frozenset((_key_id(k), _key_id(pk))) in not_trans:
+                        continue
                     partners.setdefault(k, []).append(
                         {
                             "key": pk,
@@ -656,6 +667,18 @@ def prepare_comphet(run: AcmgRun | None, keys: Sequence[Key]) -> dict:
                             "origin": f"{side} / {other}",
                         }
                     )
+    return partners
+
+
+@preparer("comphet")
+def prepare_comphet(run: AcmgRun | None, keys: Sequence[Key]) -> dict:
+    """Per key: the in-trans partners the `db trio` comphet model pairs it
+    with (`in_trans_partners`), each with the partner's store items (for its
+    own PM2 and ClinVar) and its cohort INFO/CLNSIG."""
+    if run is None or not run.trio or not keys:
+        return {}
+    model = (run.trio.get("models") or {}).get("comphet") or {}
+    partners = in_trans_partners(model, keys)
     if not partners:
         return {
             k: {"blocked": model.get("blocked_reason"), "partners": []} for k in keys

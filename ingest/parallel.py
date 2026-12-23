@@ -73,6 +73,8 @@ from ingest.vcf_load import BATCH_SIZE, prepare_source
 from ingest.vcf_rows import (
     combine_keep_reference,
     log_clamp_count,
+    log_phase_counts,
+    resolve_phasing,
     resolve_keep_reference,
     sample_rows,
 )
@@ -121,6 +123,7 @@ def ingest_parallel(
     keep_reference_samples: Sequence[str] | None = None,
     split_multiallelic: bool = False,
     csq: CsqInputs | None = None,
+    phasing: str = "auto",
 ) -> str:
     """Parallel ingest. `split_multiallelic` splits multi-allelic records
     first (ingest.split_multiallelic) into a temporary indexed copy; `csq`
@@ -143,6 +146,7 @@ def ingest_parallel(
         keep_reference=combine_keep_reference(keep_reference, keep_reference_samples),
         record_missing=record_missing,
         record_consequences=record_consequences,
+        phasing=phasing,
     )
     with ingest_id_lock(ingest_id), ExitStack() as stack:
         source, mane = prepare_source(
@@ -166,6 +170,7 @@ class ParallelOptions:
     record_consequences: bool = True
     recorded_path: str | None = None  # the ingestions.vcf_path, when not the input
     mane: frozenset[str] | None = None  # MANE Select ids of the --csq-gff GFF3
+    phasing: str = "auto"  # --phasing (ingest.routing.PHASING_POLICIES)
 
 
 def _ingest_parallel_locked(
@@ -187,6 +192,7 @@ def _ingest_parallel_locked(
     samples = list(vcf.samples)
     resolve_keep_reference(samples, options.keep_reference)  # unknown names fail here
     layouts = consequence_layouts(vcf) if options.record_consequences else {}
+    options = replace(options, phasing=resolve_phasing(options.phasing, classification))
 
     regions, expected, split_elapsed = _plan_regions(vcf_path, options)
     staging = _make_staging_dir(options)
@@ -355,6 +361,7 @@ def _stage_regions(
             options.record_missing,
             options.record_consequences,
             options.mane,
+            options.phasing,
         )
         for r in regions
     ]
@@ -364,6 +371,7 @@ def _stage_regions(
     clamped = 0
     entries = 0
     dropped = 0
+    phase = [0, 0, 0]
     progress = IngestProgress("[parallel-ingest]", expected)
     # Each worker puts the size of every batch it flushes on this queue
     # (ingest.parallel_worker.init_progress); the loop below drains it
@@ -394,7 +402,8 @@ def _stage_regions(
         # In region order, as pool.map gave them; the first failed
         # region raises here.
         for future in futures:
-            region, n, n_batches, n_clamped, n_entries, n_dropped = future.result()
+            region, n, n_batches, n_clamped, n_entries, n_dropped, ph = future.result()
+            phase = [a + b for a, b in zip(phase, ph, strict=True)]
             total += n
             clamped += n_clamped
             entries += n_entries
@@ -409,6 +418,7 @@ def _stage_regions(
     queue.close()
     parse_elapsed = time.time() - started_parse
     log_clamp_count(clamped, "parallel-ingest")
+    log_phase_counts(tuple(phase), options.phasing, "parallel-ingest")
     if consequence_sources:
         log.info(
             "[parallel-ingest] consequences: %d entries (%s), "

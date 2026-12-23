@@ -8,6 +8,26 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Read-backed phase for compound het (docs/PHASE.md). A nullable
+  `genotypes.alt_hap` column (1 or 2: the haplotype carrying the ALT of
+  a phased diploid het) is filled at ingest by `db ingest --phasing
+  auto|statistical|off` (default `auto`: calls with a FORMAT/PS phase set;
+  nothing when the header declares GATK PGT/PID/HP); older databases gain
+  it on their next ingest, old rows NULL. `db trio --phase
+  auto|read-backed|off` gives each compound-het pair a relation (`trans`,
+  `cis`, `unknown`), a confidence (`confirmed`, `probable`, `possible`), a
+  basis, and `conflict` / `parent_carries_pair` / `segregation_conflict`
+  flags; every gene the transmission-only model lists stays listed. New
+  registered keys (owner Ph): `phase`, `min_phase_pq`, `comphet_unphased`,
+  `max_gene_variants`, `stat_min_ac`, `close_bp`, `phaser_pedigree_aware`
+  (not presettable). Without phase data in the proband, or with
+  `--phase off`, `db trio` output is unchanged. `db phase` summarises the
+  phase per sample and the block-parity concordance per trio child.
+  Dumps and bundles carry `alt_hap`; an older vcfclick refuses them.
+  `db evidence` / `db acmg` run the phase path for a phased proband, and
+  PM3 drops an in-trans partner whose pair phase reports as cis or a
+  conflict. `db ingest-batch --phasing` sets the policy for every file.
+  Under `--funnel`, the comphet count is the phase path's, with a `note`.
 - Mosaic de novo model (docs/TRIO.md#mosaic-de-novo): `db trio --category
   mosaic` lists proband het calls with a low allele balance
   (`--mosaic-min-ab` 0.05 up to, not including, `--min-ab`) whose parents'

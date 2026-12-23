@@ -52,10 +52,13 @@ from ingest.vcf_rows import (
     build_record_rows,
     combine_keep_reference,
     log_clamp_count,
+    log_phase_counts,
     resolve_keep_reference,
+    resolve_phasing,
     sample_rows,
     require_single_alt,
     take_clamp_count,
+    take_phase_counts,
 )
 from storage import (
     apply_schema,
@@ -114,6 +117,7 @@ def ingest(
     keep_reference_samples: Sequence[str] | None = None,
     split_multiallelic: bool = False,
     csq: CsqInputs | None = None,
+    phasing: str = "auto",
 ) -> str:
     """Load a normalised VCF into the embedded chDB store.
 
@@ -127,6 +131,9 @@ def ingest(
     `keep_reference_samples` stores them for the named samples only (the
     others stay sparse). The two are exclusive. `samples.ref_rows_kept`
     records which samples were kept.
+
+    `phasing` (ingest.routing.PHASING_POLICIES) decides which phased het
+    calls record `genotypes.alt_hap`.
 
     `record_missing` (default on) writes one `missing_genotypes` row per
     sample whose GT is fully missing, so per-population called counts can
@@ -180,6 +187,7 @@ def ingest(
             record_consequences,
             recorded_path=vcf_path if source != vcf_path else None,
             mane=mane,
+            phasing=phasing,
         )
 
 
@@ -280,6 +288,7 @@ class StageOptions:
     record_missing: bool = True
     record_consequences: bool = True
     mane: frozenset[str] | None = None
+    phasing: str = "auto"  # the effective --phasing policy
 
 
 def _stage_vcf(vcf, options: StageOptions, staging_path: Path, started: float) -> int:
@@ -290,6 +299,7 @@ def _stage_vcf(vcf, options: StageOptions, staging_path: Path, started: float) -
     layouts = consequence_layouts(vcf) if options.record_consequences else {}
     n_variants = 0
     take_clamp_count()
+    take_phase_counts()
     # The tabix index gives the record count for free; a plain VCF has
     # none, and its lines carry no percentage or ETA.
     from ingest._tabix import tbi_record_count
@@ -313,6 +323,7 @@ def _stage_vcf(vcf, options: StageOptions, staging_path: Path, started: float) -
             options.ingest_id,
             keep,
             options.record_missing,
+            options.phasing,
         )
         variants_batch.append(variant_row)
         genotypes_batch.extend(genotype_rows)
@@ -345,6 +356,7 @@ def _stage_vcf(vcf, options: StageOptions, staging_path: Path, started: float) -
         consequences,
     )
     log_clamp_count(take_clamp_count(), "ingest")
+    log_phase_counts(take_phase_counts(), options.phasing, "ingest")
     if layouts:
         log.info(
             "[ingest] consequences: %d entries (%s), %d for other alleles dropped",
@@ -419,9 +431,11 @@ def _ingest_locked(
     record_consequences: bool = True,
     recorded_path: str | None = None,
     mane: frozenset[str] | None = None,
+    phasing: str = "auto",
 ) -> str:
     """Real ingest body — already holds the per-ingest_id file lock."""
     vcf, classification, samples = _prepare_vcf(vcf_path)
+    phasing = resolve_phasing(phasing, classification)
     resolve_keep_reference(samples, keep_reference)  # unknown names fail here
     _log_ingest_plan(vcf_path, cohort, ingest_id, samples, classification)
 
@@ -453,6 +467,7 @@ def _ingest_locked(
                     record_missing,
                     record_consequences,
                     mane,
+                    phasing,
                 ),
                 staging_path,
                 started,

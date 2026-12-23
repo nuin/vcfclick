@@ -29,6 +29,7 @@ class IngestOptions:
     split_multiallelic: bool
     csq_gff: str | None
     fasta: str | None
+    phasing: str = "auto"
 
 
 @db.command(name="create")
@@ -214,6 +215,18 @@ def db_info(name: str) -> None:
     "A `chr` prefix that differs between the VCF, GFF3 and FASTA is "
     "reconciled.",
 )
+@click.option(
+    "--phasing",
+    type=click.Choice(["auto", "statistical", "off"]),
+    default="auto",
+    show_default=True,
+    help="Which phased het calls record which haplotype carries the ALT "
+    "(genotypes.alt_hap, read by `db trio --phase` and `db phase`). auto: a "
+    "phased het with a FORMAT/PS phase-set id (read-backed phasing such as "
+    "WhatsHap); nothing when the header declares GATK local phase tags "
+    "(PGT, PID, HP). statistical: every phased het, PS or not (a file "
+    "population-phased on this cohort: one block per chromosome). off: none.",
+)
 @command_options(IngestOptions)
 def db_ingest(options: IngestOptions) -> None:
     """Ingest a (normalised) VCF into a named database."""
@@ -271,6 +284,7 @@ def _run_ingest(options: IngestOptions, keep_samples, csq) -> None:
             record_consequences=options.record_consequences,
             split_multiallelic=options.split_multiallelic,
             csq=csq,
+            phasing=options.phasing,
         )
     else:
         from ingest.parallel import ingest_parallel
@@ -286,6 +300,7 @@ def _run_ingest(options: IngestOptions, keep_samples, csq) -> None:
             record_consequences=options.record_consequences,
             split_multiallelic=options.split_multiallelic,
             csq=csq,
+            phasing=options.phasing,
         )
 
 

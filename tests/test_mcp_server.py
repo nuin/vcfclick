@@ -192,6 +192,25 @@ def test_briefing_states_how_haploid_calls_are_stored():
     assert "gt=-1" not in SCHEMA_DESCRIPTION
 
 
+def test_briefing_teaches_the_alt_hap_cis_trans_idiom():
+    """genotypes.alt_hap (step Ph): the briefing names it, says older
+    databases lack it, and its cis/trans idiom is a read-only query on both
+    dialects."""
+    import re
+
+    from storage.sql_guard import is_read_only
+    from vcfclick_mcp.server import SCHEMA_DESCRIPTION
+
+    assert "alt_hap" in SCHEMA_DESCRIPTION and "cis" in SCHEMA_DESCRIPTION
+    assert "absent in databases ingested before it" in SCHEMA_DESCRIPTION
+    m = re.search(
+        r"\n( +SELECT a\.chrom.*?AND a\.sample_id = 'S1')\n", SCHEMA_DESCRIPTION, re.S
+    )
+    assert m is not None
+    for dialect in ("clickhouse", "duckdb"):
+        assert is_read_only(m.group(1), dialect), dialect
+
+
 def test_briefing_teaches_families_and_the_proband_rule():
     """A pedigree can hold several families and generations: a model writing
     SQL must scope by family_id, read NULL `affected` as unknown, and know

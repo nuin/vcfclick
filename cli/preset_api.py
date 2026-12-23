@@ -36,6 +36,9 @@ from cli.presets import Located, list_presets, load_named, plan_apply
 # applied by the caller (the category picks the models, gnomad_max_af is the
 # Python gnomAD filter, require_bound is the gate report, the scope keys build
 # a cli.scope.Scope, the segregation policy keys are SegOptions fields; the
+# phase keys of step Ph are cli/comphet.PhaseOptions fields, read only by
+# `db trio`: the web and MCP routes run compound het without phase, which
+# lists no more than the phase path does, so leaving them out never widens; the
 # lineage keys only annotate `db trio` candidates and narrow nothing, and the
 # web and MCP trio routes do not compute lineage).
 # tests/test_preset_api.py fails when a registered key is in neither place.
@@ -52,6 +55,13 @@ NON_GATE_KEYS: frozenset[str] = frozenset(
         "partial_calls",
         "parent_phenotype",
         "allow_unresolved",
+        "phase",
+        "min_phase_pq",
+        "comphet_unphased",
+        "max_gene_variants",
+        "stat_min_ac",
+        "close_bp",
+        "phaser_pedigree_aware",
         # the mosaic model's keys: /api/trio builds its MosaicGates from them
         # (cli/trio_mosaic.mosaic_gates) for category=mosaic; `mosaic` only adds
         # fields to the CLI's de novo candidates

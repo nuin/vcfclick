@@ -62,6 +62,7 @@ from cli.trio_analysis import (
 )
 from cli.trio_analysis import _comphet_genes as _comphet_genes
 from cli.trio_analysis import trio_sql as trio_sql
+import cli.comphet  # noqa: F401  (registers the phase path's scope builder)
 import cli.denovo_posterior  # noqa: F401  (registers the output hooks)
 import cli.parentage  # noqa: F401  (registers the document hook)
 import cli.trio_lineage  # noqa: F401  (registers the --lineage hooks)
@@ -138,6 +139,14 @@ class TrioOptions:
     lineage: bool = False
     lineage_min_gq: int = 30
     lineage_min_dp: int = 20
+    # read-backed phase for compound het (cli/comphet.py, step Ph)
+    phase: str = "auto"
+    min_phase_pq: int | None = None
+    comphet_unphased: bool = False
+    max_gene_variants: int = 50
+    stat_min_ac: int | None = None
+    close_bp: int = 50
+    phaser_pedigree_aware: bool = False
 
     @property
     def gates(self) -> Gates:
@@ -525,6 +534,9 @@ def prepare_analyses(options: TrioOptions) -> tuple[list, list[TrioAnalysis]]:
                 *stats.get("text_header", ()),
                 _phenotype_header(phenotype),
             ]
+    # read-backed phase for compound het (cli/comphet.py): only for a proband
+    # with phase data, or when a phase option is given
+    cli.comphet.attach(analyses, ctx, options)
     if options.lineage:
         _enable_lineage(options, graph, analyses)
     return picks, analyses
