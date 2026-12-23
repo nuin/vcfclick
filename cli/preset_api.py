@@ -137,8 +137,13 @@ def _quoted_out(p, doc: dict) -> dict:
     read from the file but the name."""
     out = {**doc, "problems": [_problem_out(p.name, x) for x in doc["problems"]]}
     # a command name the validator does not know is a warning on the file, and
-    # no caller can use it
-    out["applies_to"] = [c for c in doc["applies_to"] if c in fr.COMMANDS]
+    # no caller can use it; a renamed one (`case`) reads as its new name, as the
+    # CLI reads it, and the file keeps its `renamed_command` problem
+    applies: list[str] = []
+    for c in map(fr.canonical_command, doc["applies_to"]):
+        if c in fr.COMMANDS and c not in applies:
+            applies.append(c)
+    out["applies_to"] = applies
     out["title"] = clip(doc.get("title"), MAX_TITLE)
     out["description"] = clip(doc.get("description"), MAX_DESCRIPTION)
     if "filters" in out:  # a show: only the keys this vcfclick knows

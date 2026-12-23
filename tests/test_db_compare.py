@@ -277,6 +277,20 @@ def test_compare_file_by_name_lives_under_home(stores):
     assert "Error" in bad.stderr
 
 
+def test_compare_file_by_name_reads_name_after_options(stores):
+    s = stores["keep"]
+    s.compare(*LABELS, "--write-compare-file", "optfirst")
+    orders = (
+        ("--ingest-id", "g1", "t", "--compare-file", "optfirst"),
+        ("--compare-file", "optfirst", "t"),
+        ("--view", "all", "t", "--compare-file=optfirst"),
+    )
+    for args in orders:
+        r = s.cli("db", "compare", *args, "--format", "json")
+        doc = json.loads(r.stdout)
+        assert doc["design"]["source"] == "compare_file", args
+
+
 def test_compare_file_refuses_a_bad_label(stores, tmp_path):
     path = tmp_path / "bad.compare.json"
     path.write_text(
@@ -322,6 +336,15 @@ def test_document_shape(stores):
     assert ns == sorted(ns, reverse=True)
     assert len(doc["views"]["shared"]["candidates"]) <= 10  # summary
     assert doc["identity"]["status"] in ("ok", "attention", "unverified")
+
+
+def test_other_class_stays_out_of_the_funnel(stores):
+    doc = stores["keep"].doc(*LABELS, "--class", "other", "--class", "private")
+    ns = [f["n"] for f in doc["funnel"]]
+    assert ns == sorted(ns, reverse=True), doc["funnel"]
+    meets = {f["stage"]: f["n"] for f in doc["funnel"]}["meets_rules"]
+    assert meets == _counts(doc)["private"]
+    assert _counts(doc)["other"] == 1
 
 
 _API = """
@@ -416,6 +439,31 @@ def test_pedigree_family_seeding_and_group_by(backend, vcfclick_home, tmp_path):
     assert sex["A1"] == "male" and sex["A2"] == "female"
     none = s.compare("--family", "nope", ok=False)
     assert "no pedigree family" in none.stderr
+
+
+PED_CONTROL = """\
+fam1 A1 0 0 1 2
+fam1 A2 0 0 2 2
+fam2 A3 0 0 1 2
+ctrl1 U1 0 0 1 1
+"""
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_group_by_family_keeps_a_control_family_global(
+    backend, vcfclick_home, tmp_path
+):
+    s = _make(vcfclick_home, tmp_path, backend, keep_reference=True)
+    ped = tmp_path / "ctrl.ped"
+    ped.write_text(PED_CONTROL)
+    s.cli("db", "ped", "t", str(ped))
+    doc = s.doc(*LABELS, "--group-by", "family", "--view", "all")
+    groups = {g["group"] for g in doc["design"]["groups"]}
+    assert groups == {"fam1", "fam2"}
+    u1 = next(m for m in doc["design"]["samples"] if m["sample"] == "U1")
+    assert u1["group"] is None
+    # U1 has no affected family, so it excludes in fam1 and fam2 alike
+    assert _by_pos(doc)[200]["compare_class"] == "excluded_by_unaffected"
 
 
 def test_family_needs_a_pedigree(stores):

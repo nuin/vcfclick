@@ -357,13 +357,13 @@ _BASE = ("chrom", "pos", "ref", "alt", "af", "pc", "is_x", "sc", "ec", "ep", "n_
 
 def agg_sql(plan: SqlPlan) -> str:
     """B-agg: columns cls, status, carry_mask, excl_single, n_pass, is_x, sc,
-    ec, ep, n."""
+    ec, ep, excl_mask, n."""
     from storage import count_expr
 
     ctes, inner = _chain(plan, rows=False)
     states = [f"st_{i}" for i in range(len(plan.design.members))]
     body = ca.layered_select(plan.design, inner, [*_BASE, *states])
-    names = "cls, status, carry_mask, excl_single, n_pass, is_x, sc, ec, ep"
+    names = "cls, status, carry_mask, excl_single, n_pass, is_x, sc, ec, ep, excl_mask"
     return (
         f"WITH {', '.join(ctes)} SELECT {names}, {count_expr()} AS n "
         f"FROM ({body}) z GROUP BY {names}"
