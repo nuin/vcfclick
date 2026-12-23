@@ -157,7 +157,9 @@ def _labels(value) -> tuple[str, ...]:
     default="summary",
     show_default=True,
     help="summary: counts and the ten best-ranked shared rows. shared, "
-    "different, patterns: that view's rows. all: every view.",
+    "different, patterns: that view's rows. genes: the gene-level hits (as "
+    "--level gene). flagged: ClinVar P/LP an affected sample carries, whatever "
+    "gate dropped it. all: every view (genes only with --level gene).",
 )
 @click.option(
     "--class",

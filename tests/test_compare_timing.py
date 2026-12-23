@@ -107,3 +107,51 @@ def test_db_compare_on_a_synthetic_32_sample_store(
     assert text_took < budget, (
         f"text summary took {text_took:.1f}s (budget {budget:.1f}s)"
     )
+
+
+GENE_SITES = 50  # synthetic sites per seeded gene
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+@pytest.mark.parametrize("model", ["any", "comphet"])
+def test_db_compare_gene_level_on_a_synthetic_32_sample_store(
+    backend, model, vcfclick_home, tmp_path, monkeypatch
+):
+    """`--level gene` on the same 32-sample design: one statement over the
+    sites any ruled sample carries, then the per-gene rule in Python (for
+    comphet, every het pair of every sample in a gene: about 15 hets, 100
+    pairs, per sample and gene here). Same budget as the variant views."""
+    from annotations.db import get_connection
+
+    monkeypatch.setenv("VCFCLICK_ANNOTATIONS_DB", str(tmp_path / "ann.duckdb"))
+    conn = get_connection()  # in-process DuckDB, never a chDB session
+    span = GENE_SITES * SITE_STEP
+    for g in range(SYNTHETIC_SITES // GENE_SITES):
+        start = 1000 + g * span
+        conn.execute(
+            "INSERT INTO refseq_genes VALUES "
+            "(?, 'chr1', ?, ?, '+', 'id', 'protein_coding')",
+            [f"GENE{g}", start, start + span - 1],
+        )
+    conn.close()
+    vcf = write_vcf(tmp_path / "c32.vcf", SAMPLES, cohort_sites(SYNTHETIC_SITES))
+    run_cli(vcfclick_home, backend, "db", "create", "t")
+    run_cli(
+        vcfclick_home, backend, "db", "ingest", "t", str(vcf),
+        "--ingest-id", "g1", "--serial", "--keep-reference",
+    )  # fmt: skip
+    budget = _synthetic_budget(SYNTHETIC_SITES, _baseline(vcfclick_home, backend))
+    took, result = _best_of_two(
+        vcfclick_home, backend, "db", "compare", "t", *_args(),
+        "--max-af", "0.01", "--level", "gene", "--model", model,
+        "--view", "genes", "--format", "json",
+    )  # fmt: skip
+    genes = json.loads(result.stdout)["views"]["genes"]
+    assert genes["blocked"] is False
+    assert genes["n_genes_examined"] == SYNTHETIC_SITES // GENE_SITES
+    assert genes["n_sites"] > 0.9 * SYNTHETIC_SITES
+    assert took < budget, (
+        f"`db compare --level gene --model {model}` with 32 samples on "
+        f"{SYNTHETIC_SITES} sites ({backend}) took {took:.1f}s, budget "
+        f"{budget:.1f}s (35x a full scan of genotypes)."
+    )
