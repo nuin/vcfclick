@@ -257,11 +257,67 @@ def _sort_index(plain: Path, out_tmp: Path, sort_dir: Path) -> None:
         )
 
 
-def _publish(tmp: Path, final: Path) -> None:
-    """Move `tmp` and its .tbi to `final` (owner-only)."""
-    for src, dst in ((tmp, final), (Path(f"{tmp}.tbi"), Path(f"{final}.tbi"))):
-        os.chmod(src, 0o600)
-        shutil.move(src, dst)
+def _publish(pairs: list[tuple[Path, Path]]) -> None:
+    """Move each `tmp` and its .tbi to `final` (owner-only). When one move
+    fails, the files already moved are removed again: no reject file
+    without its lifted VCF."""
+    done: list[Path] = []
+    try:
+        for tmp, final in pairs:
+            for src, dst in (
+                (tmp, final),
+                (Path(f"{tmp}.tbi"), Path(f"{final}.tbi")),
+            ):
+                os.chmod(src, 0o600)
+                shutil.move(src, dst)
+                done.append(dst)
+    except OSError:
+        for f in done:
+            f.unlink(missing_ok=True)
+        raise LiftError(
+            "the lifted VCF could not be moved into place (a full or read-only "
+            "disk?); nothing was written"
+        ) from None
+
+
+WORK_PREFIX = ".vcfclick-liftover-"
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:  # another user's process: leave its directory
+        return True
+    return True
+
+
+def sweep_work_dirs(parent: Path) -> int:
+    """Remove the work directories (`.vcfclick-liftover-<pid>-*`, they hold
+    a plaintext copy of the case) that a killed run of this user left in
+    `parent`: their process is gone. Returns how many were removed."""
+    removed = 0
+    try:
+        entries = list(parent.iterdir())
+    except OSError:
+        return 0
+    uid = os.getuid() if hasattr(os, "getuid") else None
+    for d in entries:
+        m = re.match(re.escape(WORK_PREFIX) + r"([0-9]+)-", d.name)
+        if not m or not d.is_dir() or d.is_symlink():
+            continue
+        try:
+            if uid is not None and d.stat().st_uid != uid:
+                continue
+        except OSError:
+            continue
+        pid = int(m.group(1))
+        if pid == os.getpid() or _alive(pid):
+            continue
+        shutil.rmtree(d, ignore_errors=True)
+        removed += not d.exists()
+    return removed
 
 
 def _write(path: Path, header: list[str], body: Path) -> None:
@@ -284,7 +340,12 @@ def lift_vcf_file(
 ) -> Summary:
     """Lift `src` into `out` (bgzipped, sorted, `out`.tbi beside it) and,
     when given, the rejected source records into `reject`. Raises
-    LiftError (nothing is written then)."""
+    LiftError (nothing is written then).
+
+    The work directory beside `out` holds a plaintext copy of the case
+    until the end. SIGTERM and SIGHUP reach the `finally` (cli/liftover.py);
+    SIGKILL does not, so each run first removes the work directories of
+    runs whose process is gone (sweep_work_dirs)."""
     lines = read_header(src)
     build = detect_build(lines)
     if build == "GRCh38":
@@ -304,42 +365,54 @@ def lift_vcf_file(
     lifter = Lifter(chain, fetch, target, declared)
     summary = Summary(chain.sha256, build, reject_file=reject is not None)
     seen: dict[str, None] = {}  # the rejected records' contigs, in order
-    work = Path(tempfile.mkdtemp(prefix=".vcfclick-liftover-", dir=out.parent))
+    sweep_work_dirs(out.parent)
+    work = Path(tempfile.mkdtemp(prefix=f"{WORK_PREFIX}{os.getpid()}-", dir=out.parent))
     try:
         os.chmod(work, 0o700)
         body, rbody = work / "body.vcf", work / "rejects.vcf"
-        with (
-            open_text(src) as fh,
-            body.open("w", encoding="utf-8", newline="") as bo,
-            rbody.open("w", encoding="utf-8", newline="") as ro,
-        ):
-            for n, line in _records(fh):
-                cols = line.split("\t", 5)
-                if len(cols) < 6 or cols[5].count("\t") < 2:
-                    raise LiftError(f"VCF line {n} has fewer than 8 columns")
-                chrom, pos_s, vid, ref, alt, rest = cols
-                if "," in alt:
-                    raise LiftError(
-                        "the input holds multi-allelic records; " + SPLIT_HINT
-                    )
-                try:
-                    pos = int(pos_s)
-                except ValueError:
-                    raise LiftError(f"VCF line {n}: POS is not an integer") from None
-                summary.records += 1
-                res = lifter.lift_vcf(chrom, pos, ref, alt)
-                if isinstance(res, Lifted):
-                    summary.lifted += 1
-                    summary.minus_strand += res.strand == "-"
-                    bo.write(
-                        f"{res.chrom}\t{res.pos}\t{vid}\t{res.ref}\t{res.alt}\t{rest}\n"
-                    )
-                else:
-                    summary.rejected[res] += 1
-                    if reject is not None:
-                        ro.write(_with_reason(line, res) + "\n")
-                        if chrom not in seen:
-                            seen[chrom] = None
+        last = 0  # the last record line read
+        try:
+            with (
+                open_text(src) as fh,
+                body.open("w", encoding="utf-8", newline="") as bo,
+                rbody.open("w", encoding="utf-8", newline="") as ro,
+            ):
+                for n, line in _records(fh):
+                    last = n
+                    cols = line.split("\t", 5)
+                    if len(cols) < 6 or cols[5].count("\t") < 2:
+                        raise LiftError(f"VCF line {n} has fewer than 8 columns")
+                    chrom, pos_s, vid, ref, alt, rest = cols
+                    if "," in alt:
+                        raise LiftError(
+                            "the input holds multi-allelic records; " + SPLIT_HINT
+                        )
+                    try:
+                        pos = int(pos_s)
+                    except ValueError:
+                        raise LiftError(
+                            f"VCF line {n}: POS is not an integer"
+                        ) from None
+                    summary.records += 1
+                    res = lifter.lift_vcf(chrom, pos, ref, alt)
+                    if isinstance(res, Lifted):
+                        summary.lifted += 1
+                        summary.minus_strand += res.strand == "-"
+                        bo.write(
+                            f"{res.chrom}\t{res.pos}\t{vid}\t{res.ref}\t{res.alt}\t{rest}\n"
+                        )
+                    else:
+                        summary.rejected[res] += 1
+                        if reject is not None:
+                            ro.write(_with_reason(line, res) + "\n")
+                            if chrom not in seen:
+                                seen[chrom] = None
+        except (UnicodeDecodeError, EOFError, gzip.BadGzipFile, OSError):
+            # the decoder's message quotes input bytes: withheld
+            raise LiftError(
+                f"the input cannot be read as VCF text after line {last}, or the "
+                "work directory cannot be written"
+            ) from None
         doc = summary.doc()
         counts = ";".join(f"{r}={doc['rejected'][r]}" for r in REASONS)
         liftover_line = (
@@ -356,8 +429,8 @@ def lift_vcf_file(
             _write(rplain, _reject_header(lines, chain.sha256, list(seen)), rbody)
             r_tmp = work / "rejects.vcf.gz"
             _sort_index(rplain, r_tmp, work / "rsort")
-            _publish(r_tmp, reject)
-        _publish(out_tmp, out)
+        # the lifted VCF first: a failed move leaves neither file
+        _publish([(out_tmp, out), *([(r_tmp, reject)] if reject is not None else [])])
     finally:
         shutil.rmtree(work, ignore_errors=True)
     return summary

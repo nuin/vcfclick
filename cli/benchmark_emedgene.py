@@ -266,6 +266,7 @@ def _liftover_meta(ctx, maps: dict, cases: list) -> dict | None:
             "rows": lx.get("rows", 0),
             "rows_unlifted": lx.get("rows_unlifted", 0),
             "unlifted": by_reason(lx, "unlifted_"),
+            "cases_unlifted_share": lx.get("cases_unlifted_share", 0),
         },
         "truth": {
             "cases_grch37": sum(
@@ -275,12 +276,14 @@ def _liftover_meta(ctx, maps: dict, cases: list) -> dict | None:
             "unlifted": lt.get("unlifted", 0),
             "cases_unlifted": lt.get("cases_unlifted", 0),
             "unlifted_by_reason": by_reason(lt, "unlifted_"),
+            "vcf_rejected": lt.get("vcf_rejected", 0),
         },
         "vcf": {
             "cases": lv.get("cases", 0),
             "records": lv.get("records", 0),
             "lifted": lv.get("lifted", 0),
             "rejected": by_reason(lv, "rejected_"),
+            "cases_unlifted_share": lv.get("cases_unlifted_share", 0),
         },
     }
 
@@ -570,6 +573,7 @@ def run_cmd(
         "warnings": {
             k: ctx.warnings[k]
             for k in (
+                "build_mismatch",
                 "no_variant_overlap",
                 "rank_order_disagrees",
                 "variant_miss_not_chosen",

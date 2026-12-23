@@ -652,7 +652,7 @@ Options:
 
 ### liftover
 
-Lift a GRCh37 (hg19, b37) VCF to GRCh38 offline, through a UCSC chain file you supply and an indexed GRCh38 FASTA. The output is sorted, bgzipped and tabix-indexed, with GRCh38 `##contig` lines from the FASTA index and a `##vcfclick_liftover` line (chain sha256, counts). Stdout prints totals per reason only; rejected records go only to `--reject`. A GRCh38 header is refused; a header whose contig lengths name no build needs `--assume-grch37`. Multi-allelic input is refused (`bcftools norm -m -` first). `-o` or `--reject` inside a git checkout is refused without `--force`. `--format json` prints a byte-stable summary (`vcfclick-liftover/1`). See [LIFTOVER.md](LIFTOVER.md).
+Lift a GRCh37 (hg19, b37) VCF to GRCh38 offline, through a UCSC chain file you supply and an indexed GRCh38 FASTA. The output is sorted, bgzipped and tabix-indexed, with GRCh38 `##contig` lines from the FASTA index and a `##vcfclick_liftover` line (chain sha256, counts). Stdout prints totals per reason only; rejected records go only to `--reject`. A GRCh38 header is refused; a header whose contig lengths name no build needs `--assume-grch37`. Multi-allelic input is refused (`bcftools norm -m -` first). `-o` or `--reject` inside a git checkout is refused without `--force`. `--format json` prints a byte-stable summary (`vcfclick-liftover/1`). SIGTERM and SIGHUP remove the work directory beside `-o`; a SIGKILLed run's directory is removed by the next run into it. See [LIFTOVER.md](LIFTOVER.md).
 
 ```bash
 vcfclick liftover case.vcf.gz --chain hg19ToHg38.over.chain.gz --fasta GRCh38.fa \
@@ -3619,7 +3619,7 @@ Options:
 
 #### benchmark-emedgene run
 
-Rank every manifest case with `db rank` and read its export; write the byte-stable JSON report and print a summary. Refuses to write inside a git checkout (symlinks resolved) without `--force`. A case whose export has more than 5% unparsed ranks or variants fails with a reason; stdout prints the unparsed counts and warns on a rank against the row order or no export variant among the `db rank` candidates. The temporary scratch home's path goes to stderr; it is removed on exit, Ctrl-C, SIGTERM and SIGHUP. GRCh37 cases, exports and truths are lifted to GRCh38 with `--chain` and `--fasta` ([BENCHMARK.md](BENCHMARK.md#grch37-hg19-cases)).
+Rank every manifest case with `db rank` and read its export; write the byte-stable JSON report and print a summary. Refuses to write inside a git checkout (symlinks resolved) without `--force`. A case whose export has more than 5% unparsed ranks or variants fails with a reason; stdout prints the unparsed counts and warns on a rank against the row order or no export variant among the `db rank` candidates. The temporary scratch home's path goes to stderr; it is removed on exit, Ctrl-C, SIGTERM and SIGHUP. GRCh37 cases, exports and truths are lifted to GRCh38 with `--chain` and `--fasta` ([BENCHMARK.md](BENCHMARK.md#grch37-hg19-cases)); a case with more than 10% of its VCF records or export rows not lifted, or a truth whose VCF record is rejected, is scored for neither tool (`vcf_unlifted_share`, `export_unlifted_share`, `truth_unlifted`).
 
 ```bash
 vcfclick benchmark-emedgene run --manifest cases.tsv --column-map map.toml \

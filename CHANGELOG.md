@@ -22,15 +22,23 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   lines and a `##vcfclick_liftover` line; files are owner-only and refused
   inside a git checkout without `--force`. A GRCh38 header and
   multi-allelic input are refused; an undetected build needs
-  `--assume-grch37`. `--format json` prints a byte-stable summary.
+  `--assume-grch37`. `--format json` prints a byte-stable summary. The
+  work directory beside `-o` (a plaintext copy of the case) is removed on
+  SIGTERM and SIGHUP too, and a killed run's directory is removed by the
+  next run; a body that does not decode stops with the line number only.
 - `benchmark-emedgene run --chain FILE --fasta GRCh38.fa` lifts GRCh37
   cases to GRCh38 (docs/BENCHMARK.md#grch37-hg19-cases): column maps with
   `build = "GRCh37"`, a manifest `build` field (or the VCF header's
   contig lengths), VCF cases lifted before ingest, truth variants and
   export rows lifted with the same rule. An export row that does not lift
-  keeps its Emedgene rank and its place; a truth that does not lift makes
-  the case `truth_unlifted`. A `db` case must be GRCh38. The report's
-  `liftover` block records the chain sha256 and the totals per side.
+  keeps its Emedgene rank and its place; a truth that does not lift, or
+  whose VCF record the liftover rejects, makes the case `truth_unlifted`
+  for both tools. More than 10% of a VCF's records or an export's rows
+  not lifted (a wrong chain, FASTA or build) excludes the case from both
+  tools (`vcf_unlifted_share`, `export_unlifted_share`); a GRCh37 case
+  with a non-GRCh37 column map is counted in `warnings.build_mismatch`.
+  A `db` case must be GRCh38. The report's `liftover` block records the
+  chain sha256 and the totals per side.
 - `vcfclick benchmark-emedgene` (docs/BENCHMARK.md#head-to-head-with-emedgene):
   `db rank` against an Emedgene export on the same solved cases. A manifest
   (TSV or JSON) names each case's database + proband or VCF (+ PED), HPO

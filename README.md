@@ -162,6 +162,9 @@ Start here:
   truth (hap.py-style concordance), plus SQL-native stratification by
   gnomAD/ClinVar/gene/region, ROC curves, annotated-error audit, and
   multi-caller cohorts.
+- [Liftover](docs/LIFTOVER.md) - `liftover` a GRCh37 (hg19, b37) VCF to
+  GRCh38 offline with your own chain file; `benchmark-emedgene --chain`
+  compares GRCh37 cases.
 - [Sample QC](docs/QC.md) - `db qc` per-sample het/hom, Ti/Tv, and a
   chrX-heterozygosity sex check flagged against the pedigree.
 - [Population genetics](docs/POPGEN.md) - load a population panel and

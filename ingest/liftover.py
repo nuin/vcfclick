@@ -510,6 +510,10 @@ class Lifter:
                 # it and anchor on the GRCh38 base before the variant
                 if ds < 1:
                     return "spans_gap"  # no GRCh38 base before it
+                # that base is the source base after REF: same block too
+                wider = self._place(chrom, span[0], pos + len(ref_u))
+                if isinstance(wider, str):
+                    return wider
                 base = self._ref(dest, ds - 1, 1)
                 r, a, new_pos = base + r[:-1], base + a[:-1], ds
             new_ref, new_alt = r, (a if alt != "." else ".")

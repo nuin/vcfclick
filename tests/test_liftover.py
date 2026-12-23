@@ -196,6 +196,27 @@ def test_vcf_and_core_lifts_agree(small):
     assert lifter.lift_core("1", 1010, "c", "a").pos == 110  # case folded
 
 
+def test_minus_strand_reanchor_needs_the_anchor_in_the_block(small):
+    """REF ACG ALT AG at 5398 ends on the minus block's last base (5400).
+    Its core (a deletion of C at 5399) is inside the block, but the GRCh38
+    anchor is the image of source 5401, past the block: spans_gap. The same
+    shape inside the block (v12) lifts."""
+    lifter = _lifter(small)
+    assert lifter.lift_vcf("1", 5398, "ACG", "AG") == "spans_gap"
+    assert lifter.lift_vcf("1", 5200, "TG", "T") == Lifted("chr1", 2299, "GC", "G", "-")
+
+
+def test_no_alt_records_and_a_plus_strand_swap(small):
+    """ALT `.` lifts with its ALT kept as `.` on both strands; a plus-strand
+    SNV whose ALT is the GRCh38 base is ref_alt_swap. By hand: source 1010
+    -> 110 (C), 5100 -> 2401 (G, the complement of C)."""
+    lifter = _lifter(small)
+    assert lifter.lift_vcf("1", 1010, "C", ".") == Lifted("chr1", 110, "C", ".", "+")
+    assert lifter.lift_vcf("1", 5100, "C", ".") == Lifted("chr1", 2401, "G", ".", "-")
+    assert lifter.lift_vcf("1", 1010, "A", "C") == "ref_alt_swap"
+    assert lifter.lift_vcf("1", 1010, "A", ".") == "ref_mismatch"
+
+
 def test_chrm_and_chr_prefixes(small):
     from benchmark.reference import Reference
 
@@ -328,6 +349,7 @@ def test_rejects_go_only_to_the_reject_file(lifted):
     assert "  spans_gap 3" in r.stdout and "  ref_alt_swap 1" in r.stdout
 
 
+@needs_htslib
 def test_outputs_are_owner_only(lifted):
     for p in (lifted["out"], lifted["reject"]):
         for f in (p, Path(f"{p}.tbi")):
@@ -336,6 +358,7 @@ def test_outputs_are_owner_only(lifted):
     assert leftovers == []
 
 
+@needs_htslib
 def test_no_network_call(lifted):
     log = lifted["netlog"].read_text().splitlines()
     assert [x for x in log if x.startswith("loaded")]
@@ -425,3 +448,107 @@ def test_a_malformed_chain_stops_the_command(small, tmp_path):
     r = _lift(small, tmp_path, "-o", str(tmp_path / "o.vcf.gz"), chain=bad, ok=False)
     assert "chain file line 2" in r.stderr
     assert not (tmp_path / "o.vcf.gz").exists()
+
+
+@needs_htslib
+def test_json_with_a_reject_file(small, tmp_path):
+    out, rej = tmp_path / "o.vcf.gz", tmp_path / "r.vcf.gz"
+    r = _lift(small, tmp_path, "-o", str(out), "--reject", str(rej), "--format", "json")
+    doc = json.loads(r.stdout)
+    assert doc["reject_file"] is True and doc["rejected_total"] == 14
+    assert len(_records(rej)) == 14
+    for vid in IDS:
+        assert vid not in r.stdout
+
+
+@needs_htslib
+def test_an_unreadable_body_names_no_input_bytes(small, tmp_path):
+    """A Latin-1 byte deep in the body: one reason, the line number, no
+    decoder message (it quotes the byte), no traceback, no leftovers."""
+    vcf = tmp_path / "bad.vcf"
+    bad = b"1\t1010\tvX\tC\tA\t50\tPASS\tNOTE=caf\xe9\tGT\t0/1\n"
+    # past the header reader's decode buffer
+    good = b"1\t1010\tvY\tC\tA\t50\tPASS\tDP=10\tGT:DP\t0/1:10\n" * 4000
+    vcf.write_bytes(small["vcf"].read_bytes() + good + bad)
+    out = tmp_path / "o.vcf.gz"
+    r = _lift(small, tmp_path, "-o", str(out), vcf=vcf, ok=False)
+    assert "cannot be read as VCF text after line" in r.stderr
+    for s in ("0xe9", "codec", "Traceback", "caf"):
+        assert s not in r.stderr, s
+    assert not out.exists()
+    assert not list(tmp_path.glob(".vcfclick-liftover-*"))
+
+
+def test_a_failed_publish_leaves_neither_file(tmp_path):
+    from ingest.liftover_vcf import _publish
+
+    a, b = tmp_path / "a.vcf.gz", tmp_path / "b.vcf.gz"
+    for f in (a, b, Path(f"{a}.tbi"), Path(f"{b}.tbi")):
+        f.write_text("x")
+    out = tmp_path / "out.vcf.gz"
+    with pytest.raises(LiftError, match="nothing was written"):
+        _publish([(a, out), (b, tmp_path / "missing" / "rej.vcf.gz")])
+    assert not out.exists() and not Path(f"{out}.tbi").exists()
+
+
+@needs_htslib
+def test_a_killed_runs_work_dir_is_swept(small, tmp_path):
+    """The work dir of a dead process is removed by the next run; the one
+    of a live process (this pytest) stays."""
+    p = subprocess.run(
+        [sys.executable, "-c", "import os; print(os.getpid())"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    dead = tmp_path / f".vcfclick-liftover-{p.stdout.strip()}-abc"
+    live = tmp_path / f".vcfclick-liftover-{os.getpid()}-abc"
+    for d in (dead, live):
+        d.mkdir()
+        (d / "body.vcf").write_text("case data")
+    _lift(small, tmp_path, "-o", str(tmp_path / "o.vcf.gz"))
+    assert not dead.exists() and live.exists()
+
+
+def test_sigterm_removes_the_work_dir(small, tmp_path):
+    """SIGTERM while bcftools sort runs (a shim that sleeps): the command
+    exits 143 and its work dir, a plaintext copy of the case, is gone."""
+    import signal
+    import time
+
+    shim = tmp_path / "bin"
+    shim.mkdir()
+    for tool in ("bcftools", "tabix"):
+        (shim / tool).write_text("#!/bin/sh\nsleep 60\n")
+        (shim / tool).chmod(0o755)
+    exe = shutil.which("vcfclick") or str(REPO / ".venv" / "bin" / "vcfclick")
+    env = {
+        **os.environ,
+        "PATH": f"{shim}{os.pathsep}{os.environ['PATH']}",
+        "VCFCLICK_HOME": str(tmp_path / "home"),
+    }
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    proc = subprocess.Popen(
+        [exe, "liftover", str(small["vcf"]), "--chain", str(small["chain"]),
+         "--fasta", str(small["fasta"]), "-o", str(out_dir / "o.vcf.gz")],
+        env=env, cwd=REPO, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    )  # fmt: skip
+    try:
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            work = list(out_dir.glob(".vcfclick-liftover-*"))
+            if work and (work[0] / "lifted.vcf").exists():
+                break
+            time.sleep(0.1)
+        else:
+            pytest.fail("the work dir never appeared")
+        time.sleep(0.5)  # bcftools (the shim) is running
+        proc.send_signal(signal.SIGTERM)
+        rc = proc.wait(timeout=60)
+    finally:
+        proc.kill()
+        proc.communicate()
+    assert rc == 128 + signal.SIGTERM
+    assert not list(out_dir.glob(".vcfclick-liftover-*"))
+    assert not (out_dir / "o.vcf.gz").exists()

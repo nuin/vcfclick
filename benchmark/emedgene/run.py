@@ -111,7 +111,7 @@ class Context:
     blocked: Counter = field(default_factory=Counter)
     hpo: Counter = field(default_factory=Counter)
     # cases with a warning: rank_order_disagrees, no_variant_overlap,
-    # variant_miss_not_chosen
+    # variant_miss_not_chosen, build_mismatch
     warnings: Counter = field(default_factory=Counter)
     export_counts: dict = field(
         default_factory=lambda: {
@@ -250,34 +250,121 @@ def run_vcfclick(case: Case, ctx: Context) -> tuple[dict | None, str | None, str
     return doc, None, ""
 
 
+# a GRCh37 VCF with more rejected records has the wrong chain, the wrong
+# --fasta or the wrong build: the case is not run (export.MAX_UNLIFTED_SHARE)
+MAX_VCF_REJECTED_SHARE = 0.10
+# could-not-run reasons that exclude a case from both tools
+BOTH_SIDES = ("truth_unlifted", "vcf_unlifted_share", "export_unlifted_share")
+
+
+def _source_truth_keys(case: Case) -> set:
+    """The case's truth variants as written (GRCh37), trimmed: the form a
+    rejected VCF record of the same variant has."""
+    keys = set()
+    for c, p, r, a in case.truth_variants:
+        try:
+            keys.add(match.variant_key(c, p, r, a, style="auto"))
+        except match.VariantError:
+            continue
+    return keys
+
+
+def _rejected_truths(reject: Path, truth: set) -> list[str]:
+    """The LIFTOVER_REJECT reasons of the rejected records that are a
+    truth variant."""
+    import gzip
+
+    reasons = []
+    with gzip.open(reject, "rt", encoding="utf-8") as fh:
+        for line in fh:
+            if line.startswith("#"):
+                continue
+            c = line.rstrip("\r\n").split("\t")
+            if len(c) < 8:
+                continue
+            try:
+                k = match.variant_key(c[0], c[1], c[3], c[4], style="auto")
+            except match.VariantError:
+                continue
+            if k in truth:
+                tag = [x for x in c[7].split(";") if x.startswith("LIFTOVER_REJECT=")]
+                reasons.append(tag[-1].split("=", 1)[1] if tag else "rejected")
+    return reasons
+
+
 def lift_case_vcf(case: Case, ctx: Context) -> tuple[Path | None, str, str]:
     """`vcfclick liftover` of a GRCh37 VCF case into the scratch home:
     (lifted VCF, "", "") or (None, reason, detail). The totals of its JSON
-    summary go to ctx.lift["vcf"]; its stderr only to the per-case file."""
+    summary go to ctx.lift["vcf"]; its stderr only to the per-case file.
+
+    The case is not run for either tool (BOTH_SIDES) when more than
+    MAX_VCF_REJECTED_SHARE of the records are rejected (`vcf_unlifted_share`)
+    or when a truth variant's own record is rejected (`truth_unlifted`):
+    the truth lifts as a variant, but vcfclick could never list it."""
+    from ingest.liftover_vcf import sweep_work_dirs
+
     out_dir = ctx.scratch_home / "lifted"
     out_dir.mkdir(mode=0o700, exist_ok=True)
     out = out_dir / f"case{case.row}.grch38.vcf.gz"
+    reject = out_dir / f"case{case.row}.rejects.vcf.gz"
     # the scratch home passed the output guard (or --force) already
     args = [
         "liftover", str(case.vcf), *ctx.liftover_args, "-o", str(out),
-        "--format", "json", "--assume-grch37", "--force",
+        "--reject", str(reject), "--format", "json", "--assume-grch37", "--force",
     ]  # fmt: skip
     ctx.progress("  liftover")
-    rc, stdout, err = ctx.call(None, args)
-    if rc != 0:
-        return None, "timeout" if rc == -1 else "liftover_failed", _detail(err)
     try:
-        doc = json.loads(stdout)
-        counts = {
-            "records": int(doc["records"]),
-            "lifted": int(doc["lifted"]),
-            **{f"rejected_{k}": int(v) for k, v in doc["rejected"].items()},
-        }
-    except (json.JSONDecodeError, KeyError, TypeError, ValueError, AttributeError):
-        return None, "liftover_failed", "vcfclick liftover printed no JSON summary"
-    ctx.lift["vcf"]["cases"] += 1
-    ctx.lift["vcf"].update(counts)
-    return out, "", ""
+        rc, stdout, err = ctx.call(None, args)
+        if rc != 0:
+            # a killed liftover leaves its work directory (a copy of the case)
+            sweep_work_dirs(out_dir)
+            return None, "timeout" if rc == -1 else "liftover_failed", _detail(err)
+        try:
+            doc = json.loads(stdout)
+            counts = {
+                "records": int(doc["records"]),
+                "lifted": int(doc["lifted"]),
+                **{f"rejected_{k}": int(v) for k, v in doc["rejected"].items()},
+            }
+        except (json.JSONDecodeError, KeyError, TypeError, ValueError, AttributeError):
+            return None, "liftover_failed", "vcfclick liftover printed no JSON summary"
+        lv = ctx.lift["vcf"]
+        lv["cases"] += 1
+        lv.update(counts)
+        rejected = counts["records"] - counts["lifted"]
+        if counts["records"] and rejected > MAX_VCF_REJECTED_SHARE * counts["records"]:
+            lv["cases_unlifted_share"] += 1
+            return (
+                None,
+                "vcf_unlifted_share",
+                (
+                    f"{rejected} of {counts['records']} VCF records do not lift (more "
+                    f"than {MAX_VCF_REJECTED_SHARE:.0%}): check --chain, --fasta and "
+                    "the case's build"
+                ),
+            )
+        try:
+            lost = _rejected_truths(reject, _source_truth_keys(case))
+        except (OSError, EOFError, UnicodeDecodeError):
+            return None, "liftover_failed", "the liftover's reject file is unreadable"
+        if lost:
+            lt = ctx.lift["truth"]
+            lt["unlifted"] += len(lost)
+            lt["vcf_rejected"] += len(lost)
+            for r in lost:
+                lt[f"unlifted_{r}"] += 1
+            return (
+                None,
+                "truth_unlifted",
+                (
+                    f"{len(lost)} truth variant record(s) rejected by the VCF liftover: "
+                    + ", ".join(sorted(set(lost)))
+                ),
+            )
+        return out, "", ""
+    finally:
+        for f in (reject, Path(f"{reject}.tbi")):
+            f.unlink(missing_ok=True)
 
 
 def _best(best: dict, truth) -> object | None:
@@ -384,29 +471,40 @@ def run_emedgene(
     )
 
 
-def truth_of(case: Case, style: str, ctx: Context) -> tuple[set, set, str, str]:
-    """(variant keys, gene symbols, problem, reason). A truth variant that
-    does not normalise (`truth_unreadable`), or on a GRCh37 case does not
-    lift (`truth_unlifted`), empties the case's truths and says so."""
+def truth_of(case: Case, style: str, ctx: Context) -> tuple[set, set, str, str, int]:
+    """(variant keys, gene symbols, problem, reason, truths lifted). A truth
+    variant that does not normalise (`truth_unreadable`), or on a GRCh37
+    case does not lift (`truth_unlifted`), empties the case's truths and
+    says so. Every truth variant of a GRCh37 case is lifted and counted
+    (`unlifted`, by reason); `lifted` is added by run_case once the case
+    is kept."""
     keys = set()
     lifting = case.build == "GRCh37"
-    for c, p, r, a in case.truth_variants:
-        try:
+    lifted = 0
+    failed: list[str] = []
+    try:
+        for c, p, r, a in case.truth_variants:
             if lifting:
                 c, p, r, a = match.variant_key(c, p, r, a, style="auto")
                 res = ctx.lifter.lift_core(c, p, r, a)
                 if isinstance(res, str):
-                    ctx.lift["truth"]["unlifted"] += 1
-                    ctx.lift["truth"][f"unlifted_{res}"] += 1
-                    ctx.lift["truth"]["cases_unlifted"] += 1
-                    return set(), set(), f"truth variant: {res}", "truth_unlifted"
-                ctx.lift["truth"]["lifted"] += 1
+                    failed.append(res)
+                    continue
+                lifted += 1
                 c, p, r, a = res.chrom, res.pos, res.ref, res.alt
             keys.add(match.variant_key(c, p, r, a, style=style, fetch=ctx.fetch))
-        except match.VariantError as e:
-            return set(), set(), f"truth variant: {e}", "truth_unreadable"
+    except match.VariantError as e:
+        return set(), set(), f"truth variant: {e}", "truth_unreadable", 0
+    if failed:
+        lt = ctx.lift["truth"]
+        lt["unlifted"] += len(failed)
+        for res in failed:
+            lt[f"unlifted_{res}"] += 1
+        lt["cases_unlifted"] += 1
+        problem = "truth variant(s) not lifted: " + ", ".join(sorted(set(failed)))
+        return set(), set(), problem, "truth_unlifted", 0
     genes = {match.norm_gene(g, ctx.aliases) for g in case.truth_genes}
-    return keys, genes, "", ""
+    return keys, genes, "", "", lifted
 
 
 def _file_sha(path: Path | None) -> str:
@@ -444,20 +542,33 @@ def inputs_digest(rows: list[dict]) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def _neither(case: Case, reason: str, problem: str) -> tuple[Outcome, dict]:
+    """A case neither tool is scored on (BOTH_SIDES, truth_unreadable)."""
+    out = Outcome(
+        case.row,
+        case.family or "unknown",
+        False,
+        False,
+        vcfclick_reason=reason,
+        emedgene_reason=reason,
+        declared=case.family or "undeclared",
+    )
+    return out, _per_case(case, out, {}, {}, problem, problem)
+
+
 def run_case(case: Case, cmap: ex.ColumnMap, ctx: Context) -> tuple[Outcome, dict]:
-    keys, genes, problem, reason = truth_of(case, cmap.chrom_style, ctx)
+    if case.build == "GRCh37" and cmap.build != "GRCh37":
+        # a GRCh37 case's export is GRCh37 too: its rows will not match
+        ctx.warnings["build_mismatch"] += 1
+    keys, genes, problem, reason, lifted = truth_of(case, cmap.chrom_style, ctx)
     if problem:
-        out = Outcome(
-            case.row,
-            case.family or "unknown",
-            False,
-            False,
-            vcfclick_reason=reason,
-            emedgene_reason=reason,
-            declared=case.family or "undeclared",
-        )
-        return out, _per_case(case, out, {}, {}, problem, problem)
+        return _neither(case, reason, problem)
     doc, v_reason, v_detail = run_vcfclick(case, ctx)
+    if v_reason in BOTH_SIDES:
+        if v_reason == "truth_unlifted":
+            ctx.lift["truth"]["cases_unlifted"] += 1
+        return _neither(case, v_reason, v_detail)
+    ctx.lift["truth"]["lifted"] += lifted
     v_ranks, v_info = None, {}
     if doc is not None:
         v_ranks, v_info = vcfclick_ranks(doc, keys, genes, cmap.chrom_style, ctx)
@@ -474,6 +585,9 @@ def run_case(case: Case, cmap: ex.ColumnMap, ctx: Context) -> tuple[Outcome, dic
         ctx.hpo["terms_dropped"] += bool(hpo.get("unknown"))
         ctx.hpo["no_usable_term"] += bool(case.hpo) and not hpo.get("observed")
     e_ranks, e_reason, e_info = run_emedgene(case, cmap, keys, genes, ctx)
+    if e_reason in BOTH_SIDES:
+        ctx.lift["export"]["cases_unlifted_share"] += 1
+        return _neither(case, e_reason, e_info.get("detail", ""))
     if v_info.get("variant_miss_not_chosen"):
         ctx.warnings["variant_miss_not_chosen"] += 1
     v_keys, e_keys = v_info.get("keys"), e_info.get("keys")
@@ -686,7 +800,9 @@ def summary_text(doc: dict) -> list[str]:
             f"variants lifted {t['lifted']}, not lifted {t['unlifted']} "
             f"({t['cases_unlifted']} case(s) truth_unlifted); VCF cases "
             f"{v['cases']}, records {v['records']}, lifted {v['lifted']}, "
-            f"rejected {rejected}"
+            f"rejected {rejected}; cases over the reject share: VCF "
+            f"{v.get('cases_unlifted_share', 0)}, export "
+            f"{x.get('cases_unlifted_share', 0)}"
         )
     warn = doc.get("warnings") or {}
     if any(warn.values()):
@@ -698,6 +814,11 @@ def summary_text(doc: dict) -> list[str]:
         lines.append(
             "  rank_order_disagrees: the rank goes against the row order in most "
             "rows; check the rank column and rank_order in the column map"
+        )
+    if warn.get("build_mismatch"):
+        lines.append(
+            "  build_mismatch: a GRCh37 case has a column map that is not GRCh37; "
+            'set build = "GRCh37" in the map of its export'
         )
     if warn.get("no_variant_overlap"):
         lines.append(

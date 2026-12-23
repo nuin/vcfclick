@@ -88,7 +88,8 @@ block's offset. On a minus-strand chain both alleles are
 reverse-complemented. The new POS is the image of the last source REF
 base. An indel's left anchor is then on the right: it is dropped, and the
 indel is re-anchored on the GRCh38 base before it, read from the FASTA.
-Worked example (the synthetic chain in `tests/fixtures/make_liftover.py`,
+That base is the source base after the REF as written, so it must lie in
+the same block too (else `spans_gap`). Worked example (the synthetic chain in `tests/fixtures/make_liftover.py`,
 destination = 7501 - source):
 
 | source (GRCh37) | lifted (GRCh38) |
@@ -126,6 +127,17 @@ Each rejected record has one reason code:
   becomes `50`).
 - `--reject FILE` (`.vcf.gz`) holds the source records that did not lift,
   in GRCh37 coordinates, each with `INFO/LIFTOVER_REJECT=<reason>`.
+- The lifted VCF is moved into place first, then the reject file. If a
+  move fails, both are removed: no reject file without its lifted VCF.
+- While it runs, a work directory `.vcfclick-liftover-<pid>-*` (mode
+  0700) beside `-o` holds a plaintext copy of the case. It is removed at
+  the end, on an error, on Ctrl-C, SIGTERM and SIGHUP. SIGKILL cannot be
+  caught: a killed run leaves the directory, and the next run into the
+  same directory removes it (its process is gone). Remove it by hand if
+  no run follows.
+- An input that does not decode (a non-UTF-8 byte, a truncated gzip) stops
+  the command with the line number only; the decoder's message, which
+  quotes the bytes, is withheld.
 
 ## JSON summary
 

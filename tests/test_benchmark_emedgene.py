@@ -716,6 +716,7 @@ def test_run_reports_totals_for_both_tools(ran):
     assert len(doc["inputs"]["case_inputs_sha256"]) == 64
     assert doc["export_rows"]["rank_unparsed"] == 0
     assert doc["warnings"] == {
+        "build_mismatch": 0,
         "no_variant_overlap": 0,
         "rank_order_disagrees": 0,
         "variant_miss_not_chosen": 0,

@@ -268,6 +268,9 @@ def missing_columns(cmap: ColumnMap, header: list[str]) -> list[str]:
 # mapped to the wrong column, or swapped ref / alt, would otherwise read as
 # an Emedgene miss
 MAX_UNPARSED_SHARE = 0.05
+# a GRCh37 export with more rows that do not lift has the wrong chain, the
+# wrong --fasta or the wrong build in its column map: the case is not run
+MAX_UNLIFTED_SHARE = 0.10
 # a rank cell: digits with an optional decimal point and exponent; a comma
 # (a thousands separator or a decimal comma) is not read
 _RANK = re.compile(r"^[-+]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][-+]?[0-9]+)?$")
@@ -354,7 +357,8 @@ def parse_rows(
     A GRCh37 map's variants are lifted with `lifter` (ingest.liftover). A
     row with an allele that does not lift keeps its rank and holds its
     place with a placeholder, so a dropped row never moves a truth up;
-    `variant_unlifted` counts those rows (not part of the 5% rule)."""
+    `variant_unlifted` counts those rows. More than MAX_UNLIFTED_SHARE of
+    them raises ExportError `export_unlifted_share`."""
     if cmap.build == "GRCh37" and lifter is None:
         raise ValueError("a GRCh37 column map needs a lifter")
     missing = missing_columns(cmap, table.header)
@@ -440,6 +444,13 @@ def parse_rows(
                 f"{n} of {out.rows} export rows have a {what} that does not parse "
                 f"(more than {MAX_UNPARSED_SHARE:.0%}): check the column map",
             )
+    if out.rows and out.variant_unlifted > MAX_UNLIFTED_SHARE * out.rows:
+        raise ExportError(
+            "export_unlifted_share",
+            f"{out.variant_unlifted} of {out.rows} GRCh37 export rows do not lift "
+            f"(more than {MAX_UNLIFTED_SHARE:.0%}): check --chain, --fasta and the "
+            "column map's build",
+        )
     out.variants = match.lowest(
         (k, v) for v, items in out.variant_entries for k in items
     )

@@ -1081,13 +1081,23 @@ What happens to each side:
 
 - A VCF case is lifted with `vcfclick liftover` into the scratch home
   before `db ingest`; the PED is unchanged. The input hashes are of the
-  original VCF.
+  original VCF. When more than 10% of its records are rejected (a wrong
+  chain, a wrong `--fasta` or a wrong build), neither tool is scored on
+  the case: reason `vcf_unlifted_share`.
 - An export row keeps its Emedgene rank. A row whose variant does not lift
   keeps its place with a placeholder, so a dropped row never moves a truth
   up; its gene still counts. `export_rows.variant_unlifted` counts those
-  rows (they are not part of the 5% unparsed rule).
-- A truth variant that does not lift makes the case could-not-run for both
-  tools, reason `truth_unlifted`.
+  rows (they are not part of the 5% unparsed rule). When more than 10% of
+  an export's rows do not lift, neither tool is scored on the case:
+  reason `export_unlifted_share`.
+- Every truth variant of a GRCh37 case is lifted and counted. One that
+  does not lift makes the case could-not-run for both tools, reason
+  `truth_unlifted`. So does a truth that lifts while its own VCF record
+  is rejected by `vcfclick liftover` (a REF that runs past a block edge, a
+  b37 `MT` on an hg19 `chrM` chain): vcfclick could never list it.
+- A GRCh37 case whose column map is not GRCh37 is counted in
+  `warnings.build_mismatch`: its export rows are not lifted and will not
+  match.
 - Lifted variants carry chr-style names (`chr1`). With `chrom_style =
   "exact"` the database side must use them too; `auto` drops the prefix.
 - Without `--chain`, a GRCh37 map, manifest build or VCF header stops the
@@ -1096,8 +1106,12 @@ What happens to each side:
 
 The report's `liftover` block (null without `--chain`) records the chain's
 sha256 and the totals per side: `export` (rows, rows not lifted, by
-reason), `truth` (lifted, not lifted, cases `truth_unlifted`, by reason)
-and `vcf` (cases, records, lifted, rejected by reason).
+reason, cases over the reject share), `truth` (lifted, not lifted, cases
+`truth_unlifted`, by reason, `vcf_rejected`) and `vcf` (cases, records,
+lifted, rejected by reason, cases over the reject share). `truth.lifted`
+counts the truths of the cases kept; `truth.unlifted` counts every truth
+that did not lift, `vcf_rejected` those of them whose VCF record was
+rejected.
 `cases.builds` counts the cases per build, and the per-case file adds
 `case_build`, `export_build` and `emedgene_rows_unlifted`. Stdout prints
 one line of lift totals.

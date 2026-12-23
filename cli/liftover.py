@@ -152,8 +152,12 @@ def liftover_cmd(
         raise click.ClickException(
             "--fasta holds no primary GRCh38 contig (chr1..chr22, chrX, chrY, chrM)"
         )
+    from cli.benchmark_emedgene import _exit_on_signal
+
     try:
-        with private_files():
+        # SIGTERM / SIGHUP raise SystemExit: the work directory (a plaintext
+        # copy of the case) is removed by lift_vcf_file's `finally`
+        with private_files(), _exit_on_signal(True):
             summary = lift_vcf_file(
                 vcf,
                 out,

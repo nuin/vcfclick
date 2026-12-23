@@ -16,6 +16,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import sys
 from pathlib import Path
 from unittest import mock
@@ -33,6 +34,11 @@ sys.path.insert(0, str(FIXTURES))
 import make_emedgene_cases as mk  # noqa: E402
 import make_liftover as ml  # noqa: E402
 
+# every run lifts VCF cases: `vcfclick liftover` sorts and indexes them
+pytestmark = pytest.mark.skipif(
+    not (shutil.which("bcftools") and shutil.which("tabix")),
+    reason="bcftools / tabix not on PATH",
+)
 BACKENDS = ("chdb", "duckdb")
 RANK_COLUMNS = (
     "vcfclick_status",
@@ -201,7 +207,11 @@ def test_the_report_records_the_chain_and_the_lift_totals(ran, world):
     assert lift["truth"] == {
         "cases_grch37": 2, "lifted": 2, "unlifted": 0, "cases_unlifted": 0,
         "unlifted_by_reason": dict.fromkeys(lift["truth"]["unlifted_by_reason"], 0),
+        "vcf_rejected": 0,
     }  # fmt: skip
+    assert lift["vcf"]["cases_unlifted_share"] == 0
+    assert lift["export"]["cases_unlifted_share"] == 0
+    assert b["warnings"]["build_mismatch"] == 0
     # the solo VCF (5 records) and the trio (7)
     assert (lift["vcf"]["cases"], lift["vcf"]["records"], lift["vcf"]["lifted"]) == (
         2,
@@ -253,12 +263,14 @@ def test_a_dropped_export_row_keeps_its_rank(world, tmp_path):
     second. Its gene still counts."""
     lifter, fetch = _lifter(world)
     cmap = ex.load_column_map(world["w"] / "map_a37.toml", lift=True)
-    # GRCh37 1:10000 is between the two chains: unmapped
+    # GRCh37 1:10000 is between the two chains: unmapped. Nine more rows
+    # that lift keep the unlifted share (1 of 12) under the 10% guard
     text = mk._a(
         [
             ("GENEX", "chr1", 10000, "A", "G", 1, "0.9", "VUS"),
             ("GENEA", "chr1", 1500, "A", "G", 2, "0.8", "Pathogenic"),
             ("GENEC", "chr1", 26001, "C", "G", 3, "0.1", "VUS"),
+            *_plus_rows(fetch, 9, rank=4),
         ]
     )
     p = tmp_path / "e.tsv"
@@ -274,6 +286,53 @@ def test_a_dropped_export_row_keeps_its_rank(world, tmp_path):
     assert match.variant_key("chr1", 6000, "G", "C", fetch=fetch) in rows.variants
     with pytest.raises(ValueError, match="needs a lifter"):
         ex.parse_rows(cmap, table, {}, fetch, None)
+    # 2 of 3 rows that do not lift: the case is refused, by reason
+    p.write_text(
+        mk._a(
+            [
+                ("GENEX", "chr1", 10000, "A", "G", 1, "0.9", "VUS"),
+                ("GENEY", "chr1", 10001, "A", "G", 2, "0.9", "VUS"),
+                ("GENEA", "chr1", 1500, "A", "G", 3, "0.8", "Pathogenic"),
+            ]
+        )
+    )
+    table = ex.read_table(p, cmap.delimiter, cmap.header_row)
+    with pytest.raises(ex.ExportError) as e:
+        ex.parse_rows(cmap, table, {}, fetch, lifter)
+    assert e.value.reason == "export_unlifted_share"
+    assert "10000" not in str(e.value) and "GENEX" not in str(e.value)
+
+
+def _base37(fetch, s: int) -> str:
+    """The base at GRCh37 1:s on the plus chain (GRCh38 s - 500)."""
+    return fetch("chr1", s - 501, s - 500)
+
+
+def _other(base: str) -> str:
+    return "C" if base != "C" else "T"
+
+
+def _plus_rows(fetch, n: int, rank: int) -> list[tuple]:
+    out = []
+    for i in range(n):
+        s = 3000 + 37 * i
+        b = _base37(fetch, s)
+        out.append(("GENEB", "chr1", s, b, _other(b), rank + i, "0.05", "VUS"))
+    return out
+
+
+def _vcf37(path: Path, records: list[tuple[int, str, str]]) -> Path:
+    head = (
+        "##fileformat=VCFv4.2\n"
+        f"##contig=<ID=1,length={ml.GRCH37_CHR1}>\n"
+        '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">\n'
+        "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS\n"
+    )
+    body = "".join(
+        f"1\t{p}\t.\t{r}\t{a}\t50\tPASS\t.\tGT\t0/1\n" for p, r, a in records
+    )
+    path.write_text(head + body)
+    return path
 
 
 def _quick(tmp_path: Path, world, rows: list[str], header: str) -> Path:
@@ -371,3 +430,97 @@ def test_inspect_reads_a_grch37_map(world):
     r = run_cli(world["base"], "duckdb", "benchmark-emedgene", "inspect", str(exp),
                 "--column-map", str(world["w"] / "map_a37.toml"))  # fmt: skip
     assert "column map: ok" in r.stdout
+
+
+def test_cases_a_lift_would_score_unfairly_are_run_by_neither_tool(world, tmp_path):
+    """Q-3: three truths; the first lifts, the second is unmapped, the third
+    is ref_mismatch: every one is counted. Q-T: the truth lifts as a
+    variant, but its VCF record spans the block edge (REF as written runs
+    past GRCh37 5500), so vcfclick could never list it. Q-S: 2 of 5 VCF
+    records do not lift. Q-E: 2 of 3 export rows do not lift. All four
+    are run by neither tool."""
+    _lifter_, fetch = _lifter(world)
+    w, exp = world["w"], world["w"] / "exports37" / "PT-ALPHA-01.tsv"
+    b1600 = _base37(fetch, 1600)
+    plus = [(3000 + 37 * i, _base37(fetch, 3000 + 37 * i)) for i in range(12)]
+    b5500 = _base37(fetch, 5500)
+    vcf_t = _vcf37(
+        tmp_path / "t.vcf",
+        [(p, b, _other(b)) for p, b in plus]
+        + [(5500, b5500 + "A", _other(b5500) + "A")],
+    )
+    vcf_s = _vcf37(
+        tmp_path / "s.vcf",
+        [(p, b, _other(b)) for p, b in plus[:3]]
+        + [(10000, "A", "G"), (10002, "A", "G")],
+    )
+    exp_e = tmp_path / "e.tsv"
+    exp_e.write_text(
+        mk._a(
+            [
+                ("GENEX", "chr1", 10000, "A", "G", 1, "0.9", "VUS"),
+                ("GENEY", "chr1", 10001, "A", "G", 2, "0.9", "VUS"),
+                ("GENEA", "chr1", 1500, "A", "G", 3, "0.8", "Pathogenic"),
+            ]
+        )
+    )
+    none = tmp_path / "none.vcf"
+    third = next(x for x in "ACGT" if x not in (b1600, _other(b1600)))
+    truth3 = f"1:1500:A:G;1:10000:A:G;1:1600:{_other(b1600)}:{third}"
+    m = _quick(
+        tmp_path, world,
+        [f"Q-3\t{none}\tS\t{truth3}\tGENEA\t{exp}\tGRCh37",
+         f"Q-T\t{vcf_t}\tS\t1:5500:{b5500}:{_other(b5500)}\tGENEA\t{exp}\t",
+         f"Q-S\t{vcf_s}\tS\t\tGENEA\t{exp}\t",
+         f"Q-E\t{none}\tS\t\tGENEA\t{exp_e}\tGRCh37"],
+        "case_id\tvcf\tproband\ttruth_variants\ttruth_genes\texport\tbuild",
+    )  # fmt: skip
+    with mock.patch.dict(os.environ, _env(world)):
+        r = run_cli(
+            tmp_path, "duckdb", "benchmark-emedgene", "run", "--manifest", str(m),
+            "--column-map", str(w / "map_a37.toml"), "--fasta",
+            str(world["fasta"]), "--chain", str(world["chain"]),
+            "-o", str(tmp_path / "r.json"), "--per-case", str(tmp_path / "p.tsv"),
+        )  # fmt: skip
+    doc = json.loads((tmp_path / "r.json").read_text())
+    want = {"export_unlifted_share": 1, "truth_unlifted": 2, "vcf_unlifted_share": 1}
+    assert doc["not_run"]["vcfclick"] == want
+    assert doc["not_run"]["emedgene"] == want
+    assert doc["strata"]["all"]["paired"] == 0
+    t = doc["liftover"]["truth"]
+    # Q-3: 2 not lifted (the third was tried); Q-T: 1, its VCF record
+    assert (t["lifted"], t["unlifted"], t["cases_unlifted"]) == (0, 3, 2)
+    assert t["vcf_rejected"] == 1
+    by = {k: n for k, n in t["unlifted_by_reason"].items() if n}
+    assert by == {"ref_mismatch": 1, "spans_gap": 1, "unmapped": 1}
+    v = doc["liftover"]["vcf"]
+    assert (v["cases"], v["records"], v["lifted"], v["cases_unlifted_share"]) == (
+        2, 18, 15, 1,
+    )  # fmt: skip
+    assert doc["liftover"]["export"]["cases_unlifted_share"] == 1
+    pc = _per_case(tmp_path / "p.tsv")
+    assert pc["Q-T"]["vcfclick_detail"].startswith("1 truth variant record(s)")
+    for text in (r.stdout, r.stderr):
+        for s in ("Q-3", "Q-T", "Q-S", "Q-E", "5500", "10000", "GENEX"):
+            assert s not in text, s
+    assert "cases over the reject share: VCF 1, export 1" in r.stdout
+    # the reject file read for Q-T is not left in the scratch home
+    assert not list(tmp_path.rglob("*.rejects.vcf.gz"))
+
+
+def test_a_grch37_case_with_a_grch38_map_is_warned(world, tmp_path):
+    exp = world["w"] / "exports" / "PT-ALPHA-01.tsv"
+    m = _quick(
+        tmp_path, world, [f"Q-1\t{tmp_path / 'none.vcf'}\tS\tGENEA\t{exp}\tGRCh37"],
+        "case_id\tvcf\tproband\ttruth_genes\texport\tbuild",
+    )  # fmt: skip
+    with mock.patch.dict(os.environ, _env(world)):
+        r = run_cli(
+            tmp_path, "duckdb", "benchmark-emedgene", "run", "--manifest", str(m),
+            "--column-map", str(world["w"] / "map_a.toml"), "--fasta",
+            str(world["fasta"]), "--chain", str(world["chain"]),
+            "-o", str(tmp_path / "r.json"),
+        )  # fmt: skip
+    doc = json.loads((tmp_path / "r.json").read_text())
+    assert doc["warnings"]["build_mismatch"] == 1
+    assert "build_mismatch: a GRCh37 case has a column map" in r.stdout
