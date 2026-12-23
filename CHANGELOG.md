@@ -32,9 +32,10 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   phase (`genotypes.alt_hap`) when the database has it. `--view flagged`
   lists ClinVar P/LP variants (2 review stars, `--rescue-min-stars`) an
   affected sample carries, whatever gate dropped them (`needs_clinvar`
-  without ClinVar). `--explain-gene`, `--since` (against the run a compare
-  file saves), `--tag` / `--untag` (the compare file's shortlist) and
-  `--format html`. New preset keys `level`, `rescue_min_stars`; new
+  without ClinVar; `too_many_variants` on a web or MCP session past
+  `--max-sql-rows`, the other views still returned). `--explain-gene`,
+  `--since` (against the run a compare file saves), `--tag` / `--untag`
+  (the compare file's shortlist) and `--format html`. New preset keys `level`, `rescue_min_stars`; new
   built-ins `compare-gene-level-unrelated`, `compare-comphet-gene`,
   `compare-known-pathogenic` (`db compare` only).
 - `db trio --lineage` (docs/TRIO.md#grandparent-lineage): each dominant
