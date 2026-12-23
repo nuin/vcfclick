@@ -559,3 +559,27 @@ def test_each_view_has_its_own_limit(stores):
 def test_typed_filters_are_listed_as_explicit(stores):
     doc = stores["keep"].doc(*LABELS, "--min-gq", "25")
     assert "min_gq" in doc["filters"]["explicit"]
+
+
+def test_a_compare_file_preset_name_is_never_read_as_a_path(stores, tmp_path):
+    """A compare file is user-editable: a recorded preset 'name' that is a
+    path is not opened; the run warns preset_changed instead."""
+    s = stores["keep"]
+    path = tmp_path / "p.compare.json"
+    s.compare(*LABELS, "--write-compare-file", str(path))
+    secret = tmp_path / "secret.json"
+    secret.write_text(
+        '{"schema": "vcfclick.preset", "schema_version": 1, "name": "x", "filters": {}}'
+    )
+    doc = json.loads(path.read_text())
+    from cli.presets import load_file
+
+    # the right fingerprint: only a run that opened the file would match it
+    fp = load_file(str(secret)).preset.fingerprint
+    doc.setdefault("filters", {})["presets"] = [
+        {"name": str(secret), "fingerprint": fp}
+    ]
+    path.write_text(json.dumps(doc))
+    again = s.doc("--compare-file", str(path))
+    codes = [w.get("code") for w in again["warnings"]]
+    assert "preset_changed" in codes
