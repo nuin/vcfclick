@@ -49,7 +49,16 @@ def benchmark_emedgene() -> None:
     default=None,
     help="1-based line of the column names (default: the map's, else 1).",
 )
-def inspect_cmd(export: Path, column_map: Path | None, header_row: int | None) -> None:
+@click.option(
+    "--show-names",
+    is_flag=True,
+    help="Print the names even when fewer than two of them contain a usual "
+    "column-name word (gene, chrom, pos, ref, alt, rank, ...). Check the "
+    "header row first: a data row would be printed.",
+)
+def inspect_cmd(
+    export: Path, column_map: Path | None, header_row: int | None, show_names: bool
+) -> None:
     """Print the export's column names and its data row count, never a row,
     so a column map can be written. When a header cell looks like a data
     value, falls outside the column-name shape or repeats a value of its
@@ -74,6 +83,12 @@ def inspect_cmd(export: Path, column_map: Path | None, header_row: int | None) -
     withheld = ex.data_like_cells(table.header)
     odd = ex.unsafe_names(table)
     suspect = ex.header_problem(table)
+    if not (withheld or odd or suspect or show_names):
+        if ex.vocabulary_cells(table.header) < 2:
+            suspect = (
+                "fewer than two header cells contain a usual column-name word; "
+                "pass --show-names after checking --header-row"
+            )
     if withheld or odd or suspect:
         why = suspect or (
             f"{withheld} header cell(s) look like data values"
@@ -379,7 +394,8 @@ def run_cmd(
             raise click.UsageError(
                 f"--scratch {scratch} is not empty: give a new or empty directory"
             )
-        scratch.mkdir(parents=True, exist_ok=True)
+        scratch.mkdir(parents=True, exist_ok=True, mode=0o700)
+        scratch.chmod(0o700)
         scratch_home = scratch
     ctx = er.Context(
         exe=exe,
@@ -470,11 +486,12 @@ def run_cmd(
         },
     }
     doc = er.build_report(outcomes, meta, cap=rank_limit)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(er.dumps(doc), encoding="utf-8")
+    from cli.presets import write_text_atomic
+
+    # owner-only: the per-case file names cases, genes and variants
+    write_text_atomic(out, er.dumps(doc), mode=0o600)
     if per_case is not None:
-        per_case.parent.mkdir(parents=True, exist_ok=True)
-        per_case.write_text(er.per_case_tsv(rows), encoding="utf-8")
+        write_text_atomic(per_case, er.per_case_tsv(rows), mode=0o600)
     for line in er.summary_text(doc):
         click.echo(line)
     click.echo(f"report -> {out}")

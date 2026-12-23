@@ -432,6 +432,22 @@ def header_problem(table: Table) -> str | None:
     return None
 
 
+# words a variant export's column names use; `inspect` prints names only when
+# at least two header cells contain one (fail closed: a data row that passes
+# the shape checks rarely holds two of these words)
+_VOCAB = re.compile(
+    r"gene|symbol|chr|chrom|contig|pos|position|start|ref|alt|allele|rank|"
+    r"score|variant|hgvs|class|zygosity|genotype|transcript|consequence|effect|"
+    r"impact|frequency|af\b|acmg|inheritance|phenotype|disease|omim|id\b",
+    re.IGNORECASE,
+)
+
+
+def vocabulary_cells(header: list[str]) -> int:
+    """How many header cells contain a column-name word of `_VOCAB`."""
+    return sum(1 for h in header if h and _VOCAB.search(h))
+
+
 _NAME_SHAPE = re.compile(r"^[A-Za-z0-9 _\-./()#%]{1,40}$")
 
 

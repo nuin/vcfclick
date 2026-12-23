@@ -1044,3 +1044,26 @@ def test_grch37_map_and_bad_manifest_stop_the_run(tmp_path, world):
         "-o", str(tmp_path / "r.json"), ok=False,
     )  # fmt: skip
     assert "no column_map and --column-map is not given" in r.stderr
+
+
+def test_inspect_withholds_a_row_without_column_name_words(tmp_path, world):
+    """A data row of gene-like words passes the shape checks; with fewer than
+    two column-name words no name is printed unless --show-names."""
+    exp = tmp_path / "x.tsv"
+    exp.write_text("BRCA1\tPALB2\tKCNQ2\nTP53\tATM\tCHEK2\n")
+    r = run_cli(world["base"], "duckdb", "benchmark-emedgene", "inspect", str(exp))
+    assert "withheld" in r.stdout and "--show-names" in r.stdout
+    for s in ("BRCA1", "PALB2", "KCNQ2", "TP53"):
+        assert s not in r.stdout
+    r = run_cli(
+        world["base"], "duckdb", "benchmark-emedgene", "inspect", str(exp),
+        "--show-names",
+    )  # fmt: skip
+    assert "BRCA1" in r.stdout and "TP53" not in r.stdout
+
+
+def test_reports_are_owner_only(ran):
+    import stat
+
+    for path in (ran["report"], ran["base"] / "out" / "per_case.tsv"):
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600, path
