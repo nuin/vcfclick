@@ -370,6 +370,28 @@ def html_report(doc: dict, shortlist: list[dict] | None = None) -> str:
                 ],
             )
         )
+    pheno = (views.get("phenotype") or {}).get("candidates")
+    if pheno:
+        terms = ", ".join((doc.get("hpo") or {}).get("terms", []))
+        parts.append(
+            f"<h2>phenotype (first {min(len(pheno), HTML_ROWS)}; {_e(terms)})</h2>"
+        )
+        parts.append(
+            _table(
+                ["variant", "class", "gene", "score", "terms", "inheritance"],
+                [
+                    [
+                        f"{r['chrom']}:{r['pos']}:{r['ref']}:{r['alt']}",
+                        r["compare_class"],
+                        r["phenotype_gene"],
+                        r["phenotype_score"],
+                        ", ".join(r["phenotype_terms"]),
+                        r["moi_compatible"]["reason"],
+                    ]
+                    for r in pheno[:HTML_ROWS]
+                ],
+            )
+        )
     if doc.get("since"):
         s = doc["since"]
         parts.append("<h2>Since the earlier run</h2>")

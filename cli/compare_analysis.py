@@ -60,8 +60,9 @@ MAIN_GROUP = "main"
 # The views of the document: single lower-case words (JSON object keys).
 COMPARE_VIEWS: tuple[str, ...] = ("shared", "different", "patterns")
 # Cs2: the gene-level hits and the ClinVar P/LP rescue (cli/compare_gene.py,
-# cli/compare_clinvar.py); present in `views` only when they ran
-EXTRA_VIEWS: tuple[str, ...] = ("genes", "flagged")
+# cli/compare_clinvar.py); Cs3: the phenotype ranking (cli/compare_phenotype.py).
+# Present in `views` only when they ran
+EXTRA_VIEWS: tuple[str, ...] = ("genes", "flagged", "phenotype")
 ALL_VIEWS: tuple[str, ...] = (*COMPARE_VIEWS, *EXTRA_VIEWS)
 VIEW_CHOICES: tuple[str, ...] = ("summary", *ALL_VIEWS, "all")
 COMPARE_CLASSES: tuple[str, ...] = (

@@ -86,6 +86,9 @@ class CompareRequest:
     scope: Any = None
     name: str | None = None
     source: str = "flags"
+    # Cs3: --hpo, --hpo-file, --hpo-min and the compare file's per-sample
+    # hpo_terms (cli/compare_phenotype.PhenotypeInput), None without them
+    phenotype: Any = None
     # the echo: top-level `preset` and `effective` objects (cli/preset_echo.py)
     preset_block: dict | None = None
     effective_block: dict | None = None
@@ -627,6 +630,20 @@ def fold_agg(raw, plan: SqlPlan, scope) -> Agg:
     return Agg(out)
 
 
+def _run_phenotype(req: CompareRequest, design) -> bool:
+    """The phenotype view runs when asked for (--view phenotype), when a
+    phenotype flag was typed, or under --view all when an affected sample has
+    terms in the compare file. Otherwise the document has no `phenotype`
+    view and no `hpo` key."""
+    from cli.compare_phenotype import PhenotypeInput, has_sample_terms
+
+    inp = req.phenotype or PhenotypeInput()
+    req.phenotype = inp
+    if req.view == "phenotype" or inp.asked:
+        return True
+    return req.view == "all" and has_sample_terms(inp, design)
+
+
 def requested_classes(req: CompareRequest) -> tuple[str, ...]:
     if req.classes:
         return tuple(c for c in ca.COMPARE_CLASSES if c in req.classes)
@@ -779,6 +796,13 @@ def run_compare(sess, req: CompareRequest) -> dict:
         views["flagged"] = _flagged_view(
             sess, req, plan, scope, min_status, bool(status["clinvar"])
         )
+    hpo_block = None
+    if _run_phenotype(req, design):
+        from cli.compare_phenotype import phenotype_view
+
+        views["phenotype"], hpo_block = phenotype_view(
+            sess, req, plan, links, gnomad_on, rarity_on, bool(status["genes"])
+        )
     doc: dict[str, Any] = {
         "design": _design_json(req, design, agg, buckets, rels, graph),
         "keep_reference": all(s in have_ref for s in labelled),
@@ -838,6 +862,8 @@ def run_compare(sess, req: CompareRequest) -> dict:
         },
         "warnings": req.warnings,
     }
+    if hpo_block is not None:
+        doc["hpo"] = hpo_block
     if req.preset_block is not None:
         doc["preset"] = req.preset_block
     if req.effective_block is not None:
@@ -1205,6 +1231,11 @@ def _steps(doc: dict, req: CompareRequest) -> list[dict]:
     for vid, title, hint in (
         ("genes", "Genes", "the rule held per gene (--level gene)"),
         ("flagged", "Known pathogenic", "ClinVar P/LP carried by an affected sample"),
+        (
+            "phenotype",
+            "Phenotype",
+            "every listed class ranked by the HPO match of its gene",
+        ),
     ):
         v = doc["views"].get(vid)
         if v is None:

@@ -1957,6 +1957,8 @@ vcfclick db compare fam7 --affected C1,C2 --view flagged
 vcfclick db compare fam7 --affected C1,C2 --explain-gene CFTR
 vcfclick db compare fam7 --compare-file fam7 --tag chr7:117559590:G:A=candidate
 vcfclick db compare fam7 --compare-file fam7 --since fam7 --format html > fam7.html
+vcfclick db compare fam7 --affected C1,C2,C3,P9 --group fam7=C1,C2,C3 \
+    --group p9=P9 --max-af 0.001 --view phenotype --hpo HP:0001250,HP:0001263
 ```
 
 Classes: `shared`, `excluded_by_unaffected`, `near_shared`, `private`,
@@ -1969,7 +1971,11 @@ filter ran; `--view flagged` lists ClinVar P/LP variants an affected sample
 carries with the stages that drop them (`needs_clinvar` without ClinVar).
 `--since` lists new, dropped and changed rows against a compare file's
 saved run; `--tag` keeps a shortlist in the compare file; `--format html`
-is one printable page.
+is one printable page. `--view phenotype` ranks every listed class by the
+HPO match of its gene (`--hpo`, `--hpo-file`, else the affected samples'
+`hpo_terms` in the compare file; `--hpo-min` cuts), ranks a single het in
+a recessive-only gene after the compatible matches, and is blocked with
+`needs_hpo` or `needs_hpo_terms` when the data or the terms are missing.
 
 <details><summary>options</summary>
 
@@ -2158,14 +2164,26 @@ Options:
                                   Assembly of the database, for --genes /
                                   --region and the chrX sex check.  [default:
                                   auto]
-  --view [summary|shared|different|patterns|genes|flagged|all]
+  --view [summary|shared|different|patterns|genes|flagged|phenotype|all]
                                   summary: counts and the ten best-ranked
                                   shared rows. shared, different, patterns:
                                   that view's rows. genes: the gene-level hits
                                   (as --level gene). flagged: ClinVar P/LP an
                                   affected sample carries, whatever gate
-                                  dropped it. all: every view (genes only with
-                                  --level gene).  [default: summary]
+                                  dropped it. phenotype: every listed class
+                                  ranked by the HPO match of its gene (--hpo).
+                                  all: every view (genes only with --level
+                                  gene, phenotype only with terms).  [default:
+                                  summary]
+  --hpo HP:NNNNNNN                HPO terms for --view phenotype (repeatable,
+                                  comma lists, @FILE). Without it the affected
+                                  samples' hpo_terms of the compare file are
+                                  used. Needs `annotations load-hpo`.
+  --hpo-file FILE                 HPO terms read from a file, one per line
+                                  (`#` starts a comment); added to --hpo.
+  --hpo-min, --hpo-min-score FLOAT RANGE
+                                  With --view phenotype: drop rows whose gene
+                                  scores below this (0..1).  [0.0<=x<=1.0]
   --class [shared|excluded_by_unaffected|near_shared|private|partial|other]
                                   List only these classes (repeatable);
                                   `other` is counted, not listed.

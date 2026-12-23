@@ -120,9 +120,13 @@ mitochondrial carrier count.
 - `genes`: the gene-level hits (see [Gene level](#gene-level));
 - `flagged`: ClinVar pathogenic variants an affected sample carries (see
   [Known pathogenic](#known-pathogenic-view-flagged));
-- `all`: every view (`genes` only with `--level gene`).
+- `phenotype`: every listed class ranked by the HPO match of its gene (see
+  [Phenotype](#phenotype-view-phenotype));
+- `all`: every view (`genes` only with `--level gene`, `phenotype` only
+  when there are terms).
 
-`views.genes` and `views.flagged` are in the document only when they ran.
+`views.genes`, `views.flagged` and `views.phenotype` are in the document
+only when they ran.
 
 `--class` lists only some classes. `patterns` is the carrier-pattern
 table: for each exact set of carriers, the count and the classes.
@@ -199,6 +203,62 @@ sessions, which cannot write the ClinVar loci to a file, it is blocked with
 `too_many_variants` when the affected samples carry more than
 `--max-sql-rows` variants; the other views of `--view all` still return.
 A P/LP record can be wrong for this phenotype, and a local release may be out of date.
+
+## Phenotype (`--view phenotype`)
+
+`--view phenotype` lists the rows of every class but `other` (`shared`,
+`excluded_by_unaffected`, `near_shared`, `private`, `partial`), each with
+its `compare_class`, ranked by the phenotype match of its gene. The score
+is the one `db trio --hpo` uses ([PHENOTYPE.md](PHENOTYPE.md)): the
+information content of the query terms the gene is annotated to over that
+of all the query terms, 0..1, after the term check of `annotations
+hpo-check` (an alt_id or replaced term is mapped, an obsolete or unknown
+one dropped, with a warning). A row takes the best score of the genes at
+its position. Each row gains `phenotype_score`, `phenotype_terms`,
+`phenotype_gene`, `moi_compatible` and `per_sample`.
+
+The query is `--hpo` (repeatable, comma lists, `@FILE`) and `--hpo-file
+FILE` (one term per line, `#` starts a comment) together. Without them it
+is the union of the affected samples' `hpo_terms` in the compare file
+(`hpo.source` is `compare_file`). Each affected sample with terms of its
+own in the compare file also gets its own score of the row's gene in
+`per_sample` (`sample`, `carries`, `phenotype_score`, `phenotype_terms`),
+whichever query ranks the rows. `--hpo-min` (alias `--hpo-min-score`,
+0..1) drops the rows scoring below it (`n_below_min`).
+
+`moi_compatible` reads the gene's inheritance modes (`gene_disease`, the
+store `db rank` reads) against the affected carriers' genotypes:
+`compatible` is true, false or null, with a `reason` and the gene's
+`modes`. A het in a gene whose only modes are recessive (AR, XLR) is
+`single_het_in_recessive_gene` and false, unless each het carrier has a
+second het row in the gene (`possible_compound_het`, phase unknown). A
+row where every affected carrier is hom-alt is `homozygous`. A gene with no
+mode is `no_known_mode` and a chrX row `sex_chromosome` (both null: zygosity
+is not interpreted on X). A row no affected sample carries (an
+`excluded_by_unaffected` or `private` row of an unaffected sample) is
+`no_affected_carrier` (null). Rows with a match come first, by score; an
+incompatible one ranks after the compatible matches and before the rows
+with no match. It is never dropped (`n_moi_incompatible` counts them).
+
+The top-level `hpo` object has the query (`terms`, `unknown_terms`,
+`hpo_release`, `min_score`, `method` = `ic`, `term_check` when a term was
+mapped), `source` and `per_sample` (each sample's terms, `usable`,
+`problem`, `scored_terms`, `unknown_terms`; a sample's own terms print no
+stderr notes). The view is blocked, never refused: `needs_hpo` without HPO
+gene data (`annotations load-hpo`), `needs_hpo_terms` with no term or none
+usable, `needs_genes` without gene annotations, `needs_rarity_filter` when
+no rarity filter ran (as at gene level). More than `--max-sql-rows`
+candidate rows refuse `--view phenotype`; when the view runs beside another
+one (`--view all`, or `--hpo` with `--view shared`) it is blocked as
+`too_many_variants` and the other views still return. Without a phenotype flag or
+`--view phenotype` the document has no `phenotype` view and no `hpo` key.
+
+HPO terms describe a patient. A typed `--hpo` is not written to the compare
+file; the per-sample `hpo_terms` are kept there (written by the desktop
+apps or by hand). A `hpo_terms` value that is not a list, or an entry that
+is not an HPO id, never stops a run: it is left out and named in that
+sample's `problem` (an entry is never read as a file). No phenotype option
+can be in a preset.
 
 ## Filters
 
@@ -306,7 +366,7 @@ The JSON has `design`, `keep_reference`, `reference_samples`, `calling`,
 `absent`, `partial_calls`, `gates`, `rarity`, `rules`, `filters`,
 `annotations`, `warnings`, `sort`, `funnel`, `classes`, `exclusions`,
 `views`, `steps`, `notes`, `provenance`, plus `qc`, `identity`, `explain`,
-`explain_gene` and `since` when asked, and `preset` / `effective` / `scope`
+`explain_gene`, `since` and `hpo` when asked, and `preset` / `effective` / `scope`
 when a preset, compare file or scope is in use. A row has `compare_class`, `status`, `calls` (one per labelled
 sample: `sample`, `gt`, `state`, `evidence`, `gq`, `dp`, `ad_ref`,
 `ad_alt`, `ab`), `carriers`, `groups`, `unresolved`, `excluded_by` and the
@@ -322,11 +382,14 @@ hom-alt call. `exclusions[].n_total` counts the excluded sites a sample voids;
 
 `POST /api/compare` ([WEB.md](WEB.md)) and the MCP `compare` tool
 ([MCP.md](MCP.md)) return the same JSON from plain arguments, read-only.
-`filters` holds filter keys as typed flags (`{"min_gq": 30}`). They do not
-read or write compare files and accept no SQL.
+`filters` holds filter keys as typed flags (`{"min_gq": 30}`). `hpo_terms`
+(HPO ids only; an `@FILE` value is refused) and `hpo_min_score` drive the
+phenotype view. They do not read or write compare files and accept no SQL.
+Sample ids and HPO terms sent to the MCP tool pass through the LLM client.
 
 ## Limits
 
 No de novo, inheritance or penetrance claim. No ClinVar benign exclusion
-(`--clinvar-exclude`) yet; the phenotype view is a later step. Structural variants, CNVs,
+(`--clinvar-exclude`) yet. The phenotype view scores with the ic method
+only (no `--hpo-method resnik|disease` here). Structural variants, CNVs,
 repeat expansions and heteroplasmy are not analysed.

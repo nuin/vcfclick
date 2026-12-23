@@ -38,6 +38,19 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   (the compare file's shortlist) and `--format html`. New preset keys `level`, `rescue_min_stars`; new
   built-ins `compare-gene-level-unrelated`, `compare-comphet-gene`,
   `compare-known-pathogenic` (`db compare` only).
+- `db compare --view phenotype` (docs/COMPARE.md#phenotype-view-phenotype):
+  every listed class ranked by the HPO match of its gene, with the
+  `db trio --hpo` scorer (ic) and term check. `--hpo`, `--hpo-file`,
+  `--hpo-min` (alias `--hpo-min-score`); without them the affected
+  samples' `hpo_terms` of the compare file are the query, and each such
+  sample gets its own score (`per_sample`). `moi_compatible` reads the
+  gene's modes in `gene_disease`: a single het in a recessive-only gene
+  ranks after the compatible matches, never dropped. New blocked reasons `needs_hpo` and
+  `needs_hpo_terms`; past `--max-sql-rows` the view is blocked as
+  `too_many_variants` when it runs beside another view, and refuses only
+  `--view phenotype`. A row no affected sample carries is
+  `no_affected_carrier` (null). `POST /api/compare` and the MCP `compare` tool take
+  `hpo_terms` and `hpo_min_score`.
 - `db trio --lineage` (docs/TRIO.md#grandparent-lineage): each dominant
   candidate and compound-het allele gains a `lineage` object naming the
   grandparent it came through (`confirmed`, `ambiguous`,

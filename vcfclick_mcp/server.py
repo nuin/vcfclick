@@ -516,6 +516,8 @@ def compare(
     build: str = "auto",
     preset: str | None = None,
     filters: dict | None = None,
+    hpo_terms: list[str] | None = None,
+    hpo_min_score: float | None = None,
 ) -> dict:
     """Compare 2 to 32 labelled samples of one ingestion, with no proband and
     no parent logic: `affected` (at least one), `unaffected` (a carrier
@@ -529,14 +531,21 @@ def compare(
     consistent (stored evidence), consistent_inferred (an unaffected 0/0 read
     from absence: `calling="joint"` on a sparse store), compatible (an
     unresolved call). `view`: summary (counts and ten shared rows), shared,
-    different, patterns (with `carrier_set`), genes, flagged, all. `explain`
+    different, patterns (with `carrier_set`), genes, flagged, phenotype,
+    all. `explain`
     takes CHROM:POS:REF:ALT loci, `explain_genes` gene symbols. Gene level:
     `filters={"level": "gene"}` (model any, recessive or comphet) lists genes
     where each group's affected samples carry their own rare variants; it is
     blocked (needs_rarity_filter) unless a rarity filter ran. `flagged` lists
     ClinVar P/LP variants an affected sample carries whatever gate dropped
     them, with `dropped_by` (needs_clinvar without ClinVar). Every row has one
-    call per labelled sample.
+    call per labelled sample. `phenotype` ranks every listed class by the
+    HPO match of its gene for `hpo_terms` (HP:nnnnnnn ids; `hpo_min_score`
+    0..1 drops rows below it), with `moi_compatible` (a single het in a
+    recessive-only gene ranks after the compatible matches, never dropped); it is blocked with
+    needs_hpo (no HPO data loaded) or needs_hpo_terms (no usable term).
+    Sample ids and HPO terms sent to or returned by this tool pass through
+    the LLM client.
     `filters` holds filter keys as typed flags ({"min_gq": 30, "max_af":
     0.01}); `preset` is a preset name. In a small cohort (< 50 samples) the
     default max_af is not applied unless INFO/AF is shown to be a population
@@ -565,6 +574,8 @@ def compare(
             build=build,
             preset=preset,
             filters=filters,
+            hpo_terms=hpo_terms,
+            hpo_min_score=hpo_min_score,
         )
     except click.ClickException as e:
         return {"error": e.message}

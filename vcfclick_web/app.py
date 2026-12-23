@@ -126,6 +126,9 @@ class CompareBody(BaseModel):
     preset: str | None = None
     filters: dict = {}
     allow_unresolved_genes: bool = False
+    # HPO ids for view=phenotype; sent in the request body, never the URL
+    hpo_terms: list[str] = []
+    hpo_min_score: float | None = None
 
 
 class CombineBody(BaseModel):

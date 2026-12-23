@@ -155,3 +155,63 @@ def test_db_compare_gene_level_on_a_synthetic_32_sample_store(
         f"{SYNTHETIC_SITES} sites ({backend}) took {took:.1f}s, budget "
         f"{budget:.1f}s (35x a full scan of genotypes)."
     )
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_db_compare_phenotype_view_on_a_synthetic_32_sample_store(
+    backend, vcfclick_home, tmp_path, monkeypatch
+):
+    """`--view phenotype` on the same 32-sample design: one statement over
+    every listed class, then each site scored by its gene in Python (the
+    `db trio --hpo` scorer), rows built only for the listed ones. Every
+    tenth gene is annotated to the query term in a synthetic HPO file, every
+    second of those is recessive in gene_disease. Same budget."""
+    from annotations.db import get_connection
+    from annotations.loaders import hpo
+
+    monkeypatch.setenv("VCFCLICK_ANNOTATIONS_DB", str(tmp_path / "ann.duckdb"))
+    conn = get_connection()  # in-process DuckDB, never a chDB session
+    span = GENE_SITES * SITE_STEP
+    n_genes = SYNTHETIC_SITES // GENE_SITES
+    lines = ["hpo_id\thpo_name\tncbi_gene_id\tgene_symbol\tdisease_id"]
+    for g in range(n_genes):
+        start = 1000 + g * span
+        conn.execute(
+            "INSERT INTO refseq_genes VALUES "
+            "(?, 'chr1', ?, ?, '+', 'id', 'protein_coding')",
+            [f"GENE{g}", start, start + span - 1],
+        )
+        term = "HP:0001250" if g % 10 == 0 else "HP:0001263"
+        lines.append(f"{term}\tterm\t{g + 1}\tGENE{g}\tOMIM:{600000 + g}")
+        if g % 20 == 0:
+            conn.execute(
+                "INSERT INTO gene_disease (gene_symbol, disease_id, moi, source) "
+                "VALUES (?, ?, 'AR', 'clingen')",
+                [f"GENE{g}", f"OMIM:{600000 + g}"],
+            )
+    conn.close()
+    hpo_file = tmp_path / "p2g.txt"
+    hpo_file.write_text("\n".join(lines) + "\n")
+    hpo.load(hpo_file)
+    vcf = write_vcf(tmp_path / "c32.vcf", SAMPLES, cohort_sites(SYNTHETIC_SITES))
+    run_cli(vcfclick_home, backend, "db", "create", "t")
+    run_cli(
+        vcfclick_home, backend, "db", "ingest", "t", str(vcf),
+        "--ingest-id", "g1", "--serial", "--keep-reference",
+    )  # fmt: skip
+    budget = _synthetic_budget(SYNTHETIC_SITES, _baseline(vcfclick_home, backend))
+    took, result = _best_of_two(
+        vcfclick_home, backend, "db", "compare", "t", *_args(),
+        "--max-af", "0.01", "--view", "phenotype", "--hpo", "HP:0001250",
+        "--format", "json",
+    )  # fmt: skip
+    view = json.loads(result.stdout)["views"]["phenotype"]
+    assert view["blocked"] is False
+    assert view["n_rows_scored"] > 0.9 * SYNTHETIC_SITES
+    assert view["n_matched"] > 0
+    assert view["candidates"][0]["phenotype_score"] == 1.0
+    assert took < budget, (
+        f"`db compare --view phenotype` with 32 samples on {SYNTHETIC_SITES} "
+        f"sites ({backend}) took {took:.1f}s, budget {budget:.1f}s (35x a full "
+        "scan of genotypes)."
+    )
