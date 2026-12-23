@@ -1023,7 +1023,10 @@ The synthetic test cases are built by `tests/fixtures/make_emedgene_cases.py`.
    ```
 
    Options: `--preset` (the `db rank` preset for every case; default the
-   `db rank` default, broad-first-pass), `--mode focused|discovery`
+   `db rank` default, broad-first-pass; a name is passed to every
+   `db rank` as `NAME@FINGERPRINT`, so a database home whose stored preset
+   of that name differs is refused as `preset_mismatch`; a file is passed
+   by its absolute path), `--mode focused|discovery`
    (default focused), `--rank-limit` (`db rank --limit`, default 500; a
    truth below it is a miss), `--fasta` (left-align indels before matching,
    and `db rank --fasta`), `--store`, `--home`, `--scratch DIR` (a new or
@@ -1093,7 +1096,7 @@ dependency; save the sheet as CSV or TSV.
 - Every figure is over the paired cases: both tools ran, and the case has
   a truth at that level. A case a tool could not run is counted under
   `not_run` by reason: `vcf_missing`, `ped_missing`, `ingest_failed`,
-  `ped_failed`, `db_missing`, `proband_missing`, `rank_failed`,
+  `ped_failed`, `db_missing`, `proband_missing`, `preset_mismatch`, `rank_failed`,
   `rank_output_unreadable`, `timeout`, `truth_unreadable`;
   `export_missing`, `export_unsupported_format`, `export_unreadable`,
   `export_columns_missing`.

@@ -676,6 +676,30 @@ def test_report_is_byte_stable(ran, world):
     assert again.read_bytes() == ran["report"].read_bytes()
 
 
+def test_one_preset_for_every_case(ran, world, tmp_path):
+    """A stored preset is pinned to the fingerprint the run resolved: a
+    database home whose preset of that name differs is refused."""
+    backend, cohort = ran["backend"], ran["base"] / "cohort_home"
+    run_cli(tmp_path, backend, "preset", "save", "mine", "--min-gq", "20")
+    run_cli(cohort, backend, "preset", "save", "mine", "--min-gq", "30", "--force")
+    m = tmp_path / "m.tsv"
+    m.write_text(
+        "case_id\tdb\thome\tproband\thpo\ttruth_genes\texport\n"
+        f"P-1\tcohort\t{cohort}\tSOLO2\t{mk.SEIZURE}\tGENEA\t"
+        f"{world['exports'] / 'PT-ALPHA-01.tsv'}\n"
+    )
+    with mock.patch.dict(os.environ, _env(world)):
+        r = run_cli(
+            tmp_path, backend, "benchmark-emedgene", "run", "--manifest", str(m),
+            "--column-map", str(world["map_a"]), "--preset", "mine",
+            "-o", str(tmp_path / "r.json"), "--per-case", str(tmp_path / "p.tsv"),
+        )  # fmt: skip
+    doc = json.loads((tmp_path / "r.json").read_text())
+    assert doc["not_run"]["vcfclick"] == {"preset_mismatch": 1}
+    assert doc["vcfclick"]["preset"]["name"] == "mine"
+    assert "preset_mismatch 1" in r.stdout
+
+
 def test_inspect_prints_names_and_count_only(world):
     exp = world["exports"] / "PT-ALPHA-01.tsv"
     r = run_cli(world["base"], "duckdb", "benchmark-emedgene", "inspect", str(exp))

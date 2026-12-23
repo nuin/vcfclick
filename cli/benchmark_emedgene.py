@@ -283,6 +283,15 @@ def run_cmd(
         preset_id = preset_identity(preset)
     except cs.CaseError as e:
         raise click.ClickException(str(e)) from None
+    # every case's db rank gets the same preset: a file by its absolute
+    # path, a name pinned to the fingerprint resolved here (a home whose
+    # stored preset of that name differs is refused, preset_mismatch)
+    from cli.presets import looks_like_path
+
+    if preset and looks_like_path(preset):
+        rank_preset = str(Path(preset).expanduser().resolve())
+    else:
+        rank_preset = f"{preset_id['name']}@{preset_id['hash']}"
     sources, aliases = _sources(store)
     fetch = None
     if fasta is not None:
@@ -312,7 +321,7 @@ def run_cmd(
     ctx = er.Context(
         exe=exe,
         backend=os.environ.get("VCFCLICK_BACKEND"),
-        preset=preset,
+        preset=rank_preset,
         mode=mode,
         limit=rank_limit,
         fasta=fasta.resolve() if fasta else None,

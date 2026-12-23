@@ -151,6 +151,8 @@ def _rank_reason(stderr: str) -> str:
         return "db_missing"
     if "is not in the database" in stderr:
         return "proband_missing"
+    if "fingerprint" in stderr:
+        return "preset_mismatch"
     if "timed out" in stderr:
         return "timeout"
     return "rank_failed"
