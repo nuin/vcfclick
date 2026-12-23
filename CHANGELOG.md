@@ -24,6 +24,33 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   `compare` tool return the same JSON, read-only. In a cohort under 50
   samples whose INFO/AF cannot be checked, the default `--max-af` is not
   applied (`af_unverified_small_cohort`).
+- `db compare` gene level and reporting (docs/COMPARE.md): `--level gene`
+  with `--model any|recessive|comphet` and the `genes` view (gene length,
+  variants per kb, qualifying groups and samples; blocked with the new
+  `needs_rarity_filter` reason when no rarity filter ran); comphet needs the
+  same pair in each qualifying sample of a group and reads read-backed
+  phase (`genotypes.alt_hap`) when the database has it. `--view flagged`
+  lists ClinVar P/LP variants (2 review stars, `--rescue-min-stars`) an
+  affected sample carries, whatever gate dropped them (`needs_clinvar`
+  without ClinVar; `too_many_variants` on a web or MCP session past
+  `--max-sql-rows`, the other views still returned). `--explain-gene`,
+  `--since` (against the run a compare file saves), `--tag` / `--untag`
+  (the compare file's shortlist) and `--format html`. New preset keys `level`, `rescue_min_stars`; new
+  built-ins `compare-gene-level-unrelated`, `compare-comphet-gene`,
+  `compare-known-pathogenic` (`db compare` only).
+- `db compare --view phenotype` (docs/COMPARE.md#phenotype-view-phenotype):
+  every listed class ranked by the HPO match of its gene, with the
+  `db trio --hpo` scorer (ic) and term check. `--hpo`, `--hpo-file`,
+  `--hpo-min` (alias `--hpo-min-score`); without them the affected
+  samples' `hpo_terms` of the compare file are the query, and each such
+  sample gets its own score (`per_sample`). `moi_compatible` reads the
+  gene's modes in `gene_disease`: a single het in a recessive-only gene
+  ranks after the compatible matches, never dropped. New blocked reasons `needs_hpo` and
+  `needs_hpo_terms`; past `--max-sql-rows` the view is blocked as
+  `too_many_variants` when it runs beside another view, and refuses only
+  `--view phenotype`. A row no affected sample carries is
+  `no_affected_carrier` (null). `POST /api/compare` and the MCP `compare` tool take
+  `hpo_terms` and `hpo_min_score`.
 - `db trio --lineage` (docs/TRIO.md#grandparent-lineage): each dominant
   candidate and compound-het allele gains a `lineage` object naming the
   grandparent it came through (`confirmed`, `ambiguous`,

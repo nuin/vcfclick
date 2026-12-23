@@ -190,6 +190,10 @@ NEVER_PRESET: dict[str, str] = {
             "max_sql_rows",
             "qc",
             "identity",
+            "explain_gene",
+            "tag",
+            "untag",
+            "note",
         ),
         _OUTPUT,
     ),
@@ -845,11 +849,13 @@ register(
         "any",
         "Cs1",
         ("compare",),
-        choices=lambda: ("any", "recessive"),
+        choices=lambda: ("any", "recessive", "comphet"),
         help="any: affected samples carry the variant (het or hom-alt) and "
         "unaffected ones do not; a hom-alt affected is listed and flagged. "
         "recessive: every required affected sample is hom-alt and no unaffected "
-        "one is (het carriers allowed); autosomes only.",
+        "one is (het carriers allowed); autosomes only. comphet (--level gene "
+        "only): the required affected samples of a group carry the same pair of "
+        "rare hets in a gene; autosomes only.",
     )
 )
 register(
@@ -920,6 +926,39 @@ register(
         choices=lambda: ("filter", "flag"),
         help="filter: a gene list or region scope removes rows outside it. "
         "flag: rows outside are kept with in_scope false (counts cover both).",
+    )
+)
+register(
+    FilterKey(
+        "level",
+        "level",
+        "--level",
+        "text",
+        "variant",
+        "Cs2",
+        ("compare",),
+        choices=lambda: ("variant", "gene"),
+        widening=False,
+        help="variant: the rule holds for one variant. gene: it holds for a "
+        "gene, each sample with its own variants in it (needs a rarity filter "
+        "and the gene annotations); adds the `genes` view.",
+    )
+)
+register(
+    FilterKey(
+        "rescue_min_stars",
+        "rescue_min_stars",
+        "--rescue-min-stars",
+        "int",
+        2,
+        "Cs2",
+        ("compare",),
+        lo=0,
+        hi=4,
+        widening=False,
+        help="--view flagged lists a ClinVar pathogenic or likely pathogenic "
+        "variant (not conflicting) with at least this many review stars that an "
+        "affected sample carries, whatever gate dropped it.",
     )
 )
 register(

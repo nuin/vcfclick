@@ -166,7 +166,34 @@ def _labels(value) -> tuple[str, ...]:
     default="summary",
     show_default=True,
     help="summary: counts and the ten best-ranked shared rows. shared, "
-    "different, patterns: that view's rows. all: every view.",
+    "different, patterns: that view's rows. genes: the gene-level hits (as "
+    "--level gene). flagged: ClinVar P/LP an affected sample carries, whatever "
+    "gate dropped it. phenotype: every listed class ranked by the HPO match "
+    "of its gene (--hpo). all: every view (genes only with --level gene, "
+    "phenotype only with terms).",
+)
+@click.option(
+    "--hpo",
+    multiple=True,
+    metavar="HP:NNNNNNN",
+    help="HPO terms for --view phenotype (repeatable, comma lists, @FILE). "
+    "Without it the affected samples' hpo_terms of the compare file are used. "
+    "Needs `annotations load-hpo`.",
+)
+@click.option(
+    "--hpo-file",
+    type=click.Path(exists=True, dir_okay=False),
+    default=None,
+    help="HPO terms read from a file, one per line (`#` starts a comment); "
+    "added to --hpo.",
+)
+@click.option(
+    "--hpo-min",
+    "--hpo-min-score",
+    "hpo_min_score",
+    type=click.FloatRange(0.0, 1.0),
+    default=None,
+    help="With --view phenotype: drop rows whose gene scores below this (0..1).",
 )
 @click.option(
     "--class",
@@ -187,6 +214,14 @@ def _labels(value) -> tuple[str, ...]:
     metavar="CHROM:POS:REF:ALT",
     help="Each sample's evidence at this locus and every stage that drops it "
     "(repeatable; ignores --view and --limit).",
+)
+@click.option(
+    "--explain-gene",
+    "explain_gene",
+    multiple=True,
+    metavar="SYMBOL",
+    help="--explain for every variant of this gene a labelled sample has a "
+    "stored ALT call at (repeatable; needs the gene annotations).",
 )
 @click.option(
     "--sort",
@@ -231,18 +266,45 @@ def _labels(value) -> tuple[str, ...]:
     "file (it holds sample ids: do not commit it).",
 )
 @click.option(
+    "--since",
+    default=None,
+    metavar="NAME|PATH",
+    help="What changed since an earlier run: a compare file's saved run "
+    "(written by --write-compare-file) or a `--format json` document. Adds "
+    "`since` (new, dropped and changed rows per view).",
+)
+@click.option(
+    "--tag",
+    "tag",
+    multiple=True,
+    metavar="CHROM:POS:REF:ALT=TAG",
+    help="Shortlist a variant (repeatable): candidate, vus, excluded, reviewed, "
+    "needs_sanger, or none to remove it. Written to the compare file "
+    "(--write-compare-file, else --compare-file).",
+)
+@click.option(
+    "--untag",
+    multiple=True,
+    metavar="CHROM:POS:REF:ALT",
+    help="Remove a variant from the compare file's shortlist (repeatable).",
+)
+@click.option("--note", default=None, help="A note kept with each --tag of this run.")
+@click.option(
     "--format",
     "out_format",
-    type=click.Choice(["text", "json", "tsv", "bed"]),
+    type=click.Choice(["text", "json", "tsv", "bed", "html"]),
     default="text",
     show_default=True,
+    help="html: one self-contained printable page (with the compare file's shortlist).",
 )
 @preset_option()
 def db_compare(**kw) -> None:
     """Compare 2 to 32 labelled samples: which variants the affected share,
     which differ, and who carries what (one column per sample)."""
     from cli import compare_file as cf
+    from cli import compare_report as cr
     from cli import filter_registry as fr
+    from cli.case_store import now as cs_now
     from cli.compare_run import (
         CompareRequest,
         echo_blocks,
@@ -306,6 +368,14 @@ def db_compare(**kw) -> None:
     elif kw["family"]:
         source = "family"
 
+    from cli.compare_phenotype import PhenotypeInput, sample_terms_of
+
+    hpo_file = kw["hpo_file"]
+    phenotype = PhenotypeInput(
+        typed=tuple(kw["hpo"]) + ((f"@{hpo_file}",) if hpo_file else ()),
+        min_score=kw["hpo_min_score"],
+        sample_terms=sample_terms_of(file_doc),
+    )
     req = CompareRequest(
         affected=affected,
         unaffected=unaffected,
@@ -319,6 +389,7 @@ def db_compare(**kw) -> None:
         classes=tuple(kw["class"]),
         carrier_set=kw["carrier_set"],
         explain=tuple(kw["explain"]),
+        explain_genes=tuple(kw["explain_gene"]),
         sort=kw["sort"],
         limit=kw["limit"],
         max_sql_rows=kw["max_sql_rows"],
@@ -332,6 +403,7 @@ def db_compare(**kw) -> None:
         ),
         name=file_doc.get("name") if file_doc else None,
         source=source,
+        phenotype=phenotype,
     )
     echo_blocks(req, state, resolved, overridden, file_options, file_doc)
     req.scope = scope_for(
@@ -343,50 +415,79 @@ def db_compare(**kw) -> None:
         build=kw["build"],
         allow_unresolved=kw["allow_unresolved_genes"],
     )
+    tags = {}
+    if kw["tag"] or kw["untag"]:
+        if not (kw["write_compare_file"] or file_meta):
+            raise click.UsageError(
+                "--tag and --untag need a compare file: --write-compare-file or "
+                "--compare-file"
+            )
+        tags = cr.parse_tags(kw["tag"], kw["untag"], kw["note"], cs_now())
     doc = run_compare(sess, req)
+    if kw["since"]:
+        old, src = cr.read_since(name, kw["since"])
+        doc["since"] = cr.since_block(old, doc, src)
+    shortlist = list((file_doc or {}).get("shortlist") or [])
     if kw["write_compare_file"]:
         path = cf.resolve_path(name, kw["write_compare_file"])
         explicit = sorted(p for p in params if is_explicit(ctx, p))
-        cf.write(
-            path,
-            cf.merged(
-                file_doc,
-                name=req.name,
-                ingest_id=ingest_id,
-                calling=req.calling,
-                samples=[
-                    {
-                        "sample": s["sample"],
-                        "label": s["label"],
-                        "group": s["group"] if s["label"] != "compare" else None,
-                    }
-                    for s in doc["design"]["samples"]
-                ],
-                options={
-                    p: list(v) if isinstance(v, tuple) else v
-                    for p, k in params.items()
-                    if resolved[k.file_key].source != fr.FROM_DERIVED
-                    for v in (resolved[k.file_key].value,)
-                },
-                explicit=explicit,
-                preset={
-                    "name": state.located.preset.name,
-                    "fingerprint": state.located.preset.fingerprint,
+        out = cf.merged(
+            file_doc,
+            name=req.name,
+            ingest_id=ingest_id,
+            calling=req.calling,
+            samples=[
+                {
+                    "sample": s["sample"],
+                    "label": s["label"],
+                    "group": s["group"] if s["label"] != "compare" else None,
                 }
-                if state
-                else None,
-                version_text=doc["provenance"]["vcfclick_version"],
-                written_at=doc["provenance"]["run_at"],
-            ),
+                for s in doc["design"]["samples"]
+            ],
+            options={
+                p: list(v) if isinstance(v, tuple) else v
+                for p, k in params.items()
+                if resolved[k.file_key].source != fr.FROM_DERIVED
+                for v in (resolved[k.file_key].value,)
+            },
+            explicit=explicit,
+            preset={
+                "name": state.located.preset.name,
+                "fingerprint": state.located.preset.fingerprint,
+            }
+            if state
+            else None,
+            version_text=doc["provenance"]["vcfclick_version"],
+            written_at=doc["provenance"]["run_at"],
         )
+        out = cr.apply_tags(out, tags) if tags else out
+        out["last_run"] = cr.snapshot(doc)
+        cf.write(path, out)
+        shortlist = list(out.get("shortlist") or [])
         click.echo(f"note: compare file written to {path}", err=True)
-    _emit(doc, kw["out_format"])
+    elif tags:
+        path, base = file_meta[0], cf.read(file_meta[0])
+        out = cr.apply_tags(base, tags)
+        cf.write(path, out)
+        shortlist = list(out.get("shortlist") or [])
+        click.echo(f"note: shortlist written to {path}", err=True)
+    for step in doc["steps"]:
+        if step["id"] == "shortlist" and shortlist:
+            step["status"] = "ready"
+            step["n_out"] = len(shortlist)
+    _emit(doc, kw["out_format"], shortlist)
 
 
-def _emit(doc: dict, out_format: str) -> None:
+def _emit(doc: dict, out_format: str, shortlist: list | None = None) -> None:
     from cli import compare_output as co
 
-    if out_format == "json":
+    if out_format == "html":
+        from cli.compare_report import html_report
+
+        click.echo(html_report(doc, shortlist), nl=False)
+        for note in doc["notes"]:
+            click.echo(f"note: {note}", err=True)
+    elif out_format == "json":
         click.echo(json.dumps(doc, indent=2))
         for note in doc["notes"]:
             click.echo(f"note: {note}", err=True)

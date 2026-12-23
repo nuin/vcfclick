@@ -116,7 +116,17 @@ mitochondrial carrier count.
 
 - `summary` (default): counts and the ten best-ranked shared rows;
 - `shared`, `different` (`excluded_by_unaffected`, `near_shared`, `private`,
-  `partial`), `patterns`, `all`.
+  `partial`), `patterns`;
+- `genes`: the gene-level hits (see [Gene level](#gene-level));
+- `flagged`: ClinVar pathogenic variants an affected sample carries (see
+  [Known pathogenic](#known-pathogenic-view-flagged));
+- `phenotype`: every listed class ranked by the HPO match of its gene (see
+  [Phenotype](#phenotype-view-phenotype));
+- `all`: every view (`genes` only with `--level gene`, `phenotype` only
+  when there are terms).
+
+`views.genes`, `views.flagged` and `views.phenotype` are in the document
+only when they ran.
 
 `--class` lists only some classes. `patterns` is the carrier-pattern
 table: for each exact set of carriers, the count and the classes.
@@ -126,6 +136,129 @@ only it excludes, with a hint to re-run it as `--compare`.
 
 Rows sort by class, status, groups passing, affected hom-alt dosage,
 INFO/AF and position (`--sort position` for position only).
+
+## Gene level
+
+`--level gene` asks the rule of a gene instead of one variant: each
+labelled sample brings its own variants in the gene. A sample qualifies
+for a gene with
+
+- `--model any`: a variant it carries (het or hom-alt);
+- `--model recessive`: a hom-alt variant, or two het variants;
+- `--model comphet` (gene level only): a pair of het variants not proven
+  to sit on one haplotype.
+
+A group qualifies when `--min-affected` of its affected samples qualify
+(comphet: carry the SAME pair). It passes when no unaffected sample that
+counts there qualifies too (comphet: carries both variants of the pair).
+On chrX an unaffected sample never excludes; recessive and comphet skip
+chrX. A gene is `shared` when `--min-groups` groups pass and
+`excluded_by_unaffected` when that many qualify but fewer pass. At gene
+level `--min-groups` defaults to 2 when there are two or more groups (a
+hit in the family AND in the unrelated patient), else 1;
+`rules.gene_min_groups_effective` says which. The variant views keep their
+own default of 1.
+
+The gene level needs a rarity filter: the INFO/AF gate applied (or a typed
+`--max-af`), `--gnomad-max-af` with gnomAD loaded, or `--max-other-alleles`.
+Without one the `genes` view is blocked with `needs_rarity_filter`; without
+gene annotations, with `needs_genes`. Every variant inside a gene's extent
+counts, introns included (`consequence_unverified` is true on every gene,
+and the run warns `gene_level_no_consequence`). A gene row has
+`gene_length`, `n_variants` and `variants_per_kb`, so a long gene is not
+read as enrichment; `frequently_variable` is null (no list is bundled).
+Genes sort by groups passing, then qualifying samples, never by a score.
+A gene row lists at most 200 of its variants (`truncated`), each with one
+call per labelled sample. A gene is one symbol on one contig: a symbol with
+loci on two contigs (PAR genes on chrX and chrY) gives two rows, and
+duplicate loci of a symbol on one contig merge, a variant counted once.
+
+Phase. A comphet pair is `possible` with `phase: unknown` unless the
+database records read-backed phase (`genotypes.alt_hap` with a phase block
+`ps`, from `db ingest --phasing`): two calls of one sample with `alt_hap`
+in one block are `cis` or `trans`. A cis pair does not qualify that sample;
+`trans` in every qualifying sample makes the pair `phased`.
+`views.genes.phase_available` says whether the column exists. Relatives
+who share a pair usually share its phase, so a family adds no phase
+evidence.
+
+`--explain-gene SYMBOL` (repeatable, case-insensitive) runs `--explain` on
+every variant of the gene at which a labelled sample has a stored ALT call
+(at most 500 per locus, counted after that filter, so a gene with many
+variants of unlabelled samples still lists the labelled samples' sites).
+
+## Known pathogenic (`--view flagged`)
+
+`--view flagged` lists the ClinVar pathogenic or likely pathogenic records
+an affected sample carries (any stored ALT call, whatever its quality),
+whatever gate dropped them, each with `dropped_by` (the stages that remove
+it elsewhere: `quality`, `af_gate`, `other_alleles`, `contig_scope`,
+`scope`, `rules`) and `clinvar`, `review_stars`, `clinvar_id`. A record
+counts when its significance is pathogenic or likely pathogenic and nothing
+else (`Pathogenic|risk_factor` counts), it is not conflicting, and it has at
+least `--rescue-min-stars` review stars (default 2). The view names the
+ClinVar release and is never counted in the funnel or the classes. Without
+ClinVar loaded it is blocked with `needs_clinvar`. On the web and MCP
+sessions, which cannot write the ClinVar loci to a file, it is blocked with
+`too_many_variants` when the affected samples carry more than
+`--max-sql-rows` variants; the other views of `--view all` still return.
+A P/LP record can be wrong for this phenotype, and a local release may be out of date.
+
+## Phenotype (`--view phenotype`)
+
+`--view phenotype` lists the rows of every class but `other` (`shared`,
+`excluded_by_unaffected`, `near_shared`, `private`, `partial`), each with
+its `compare_class`, ranked by the phenotype match of its gene. The score
+is the one `db trio --hpo` uses ([PHENOTYPE.md](PHENOTYPE.md)): the
+information content of the query terms the gene is annotated to over that
+of all the query terms, 0..1, after the term check of `annotations
+hpo-check` (an alt_id or replaced term is mapped, an obsolete or unknown
+one dropped, with a warning). A row takes the best score of the genes at
+its position. Each row gains `phenotype_score`, `phenotype_terms`,
+`phenotype_gene`, `moi_compatible` and `per_sample`.
+
+The query is `--hpo` (repeatable, comma lists, `@FILE`) and `--hpo-file
+FILE` (one term per line, `#` starts a comment) together. Without them it
+is the union of the affected samples' `hpo_terms` in the compare file
+(`hpo.source` is `compare_file`). Each affected sample with terms of its
+own in the compare file also gets its own score of the row's gene in
+`per_sample` (`sample`, `carries`, `phenotype_score`, `phenotype_terms`),
+whichever query ranks the rows. `--hpo-min` (alias `--hpo-min-score`,
+0..1) drops the rows scoring below it (`n_below_min`).
+
+`moi_compatible` reads the gene's inheritance modes (`gene_disease`, the
+store `db rank` reads) against the affected carriers' genotypes:
+`compatible` is true, false or null, with a `reason` and the gene's
+`modes`. A het in a gene whose only modes are recessive (AR, XLR) is
+`single_het_in_recessive_gene` and false, unless each het carrier has a
+second het row in the gene (`possible_compound_het`, phase unknown). A
+row where every affected carrier is hom-alt is `homozygous`. A gene with no
+mode is `no_known_mode` and a chrX row `sex_chromosome` (both null: zygosity
+is not interpreted on X). A row no affected sample carries (an
+`excluded_by_unaffected` or `private` row of an unaffected sample) is
+`no_affected_carrier` (null). Rows with a match come first, by score; an
+incompatible one ranks after the compatible matches and before the rows
+with no match. It is never dropped (`n_moi_incompatible` counts them).
+
+The top-level `hpo` object has the query (`terms`, `unknown_terms`,
+`hpo_release`, `min_score`, `method` = `ic`, `term_check` when a term was
+mapped), `source` and `per_sample` (each sample's terms, `usable`,
+`problem`, `scored_terms`, `unknown_terms`; a sample's own terms print no
+stderr notes). The view is blocked, never refused: `needs_hpo` without HPO
+gene data (`annotations load-hpo`), `needs_hpo_terms` with no term or none
+usable, `needs_genes` without gene annotations, `needs_rarity_filter` when
+no rarity filter ran (as at gene level). More than `--max-sql-rows`
+candidate rows refuse `--view phenotype`; when the view runs beside another
+one (`--view all`, or `--hpo` with `--view shared`) it is blocked as
+`too_many_variants` and the other views still return. Without a phenotype flag or
+`--view phenotype` the document has no `phenotype` view and no `hpo` key.
+
+HPO terms describe a patient. A typed `--hpo` is not written to the compare
+file; the per-sample `hpo_terms` are kept there (written by the desktop
+apps or by hand). A `hpo_terms` value that is not a list, or an entry that
+is not an HPO id, never stops a run: it is left out and named in that
+sample's `problem` (an entry is never read as a file). No phenotype option
+can be in a preset.
 
 ## Filters
 
@@ -194,13 +327,38 @@ at any level are kept on a round trip. Refused: a newer `version`, a
 duplicate sample, a label outside the three, a group on a compare sample, a
 malformed shortlist variant.
 
+`--write-compare-file` also saves the run (`last_run`: when it ran, the
+ClinVar release, and per listed view its rows with class and status).
+`--since NAME|PATH` compares this run with that saved run, or with an
+earlier `--format json` document, and adds `since`: per view the rows that
+are `new`, `dropped` or `changed` (class or status). Rows are keyed by
+`CHROM:POS:REF:ALT`, gene rows by `gene:SYMBOL:CHROM`. A view cut at
+`--limit` in either run cannot say what is gone: it is in
+`incomplete_views` and reports no dropped rows. When the earlier run cut
+the view it reports no new rows either, since a row past the old cut may
+have been there. A saved `--format json` document gives the ClinVar
+release of its own flagged view, else null.
+
+Shortlist. `--tag CHROM:POS:REF:ALT=TAG` (repeatable; `candidate`, `vus`,
+`excluded`, `reviewed`, `needs_sanger`, or `none` to remove) and `--untag`
+write the compare file's `shortlist` (`--write-compare-file`, else the
+`--compare-file` itself), with `--note` and the time. Re-tagging a
+variant without `--note` keeps its note; the same tag word keeps its first
+time. The `db case` record
+(M12) keeps its own tags: those need a proband and a variant of the case's
+rank run, so a compare row is tagged here.
+
 A compare file holds sample identifiers. Do not commit or paste it;
 `*.compare.json` is git-ignored.
 
 ## Output
 
 `--format text` (default), `json`, `tsv` (one column per sample, `#`
-header lines with the design and filters) or `bed`. Call glyphs: `0/1`,
+header lines with the design and filters; with `--view genes` one row per
+gene), `bed` (a gene's variants too) or `html` (one self-contained page:
+samples and relationships, checks and warnings, funnel, classes, the
+shortlist by tag, the first rows of each view, `since`, provenance; every
+value HTML-escaped). Call glyphs: `0/1`,
 `1/1`, `0/0` stored, `~` reference read from absence, `?` unresolved, `./.`
 no-call; `*` marks an affected column.
 
@@ -208,8 +366,8 @@ The JSON has `design`, `keep_reference`, `reference_samples`, `calling`,
 `absent`, `partial_calls`, `gates`, `rarity`, `rules`, `filters`,
 `annotations`, `warnings`, `sort`, `funnel`, `classes`, `exclusions`,
 `views`, `steps`, `notes`, `provenance`, plus `qc`, `identity`, `explain`,
-and `preset` / `effective` / `scope` when a preset, compare file or scope is
-in use. A row has `compare_class`, `status`, `calls` (one per labelled
+`explain_gene`, `since` and `hpo` when asked, and `preset` / `effective` / `scope`
+when a preset, compare file or scope is in use. A row has `compare_class`, `status`, `calls` (one per labelled
 sample: `sample`, `gt`, `state`, `evidence`, `gq`, `dp`, `ad_ref`,
 `ad_alt`, `ab`), `carriers`, `groups`, `unresolved`, `excluded_by` and the
 annotation fields.
@@ -224,11 +382,14 @@ hom-alt call. `exclusions[].n_total` counts the excluded sites a sample voids;
 
 `POST /api/compare` ([WEB.md](WEB.md)) and the MCP `compare` tool
 ([MCP.md](MCP.md)) return the same JSON from plain arguments, read-only.
-`filters` holds filter keys as typed flags (`{"min_gq": 30}`). They do not
-read or write compare files and accept no SQL.
+`filters` holds filter keys as typed flags (`{"min_gq": 30}`). `hpo_terms`
+(HPO ids only; an `@FILE` value is refused) and `hpo_min_score` drive the
+phenotype view. They do not read or write compare files and accept no SQL.
+Sample ids and HPO terms sent to the MCP tool pass through the LLM client.
 
 ## Limits
 
-No de novo, inheritance or penetrance claim. Variant level only (gene level
-and flagged ClinVar rows are a later step). Structural variants, CNVs,
+No de novo, inheritance or penetrance claim. No ClinVar benign exclusion
+(`--clinvar-exclude`) yet. The phenotype view scores with the ic method
+only (no `--hpo-method resnik|disease` here). Structural variants, CNVs,
 repeat expansions and heteroplasmy are not analysed.

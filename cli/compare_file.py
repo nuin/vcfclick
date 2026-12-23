@@ -11,7 +11,9 @@ explicit [param]}, shortlist, provenance), and the same tolerant reader: a
 key this vcfclick does not know, at any level, is ignored and written back
 unchanged; refused are a newer `version`, a duplicate sample, a label
 outside the three, a group on a compare sample and a malformed shortlist
-variant key. `shortlist` and `hpo_terms` are kept, not interpreted.
+variant key. `hpo_terms` is kept, not interpreted. `shortlist` is written
+by --tag / --untag and read by the html report; `last_run` (the rows of the
+last run written, cli/compare_report.py) is what --since compares with.
 
 A compare file holds sample identifiers: do not commit or paste it
 (`*.compare.json` is git-ignored).

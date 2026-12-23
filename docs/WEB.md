@@ -51,9 +51,10 @@ Stop the server with `Ctrl-C`.
 - **Compare labelled samples** — `POST /api/compare` runs
   [`db compare`](COMPARE.md) with a JSON body (`affected`, `unaffected`,
   `compare`, `groups`, `family`, `calling`, `absent`, `view`, `classes`,
-  `carrier_set`, `explain`, `limit`, `preset`, and `filters` with filter keys
-  as typed flags) and returns its JSON. Read-only; POST only because of the
-  sample lists. No compare file is read or written.
+  `carrier_set`, `explain`, `explain_genes`, `limit`, `preset`, `hpo_terms`
+  and `hpo_min_score` for `view: "phenotype"`, and `filters` with filter
+  keys as typed flags, `{"level": "gene"}` for the gene level) and returns
+  its JSON. Read-only; POST only because of the sample lists and HPO terms. No compare file is read or written.
 - **Presets** — `GET /api/presets` lists the presets (`preset list --format
   json`, a broken file listed with its problems) and `GET /api/presets/NAME`
   shows one (`preset show --format json`); `?command=trio` keeps the ones

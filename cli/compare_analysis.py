@@ -47,7 +47,11 @@ from cli import sample_verdict as sv
 
 LABELS: tuple[str, ...] = ("affected", "unaffected", "compare")
 LABEL_SHORT = {"affected": "aff", "unaffected": "unaff", "compare": "cmp"}
-MODELS: tuple[str, ...] = ("any", "recessive")
+MODELS: tuple[str, ...] = ("any", "recessive", "comphet")
+# comphet is a gene-level model (cli/compare_gene.py); at variant level it
+# reads as `any` on the autosomes
+GENE_MODELS: tuple[str, ...] = ("comphet",)
+LEVELS: tuple[str, ...] = ("variant", "gene")
 MAX_SAMPLES = 32
 MIN_SAMPLES = 2
 MAX_GROUPS = 8
@@ -55,7 +59,12 @@ MAIN_GROUP = "main"
 
 # The views of the document: single lower-case words (JSON object keys).
 COMPARE_VIEWS: tuple[str, ...] = ("shared", "different", "patterns")
-VIEW_CHOICES: tuple[str, ...] = ("summary", *COMPARE_VIEWS, "all")
+# Cs2: the gene-level hits and the ClinVar P/LP rescue (cli/compare_gene.py,
+# cli/compare_clinvar.py); Cs3: the phenotype ranking (cli/compare_phenotype.py).
+# Present in `views` only when they ran
+EXTRA_VIEWS: tuple[str, ...] = ("genes", "flagged", "phenotype")
+ALL_VIEWS: tuple[str, ...] = (*COMPARE_VIEWS, *EXTRA_VIEWS)
+VIEW_CHOICES: tuple[str, ...] = ("summary", *ALL_VIEWS, "all")
 COMPARE_CLASSES: tuple[str, ...] = (
     "shared",
     "excluded_by_unaffected",

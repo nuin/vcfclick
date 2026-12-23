@@ -26,7 +26,7 @@ import pytest
 from click.testing import CliRunner
 
 from cli import filter_registry as fr
-from cli.builtin_presets import BUILTINS
+from cli.builtin_presets import BUILTINS as _ALL_BUILTINS
 from cli.main import cli
 from tests.conftest import FIXTURES, run_cli
 from tests.fixtures import make_preset_vcf
@@ -38,6 +38,9 @@ from tests.fixtures._vcfgen import (
     write_vcf,
 )
 from tests.test_trio_contract import assert_trio_document
+
+# the `db trio` built-ins (the compare ones apply to `db compare` only)
+BUILTINS = {n: b for n, b in _ALL_BUILTINS.items() if "trio" in b.applies_to}
 
 BACKENDS = ("chdb", "duckdb")
 TRUTH = json.loads((FIXTURES / "presets_truth.json").read_text())

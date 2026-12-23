@@ -88,6 +88,9 @@ CODES: dict[str, str] = {
     # `db compare`: the preset a compare file names no longer has the
     # fingerprint the file recorded
     "preset_changed": WARNING,
+    # `db compare --level gene`: every variant of a gene's extent counts
+    # (introns included); there is no consequence filter
+    "gene_level_no_consequence": WARNING,
 }
 
 

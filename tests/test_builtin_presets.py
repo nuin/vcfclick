@@ -23,11 +23,19 @@ PINNED = {
     "strict-denovo": (3, "30ffc72499a2"),
     "rare-recessive": (2, "8bfd197cdbe5"),
     "rare-dominant": (2, "466b94313b5c"),
+    "compare-gene-level-unrelated": (1, "a5be809770c1"),
+    "compare-comphet-gene": (1, "82c4abd7f59b"),
+    "compare-known-pathogenic": (1, "084bc64fbe25"),
 }
+# the `db trio` built-ins; the compare ones apply to `db compare` only
+TRIO = ("broad-first-pass", "strict-denovo", "rare-recessive", "rare-dominant")
+COMPARE = tuple(n for n in PINNED if n not in TRIO)
 
 
-def test_the_built_ins_are_these_four_in_this_order():
+def test_the_built_ins_are_these_in_this_order():
     assert list(BUILTINS) == list(PINNED)
+    assert all(BUILTINS[n].applies_to == ("trio",) for n in TRIO)
+    assert all(BUILTINS[n].applies_to == ("compare",) for n in COMPARE)
 
 
 @pytest.mark.parametrize("name", PINNED)
@@ -53,10 +61,14 @@ def test_every_built_in_is_a_valid_starting_point_with_its_limits_in_words(name)
     assert b.covers.strip() and b.does_not_cover.strip() and b.description.strip()
     # common to all of them until a consequence filter exists
     assert "no consequence or impact filter" in b.does_not_cover.lower()
-    # no genes, regions, HPO terms or a knob that does nothing
-    assert set(b.filters) <= {
-        "category", "min_gq", "min_dp", "min_ab", "max_ab", "max_af",
-        "gnomad_max_af", "strict_missing", "require_bound", "pass_only",
+    # no genes, regions, HPO terms, labels or a knob that does nothing
+    gates = {"min_gq", "min_dp", "min_ab", "max_ab", "max_af", "gnomad_max_af"}
+    if name in COMPARE:
+        assert set(b.filters) <= gates | {"level", "model", "rescue_min_stars"}
+        assert "shared by affected samples is not evidence" in b.does_not_cover.lower()
+        return
+    assert set(b.filters) <= gates | {
+        "category", "strict_missing", "require_bound", "pass_only",
         "parent_alt_screen",
     }  # fmt: skip
 
@@ -92,6 +104,9 @@ def test_strict_denovo_says_where_its_gates_do_not_reach():
 def test_every_registered_model_is_run_or_excluded():
     """A built-in whose category list omits a registered model must say why."""
     for name, b in BUILTINS.items():
+        if "trio" not in b.applies_to:
+            assert not b.excludes, name
+            continue
         run = set(builtin_preset(name).categories)
         for model in MODELS:
             if "all" in run or model in run:
@@ -105,7 +120,7 @@ def test_strict_denovo_insists_and_the_others_only_warn():
     strict = BUILTINS["strict-denovo"].filters
     assert strict["strict_missing"] and strict["require_bound"]
     assert strict["pass_only"] and strict["parent_alt_screen"]
-    for name in ("broad-first-pass", "rare-recessive", "rare-dominant"):
+    for name in ("broad-first-pass", "rare-recessive", "rare-dominant", *COMPARE):
         f = BUILTINS[name].filters
         assert not f.get("require_bound") and not f.get("strict_missing")
 
@@ -152,3 +167,19 @@ def test_strict_denovo_revision_two_changed_the_words_and_not_the_filters():
     assert (first["revision"], second["revision"]) == (1, 2)
     assert first["fingerprint"] == second["fingerprint"] == PINNED["strict-denovo"][1]
     assert "INFO/AF" in second["note"] and "fingerprint is too" in second["note"]
+
+
+def test_the_compare_built_ins_run_on_db_compare_only():
+    """Each compare built-in is valid for `db compare`; a trio-only key is
+    never in one, and the gene-level ones say the level is blocked without a
+    rarity filter."""
+    from cli import filter_registry as fr
+
+    for name in COMPARE:
+        b = BUILTINS[name]
+        for key in b.filters:
+            assert "compare" in fr.REGISTRY[key].commands, (name, key)
+        if b.filters.get("level") == "gene":
+            assert "blocked when no rarity filter ran" in b.does_not_cover
+    assert BUILTINS["compare-comphet-gene"].filters["model"] == "comphet"
+    assert BUILTINS["compare-known-pathogenic"].filters["rescue_min_stars"] == 2

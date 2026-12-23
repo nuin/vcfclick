@@ -38,6 +38,19 @@ vcfclick preset import id-panel.vcfclick-preset.json                        # a 
 | `rare-recessive` | recessive, comphet, xlinked | 20 / 10 | 0.25-0.75 | 0.01 | 0.01 | warn-only |
 | `rare-dominant` | dominant, denovo | 25 / 12 | 0.25-0.75 | 0.001 | 0.0001 | warn-only |
 
+Three built-ins apply to [`db compare`](COMPARE.md) only:
+
+| Preset | Level / model | GQ / DP | Allele balance | `--max-af` | `--gnomad-max-af` | Other |
+|---|---|---|---|---|---|---|
+| `compare-gene-level-unrelated` | gene / any | 20 / 10 | 0.25-0.75 | 0.001 | 0.001 | one `--group` per family or patient |
+| `compare-comphet-gene` | gene / comphet | 20 / 10 | 0.25-0.75 | 0.01 | 0.01 | autosomes only |
+| `compare-known-pathogenic` | variant / any | 20 / 10 | 0.25-0.75 | 0.05 | 0.05 | `rescue_min_stars` 2; run with `--view flagged` |
+
+None of them carries labels, groups or `--calling`. In a cohort under 50
+samples a preset's `max_af` is not applied unless the cohort-AF probe shows
+INFO/AF is a population frequency, so a gene-level built-in is then blocked
+(`needs_rarity_filter`) unless gnomAD is loaded or `--max-af` is typed.
+
 `preset show NAME` prints, for each, two short paragraphs: **covers** (what the
 numbers select, in words) and **does not cover** (what they cannot see). Before
 there is a consequence filter, none of them excludes non-coding variants; none

@@ -6,7 +6,8 @@ A filter left out of `filters` was not sent: it takes the preset's value,
 else the default, as a flag not typed on the command line does
 (cli.preset_api.resolve_request; `preset` is a name, never a path). No
 caller SQL is accepted. No compare file is read or written here: the file
-store is the command line's. A refusal raises `click.ClickException`; the
+store is the command line's. `hpo_terms` are HPO ids only (an `@FILE` value
+is refused: no caller names a path). A refusal raises `click.ClickException`; the
 caller turns its message into its own error.
 """
 
@@ -41,6 +42,7 @@ def compare_api(
     classes: Sequence[str] | None = None,
     carrier_set: str | Sequence[str] | None = None,
     explain: Sequence[str] | None = None,
+    explain_genes: Sequence[str] | None = None,
     sort: str = "rank",
     limit: int = 500,
     qc: bool = True,
@@ -49,9 +51,12 @@ def compare_api(
     preset: str | None = None,
     filters: Mapping[str, Any] | None = None,
     allow_unresolved_genes: bool = False,
+    hpo_terms: Sequence[str] | None = None,
+    hpo_min_score: float | None = None,
 ) -> dict:
     """The `db compare --format json` document."""
     from cli import compare_analysis as ca
+    from cli.compare_phenotype import PhenotypeInput
     from cli.compare_run import (
         CompareRequest,
         echo_blocks,
@@ -80,6 +85,11 @@ def compare_api(
     if limit < 1:
         raise click.ClickException("limit must be at least 1")
     limit = min(limit, MAX_API_LIMIT)
+    terms = _names(hpo_terms)
+    if any(t.lstrip().startswith("@") for t in terms):
+        raise click.ClickException("hpo_terms takes HPO ids, never a file (@...)")
+    if hpo_min_score is not None and not 0.0 <= float(hpo_min_score) <= 1.0:
+        raise click.ClickException("hpo_min_score must be between 0 and 1")
     req_filters = resolve_request("compare", preset, dict(filters or {}))
     ingest_id = resolve_ingest(None, None)
     sess = get_readonly_session()
@@ -96,6 +106,7 @@ def compare_api(
         classes=tuple(classes or ()),
         carrier_set=",".join(_names(carrier_set)) or None,
         explain=tuple(explain or ()),
+        explain_genes=tuple(explain_genes or ()),
         sort=sort,
         limit=limit,
         qc=qc,
@@ -105,6 +116,10 @@ def compare_api(
         max_af_explicit=req_filters.sent("max_af"),
         explicit=tuple(sorted(req_filters.explicit)),
         source="family" if family and not affected else "flags",
+        phenotype=PhenotypeInput(
+            typed=terms,
+            min_score=None if hpo_min_score is None else float(hpo_min_score),
+        ),
     )
     echo_blocks(
         req, req_filters.state, req_filters.resolved, req_filters.overridden, {}, None
