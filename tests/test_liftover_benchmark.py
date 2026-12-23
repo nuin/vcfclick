@@ -437,8 +437,9 @@ def test_cases_a_lift_would_score_unfairly_are_run_by_neither_tool(world, tmp_pa
     is ref_mismatch: every one is counted. Q-T: the truth lifts as a
     variant, but its VCF record spans the block edge (REF as written runs
     past GRCh37 5500), so vcfclick could never list it. Q-S: 2 of 5 VCF
-    records do not lift. Q-E: 2 of 3 export rows do not lift. All four
-    are run by neither tool."""
+    records do not lift. Q-E: its truth lifts, but 2 of 3 export rows do
+    not. All four are run by neither tool, and no truth of theirs counts
+    as lifted."""
     _lifter_, fetch = _lifter(world)
     w, exp = world["w"], world["w"] / "exports37" / "PT-ALPHA-01.tsv"
     b1600 = _base37(fetch, 1600)
@@ -472,7 +473,7 @@ def test_cases_a_lift_would_score_unfairly_are_run_by_neither_tool(world, tmp_pa
         [f"Q-3\t{none}\tS\t{truth3}\tGENEA\t{exp}\tGRCh37",
          f"Q-T\t{vcf_t}\tS\t1:5500:{b5500}:{_other(b5500)}\tGENEA\t{exp}\t",
          f"Q-S\t{vcf_s}\tS\t\tGENEA\t{exp}\t",
-         f"Q-E\t{none}\tS\t\tGENEA\t{exp_e}\tGRCh37"],
+         f"Q-E\t{none}\tS\t1:1500:A:G\tGENEA\t{exp_e}\tGRCh37"],
         "case_id\tvcf\tproband\ttruth_variants\ttruth_genes\texport\tbuild",
     )  # fmt: skip
     with mock.patch.dict(os.environ, _env(world)):

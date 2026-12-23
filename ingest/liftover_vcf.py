@@ -20,6 +20,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import zlib
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -69,7 +70,7 @@ def read_header(path: Path) -> list[str]:
                 if not line.startswith("#"):
                     break
                 lines.append(line.rstrip("\r\n"))
-    except (OSError, UnicodeDecodeError, EOFError):
+    except (OSError, UnicodeDecodeError, EOFError, zlib.error):
         raise LiftError("the input cannot be read as VCF text") from None
     if not lines or not lines[-1].startswith("#CHROM"):
         raise LiftError("the input has no #CHROM header line: it is not a VCF")
@@ -298,6 +299,8 @@ def sweep_work_dirs(parent: Path) -> int:
     a plaintext copy of the case) that a killed run of this user left in
     `parent`: their process is gone. Returns how many were removed."""
     removed = 0
+    if os.name == "nt":  # os.kill(pid, 0) is CTRL_C_EVENT there
+        return 0
     try:
         entries = list(parent.iterdir())
     except OSError:
@@ -407,7 +410,7 @@ def lift_vcf_file(
                             ro.write(_with_reason(line, res) + "\n")
                             if chrom not in seen:
                                 seen[chrom] = None
-        except (UnicodeDecodeError, EOFError, gzip.BadGzipFile, OSError):
+        except (UnicodeDecodeError, EOFError, OSError, zlib.error):
             # the decoder's message quotes input bytes: withheld
             raise LiftError(
                 f"the input cannot be read as VCF text after line {last}, or the "

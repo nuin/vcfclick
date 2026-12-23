@@ -552,3 +552,20 @@ def test_sigterm_removes_the_work_dir(small, tmp_path):
     assert rc == 128 + signal.SIGTERM
     assert not list(out_dir.glob(".vcfclick-liftover-*"))
     assert not (out_dir / "o.vcf.gz").exists()
+
+
+@needs_htslib
+def test_a_corrupt_gzip_body_is_one_reason(small, tmp_path):
+    """Deflate data broken mid-file (zlib.error, a CRC error or garbled
+    text): one line of reason, no traceback."""
+    good = b"1\t1010\tvY\tC\tA\t50\tPASS\tDP=10\tGT:DP\t0/1:10\n" * 4000
+    data = bytearray(gzip.compress(small["vcf"].read_bytes() + good))
+    for i in range(len(data) // 2, len(data) // 2 + 64):
+        data[i] ^= 0xFF
+    vcf = tmp_path / "bad.vcf.gz"
+    vcf.write_bytes(bytes(data))
+    r = _lift(small, tmp_path, "-o", str(tmp_path / "o.vcf.gz"), vcf=vcf, ok=False)
+    # a reason (which one depends on where the bytes broke), no traceback
+    assert r.stderr.startswith("Error: ") and len(r.stderr.splitlines()) == 1
+    assert "Traceback" not in r.stderr
+    assert not list(tmp_path.glob(".vcfclick-liftover-*"))

@@ -568,7 +568,6 @@ def run_case(case: Case, cmap: ex.ColumnMap, ctx: Context) -> tuple[Outcome, dic
         if v_reason == "truth_unlifted":
             ctx.lift["truth"]["cases_unlifted"] += 1
         return _neither(case, v_reason, v_detail)
-    ctx.lift["truth"]["lifted"] += lifted
     v_ranks, v_info = None, {}
     if doc is not None:
         v_ranks, v_info = vcfclick_ranks(doc, keys, genes, cmap.chrom_style, ctx)
@@ -588,6 +587,7 @@ def run_case(case: Case, cmap: ex.ColumnMap, ctx: Context) -> tuple[Outcome, dic
     if e_reason in BOTH_SIDES:
         ctx.lift["export"]["cases_unlifted_share"] += 1
         return _neither(case, e_reason, e_info.get("detail", ""))
+    ctx.lift["truth"]["lifted"] += lifted
     if v_info.get("variant_miss_not_chosen"):
         ctx.warnings["variant_miss_not_chosen"] += 1
     v_keys, e_keys = v_info.get("keys"), e_info.get("keys")

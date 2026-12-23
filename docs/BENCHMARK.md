@@ -1094,7 +1094,10 @@ What happens to each side:
   does not lift makes the case could-not-run for both tools, reason
   `truth_unlifted`. So does a truth that lifts while its own VCF record
   is rejected by `vcfclick liftover` (a REF that runs past a block edge, a
-  b37 `MT` on an hg19 `chrM` chain): vcfclick could never list it.
+  b37 `MT` on an hg19 `chrM` chain): vcfclick could never list it. To
+  find those, the case's liftover writes its rejected records to a reject
+  file (mode 0600) beside the lifted VCF in the scratch home; it is read
+  and deleted before the next step.
 - A GRCh37 case whose column map is not GRCh37 is counted in
   `warnings.build_mismatch`: its export rows are not lifted and will not
   match.
