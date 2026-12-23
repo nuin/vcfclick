@@ -310,11 +310,15 @@ def gene_region_sql(
     from storage.sql import chrom_in_sql, alt_call_site_sql
 
     names = tuple(dict.fromkeys([chrom, *chrom_aliases(chrom)]))
+    bound = (
+        f"gs.ingest_id = {q(ingest_id)} AND {chrom_in_sql('gs.chrom', names)} "
+        f"AND gs.pos >= {int(start)} AND gs.pos <= {int(end)}"
+    )
     return (
         "SELECT v.chrom AS chrom, v.pos AS pos, v.ref AS ref, v.alt AS alt "
         f"FROM variants v WHERE v.ingest_id = {q(ingest_id)} AND "
         f"{chrom_in_sql('v.chrom', names)} AND v.pos >= {int(start)} AND "
-        f"v.pos <= {int(end)} AND {alt_call_site_sql('v', samples)} "
+        f"v.pos <= {int(end)} AND {alt_call_site_sql('v', samples, bound)} "
         f"ORDER BY v.pos, v.ref, v.alt LIMIT {int(limit)}"
     )
 

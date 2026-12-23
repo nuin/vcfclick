@@ -165,7 +165,9 @@ and the run warns `gene_level_no_consequence`). A gene row has
 read as enrichment; `frequently_variable` is null (no list is bundled).
 Genes sort by groups passing, then qualifying samples, never by a score.
 A gene row lists at most 200 of its variants (`truncated`), each with one
-call per labelled sample.
+call per labelled sample. A gene is one symbol on one contig: a symbol with
+loci on two contigs (PAR genes on chrX and chrY) gives two rows, and
+duplicate loci of a symbol on one contig merge, a variant counted once.
 
 Phase. A comphet pair is `possible` with `phase: unknown` unless the
 database records read-backed phase (`genotypes.alt_hap` with a phase block
@@ -269,14 +271,20 @@ malformed shortlist variant.
 ClinVar release, and per listed view its rows with class and status).
 `--since NAME|PATH` compares this run with that saved run, or with an
 earlier `--format json` document, and adds `since`: per view the rows that
-are `new`, `dropped` or `changed` (class or status). A view cut at
+are `new`, `dropped` or `changed` (class or status). Rows are keyed by
+`CHROM:POS:REF:ALT`, gene rows by `gene:SYMBOL:CHROM`. A view cut at
 `--limit` in either run cannot say what is gone: it is in
-`incomplete_views` and reports no dropped rows.
+`incomplete_views` and reports no dropped rows. When the earlier run cut
+the view it reports no new rows either, since a row past the old cut may
+have been there. A saved `--format json` document gives the ClinVar
+release of its own flagged view, else null.
 
 Shortlist. `--tag CHROM:POS:REF:ALT=TAG` (repeatable; `candidate`, `vus`,
 `excluded`, `reviewed`, `needs_sanger`, or `none` to remove) and `--untag`
 write the compare file's `shortlist` (`--write-compare-file`, else the
-`--compare-file` itself), with `--note` and the time. The `db case` record
+`--compare-file` itself), with `--note` and the time. Re-tagging a
+variant without `--note` keeps its note; the same tag word keeps its first
+time. The `db case` record
 (M12) keeps its own tags: those need a proband and a variant of the case's
 rank run, so a compare row is tagged here.
 
