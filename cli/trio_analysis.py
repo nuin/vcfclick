@@ -51,6 +51,9 @@ BLOCKED_REASONS: tuple[str, ...] = (
     "build_conflict",
     "needs_rarity_filter",  # db compare --level gene: no rarity filter ran
     "needs_clinvar",  # db compare --view flagged: ClinVar not loaded
+    # db compare --view flagged on a web/MCP session: the affected samples
+    # carry more variants than --max-sql-rows
+    "too_many_variants",
 )
 
 

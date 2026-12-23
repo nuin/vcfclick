@@ -532,6 +532,7 @@ def test_blocked_reason_enum_is_closed_and_complete():
         "build_conflict",
         "needs_rarity_filter",
         "needs_clinvar",
+        "too_many_variants",
     )
     from cli.trio_analysis import check_blocked_reason
 

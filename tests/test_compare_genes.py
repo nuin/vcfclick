@@ -56,6 +56,7 @@ PLANTED = {
     15100: ((A, A, R, R, R), RARE),
     15500: ((R, R, H, R, R), RARE),
     15600: ((R, R, H, R, R), RARE),
+    17050: ((R, R, R, R, R), RARE),  # kept 0/0 only: --explain-gene skips it
     17100: ((H, H, R, R, H), RARE),
     50000: ((H, R, R, R, R), COMMON),  # ClinVar P 2 stars, dropped by af_gate
     50100: ((LOW, R, R, R, R), RARE),  # ClinVar LP 2 stars, dropped by quality
@@ -413,3 +414,115 @@ def test_api_web_and_mcp_give_the_cli_document_for_genes_and_flagged(store, run_
         doc = json.loads(out[out.index("{") :])
         assert "error" not in doc, doc
         assert _strip(doc) == _strip(cli)
+
+
+# ───────────────────────── review fixes ─────────────────────────
+
+
+def test_a_re_tag_keeps_the_note_and_the_date():
+    from cli.compare_report import apply_tags, parse_tags
+
+    doc = {"shortlist": []}
+    apply_tags(doc, parse_tags(["chr1:5:A:G=vus"], [], "check family B", "t1"))
+    apply_tags(doc, parse_tags(["chr1:5:A:G=vus"], [], None, "t2"))
+    e = doc["shortlist"][0]
+    assert e["note"] == "check family B" and e["starred_at"] == "t1"
+    apply_tags(doc, parse_tags(["chr1:5:A:G=candidate"], [], None, "t3"))
+    e = doc["shortlist"][0]
+    assert e["tag"] == "candidate" and e["note"] == "check family B"
+    assert e["starred_at"] == "t3"
+    apply_tags(doc, parse_tags(["chr1:5:A:G=candidate"], [], "new note", "t4"))
+    assert doc["shortlist"][0]["note"] == "new note"
+    assert doc["shortlist"][0]["starred_at"] == "t3"
+
+
+def _snap_doc(view: str, keys: list[int], truncated: bool, clinvar=False) -> dict:
+    rows = [
+        {"chrom": "chr1", "pos": p, "ref": "A", "alt": "G", "compare_class": "shared"}
+        for p in keys
+    ]
+    return {
+        "provenance": {"run_at": "t", "vcfclick_version": "x"},
+        "annotations": {"clinvar": clinvar},
+        "views": {view: {"candidates": rows, "truncated": truncated}},
+    }
+
+
+def test_since_lists_no_new_row_past_an_old_cut():
+    from cli.compare_report import since_block, snapshot
+
+    old = snapshot(_snap_doc("shared", [1, 2], truncated=True))
+    now = _snap_doc("shared", [1, 3], truncated=False)
+    block = since_block(old, now, "compare_file")
+    assert block["new"] == [] and block["dropped"] == []
+    assert block["incomplete_views"] == ["shared"]
+    # a complete old view still reports the new and the dropped row
+    full = snapshot(_snap_doc("shared", [1, 2], truncated=False))
+    block = since_block(full, now, "compare_file")
+    assert [r["key"] for r in block["new"]] == ["chr1:3:A:G"]
+    assert [r["key"] for r in block["dropped"]] == ["chr1:2:A:G"]
+
+
+def test_since_from_a_document_never_reads_the_live_clinvar_release(tmp_path):
+    from cli import compare_report as cr
+
+    path = tmp_path / "old.json"
+    path.write_text(json.dumps(_snap_doc("shared", [1], False, clinvar=True)))
+    with mock.patch("cli.compare_clinvar.release", return_value="2026-12"):
+        old, source = cr.read_since("t", str(path))
+        assert source == "document" and old["clinvar_release"] is None
+        # the current run still names the live release
+        now = cr.snapshot(_snap_doc("shared", [1], False, clinvar=True))
+        assert now["clinvar_release"] == "2026-12"
+
+
+def test_flagged_is_blocked_not_an_error_past_the_row_cap_on_a_locked_session():
+    from types import SimpleNamespace
+
+    from cli import compare_run as run
+
+    sess = SimpleNamespace(_vcfclick_locked=True)
+    req = SimpleNamespace(values={}, max_sql_rows=1, view="all", limit=10)
+    plan = SimpleNamespace(
+        design=SimpleNamespace(ingest_id="g1"), affected=["A1"], samples=["A1"]
+    )
+    rows = [("chr1", 1, "A", "G"), ("chr1", 2, "A", "G")]
+    loci = {("1", 1, "A", "G"): {"clin_sig": "Pathogenic", "stars": 2}}
+    with (
+        mock.patch("cli.compare_clinvar.plp_loci", return_value=loci),
+        mock.patch("storage.query_rows", return_value=rows),
+    ):
+        view = run._flagged_view(sess, req, plan, None, None, True)
+    assert view["blocked"] is True
+    assert view["blocked_reason"] == "too_many_variants"
+    assert "more than 1" in view["hint"]
+
+
+def test_gene_rows_split_a_symbol_per_contig_and_count_a_site_once():
+    from annotations.db import GeneRange
+    from cli import compare_analysis as ca
+    from cli.compare_gene import Site, gene_rows
+
+    members = (ca.Member("A1", "affected", "main"),)
+    ranges = {
+        "chrX": [
+            GeneRange("PARG", "chrX", 100, 200, "+"),
+            GeneRange("PARG", "chrX", 100, 200, "+"),  # a duplicate RefSeq row
+        ],
+        "chrY": [GeneRange("PARG", "chrY", 1000, 1100, "+")],
+    }
+
+    def genes_at(chrom, pos):
+        return ranges.get(chrom, [])
+
+    sites = [Site("chrX", 150, "A", "G", (1,)), Site("chrY", 1050, "A", "G", (1,))]
+    rec = ca.Design(ingest_id="g", members=members, groups=("main",), model="recessive")
+    rows, examined = gene_rows(sites, rec, genes_at, 1)
+    # one het per locus: the duplicate row does not make it count twice, and
+    # the chrY het does not pair with the chrX one
+    assert rows == [] and examined == 2
+    anyd = ca.Design(ingest_id="g", members=members, groups=("main",), model="any")
+    rows, _ = gene_rows(sites, anyd, genes_at, 1)
+    got = sorted((r["gene"], r["chrom"], r["n_variants"]) for r in rows)
+    assert got == [("PARG", "chrX", 1), ("PARG", "chrY", 1)]
+    assert {r["gene_length"] for r in rows} == {101}

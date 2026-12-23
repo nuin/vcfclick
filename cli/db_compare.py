@@ -196,7 +196,7 @@ def _labels(value) -> tuple[str, ...]:
     multiple=True,
     metavar="SYMBOL",
     help="--explain for every variant of this gene a labelled sample has a "
-    "stored row at (repeatable; needs the gene annotations).",
+    "stored ALT call at (repeatable; needs the gene annotations).",
 )
 @click.option(
     "--sort",

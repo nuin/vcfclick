@@ -177,8 +177,9 @@ who share a pair usually share its phase, so a family adds no phase
 evidence.
 
 `--explain-gene SYMBOL` (repeatable, case-insensitive) runs `--explain` on
-every variant of the gene at which a labelled sample has a stored row (at
-most 500 per locus).
+every variant of the gene at which a labelled sample has a stored ALT call
+(at most 500 per locus, counted after that filter, so a gene with many
+variants of unlabelled samples still lists the labelled samples' sites).
 
 ## Known pathogenic (`--view flagged`)
 
@@ -191,8 +192,11 @@ counts when its significance is pathogenic or likely pathogenic and nothing
 else (`Pathogenic|risk_factor` counts), it is not conflicting, and it has at
 least `--rescue-min-stars` review stars (default 2). The view names the
 ClinVar release and is never counted in the funnel or the classes. Without
-ClinVar loaded it is blocked with `needs_clinvar`. A P/LP record can be
-wrong for this phenotype, and a local release may be out of date.
+ClinVar loaded it is blocked with `needs_clinvar`. On the web and MCP
+sessions, which cannot write the ClinVar loci to a file, it is blocked with
+`too_many_variants` when the affected samples carry more than
+`--max-sql-rows` variants; the other views of `--view all` still return.
+A P/LP record can be wrong for this phenotype, and a local release may be out of date.
 
 ## Filters
 

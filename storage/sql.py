@@ -483,6 +483,31 @@ def af_gate_sql(col: str, max_af: float) -> str:
     return f"({c} IS NULL OR {c} <= {float32_literal(max_af)})"
 
 
+def alt_call_site_sql(alias: str, samples) -> str:
+    """A predicate true where one of `samples` has a stored ALT call
+    (`genotypes` row with gt > 0; a kept 0/0 row does not count) at the same
+    (ingest_id, chrom, pos, ref, alt) as `alias`. DuckDB gets a correlated
+    EXISTS, ClickHouse a tuple IN over the subquery."""
+    from storage.db import backend
+
+    a = _ident(alias)
+    if not samples:
+        return "1 = 0"
+    lit = str_list(samples)
+    if backend() == "duckdb":
+        return (
+            "EXISTS (SELECT 1 FROM genotypes gs WHERE "
+            f"gs.ingest_id = {a}.ingest_id AND gs.chrom = {a}.chrom "
+            f"AND gs.pos = {a}.pos AND gs.ref = {a}.ref AND gs.alt = {a}.alt "
+            f"AND gs.gt > 0 AND gs.sample_id IN ({lit}))"
+        )
+    return (
+        f"({a}.ingest_id, {a}.chrom, {a}.pos, {a}.ref, {a}.alt) IN "
+        "(SELECT gs.ingest_id, gs.chrom, gs.pos, gs.ref, gs.alt FROM genotypes gs "
+        f"WHERE gs.gt > 0 AND gs.sample_id IN ({lit}))"
+    )
+
+
 def consequence_site_sql(
     alias: str, terms: tuple[str, ...] = (), impacts: tuple[str, ...] = ()
 ) -> str:

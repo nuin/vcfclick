@@ -46,7 +46,7 @@ HTML_ROWS = 25
 
 def _row_key(view: str, row: dict) -> str:
     if view == "genes":
-        return f"gene:{row['gene']}"
+        return f"gene:{row['gene']}:{row.get('chrom')}"
     return f"{row['chrom']}:{row['pos']}:{row['ref']}:{row['alt']}"
 
 
@@ -54,7 +54,7 @@ def _rows_of(view: str, entry: dict) -> list[dict]:
     return entry.get("genes" if view == "genes" else "candidates") or []
 
 
-def snapshot(doc: dict) -> dict:
+def snapshot(doc: dict, live_release: bool = True) -> dict:
     """The `last_run` block of a compare file, from a run's document."""
     from cli.compare_clinvar import release
 
@@ -82,7 +82,7 @@ def snapshot(doc: dict) -> dict:
             }
         )
     clinvar = doc["views"].get("flagged", {}).get("clinvar_release")
-    if clinvar is None and doc["annotations"].get("clinvar"):
+    if clinvar is None and live_release and doc["annotations"].get("clinvar"):
         try:
             clinvar = release()
         except Exception:  # noqa: BLE001 - a store without the sources table
@@ -111,7 +111,7 @@ def read_since(db: str, value: str) -> tuple[dict, str]:
     if isinstance(doc.get("last_run"), dict):
         return doc["last_run"], "compare_file"
     if isinstance(doc.get("views"), dict) and isinstance(doc.get("provenance"), dict):
-        return snapshot(doc), "document"
+        return snapshot(doc, live_release=False), "document"
     raise click.ClickException(
         f"--since: {path} holds no saved run (write one with --write-compare-file)"
     )
@@ -128,14 +128,17 @@ def since_block(old: dict, doc: dict, source: str) -> dict:
             continue
         b = {r["key"]: r for r in before[name].get("rows") or [] if "key" in r}
         a = {r["key"]: r for r in after[name]["rows"]}
+        old_cut = bool(before[name].get("truncated"))
         for key, r in a.items():
             if key not in b:
-                new.append({"view": name, "key": key, **_cs(r)})
+                # A row past the old cut may have been there all along.
+                if not old_cut:
+                    new.append({"view": name, "key": key, **_cs(r)})
             elif _cs(b[key]) != _cs(r):
                 changed.append(
                     {"view": name, "key": key, "before": _cs(b[key]), "after": _cs(r)}
                 )
-        if before[name].get("truncated") or after[name]["truncated"]:
+        if old_cut or after[name]["truncated"]:
             incomplete.append(name)
             continue
         for key, r in b.items():
@@ -210,7 +213,7 @@ def apply_tags(doc: dict, tags: dict[str, dict | None]) -> dict:
             seen.add(key)
             if tags[key] is None:
                 continue
-            out.append({**e, **tags[key]})
+            out.append(_merge_entry(e, tags[key]))
         else:
             out.append(e)
     for key, entry in tags.items():
@@ -218,6 +221,17 @@ def apply_tags(doc: dict, tags: dict[str, dict | None]) -> dict:
             out.append(entry)
     doc["shortlist"] = out
     return doc
+
+
+def _merge_entry(old: dict, new: dict) -> dict:
+    """A re-tag over a stored entry: a note not given keeps the old note, and
+    the same tag word keeps the old starred_at."""
+    out = {**old, **new}
+    if new.get("note") is None and "note" in old:
+        out["note"] = old["note"]
+    if old.get("tag") == new.get("tag") and "starred_at" in old:
+        out["starred_at"] = old["starred_at"]
+    return out
 
 
 # ───────────────────────────── html ─────────────────────────────

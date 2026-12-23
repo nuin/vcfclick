@@ -1731,7 +1731,8 @@ def _gene_extents(symbol: str) -> list[tuple[str, str, int, int]]:
 
 def explain_genes(sess, plan, req, scope, min_status, genes_loaded) -> list[dict]:
     """--explain-gene: `explain` for every variant of a gene at which a
-    labelled sample has a stored row (at most EXPLAIN_GENE_MAX per locus)."""
+    labelled sample has a stored ALT call (at most EXPLAIN_GENE_MAX per locus,
+    counted after that filter)."""
     from cli.compare_sql import gene_region_sql
 
     out = []
@@ -1749,7 +1750,12 @@ def explain_genes(sess, plan, req, scope, min_status, genes_loaded) -> list[dict
         loci = []
         for name, chrom, start, end in _gene_extents(symbol):
             cand = gene_region_sql(
-                plan.design.ingest_id, chrom, start, end, EXPLAIN_GENE_MAX + 1
+                plan.design.ingest_id,
+                chrom,
+                start,
+                end,
+                EXPLAIN_GENE_MAX + 1,
+                plan.samples,
             )
             sql = rows_sql(
                 plan,
@@ -1794,9 +1800,17 @@ def _flagged_view(sess, req, plan, scope, min_status, clinvar_loaded) -> dict:
         )
     min_stars = int(req.values.get("rescue_min_stars", cc.DEFAULT_RESCUE_STARS))
     loci = cc.plp_loci(min_stars)
-    hits = cc.carried_loci(
-        sess, plan.design.ingest_id, plan.affected, loci, max_rows=req.max_sql_rows
-    )
+    try:
+        hits = cc.carried_loci(
+            sess,
+            plan.design.ingest_id,
+            plan.affected,
+            loci,
+            max_rows=req.max_sql_rows,
+        )
+    except cc.RowCapExceeded as e:
+        # The other views of a --view all run still return.
+        return _blocked_view("too_many_variants", str(e))
     truncated = len(hits) > cc.MAX_FLAGGED
     hits = hits[: cc.MAX_FLAGGED]
     rows: list[dict] = []

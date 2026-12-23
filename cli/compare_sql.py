@@ -294,19 +294,28 @@ def _members(plan: SqlPlan) -> list[tuple[str, str]]:
 
 
 def gene_region_sql(
-    ingest_id: str, chrom: str, start: int, end: int, limit: int
+    ingest_id: str,
+    chrom: str,
+    start: int,
+    end: int,
+    limit: int,
+    samples,
 ) -> str:
-    """cand for --explain-gene: the ingestion's variants inside one gene,
-    the contig in any of its spellings, at most `limit` (by position)."""
+    """cand for --explain-gene: the ingestion's variants inside one gene at
+    which one of `samples` has a stored ALT call, the contig in any of
+    its spellings, at most `limit` (by position). The sample filter runs
+    before the limit, so a gene with many cohort-only variants still lists
+    the labelled samples' sites."""
     from storage.contigs import chrom_aliases
-    from storage.sql import chrom_in_sql
+    from storage.sql import chrom_in_sql, alt_call_site_sql
 
     names = tuple(dict.fromkeys([chrom, *chrom_aliases(chrom)]))
     return (
         "SELECT v.chrom AS chrom, v.pos AS pos, v.ref AS ref, v.alt AS alt "
         f"FROM variants v WHERE v.ingest_id = {q(ingest_id)} AND "
         f"{chrom_in_sql('v.chrom', names)} AND v.pos >= {int(start)} AND "
-        f"v.pos <= {int(end)} ORDER BY v.pos, v.ref, v.alt LIMIT {int(limit)}"
+        f"v.pos <= {int(end)} AND {alt_call_site_sql('v', samples)} "
+        f"ORDER BY v.pos, v.ref, v.alt LIMIT {int(limit)}"
     )
 
 
