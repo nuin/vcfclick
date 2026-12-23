@@ -52,6 +52,14 @@ BLOCKED_REASONS: tuple[str, ...] = (
     "no_x_data",
     "parent_sex_conflict",
     "build_conflict",
+    "needs_rarity_filter",  # db compare --level gene: no rarity filter ran
+    "needs_clinvar",  # db compare --view flagged: ClinVar not loaded
+    "needs_hpo",  # db compare --view phenotype: no HPO gene data loaded
+    "needs_hpo_terms",  # db compare --view phenotype: no usable HPO term given
+    # db compare: the affected samples carry more variants than
+    # --max-sql-rows (--view flagged on a web/MCP session; the phenotype view
+    # when it runs beside another view)
+    "too_many_variants",
 )
 
 

@@ -48,6 +48,7 @@ EXPECTED_TOOLS = {
     "splice_site_distance",
     "variants_in_gene",
     "segregate",
+    "compare",
     "variant_evidence",
     "rank_candidates",
     "case_show",
@@ -115,6 +116,12 @@ def test_tool_argument_schemas_match_signatures():
     assert sg["min_gq"]["default"] is None
     assert {"type": "boolean"} in sg["allow_unresolved"]["anyOf"]
     assert not schemas["segregate"].get("required")
+
+    cp = schemas["compare"]["properties"]
+    assert {"affected", "unaffected", "compare", "groups", "filters", "preset"} <= set(
+        cp
+    )
+    assert "sql" not in cp and not schemas["compare"].get("required")
 
     rp = schemas["resolve_preset"]
     assert set(rp["properties"]) == {"name", "overrides", "command"}
@@ -237,6 +244,7 @@ def test_briefing_teaches_sibships_and_the_segregate_tool():
     assert "SIBSHIPS:" in SCHEMA_DESCRIPTION
     assert "`segregate` tool" in SCHEMA_DESCRIPTION
     assert "vcfclick db segregate" in SCHEMA_DESCRIPTION
+    assert "`compare` tool" in SCHEMA_DESCRIPTION
     assert "gt + 1" in SCHEMA_DESCRIPTION
     assert "unresolved" in SCHEMA_DESCRIPTION
     assert (

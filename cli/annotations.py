@@ -628,16 +628,19 @@ def term_index(conn=None):
         conn.close()
 
 
-def check_hpo_terms(terms: list[str], label: str = "--hpo", index=None) -> tuple:
+def check_hpo_terms(
+    terms: list[str], label: str = "--hpo", index=None, quiet: bool = False
+) -> tuple:
     """Map typed terms with annotations.hpo_check.resolve: (ids to score,
     the checks of the terms mapped or dropped). One stderr warning per such
-    term. Without hp.obo loaded every term passes unchanged and silently."""
+    term unless quiet. Without hp.obo loaded every term passes unchanged and
+    silently."""
     from annotations.hpo_check import resolve_all, scored_terms, warning
 
     index = index if index is not None else term_index()
     checks = resolve_all(index, terms)
     changed = [c for c in checks if c.changed]
-    for c in changed:
+    for c in changed if not quiet else ():
         click.echo(f"warning: {label} {warning(c, index.release)}", err=True)
     return scored_terms(checks), changed
 

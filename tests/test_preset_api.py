@@ -167,11 +167,41 @@ def test_list_and_show_are_the_cli_documents(leaky_store):
     assert "not the pinned" in wrong
 
 
+def test_a_preset_naming_case_shows_as_compare_with_a_note(vcfclick_home):
+    presets = vcfclick_home / "presets"
+    presets.mkdir()
+    (presets / "oldcase.json").write_text(
+        json.dumps(
+            {
+                "schema": "vcfclick.preset",
+                "schema_version": 1,
+                "applies_to": ["case"],
+                "filters": {"min_gq": 30},
+            }
+        )
+    )
+    shown = [
+        client.get("/api/presets/oldcase").json(),
+        tool("get_preset", {"name": "oldcase"}),
+    ]
+    listed = [
+        next(p for p in doc["presets"] if p["name"] == "oldcase")
+        for doc in (client.get("/api/presets").json(), tool("list_presets", {}))
+    ]
+    for doc in shown + listed:
+        assert doc["applies_to"] == ["compare"], doc
+        assert any(x["code"] == "renamed_command" for x in doc["problems"]), doc
+
+
 def test_list_by_command_and_a_bad_command(vcfclick_home):
     names = [
         p["name"] for p in client.get("/api/presets?command=trio").json()["presets"]
     ]
-    assert names == list(BUILTINS)
+    assert names == [n for n, b in BUILTINS.items() if "trio" in b.applies_to]
+    compare = [
+        p["name"] for p in client.get("/api/presets?command=compare").json()["presets"]
+    ]
+    assert "compare-comphet-gene" in compare and "strict-denovo" not in compare
     assert (
         "command must be one of" in client.get("/api/presets?command=x").json()["error"]
     )
@@ -206,10 +236,13 @@ def test_an_unknown_key_is_never_skipped(vcfclick_home):
     ):
         assert "does not know" in answer["error"]
     from cli.preset_api import resolve_request
+    from cli.compare_api import compare_api
     from cli.segregation_api import segregate_api
-    from vcfclick_mcp.server import resolve_preset, segregate
+    from vcfclick_mcp.server import compare, resolve_preset, segregate
 
-    for fn in (resolve_request, segregate_api, resolve_preset, segregate):
+    for fn in (
+        resolve_request, segregate_api, resolve_preset, segregate, compare_api, compare,
+    ):  # fmt: skip
         assert not any("skip" in p for p in inspect.signature(fn).parameters)
 
 
@@ -225,6 +258,8 @@ def test_no_route_writes(vcfclick_home):
             assert not [p for p in paths if "preset" in p], verb
     assert set(methods) <= {"GET", "POST", "HEAD"}
     assert "/api/presets" in methods["GET"] and "/api/presets/{name}" in methods["GET"]
+    # db compare is read-only; POST only carries the sample lists
+    assert "/api/compare" in methods["POST"]
     for verb in ("post", "put", "delete", "patch"):
         r = getattr(client, verb)("/api/presets/good")
         assert r.status_code == 405, verb
