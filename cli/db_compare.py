@@ -52,6 +52,17 @@ class CompareCommand(PresetCommand):
     """`db compare`: a compare file's options sit between the defaults and
     the preset; its `filters.explicit` list counts as typed."""
 
+    def _db_name(self, ctx: click.Context, args: list[str]) -> str | None:
+        """The NAME argument, read with this command's own option table so an
+        option value (`--affected C1,C2 fam7`) is never taken for it."""
+        probe = click.Context(self, parent=ctx.parent, resilient_parsing=True)
+        try:
+            values, _, _ = self.make_parser(probe).parse_args(args=list(args))
+        except click.UsageError:
+            return None
+        name = values.get("name")
+        return name if isinstance(name, str) else None
+
     def default_layer(self, ctx: click.Context, args: list[str]) -> dict:
         from cli import compare_file as cf
 
@@ -59,11 +70,9 @@ class CompareCommand(PresetCommand):
         if value is None or any(a in ctx.help_option_names for a in args):
             return {}
         if not cf.is_path(value):
-            db_name = next((a for a in args if not a.startswith("-")), None)
-            if db_name is None or db_name == value:
-                raise click.UsageError(
-                    "--compare-file NAME needs the database NAME first", ctx
-                )
+            db_name = self._db_name(ctx, args)
+            if db_name is None:
+                return {}  # Click's own parse reports the real problem
             path = cf.resolve_path(db_name, value)
         else:
             path = cf.resolve_path("", value)

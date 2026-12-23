@@ -37,7 +37,8 @@ shortlist and review state.
 - `--group NAME=S1,S2` (repeatable, at most 8 groups) puts affected and
   unaffected samples into a group. Affected samples in no group form `main`.
   A compare sample takes no group. `--group-by family` makes each pedigree
-  family a group.
+  family a group. An unaffected sample whose family holds no affected
+  sample stays a global control and excludes in every group.
 - `--min-affected N|all` (default `all`): how many affected of each group
   must carry. `--min-groups N|all` (default 1): how many groups must pass.
 - `--model any|recessive` (default `any`): `recessive` needs hom-alt in the
@@ -218,7 +219,9 @@ region scope (`--genes`, `--region`, ...), `--panel-mode filter|flag`,
 
 The `funnel` lists the stages in order: `carried_by_any`, `pass_quality`,
 `pass_af`, `in_contig_scope`, `in_scope`, `meets_rules`, `pass_annotation`.
-The SQL stages count every class; the gnomAD stage runs on the listed
+The SQL stages count every class; `meets_rules` counts the requested
+candidate classes (`other` lies outside the candidate set, so it is in
+`classes` and never in the funnel); the gnomAD stage runs on the listed
 classes only (`scope: requested_classes`).
 
 ## Checks
@@ -296,6 +299,12 @@ when a preset, compare file or scope is in use. A row has `compare_class`, `stat
 sample: `sample`, `gt`, `state`, `evidence`, `gq`, `dp`, `ad_ref`,
 `ad_alt`, `ab`), `carriers`, `groups`, `unresolved`, `excluded_by` and the
 annotation fields.
+
+`excluded_by` and `exclusions` name only the unaffected samples that void a
+possible group: a global unaffected in every group, a grouped one in its own
+group when its affected could pass, and under `--model recessive` only a
+hom-alt call. `exclusions[].n_total` counts the excluded sites a sample voids;
+`n_exclusive` the ones it alone voids (the `--compare` hint).
 
 ## Web and MCP
 

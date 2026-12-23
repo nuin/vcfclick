@@ -167,6 +167,32 @@ def test_list_and_show_are_the_cli_documents(leaky_store):
     assert "not the pinned" in wrong
 
 
+def test_a_preset_naming_case_shows_as_compare_with_a_note(vcfclick_home):
+    presets = vcfclick_home / "presets"
+    presets.mkdir()
+    (presets / "oldcase.json").write_text(
+        json.dumps(
+            {
+                "schema": "vcfclick.preset",
+                "schema_version": 1,
+                "applies_to": ["case"],
+                "filters": {"min_gq": 30},
+            }
+        )
+    )
+    shown = [
+        client.get("/api/presets/oldcase").json(),
+        tool("get_preset", {"name": "oldcase"}),
+    ]
+    listed = [
+        next(p for p in doc["presets"] if p["name"] == "oldcase")
+        for doc in (client.get("/api/presets").json(), tool("list_presets", {}))
+    ]
+    for doc in shown + listed:
+        assert doc["applies_to"] == ["compare"], doc
+        assert any(x["code"] == "renamed_command" for x in doc["problems"]), doc
+
+
 def test_list_by_command_and_a_bad_command(vcfclick_home):
     names = [
         p["name"] for p in client.get("/api/presets?command=trio").json()["presets"]
