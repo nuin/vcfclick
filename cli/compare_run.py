@@ -467,7 +467,7 @@ def echo_blocks(req, state, resolved, overridden, file_options, file_doc) -> Non
             if not isinstance(p, dict) or not isinstance(p.get("name"), str):
                 continue
             try:
-                now = locate(p["name"]).preset.fingerprint
+                now = locate(p["name"], allow_path=False).preset.fingerprint
             except Exception:  # noqa: BLE001 - a preset that is gone
                 now = None
             if p.get("fingerprint") and now != p.get("fingerprint"):
