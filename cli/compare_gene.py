@@ -138,7 +138,7 @@ def evaluate(sites: Sequence[Site], d: ca.Design, m: int) -> GeneVerdict:
     for g in d.groups:
         aff = d.group_affected(g)
         k = d.required(g)
-        scoped_un = [*glob, *d.group_unaffected(g)]
+        counting_un = [*glob, *d.group_unaffected(g)]
         if model == "comphet":
             per = {i: _pairs(sites, i) for i in aff}
             counts: dict[tuple[str, str], list[int]] = {}
@@ -152,7 +152,7 @@ def evaluate(sites: Sequence[Site], d: ca.Design, m: int) -> GeneVerdict:
             for p in good:
                 carriers = [
                     u
-                    for u in scoped_un
+                    for u in counting_un
                     if all(
                         k_ in by_key and by_key[k_].states[u] in sv.CARRIES for k_ in p
                     )
@@ -172,7 +172,7 @@ def evaluate(sites: Sequence[Site], d: ca.Design, m: int) -> GeneVerdict:
         else:
             who = [i for i in aff if qualifies(model, sites, i)]
             qual = len(who) >= max(k, 1)
-            bad = [u for u in scoped_un if qualifies(model, auto, u)]
+            bad = [u for u in counting_un if qualifies(model, auto, u)]
             if qual:
                 excluding.update(bad)
             passes = qual and not bad
