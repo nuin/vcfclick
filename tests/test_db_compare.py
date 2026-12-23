@@ -279,16 +279,19 @@ def test_compare_file_by_name_lives_under_home(stores):
 
 def test_compare_file_by_name_reads_name_after_options(stores):
     s = stores["keep"]
-    s.compare(*LABELS, "--write-compare-file", "optfirst")
+    s.compare(*LABELS, "--min-gq", "25", "--write-compare-file", "optfirst")
     orders = (
         ("--ingest-id", "g1", "t", "--compare-file", "optfirst"),
         ("--compare-file", "optfirst", "t"),
         ("--view", "all", "t", "--compare-file=optfirst"),
+        ("--affected", "A1,A2,A3", "t", "--compare-file", "optfirst"),
     )
     for args in orders:
         r = s.cli("db", "compare", *args, "--format", "json")
         doc = json.loads(r.stdout)
-        assert doc["design"]["source"] == "compare_file", args
+        assert doc["gates"]["min_gq"] == 25, args  # only the file holds it
+    typo = s.cli("db", "compare", "--bogus", "t", "--compare-file", "x", ok=False)
+    assert "No such option" in typo.stderr
 
 
 def test_compare_file_refuses_a_bad_label(stores, tmp_path):

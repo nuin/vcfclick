@@ -72,9 +72,7 @@ class CompareCommand(PresetCommand):
         if not cf.is_path(value):
             db_name = self._db_name(ctx, args)
             if db_name is None:
-                raise click.UsageError(
-                    "--compare-file NAME needs the database NAME", ctx
-                )
+                return {}  # Click's own parse reports the real problem
             path = cf.resolve_path(db_name, value)
         else:
             path = cf.resolve_path("", value)
