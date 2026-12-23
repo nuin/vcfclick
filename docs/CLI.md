@@ -11,7 +11,7 @@ Which JSON outputs are stable for scripts, and the few Python functions usable a
 - **Databases** — [`db create`](#db-create) · [`db list`](#db-list) · [`db info`](#db-info) · [`db path`](#db-path) · [`db rm`](#db-rm) · [`db query`](#db-query) · [`db stats`](#db-stats) · [`db diff`](#db-diff) · [`db gene`](#db-gene) · [`db optimize`](#db-optimize)
 - **Ingesting variants** — [`db ingest`](#db-ingest) · [`db ingest-batch`](#db-ingest-batch) · [`merge`](#merge) · [`combine`](#combine) · [`discover`](#discover)
 - **Population genetics** — [`db panel`](#db-panel) · [`db popgen`](#db-popgen) ([`summary`](#db-popgen-summary) · [`sfs`](#db-popgen-sfs) · [`fst`](#db-popgen-fst) · [`windows`](#db-popgen-windows) · [`pca`](#db-popgen-pca))
-- **Family / trio analysis** — [`db ped`](#db-ped) · [`db families`](#db-families) · [`db trio`](#db-trio) · [`db segregate`](#db-segregate) · [`db rank`](#db-rank) · [`db case`](#db-case) · [`db qc`](#db-qc) · [`db relatedness`](#db-relatedness)
+- **Family / trio analysis** — [`db ped`](#db-ped) · [`db families`](#db-families) · [`db trio`](#db-trio) · [`db segregate`](#db-segregate) · [`db compare`](#db-compare) · [`db rank`](#db-rank) · [`db case`](#db-case) · [`db phase`](#db-phase) · [`db qc`](#db-qc) · [`db relatedness`](#db-relatedness)
 - **Filter presets** — [`preset list`](#preset-list) · [`preset show`](#preset-show) · [`preset save`](#preset-save) · [`preset set` / `unset` / `edit` / `rename` / `rm`](#preset-set-unset-edit-rename-rm) · [`preset export` / `import`](#preset-export-import) · [`preset validate`](#preset-validate) · [`preset diff`](#preset-diff) · [`preset path`](#preset-path)
 - **Benchmarking** — [`benchmark`](#benchmark) · [`benchmark-cohort`](#benchmark-cohort) · [`benchmark-rank`](#benchmark-rank) · [`benchmark-acmg`](#benchmark-acmg) · [`benchmark-emedgene`](#benchmark-emedgene)
 - **Annotations** — [`annotations load`](#annotations-load) · [`annotations load-clinvar`](#annotations-load-clinvar) · [`annotations load-transcripts`](#annotations-load-transcripts) · [`annotations load-gnomad`](#annotations-load-gnomad) · [`annotations load-coverage`](#annotations-load-coverage) · [`annotations load-hgnc`](#annotations-load-hgnc) · [`annotations load-hpo`](#annotations-load-hpo) · [`annotations load-hpo-ontology`](#annotations-load-hpo-ontology) · [`annotations load-gene-disease`](#annotations-load-gene-disease) · [`annotations load-mondo-xref`](#annotations-load-mondo-xref) · [`annotations load-dosage`](#annotations-load-dosage) · [`annotations load-constraint`](#annotations-load-constraint) · [`annotations load-predictor`](#annotations-load-predictor) · [`annotations load-repeats`](#annotations-load-repeats) · [`annotations load-domains`](#annotations-load-domains) · [`annotations load-cspec`](#annotations-load-cspec) · [`annotations hpo-genes`](#annotations-hpo-genes) · [`annotations hpo-check`](#annotations-hpo-check) · [`annotations build-disease-ic`](#annotations-build-disease-ic) · [`annotations hpo-diseases`](#annotations-hpo-diseases) · [`annotations sources`](#annotations-sources) · [`annotations fetch-literature`](#annotations-fetch-literature)
@@ -449,6 +449,18 @@ Options:
                                   indexable by bcftools). A `chr` prefix that
                                   differs between the VCF, GFF3 and FASTA is
                                   reconciled.
+  --phasing [auto|statistical|off]
+                                  Which phased het calls record which
+                                  haplotype carries the ALT
+                                  (genotypes.alt_hap, read by `db trio
+                                  --phase` and `db phase`). auto: a phased het
+                                  with a FORMAT/PS phase-set id (read-backed
+                                  phasing such as WhatsHap); nothing when the
+                                  header declares GATK local phase tags (PGT,
+                                  PID, HP). statistical: every phased het, PS
+                                  or not (a file population-phased on this
+                                  cohort: one block per chromosome). off:
+                                  none.  [default: auto]
   --help                          Show this message and exit.
 ```
 
@@ -486,6 +498,10 @@ Options:
                                   Parse CSQ / ANN / BCSQ INFO fields into the
                                   consequences table (see `db ingest --help`).
                                   [default: record-consequences]
+  --phasing [auto|statistical|off]
+                                  Which phased het calls record
+                                  genotypes.alt_hap, for every file (see `db
+                                  ingest --help`).  [default: auto]
   --help                          Show this message and exit.
 ```
 
@@ -1439,6 +1455,40 @@ Options:
                                   --region).
   --exclude-region REGION         Leave out variants inside this region,
                                   chrN:FROM-TO (repeatable).
+  --phase [auto|read-backed|off]  Compound het with the proband's phase
+                                  (genotypes.alt_hap, see `db ingest
+                                  --phasing`). auto: transmission, read-backed
+                                  and (if ingested) statistical phase, used
+                                  when the proband has phase data or a phase
+                                  option is given; read-backed: statistical
+                                  phase ignored; off: the transmission-only
+                                  model.  [default: auto]
+  --min-phase-pq INTEGER          Split a phase block at every call whose PQ
+                                  is below this: two variants compare only
+                                  when no weaker link lies between them. Off
+                                  by default (PQ semantics differ by phaser).
+  --comphet-unphased / --no-comphet-unphased
+                                  Also list compound-het genes whose best pair
+                                  is only `possible` (phase and transmission
+                                  both unresolved).
+  --max-gene-variants INTEGER     Per gene, the variants (best evidence first)
+                                  whose pairs are judged and listed, and the
+                                  most pairs listed; `pairs_truncated` says
+                                  when it binds.  [default: 50]
+  --stat-min-ac INTEGER           Statistical (population) phase may make a
+                                  pair `probable` only when both variants have
+                                  at least this cohort alt-allele count. Off
+                                  by default: statistical phase of rare
+                                  variants is near a coin flip, so it stays
+                                  `possible`.
+  --close-bp INTEGER              Pairs closer than this many bases are
+                                  flagged `close_pair`, and statistical phase
+                                  is not used for them.  [default: 50]
+  --phaser-pedigree-aware / --no-phaser-pedigree-aware
+                                  Declare that the statistical phaser used the
+                                  pedigree: a statistically phased pair may be
+                                  `probable`, and agreement with transmission
+                                  is not reported as independent evidence.
   --lineage / --no-lineage        Label each dominant candidate and compound-
                                   het allele with the grandparent it came
                                   through, when the pedigree declares
@@ -1970,6 +2020,319 @@ Options:
 
 </details>
 
+### db compare
+
+Compare 2 to 32 labelled samples of one ingestion: which variants the
+affected share, which differ, and who carries what, one column per sample.
+No proband and no parent logic. Read-only. See [COMPARE.md](COMPARE.md).
+
+```bash
+vcfclick db compare fam7 --affected C1,C2,C3 --unaffected AU --compare GM
+vcfclick db compare fam7 --affected C1,C2,C3,P9 --unaffected AU \
+    --group fam7=C1,C2,C3,AU --calling joint --view all
+vcfclick db compare fam7 --family fam7 --view patterns --carrier-set C1,C2
+vcfclick db compare fam7 --affected C1,C2 --explain chr7:117559590:G:A
+vcfclick db compare fam7 --affected C1,C2 --write-compare-file fam7
+vcfclick db compare fam7 --compare-file fam7 --format json
+vcfclick db compare fam7 --affected C1,C2,C3,P9 --group fam7=C1,C2,C3 \
+    --group p9=P9 --level gene --max-af 0.001 --view genes
+vcfclick db compare fam7 --preset compare-comphet-gene --affected C1,C2 --view genes
+vcfclick db compare fam7 --affected C1,C2 --view flagged
+vcfclick db compare fam7 --affected C1,C2 --explain-gene CFTR
+vcfclick db compare fam7 --compare-file fam7 --tag chr7:117559590:G:A=candidate
+vcfclick db compare fam7 --compare-file fam7 --since fam7 --format html > fam7.html
+vcfclick db compare fam7 --affected C1,C2,C3,P9 --group fam7=C1,C2,C3 \
+    --group p9=P9 --max-af 0.001 --view phenotype --hpo HP:0001250,HP:0001263
+```
+
+Classes: `shared`, `excluded_by_unaffected`, `near_shared`, `private`,
+`partial`, `other`; a shared row is `consistent`, `consistent_inferred` or
+`compatible`. Reference is read from absence only for `--calling joint` (or
+`--absent called`). Filter options come from the preset registry, so
+`--preset NAME` works. `--level gene` (models any, recessive, comphet) adds
+the `genes` view and is blocked (`needs_rarity_filter`) when no rarity
+filter ran; `--view flagged` lists ClinVar P/LP variants an affected sample
+carries with the stages that drop them (`needs_clinvar` without ClinVar).
+`--since` lists new, dropped and changed rows against a compare file's
+saved run; `--tag` keeps a shortlist in the compare file; `--format html`
+is one printable page. `--view phenotype` ranks every listed class by the
+HPO match of its gene (`--hpo`, `--hpo-file`, else the affected samples'
+`hpo_terms` in the compare file; `--hpo-min` cuts), ranks a single het in
+a recessive-only gene after the compatible matches, and is blocked with
+`needs_hpo` or `needs_hpo_terms` when the data or the terms are missing.
+
+<details><summary>options</summary>
+
+```
+Usage: vcfclick db compare [OPTIONS] NAME
+
+  Compare 2 to 32 labelled samples: which variants the affected share, which
+  differ, and who carries what (one column per sample).
+
+Options:
+  --ingest-id TEXT                The ingestion (needed when the database has
+                                  several).
+  --affected S[,S...]             Affected samples (repeatable, comma-
+                                  friendly). At least one.
+  --unaffected S[,S...]           Unaffected samples: a carrier excludes a
+                                  variant (inside its group when it has one,
+                                  everywhere otherwise).
+  --compare S[,S...]              Compare-only samples: shown as a column,
+                                  never in a rule.
+  --family TEXT                   Seed the labels from this pedigree family
+                                  (affected, unaffected, unknown phenotype ->
+                                  compare); a label flag wins per sample.
+  --group NAME=S1,S2              Put affected and unaffected samples into a
+                                  named group (repeatable; at most 8).
+                                  Affected samples in no group form `main`.
+  --calling [joint|merged|unknown]
+                                  How the cohort was called. Reference is read
+                                  from absence only for joint (a declaration
+                                  about the data, never in a preset).
+                                  [default: unknown]
+  --absent [auto|strict|called]   strict: only a stored 0/0 proves a non-
+                                  carrier. called: a sample with no row at a
+                                  site whose calls are all accounted for reads
+                                  as reference (consistent_inferred). auto:
+                                  called only for --calling joint, no stored
+                                  0/0 for the unaffected and compare samples,
+                                  and complete accounting at 99%% of sampled
+                                  sites; strict otherwise.  [default: auto]
+  --min-gq INTEGER                Minimum genotype quality (GQ) of the proband
+                                  and both parents (db segregate: of every
+                                  member of the sibship). A call with no GQ
+                                  passes unless --strict-missing.  [default:
+                                  20]
+  --min-dp INTEGER                Minimum read depth (DP) of the proband and
+                                  both parents (db segregate: of every member
+                                  of the sibship). A call with no DP passes
+                                  unless --strict-missing.  [default: 10]
+  --max-af FLOAT                  Keep variants with population info_AF <=
+                                  this (rarity filter). If INFO/AF turns out
+                                  to be this cohort's own frequency (GATK-
+                                  style family VCFs), the filter is skipped
+                                  with a note unless this option is given
+                                  explicitly.  [default: 0.01]
+  --min-ab FLOAT                  Lowest allele balance (alt reads / all
+                                  reads) a proband het call may have (db
+                                  segregate: any child).  [default: 0.25]
+  --max-ab FLOAT                  Highest allele balance a proband het call
+                                  may have (db segregate: any child).
+                                  [default: 0.75]
+  --gnomad-max-af FLOAT           Additionally drop candidates whose gnomAD
+                                  popmax AF exceeds this (needs `vcfclick
+                                  annotations load-gnomad`). Variants absent
+                                  from the loaded gnomAD slice are kept as
+                                  rare.
+  --strict-missing / --no-strict-missing
+                                  A missing GQ, DP or (for a het call) AD on
+                                  the proband or a parent counts as a fail,
+                                  not a pass, for each of those gates that is
+                                  asked for. A gate whose field is absent from
+                                  more than 10% of the rows the selected
+                                  models read at their candidate sites cannot
+                                  be enforced and is an error (--no-require-
+                                  bound-gates runs anyway, with that gate
+                                  tolerant for the run).
+  --pass-only / --no-pass-only    Keep only variants whose VCF FILTER is PASS
+                                  or unset.
+  --max-parent-alt-frac FLOAT     With --parent-alt-screen: the parent alt-
+                                  read fraction at and above which a stored
+                                  0/0 is not trusted. (db segregate always
+                                  applies it, to the stored 0/0 of a parent or
+                                  an unaffected child in the de novo model.)
+                                  [default: 0.05]
+  --require-bound-gates / --no-require-bound-gates
+                                  Error, instead of a warning, when a
+                                  requested gate cannot bind in this data (the
+                                  field is missing on too many rows), a
+                                  selected model cannot run on this database,
+                                  or no population-frequency filter is in
+                                  effect. --strict-missing implies it for the
+                                  GQ, DP and AD gates; --no-require-bound-
+                                  gates overrides both for this run.
+  --genes SYMBOL[,SYMBOL...]      Only variants inside these genes: symbols
+                                  (any case), Ensembl gene ids (ENSG...) and,
+                                  after `vcfclick annotations load-hgnc`,
+                                  previous symbols, HGNC ids (HGNC:1234) and
+                                  Entrez ids. Comma list, repeatable. A gene
+                                  is its whole span (introns and UTRs);
+                                  promoters need --gene-flank. Needs `vcfclick
+                                  annotations load`. --gene-file FILE reads
+                                  one per line (# comments); typed with
+                                  --genes, the two are joined.
+  --gene-file FILE                Read --genes values from a file (see
+                                  --genes).
+  --exclude-genes SYMBOL[,SYMBOL...]
+                                  Leave out variants inside these genes (same
+                                  tokens as --genes). --exclude-gene-file FILE
+                                  reads one per line.
+  --exclude-gene-file FILE        Read --exclude-genes values from a file (see
+                                  --exclude-genes).
+  --gene-flank INTEGER            Widen every gene of --genes and --exclude-
+                                  genes by this many base pairs on each side
+                                  (promoters, upstream elements).  [default:
+                                  0]
+  --region REGION                 Only variants inside this region, chrN:FROM-
+                                  TO, 1-based and inclusive (repeatable). With
+                                  --genes, a variant in either is kept.
+                                  --region-file BED reads 0-based half-open
+                                  BED intervals.
+  --region-file BED               Read --region values from a file (see
+                                  --region).
+  --exclude-region REGION         Leave out variants inside this region,
+                                  chrN:FROM-TO (repeatable).
+  --min-homalt-ab FLOAT           Lowest alt fraction (alt reads / all reads)
+                                  of an AFFECTED child's hom-alt call: an
+                                  affected 1/1 with 20 ref and 20 alt reads is
+                                  not a clean hom-alt. A call without allele
+                                  depths passes.  [default: 0.85]
+  --partial-calls [strict|ignore]
+                                  strict: at a site where some sample has a
+                                  partial call ('0/.', './1') a stored 0/0 is
+                                  not proof of reference, so a candidate that
+                                  rests on one is only compatible. ignore:
+                                  trust the stored 0/0, as db trio does.
+                                  [default: strict]
+  --model [any|recessive|comphet]
+                                  any: affected samples carry the variant (het
+                                  or hom-alt) and unaffected ones do not; a
+                                  hom-alt affected is listed and flagged.
+                                  recessive: every required affected sample is
+                                  hom-alt and no unaffected one is (het
+                                  carriers allowed); autosomes only. comphet
+                                  (--level gene only): the required affected
+                                  samples of a group carry the same pair of
+                                  rare hets in a gene; autosomes only.
+                                  [default: any]
+  --min-affected TEXT             How many affected samples of each group must
+                                  carry the variant: 'all' or N (a group
+                                  smaller than N needs all of its own).
+                                  [default: all]
+  --min-groups TEXT               How many groups must pass the rule for
+                                  `shared`: N or 'all' (default 1).
+  --group-by [none|family]        family: each pedigree family_id is a group
+                                  (samples with no pedigree row go to `main`);
+                                  explicit --group wins per sample.  [default:
+                                  none]
+  --max-other-alleles INTEGER     Drop sites where the cohort carries more
+                                  than N alt alleles outside the labelled
+                                  samples (variants.ac_called less the
+                                  labelled alt alleles; a site without
+                                  ac_called passes).
+  --panel-mode [filter|flag]      filter: a gene list or region scope removes
+                                  rows outside it. flag: rows outside are kept
+                                  with in_scope false (counts cover both).
+                                  [default: filter]
+  --level [variant|gene]          variant: the rule holds for one variant.
+                                  gene: it holds for a gene, each sample with
+                                  its own variants in it (needs a rarity
+                                  filter and the gene annotations); adds the
+                                  `genes` view.  [default: variant]
+  --rescue-min-stars INTEGER      --view flagged lists a ClinVar pathogenic or
+                                  likely pathogenic variant (not conflicting)
+                                  with at least this many review stars that an
+                                  affected sample carries, whatever gate
+                                  dropped it.  [default: 2]
+  --min-status [consistent|consistent_inferred|compatible]
+                                  List only shared rows at this status or
+                                  better: consistent (stored proof),
+                                  consistent_inferred (reference inferred from
+                                  absence), compatible (an unresolved sample;
+                                  the default lists all).  [default:
+                                  compatible]
+  --allow-unresolved-genes        Run even when tokens of --genes / --exclude-
+                                  genes resolve to no gene; they are left out
+                                  of the scope and reported.
+  --build [auto|GRCh37|GRCh38|CHM13]
+                                  Assembly of the database, for --genes /
+                                  --region and the chrX sex check.  [default:
+                                  auto]
+  --view [summary|shared|different|patterns|genes|flagged|phenotype|all]
+                                  summary: counts and the ten best-ranked
+                                  shared rows. shared, different, patterns:
+                                  that view's rows. genes: the gene-level hits
+                                  (as --level gene). flagged: ClinVar P/LP an
+                                  affected sample carries, whatever gate
+                                  dropped it. phenotype: every listed class
+                                  ranked by the HPO match of its gene (--hpo).
+                                  all: every view (genes only with --level
+                                  gene, phenotype only with terms).  [default:
+                                  summary]
+  --hpo HP:NNNNNNN                HPO terms for --view phenotype (repeatable,
+                                  comma lists, @FILE). Without it the affected
+                                  samples' hpo_terms of the compare file are
+                                  used. Needs `annotations load-hpo`.
+  --hpo-file FILE                 HPO terms read from a file, one per line
+                                  (`#` starts a comment); added to --hpo.
+  --hpo-min, --hpo-min-score FLOAT RANGE
+                                  With --view phenotype: drop rows whose gene
+                                  scores below this (0..1).  [0.0<=x<=1.0]
+  --class [shared|excluded_by_unaffected|near_shared|private|partial|other]
+                                  List only these classes (repeatable);
+                                  `other` is counted, not listed.
+  --carrier-set S,S               With --view patterns: list the rows carried
+                                  by exactly these samples.
+  --explain CHROM:POS:REF:ALT     Each sample's evidence at this locus and
+                                  every stage that drops it (repeatable;
+                                  ignores --view and --limit).
+  --explain-gene SYMBOL           --explain for every variant of this gene a
+                                  labelled sample has a stored ALT call at
+                                  (repeatable; needs the gene annotations).
+  --sort [rank|position]          rank: class, status, groups passing,
+                                  affected hom-alt dosage, INFO/AF, position.
+                                  [default: rank]
+  --limit INTEGER                 Rows per view.  [default: 500]
+  --max-sql-rows INTEGER          Cap on rows leaving SQL for a Python-side
+                                  filter (gnomAD, a large gene list); above it
+                                  the run stops and says how to narrow it.
+                                  [default: 200000]
+  --qc / --no-qc                  Callability QC of the labelled samples.
+  --identity / --no-identity      Kinship and chrX sex of the labelled samples
+                                  against the pedigree.
+  --compare-file NAME|PATH        Read labels, groups and filter options from
+                                  a compare file (a NAME lives under
+                                  VCFCLICK_HOME/compare/<db>/). A typed flag
+                                  or a preset wins.
+  --write-compare-file NAME|PATH  Write this run's labels, groups and resolved
+                                  options to a compare file (it holds sample
+                                  ids: do not commit it).
+  --since NAME|PATH               What changed since an earlier run: a compare
+                                  file's saved run (written by --write-
+                                  compare-file) or a `--format json` document.
+                                  Adds `since` (new, dropped and changed rows
+                                  per view).
+  --tag CHROM:POS:REF:ALT=TAG     Shortlist a variant (repeatable): candidate,
+                                  vus, excluded, reviewed, needs_sanger, or
+                                  none to remove it. Written to the compare
+                                  file (--write-compare-file, else --compare-
+                                  file).
+  --untag CHROM:POS:REF:ALT       Remove a variant from the compare file's
+                                  shortlist (repeatable).
+  --note TEXT                     A note kept with each --tag of this run.
+  --format [text|json|tsv|bed|html]
+                                  html: one self-contained printable page
+                                  (with the compare file's shortlist).
+                                  [default: text]
+  --preset NAME|PATH              Apply a filter preset (`vcfclick preset
+                                  list`): its values are the defaults, and a
+                                  flag typed here wins. NAME@FINGERPRINT fails
+                                  the run if the preset's content changed; a
+                                  value with a path separator or ending .json
+                                  is a file.
+  --preset-fingerprint HEX12      Fail unless the preset's fingerprint is this
+                                  (also for a preset given as a path).
+  --preset-ignore KEY             Switch one preset key off for this run
+                                  (repeatable).
+  --preset-skip-unavailable       Apply the preset keys this vcfclick knows
+                                  and skip the rest (they are NOT applied, and
+                                  the output says so); the default is an
+                                  error.
+  --help                          Show this message and exit.
+```
+
+</details>
+
 ### db rank
 
 One ranked list of a proband's candidate variants. A trio or duo (PED
@@ -2073,6 +2436,34 @@ report DB CASE [--format md|html|json] [-o FILE] [--save]
        [--summary [--endpoint URL] [--model NAME] [--allow-remote-endpoint]]
 reanalyze DB CASE [--store PATH] [--format text|json] [--save]
        [--internal-frequency/--no-internal-frequency] [--fasta FILE]
+```
+
+</details>
+
+### db phase
+
+What phase each sample carries (`genotypes.alt_hap`, recorded at ingest by `--phasing`): het calls, phased hets, read-backed and statistical alt_hap, phased hets left unattributed, and the read-backed blocks (count, median and longest span). Per trio child of the pedigree, block-parity concordance with Mendelian transmission (a QC of the phaser). Read-only; takes no `--preset`. See [PHASE.md](PHASE.md).
+
+```bash
+vcfclick db phase fam1
+vcfclick db phase fam1 --sample P1 --region chr7:117000000-117400000 --format json
+```
+
+<details><summary>options</summary>
+
+```
+Usage: vcfclick db phase [OPTIONS] NAME
+
+  Report the phase each sample carries (genotypes.alt_hap), its blocks, and
+  per trio child how well the phase agrees with transmission. Read-only.
+
+Options:
+  --ingest-id TEXT       The ingestion (default: the sole one).
+  --sample TEXT          Only these samples (repeatable); a trio is checked
+                         when its child is listed.
+  --region chrN:FROM-TO  Only calls inside this 1-based inclusive region.
+  --format [text|json]   [default: text]
+  --help                 Show this message and exit.
 ```
 
 </details>

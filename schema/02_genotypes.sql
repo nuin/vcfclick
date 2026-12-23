@@ -57,6 +57,13 @@ CREATE TABLE genotypes (
     -- Overflow for non-reserved FORMAT fields.
     format_extra Map(String, String),
 
+    -- Which haplotype carries the ALT of a phased diploid het: 1 = the
+    -- first (1|0), 2 = the second (0|1). NULL for every other call (hom,
+    -- unphased, haploid, partial) and for a phased het the ingest's
+    -- --phasing policy does not trust (auto: no PS). Added after
+    -- databases were in use: storage.upgrade_schema adds it, old rows NULL.
+    alt_hap      Nullable(UInt8),
+
     ingested_at  DateTime DEFAULT now()
 )
 ENGINE = ReplacingMergeTree(ingested_at)

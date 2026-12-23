@@ -126,6 +126,8 @@ GENOTYPES_ARROW_SCHEMA = pa.schema(
         _f("ps", pa.uint32()),
         _f("pq", pa.uint16()),
         _f("format_extra", pa.map_(pa.string(), pa.string()), False),
+        # 1 / 2 = the haplotype carrying the ALT of a phased het; NULL else
+        _f("alt_hap", pa.uint8()),
     ]
 )
 

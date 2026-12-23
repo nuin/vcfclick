@@ -550,6 +550,8 @@ def table_columns(table: str, sess=None) -> list[str]:
 # a newer vcfclick needs to write into an older database.
 _ADDED_VARIANT_COLUMNS = ("n_called", "an_called", "ac_called")
 _ADDED_SAMPLE_COLUMNS = {"ref_rows_kept": ("UTINYINT", "Nullable(UInt8)")}
+# genotypes.alt_hap (phase step Ph): (DuckDB type, chDB type, chDB AFTER).
+_ADDED_GENOTYPE_COLUMNS = {"alt_hap": ("UTINYINT", "Nullable(UInt8)", "format_extra")}
 _ADDED_TABLE_FILES = {
     "missing_genotypes": "05_missing_genotypes.sql",
     "populations": "06_populations.sql",
@@ -579,8 +581,9 @@ def _schema_lock():
 def upgrade_schema() -> list[str]:
     """Bring an older database up to the current schema, in place.
 
-    Adds the called-count columns to `variants` and `samples.ref_rows_kept`
-    (NULL for existing rows, meaning "not recorded") and creates any table that is newer than the
+    Adds the called-count columns to `variants`, `samples.ref_rows_kept`
+    and `genotypes.alt_hap` (NULL for existing rows, meaning "not
+    recorded") and creates any table that is newer than the
     database. Never rewrites or drops existing data. Returns what was
     added, e.g. ``["variants.n_called", "populations"]``.
 
@@ -619,6 +622,17 @@ def upgrade_schema() -> list[str]:
                     f"ALTER TABLE samples ADD COLUMN IF NOT EXISTS {col} {ddl_type}"
                 )
                 added.append(f"samples.{col}")
+        existing_genotypes = set(table_columns("genotypes"))
+        for col, (duck_type, ch_type, after) in _ADDED_GENOTYPE_COLUMNS.items():
+            if existing_genotypes and col not in existing_genotypes:
+                # Nullable, no backfill: NULL is "not recorded", which is
+                # what every row written before the column was. DuckDB
+                # appends (fresh DDL declares it after ingested_at too).
+                ddl = duck_type if backend() == "duckdb" else f"{ch_type} AFTER {after}"
+                sess.query(
+                    f"ALTER TABLE genotypes ADD COLUMN IF NOT EXISTS {col} {ddl}"
+                )
+                added.append(f"genotypes.{col}")
         for table, filename in _ADDED_TABLE_FILES.items():
             if table_exists(table):
                 continue

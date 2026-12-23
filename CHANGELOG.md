@@ -44,6 +44,69 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 - `db rank --format json`: each candidate has `tie_group`, the rank of the
   first candidate with the same unrounded score.
 
+- `db compare` (docs/COMPARE.md): label 2 to 32 samples of one ingestion
+  affected / unaffected / compare, optionally in up to 8 groups, and get
+  each variant's class (`shared`, `excluded_by_unaffected`, `near_shared`,
+  `private`, `partial`, `other`), a status for shared rows (`consistent`,
+  `consistent_inferred`, `compatible`), one call per labelled sample, the
+  filter funnel, the carrier-pattern table, callability QC, identity
+  against the pedigree and `--explain` per locus. Reference is read from
+  absence only with `--calling joint` (or `--absent called`). Filter
+  options come from the preset registry (`--preset` works); new preset keys
+  `model`, `min_affected`, `min_groups`, `group_by`, `max_other_alleles`,
+  `panel_mode`, `min_status`. `--write-compare-file` / `--compare-file`
+  keep a run's labels and options (`$VCFCLICK_HOME/compare/<db>/`), with
+  unknown keys kept on a round trip. `POST /api/compare` and the MCP
+  `compare` tool return the same JSON, read-only. In a cohort under 50
+  samples whose INFO/AF cannot be checked, the default `--max-af` is not
+  applied (`af_unverified_small_cohort`).
+- `db compare` gene level and reporting (docs/COMPARE.md): `--level gene`
+  with `--model any|recessive|comphet` and the `genes` view (gene length,
+  variants per kb, qualifying groups and samples; blocked with the new
+  `needs_rarity_filter` reason when no rarity filter ran); comphet needs the
+  same pair in each qualifying sample of a group and reads read-backed
+  phase (`genotypes.alt_hap`) when the database has it. `--view flagged`
+  lists ClinVar P/LP variants (2 review stars, `--rescue-min-stars`) an
+  affected sample carries, whatever gate dropped them (`needs_clinvar`
+  without ClinVar; `too_many_variants` on a web or MCP session past
+  `--max-sql-rows`, the other views still returned). `--explain-gene`,
+  `--since` (against the run a compare file saves), `--tag` / `--untag`
+  (the compare file's shortlist) and `--format html`. New preset keys `level`, `rescue_min_stars`; new
+  built-ins `compare-gene-level-unrelated`, `compare-comphet-gene`,
+  `compare-known-pathogenic` (`db compare` only).
+- `db compare --view phenotype` (docs/COMPARE.md#phenotype-view-phenotype):
+  every listed class ranked by the HPO match of its gene, with the
+  `db trio --hpo` scorer (ic) and term check. `--hpo`, `--hpo-file`,
+  `--hpo-min` (alias `--hpo-min-score`); without them the affected
+  samples' `hpo_terms` of the compare file are the query, and each such
+  sample gets its own score (`per_sample`). `moi_compatible` reads the
+  gene's modes in `gene_disease`: a single het in a recessive-only gene
+  ranks after the compatible matches, never dropped. New blocked reasons `needs_hpo` and
+  `needs_hpo_terms`; past `--max-sql-rows` the view is blocked as
+  `too_many_variants` when it runs beside another view, and refuses only
+  `--view phenotype`. A row no affected sample carries is
+  `no_affected_carrier` (null). `POST /api/compare` and the MCP `compare` tool take
+  `hpo_terms` and `hpo_min_score`.
+- Read-backed phase for compound het (docs/PHASE.md). A nullable
+  `genotypes.alt_hap` column (1 or 2: the haplotype carrying the ALT of
+  a phased diploid het) is filled at ingest by `db ingest --phasing
+  auto|statistical|off` (default `auto`: calls with a FORMAT/PS phase set;
+  nothing when the header declares GATK PGT/PID/HP); older databases gain
+  it on their next ingest, old rows NULL. `db trio --phase
+  auto|read-backed|off` gives each compound-het pair a relation (`trans`,
+  `cis`, `unknown`), a confidence (`confirmed`, `probable`, `possible`), a
+  basis, and `conflict` / `parent_carries_pair` / `segregation_conflict`
+  flags; every gene the transmission-only model lists stays listed. New
+  registered keys (owner Ph): `phase`, `min_phase_pq`, `comphet_unphased`,
+  `max_gene_variants`, `stat_min_ac`, `close_bp`, `phaser_pedigree_aware`
+  (not presettable). Without phase data in the proband, or with
+  `--phase off`, `db trio` output is unchanged. `db phase` summarises the
+  phase per sample and the block-parity concordance per trio child.
+  Dumps and bundles carry `alt_hap`; an older vcfclick refuses them.
+  `db evidence` / `db acmg` run the phase path for a phased proband, and
+  PM3 drops an in-trans partner whose pair phase reports as cis or a
+  conflict. `db ingest-batch --phasing` sets the policy for every file.
+  Under `--funnel`, the comphet count is the phase path's, with a `note`.
 - Mosaic de novo model (docs/TRIO.md#mosaic-de-novo): `db trio --category
   mosaic` lists proband het calls with a low allele balance
   (`--mosaic-min-ab` 0.05 up to, not including, `--min-ab`) whose parents'
@@ -639,6 +702,10 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- The `db segregate` member-state SQL now lives in `cli/sample_states.py`
+  and `cli/sample_verdict.py`, shared with `db compare`; its SQL text is
+  unchanged. A preset whose `applies_to` names `case` reads as `compare`,
+  with a `renamed_command` warning from `preset validate`.
 - `/api/trio` and `/api/segregate` filter parameters (`min_gq`, `min_dp`,
   `min_ab`, `max_ab`, `category`, `allow_unresolved`) and the MCP
   `segregate` tool's `min_gq`, `min_dp`, `category`, `allow_unresolved`

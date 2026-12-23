@@ -48,6 +48,7 @@ EXPECTED_TOOLS = {
     "splice_site_distance",
     "variants_in_gene",
     "segregate",
+    "compare",
     "variant_evidence",
     "rank_candidates",
     "case_show",
@@ -115,6 +116,12 @@ def test_tool_argument_schemas_match_signatures():
     assert sg["min_gq"]["default"] is None
     assert {"type": "boolean"} in sg["allow_unresolved"]["anyOf"]
     assert not schemas["segregate"].get("required")
+
+    cp = schemas["compare"]["properties"]
+    assert {"affected", "unaffected", "compare", "groups", "filters", "preset"} <= set(
+        cp
+    )
+    assert "sql" not in cp and not schemas["compare"].get("required")
 
     rp = schemas["resolve_preset"]
     assert set(rp["properties"]) == {"name", "overrides", "command"}
@@ -192,6 +199,25 @@ def test_briefing_states_how_haploid_calls_are_stored():
     assert "gt=-1" not in SCHEMA_DESCRIPTION
 
 
+def test_briefing_teaches_the_alt_hap_cis_trans_idiom():
+    """genotypes.alt_hap (step Ph): the briefing names it, says older
+    databases lack it, and its cis/trans idiom is a read-only query on both
+    dialects."""
+    import re
+
+    from storage.sql_guard import is_read_only
+    from vcfclick_mcp.server import SCHEMA_DESCRIPTION
+
+    assert "alt_hap" in SCHEMA_DESCRIPTION and "cis" in SCHEMA_DESCRIPTION
+    assert "absent in databases ingested before it" in SCHEMA_DESCRIPTION
+    m = re.search(
+        r"\n( +SELECT a\.chrom.*?AND a\.sample_id = 'S1')\n", SCHEMA_DESCRIPTION, re.S
+    )
+    assert m is not None
+    for dialect in ("clickhouse", "duckdb"):
+        assert is_read_only(m.group(1), dialect), dialect
+
+
 def test_briefing_teaches_families_and_the_proband_rule():
     """A pedigree can hold several families and generations: a model writing
     SQL must scope by family_id, read NULL `affected` as unknown, and know
@@ -218,6 +244,7 @@ def test_briefing_teaches_sibships_and_the_segregate_tool():
     assert "SIBSHIPS:" in SCHEMA_DESCRIPTION
     assert "`segregate` tool" in SCHEMA_DESCRIPTION
     assert "vcfclick db segregate" in SCHEMA_DESCRIPTION
+    assert "`compare` tool" in SCHEMA_DESCRIPTION
     assert "gt + 1" in SCHEMA_DESCRIPTION
     assert "unresolved" in SCHEMA_DESCRIPTION
     assert (

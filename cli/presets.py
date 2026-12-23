@@ -123,7 +123,10 @@ class Preset:
         value = self.doc.get("applies_to")
         if not isinstance(value, list):
             return []
-        return [a for a in value if isinstance(a, str)]
+        # a renamed command id (`case` is now `compare`) reads as the new one
+        return list(
+            dict.fromkeys(fr.canonical_command(a) for a in value if isinstance(a, str))
+        )
 
     @property
     def assay(self) -> str | None:

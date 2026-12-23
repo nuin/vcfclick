@@ -20,6 +20,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from cli import segregation_verdict as sv
+from cli.sample_states import Caps, accounting, fam_sql, miss_sql, pivot_columns
+from cli.sample_states import site_sql as _site_sql
+from cli.sample_states import state_sql as _state_sql
 from cli.trio_analysis import (
     PASS_ONLY_SQL,
     Gates,
@@ -68,17 +71,6 @@ class Sibship:
     @property
     def members(self) -> tuple[str, ...]:
         return (self.father, self.mother, *(c.sample for c in self.children))
-
-
-@dataclass(frozen=True)
-class Caps:
-    """What the database can account for. A database ingested before
-    `missing_genotypes` or `variants.n_called` existed gets the reduced
-    builder: state 3 and 7 never arise, every absent member is state 6."""
-
-    have_miss: bool = True
-    have_ncalled: bool = True
-    have_filter: bool = True
 
 
 @dataclass(frozen=True)
@@ -372,79 +364,21 @@ def build_sql(
     ok, ra = _flags(sib, gates, opts, model)
     cand = cand_sql(sib, model, scope, opts.x_build)
     hemi = set(hemizygous_samples(sib)) if model == sv.X_MODEL else set()
-    ing = _q(sib.ingest_id)
-    from storage.sql import to_int64
-
-    fam = (
-        "SELECT g.chrom AS chrom, g.pos AS pos, g.ref AS ref, g.alt AS alt, "
-        "g.sample_id AS sample_id, g.gt AS gt, "
-        f"coalesce({to_int64('g.ad_alt')}, 0) AS aa, "
-        f"CASE WHEN {ok} THEN 1 ELSE 0 END AS ok, "
-        f"CASE WHEN {ra} THEN 1 ELSE 0 END AS ra "
-        f"FROM genotypes g INNER JOIN cand c ON {_key('c', 'g')} "
-        f"WHERE g.ingest_id = {ing} AND g.sample_id IN ({_ids(s for _, s in members)})"
-    )
+    fam = fam_sql(sib.ingest_id, [s for _, s in members], ok, ra)
     site_cols = []
     for sfx, sample in members:
-        s = _q(sample)
-        site_cols.append(
-            f"max(CASE WHEN sample_id = {s} THEN gt + 1 ELSE 0 END) AS gp_{sfx}"
-        )
-        site_cols.append(
-            f"max(CASE WHEN sample_id = {s} THEN ok ELSE 0 END) AS ok_{sfx}"
-        )
-        site_cols.append(
-            f"max(CASE WHEN sample_id = {s} THEN ra ELSE 0 END) AS ra_{sfx}"
-        )
-        if sfx in ("f", "m"):
-            site_cols.append(
-                f"max(CASE WHEN sample_id = {s} THEN aa ELSE 0 END) AS aa_{sfx}"
-            )
-    site = (
-        "SELECT chrom, pos, ref, alt, "
-        + ", ".join(site_cols)
-        + " FROM fam GROUP BY chrom, pos, ref, alt"
-    )
+        site_cols += pivot_columns(sfx, sample, ("aa",) if sfx in ("f", "m") else ())
+    site = _site_sql(site_cols)
     ctes = [f"cand AS ({cand})", f"fam AS ({fam})", f"site AS ({site})"]
-    n = int(opts.n_samples)
     if caps.have_miss:
-        miss_cols = ", ".join(
-            f"max(CASE WHEN m.sample_id = {_q(sample)} THEN 1 ELSE 0 END) AS nc_{sfx}"
-            for sfx, sample in members
-        )
-        ctes.append(
-            "miss AS (SELECT m.chrom AS chrom, m.pos AS pos, m.ref AS ref, "
-            f"m.alt AS alt, count(DISTINCT m.sample_id) AS n_miss, {miss_cols} "
-            f"FROM missing_genotypes m INNER JOIN cand c ON {_key('c', 'm')} "
-            f"WHERE m.ingest_id = {ing} GROUP BY m.chrom, m.pos, m.ref, m.alt)"
-        )
-        miss_join = f"LEFT JOIN miss x ON {_key('x', 's')}"
-        n_miss = "coalesce(x.n_miss, 0)"
-    else:
-        miss_join, n_miss = "", "0"
-    if caps.have_ncalled:
-        complete = f"(v.n_called IS NOT NULL AND v.n_called + {n_miss} = {n})"
-        partial = (
-            f"(CASE WHEN v.n_called IS NOT NULL AND v.n_called + {n_miss} < {n} "
-            "THEN 1 ELSE 0 END)"
-        )
-    else:
-        complete, partial = "(1 = 0)", "0"
-    if not opts.partial_strict:
-        partial = "0"
+        ctes.append(f"miss AS ({miss_sql(sib.ingest_id, members)})")
+    acc = accounting(caps, opts.n_samples, opts.partial_strict)
+    miss_join, partial = acc.miss_join, acc.partial
+    ing = _q(sib.ingest_id)
 
     def state(sfx: str, sample: str) -> str:
-        nc = f"coalesce(x.nc_{sfx}, 0) = 1" if caps.have_miss else "1 = 0"
         # a hemizygous member stored het is an impossible call: unresolved
-        impossible = f"WHEN s.gp_{sfx} = 2 THEN 5 " if sample in hemi else ""
-        return (
-            f"CASE WHEN s.gp_{sfx} = 0 THEN (CASE WHEN {nc} THEN 4 "
-            f"WHEN {complete} THEN 3 ELSE 6 END) "
-            f"WHEN s.ok_{sfx} = 0 THEN 5 {impossible}"
-            f"WHEN s.gp_{sfx} = 1 THEN (CASE WHEN s.ra_{sfx} = 1 THEN 8 "
-            f"WHEN {partial} = 1 THEN 7 ELSE 0 END) "
-            f"WHEN s.gp_{sfx} = 2 THEN 1 ELSE 2 END"
-        )
+        return _state_sql(sfx, acc, impossible_het=sample in hemi)
 
     inner_cols = [
         "s.chrom AS chrom",

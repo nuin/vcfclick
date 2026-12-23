@@ -83,3 +83,5 @@ cases/
 # benchmark-emedgene reports hold case results (docs/BENCHMARK.md#head-to-head-with-emedgene)
 emedgene-benchmark*.json
 emedgene-per-case*
+# Compare files hold sample identifiers (db compare, docs/COMPARE.md)
+*.compare.json

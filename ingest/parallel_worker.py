@@ -23,6 +23,7 @@ from ingest.vcf_rows import (
     resolve_keep_reference,
     require_single_alt,
     take_clamp_count,
+    take_phase_counts,
 )
 
 
@@ -103,7 +104,7 @@ class _Rows:
         )
 
 
-def _worker(args: tuple) -> tuple[str, int, int, int, int, int]:
+def _worker(args: tuple) -> tuple[str, int, int, int, int, int, tuple]:
     """Parse one region, emit Parquet files in BATCH_SIZE batches.
 
     Returns (region, n_variants, n_batches, n_clamped, n_entries,
@@ -111,7 +112,8 @@ def _worker(args: tuple) -> tuple[str, int, int, int, int, int]:
     progress in the main process log; n_clamped counts FORMAT values
     clamped to their column range, which the parent logs as one total;
     n_entries and n_dropped count the consequence entries kept and the
-    ones dropped for another allele, which the parent logs as one line.
+    ones dropped for another allele, which the parent logs as one line;
+    the last item is ingest.vcf_rows.take_phase_counts() for the region.
 
     A region query returns every record that overlaps the region, so a
     deletion (or a gVCF block with INFO/END) that starts before the
@@ -130,8 +132,11 @@ def _worker(args: tuple) -> tuple[str, int, int, int, int, int]:
         record_missing,
         record_consequences,
         mane,
+        *rest,
     ) = args
+    phasing = rest[0] if rest else "auto"  # the effective --phasing policy
     take_clamp_count()  # a reused pool process starts from 0
+    take_phase_counts()
     vcf = VCF(vcf_path)
     samples = list(vcf.samples)
     keep_reference = resolve_keep_reference(samples, keep_reference)  # mask, built once
@@ -202,6 +207,7 @@ def _worker(args: tuple) -> tuple[str, int, int, int, int, int]:
             ingest_id,
             keep_reference,
             record_missing,
+            phasing,
         )
         variants_batch.append(variant_row)
         if genotype_parts is not None and len(genotype_parts[0]):
@@ -228,4 +234,5 @@ def _worker(args: tuple) -> tuple[str, int, int, int, int, int]:
         take_clamp_count(),
         consequences.kept,
         consequences.dropped,
+        take_phase_counts(),
     )

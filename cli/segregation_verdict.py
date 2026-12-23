@@ -31,25 +31,25 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
-HOM_REF, HET, HOM_ALT, ABSENT_CALLED, NO_CALL = 0, 1, 2, 3, 4
-LOW_QUALITY, ABSENT_UNKNOWN, REF_PARTIAL, REF_ALT_READS = 5, 6, 7, 8
-
-STATE_NAMES: tuple[str, ...] = (
-    "hom_ref",
-    "het",
-    "hom_alt",
-    "absent_called",
-    "no_call",
-    "low_quality",
-    "absent_unknown",
-    "ref_partial_site",
-    "ref_alt_reads",
+# The state vocabulary and the status words are shared with `db compare`
+# (cli/sample_verdict.py); they are re-exported here under their old names.
+from cli.sample_verdict import (
+    ABSENT_CALLED,
+    ABSENT_UNKNOWN,
+    COMPATIBLE,
+    CONSISTENT,
+    CONSISTENT_INFERRED,
+    HET,
+    HOM_ALT,
+    HOM_REF,
+    LOW_QUALITY,
+    NO_CALL,
+    REDUCED_PENETRANCE,
+    REF_ALT_READS,
+    REF_PARTIAL,
+    STATE_NAMES as STATE_NAMES,
 )
 
-CONSISTENT = "consistent"
-CONSISTENT_INFERRED = "consistent_inferred"
-COMPATIBLE = "compatible"
-REDUCED_PENETRANCE = "reduced_penetrance"
 STATUSES: tuple[str, ...] = (
     CONSISTENT,
     CONSISTENT_INFERRED,

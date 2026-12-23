@@ -946,3 +946,26 @@ def test_score_families_leaves_errored_families_out(tmp_path):
     ]
     for m in score_families(manifest, {"predictions": preds})["criteria"].values():
         assert (m["tp"], m["fn"], m["fp"], m["tn"], m["errors"]) == (0, 0, 0, 0, 2)
+
+
+def test_in_trans_partners_drop_a_pair_phase_calls_cis_or_conflict():
+    from cli.acmg_family import in_trans_partners
+
+    def half(pos):
+        return {"chrom": "chr1", "pos": pos, "ref": "A", "alt": "G", "af": None}
+
+    a, b, c = ("chr1", 1, "A", "G"), ("chr1", 2, "A", "G"), ("chr1", 3, "A", "G")
+    gene = {"gene": "G", "paternal": [half(1)], "maternal": [half(2), half(3)]}
+    plain = in_trans_partners({"genes": [gene]}, [a, b, c])
+    assert [p["key"] for p in plain[a]] == [b, c]
+    pairs = [
+        {"a": "chr1:1:A:G", "b": "chr1:2:A:G", "relation": "trans", "conflict": True},
+        {"a": "chr1:1:A:G", "b": "chr1:3:A:G", "relation": "trans", "conflict": False},
+    ]
+    phased = in_trans_partners({"genes": [gene | {"pairs": pairs}]}, [a, b, c])
+    assert [p["key"] for p in phased[a]] == [c]
+    assert b not in phased
+    assert {p["phase"] for p in phased[a]} == {"trans_confirmed"}
+    cis = [{"a": "chr1:1:A:G", "b": "chr1:3:A:G", "relation": "cis", "conflict": False}]
+    only_b = in_trans_partners({"genes": [gene | {"pairs": cis}]}, [a])
+    assert [p["key"] for p in only_b[a]] == [b]  # an unlisted pair keeps it

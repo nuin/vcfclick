@@ -305,6 +305,9 @@ def comphet_funnel(analysis: TrioAnalysis) -> list[dict]:
 def model_count(analysis: TrioAnalysis, model: str) -> int:
     """The count `db trio` reports for `model` (genes for compound het)."""
     if model == "comphet":
+        run = analysis.stats.get("comphet_phase")
+        if run is not None:  # the phase path's genes (cli/comphet.py)
+            return len(run.result()["genes"])
         return len(analysis.comphet_genes())
     if model == "xlinked":
         return len(analysis.x_rows())
@@ -313,6 +316,14 @@ def model_count(analysis: TrioAnalysis, model: str) -> int:
 
         return len(rows(analysis))
     return int(analysis.count(model))
+
+
+# a phase-path compound het run: `count` is the genes `models.comphet` lists,
+# the steps break down the transmission-only model
+_PHASE_NOTE = (
+    "the steps count the transmission-only model; genes found by the "
+    "proband's phase are not broken down"
+)
 
 
 def funnel_entry(analysis: TrioAnalysis, model: str, blocked: str | None) -> dict:
@@ -334,7 +345,10 @@ def funnel_entry(analysis: TrioAnalysis, model: str, blocked: str | None) -> dic
         if model == "comphet"
         else row_model_funnel(analysis, model)
     )
-    return {"count": count, "unit": unit, "blocked_reason": blocked, "steps": steps}
+    out = {"count": count, "unit": unit, "blocked_reason": blocked, "steps": steps}
+    if model == "comphet" and "comphet_phase" in analysis.stats:
+        out["note"] = _PHASE_NOTE
+    return out
 
 
 def _blocked(analysis: TrioAnalysis, spec, genes_loaded: bool) -> str | None:
@@ -791,7 +805,10 @@ def diagnostic_lines(analysis: TrioAnalysis) -> list[str]:
                 removed = step.get("removed")
                 cut = f" (-{removed})" if removed else ""
                 bits.append(f"{step['gate']} {step['remaining']}{unit}{cut}")
-            lines.append(f"  {model}: " + " > ".join(bits))
+            note = (
+                f" ({entry['note']}: {entry['count']} genes)" if "note" in entry else ""
+            )
+            lines.append(f"  {model}: " + " > ".join(bits) + note)
         not_run = funnel["models_not_run"]
         if not_run:
             lines.append(

@@ -166,11 +166,23 @@ _TRIO_SIBSHIP = """\
    autosomal models skip chrX; the tool's `xlinked` model reads non-PAR
    chrX with the sex of each child from the pedigree, so use it, not SQL."""
 
+_TRIO_COMPARE = """\
+   COMPARE: to ask which variants 2 to 32 labelled samples share (affected
+   relatives, or a few affected unrelated people) with no proband and no
+   parent logic, use the `compare` tool (CLI: `vcfclick db compare`), not
+   hand-written SQL: it applies the
+   same member states as `segregate`, one call per labelled sample in every
+   row, and says whether a reference was stored or read from absence.
+   Shared is not evidence of causality: close relatives share about half
+   their rare variants by descent; read `design.relationships`."""
+
 _TRIO_PRESETS = f"""\
    PRESETS: a preset is a named, versioned set of filter values for
-   `db trio` and `db segregate` (GQ, DP, allele balance, rarity, models,
-   genes, regions). The built-ins are {", ".join(_BUILTIN_PRESETS)}
-   (starting points, not validated clinical standards); `list_presets`
+   `db trio`, `db segregate` and `db compare` (GQ, DP, allele balance,
+   rarity, models, genes, regions). The built-ins are
+   {", ".join(n for n, b in _BUILTIN_PRESETS.items() if "trio" in b.applies_to)}
+   for `db trio`, and {", ".join(n for n, b in _BUILTIN_PRESETS.items() if "compare" in b.applies_to)}
+   for the `compare` tool (starting points, not validated clinical standards); `list_presets`
    shows them with the user's own and the shared ones. When the user names
    a preset, use it: call `resolve_preset` for its values (and pass
    `preset` to `segregate`, or `rank_candidates` for a ranked trio list),
@@ -190,6 +202,7 @@ _TRIO_CONVENTION = "\n\n".join(
         _TRIO_PEDIGREE,
         _TRIO_FAMILIES,
         _TRIO_SIBSHIP,
+        _TRIO_COMPARE,
         _TRIO_MODELS,
         _TRIO_XLINKED,
         _TRIO_DENOVO_CAVEAT,
@@ -246,6 +259,20 @@ genotypes — sparse: ONLY non-reference calls are stored.
   ALT call from a diploid hom-alt, and an_called counts ONE allele for it.
   Hemizygosity is derived from chrom + sex + region at query time (see
   CHROMOSOME X under convention 8).
+  alt_hap: which haplotype carries the ALT of a PHASED diploid het, 1
+  (1|0) or 2 (0|1), NULL otherwise. Two hets of one sample with equal
+  non-NULL ps (the phase block) are cis when alt_hap is equal and trans
+  when it differs. The column is absent in databases ingested before it
+  existed (re-ingest to record it); this idiom covers read-backed phase
+  only and ignores PQ, transmission and contig rules (`db trio --phase`
+  applies them):
+    SELECT a.chrom, a.pos AS pos1, b.pos AS pos2,
+           CASE WHEN a.alt_hap = b.alt_hap THEN 'cis' ELSE 'trans' END AS rel
+    FROM genotypes a JOIN genotypes b
+      ON a.ingest_id = b.ingest_id AND a.sample_id = b.sample_id
+     AND a.chrom = b.chrom AND a.ps = b.ps
+    WHERE a.pos < b.pos AND a.alt_hap IS NOT NULL AND b.alt_hap IS NOT NULL
+      AND a.sample_id = 'S1'
 
 samples — (ingest_id, sample_id, cohort, sex, ref_rows_kept).
   ref_rows_kept: 1 = this sample's 0/0 calls are stored as gt=0 rows,
@@ -492,6 +519,89 @@ def segregate(
         return {"error": e.message}
 
 
+@mcp.tool()
+def compare(
+    affected: list[str] | None = None,
+    unaffected: list[str] | None = None,
+    compare: list[str] | None = None,
+    groups: dict[str, list[str]] | None = None,
+    family: str | None = None,
+    calling: str = "unknown",
+    absent: str = "auto",
+    view: str = "summary",
+    classes: list[str] | None = None,
+    carrier_set: list[str] | None = None,
+    explain: list[str] | None = None,
+    explain_genes: list[str] | None = None,
+    limit: int = 200,
+    build: str = "auto",
+    preset: str | None = None,
+    filters: dict | None = None,
+    hpo_terms: list[str] | None = None,
+    hpo_min_score: float | None = None,
+) -> dict:
+    """Compare 2 to 32 labelled samples of one ingestion, with no proband and
+    no parent logic: `affected` (at least one), `unaffected` (a carrier
+    excludes a variant) and `compare` (a column only), optionally in up to 8
+    `groups` ({name: [samples]}; affected samples in no group form `main`),
+    or seeded from a pedigree `family`. Each variant carried by a labelled
+    sample gets a class: shared (every affected of a group carries it and no
+    unaffected of that group, or with no group, does), excluded_by_unaffected,
+    near_shared (all affected but one), private (one affected only), partial,
+    other (compare samples only; counted). A shared row has a status:
+    consistent (stored evidence), consistent_inferred (an unaffected 0/0 read
+    from absence: `calling="joint"` on a sparse store), compatible (an
+    unresolved call). `view`: summary (counts and ten shared rows), shared,
+    different, patterns (with `carrier_set`), genes, flagged, phenotype,
+    all. `explain`
+    takes CHROM:POS:REF:ALT loci, `explain_genes` gene symbols. Gene level:
+    `filters={"level": "gene"}` (model any, recessive or comphet) lists genes
+    where each group's affected samples carry their own rare variants; it is
+    blocked (needs_rarity_filter) unless a rarity filter ran. `flagged` lists
+    ClinVar P/LP variants an affected sample carries whatever gate dropped
+    them, with `dropped_by` (needs_clinvar without ClinVar). Every row has one
+    call per labelled sample. `phenotype` ranks every listed class by the
+    HPO match of its gene for `hpo_terms` (HP:nnnnnnn ids; `hpo_min_score`
+    0..1 drops rows below it), with `moi_compatible` (a single het in a
+    recessive-only gene ranks after the compatible matches, never dropped); it is blocked with
+    needs_hpo (no HPO data loaded) or needs_hpo_terms (no usable term).
+    Sample ids and HPO terms sent to or returned by this tool pass through
+    the LLM client.
+    `filters` holds filter keys as typed flags ({"min_gq": 30, "max_af":
+    0.01}); `preset` is a preset name. In a small cohort (< 50 samples) the
+    default max_af is not applied unless INFO/AF is shown to be a population
+    frequency or `filters.max_af` is sent. Shared is not evidence of
+    causality: relatives share variants by descent. Same JSON as `vcfclick
+    db compare --format json`."""
+    import click
+
+    from cli.compare_api import compare_api
+
+    try:
+        return compare_api(
+            affected=affected,
+            unaffected=unaffected,
+            compare=compare,
+            groups=groups,
+            family=family,
+            calling=calling,
+            absent=absent,
+            view=view,
+            classes=classes,
+            carrier_set=carrier_set,
+            explain=explain,
+            explain_genes=explain_genes,
+            limit=limit,
+            build=build,
+            preset=preset,
+            filters=filters,
+            hpo_terms=hpo_terms,
+            hpo_min_score=hpo_min_score,
+        )
+    except click.ClickException as e:
+        return {"error": e.message}
+
+
 # ───────────────────────────── presets (read-only) ─────────────────────────────
 # Names only, through the resolver `db trio --preset NAME` uses
 # (cli.preset_api); an unknown key is never skipped. No tool writes a preset.
@@ -540,7 +650,7 @@ def get_preset(name: str) -> dict:
 def resolve_preset(
     name: str, overrides: dict | None = None, command: str = "trio"
 ) -> dict:
-    """The values a run of `command` (trio or segregate) would use with preset
+    """The values a run of `command` (trio, segregate or compare) would use with preset
     NAME and `overrides` ({filter key: value}, each treated as a typed flag,
     e.g. {"min_gq": 30, "genes": ["BRCA1"]}): the `preset` object `db trio
     --format json` prints (name, revision, fingerprint, `resolved` value and
@@ -559,8 +669,8 @@ def resolve_preset(
     )
     from cli.preset_echo import compact
 
-    if command not in ("trio", "segregate"):
-        return {"error": "command must be trio or segregate"}
+    if command not in ("trio", "segregate", "compare"):
+        return {"error": "command must be trio, segregate or compare"}
     try:
         req = resolve_request(command, name, overrides)
     except click.ClickException as e:

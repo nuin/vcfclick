@@ -1307,6 +1307,7 @@ def _trio_document(sess, ingest_id: str, proband: str, *, build, limit, cache_pa
     """The `db trio --format json` document of `proband` with the default gates,
     --denovo-posterior and --parentage check."""
     import cli.db_trio  # noqa: F401  (the decorator chain `db trio` uses)
+    from cli.comphet import attach_default as attach_phase
     from cli.denovo_posterior import enable as enable_posterior
     from cli.family_checks import trio_af_gate
     from cli.filter_registry import DEFAULTS
@@ -1350,6 +1351,8 @@ def _trio_document(sess, ingest_id: str, proband: str, *, build, limit, cache_pa
         build=build,
     )
     enable_posterior(analysis)
+    # read-backed phase for compound het, as `db trio` runs it by default
+    attach_phase(analysis)
     analysis.stats["parentage"] = check_parentage(
         sess, ingest_id, proband, father, mother, cache_path=cache_path
     )
