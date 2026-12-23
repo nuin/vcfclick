@@ -13,7 +13,7 @@ Which JSON outputs are stable for scripts, and the few Python functions usable a
 - **Population genetics** — [`db panel`](#db-panel) · [`db popgen`](#db-popgen) ([`summary`](#db-popgen-summary) · [`sfs`](#db-popgen-sfs) · [`fst`](#db-popgen-fst) · [`windows`](#db-popgen-windows) · [`pca`](#db-popgen-pca))
 - **Family / trio analysis** — [`db ped`](#db-ped) · [`db families`](#db-families) · [`db trio`](#db-trio) · [`db segregate`](#db-segregate) · [`db compare`](#db-compare) · [`db rank`](#db-rank) · [`db case`](#db-case) · [`db phase`](#db-phase) · [`db qc`](#db-qc) · [`db relatedness`](#db-relatedness)
 - **Filter presets** — [`preset list`](#preset-list) · [`preset show`](#preset-show) · [`preset save`](#preset-save) · [`preset set` / `unset` / `edit` / `rename` / `rm`](#preset-set-unset-edit-rename-rm) · [`preset export` / `import`](#preset-export-import) · [`preset validate`](#preset-validate) · [`preset diff`](#preset-diff) · [`preset path`](#preset-path)
-- **Benchmarking** — [`benchmark`](#benchmark) · [`benchmark-cohort`](#benchmark-cohort) · [`benchmark-rank`](#benchmark-rank) · [`benchmark-acmg`](#benchmark-acmg)
+- **Benchmarking** — [`benchmark`](#benchmark) · [`benchmark-cohort`](#benchmark-cohort) · [`benchmark-rank`](#benchmark-rank) · [`benchmark-acmg`](#benchmark-acmg) · [`benchmark-emedgene`](#benchmark-emedgene)
 - **Annotations** — [`annotations load`](#annotations-load) · [`annotations load-clinvar`](#annotations-load-clinvar) · [`annotations load-transcripts`](#annotations-load-transcripts) · [`annotations load-gnomad`](#annotations-load-gnomad) · [`annotations load-coverage`](#annotations-load-coverage) · [`annotations load-hgnc`](#annotations-load-hgnc) · [`annotations load-hpo`](#annotations-load-hpo) · [`annotations load-hpo-ontology`](#annotations-load-hpo-ontology) · [`annotations load-gene-disease`](#annotations-load-gene-disease) · [`annotations load-mondo-xref`](#annotations-load-mondo-xref) · [`annotations load-dosage`](#annotations-load-dosage) · [`annotations load-constraint`](#annotations-load-constraint) · [`annotations load-predictor`](#annotations-load-predictor) · [`annotations load-repeats`](#annotations-load-repeats) · [`annotations load-domains`](#annotations-load-domains) · [`annotations load-cspec`](#annotations-load-cspec) · [`annotations hpo-genes`](#annotations-hpo-genes) · [`annotations hpo-check`](#annotations-hpo-check) · [`annotations build-disease-ic`](#annotations-build-disease-ic) · [`annotations hpo-diseases`](#annotations-hpo-diseases) · [`annotations sources`](#annotations-sources) · [`annotations fetch-literature`](#annotations-fetch-literature)
 - **Export & sharing** — [`db export`](#db-export) · [`db dump`](#db-dump) · [`db ingest-parquet`](#db-ingest-parquet) · [`db push`](#db-push) · [`db pull`](#db-pull)
 - **Interactive UIs** — [`tui`](#tui) · [`web`](#web)
@@ -3541,6 +3541,95 @@ Usage: vcfclick benchmark-acmg pvs1-cases [OPTIONS] CASES...
 Options:
   --json  One JSON object per case.
   --help  Show this message and exit.
+```
+
+</details>
+
+### benchmark-emedgene
+
+`db rank` against an Emedgene export on the same solved cases (same VCF, same HPO terms): top-1/5/10/20 and the median rank for both tools, variant and gene level, the paired top-10 table with an exact McNemar p, by singleton / duo / trio. Stdout and the report carry totals only; case ids, genes and variants go only to `--per-case`. No network call. See [BENCHMARK.md](BENCHMARK.md#head-to-head-with-emedgene).
+
+#### benchmark-emedgene inspect
+
+Print an export's column names and data row count (never a row), and check a column map against it.
+
+```bash
+vcfclick benchmark-emedgene inspect exports/C001.csv --column-map map.toml
+```
+
+<details><summary>options</summary>
+
+```
+Usage: vcfclick benchmark-emedgene inspect [OPTIONS] EXPORT
+
+  Print the export's column names and its data row count, never a row, so a
+  column map can be written. When a header cell looks like a data value, falls
+  outside the column-name shape or repeats a value of its column (the header
+  row is likely a data row), no name is printed.
+
+Options:
+  --column-map FILE           Check this map against the export (its delimiter
+                              and header_row apply).
+  --header-row INTEGER RANGE  1-based line of the column names (default: the
+                              map's, else 1).  [x>=1]
+  --help                      Show this message and exit.
+```
+
+</details>
+
+#### benchmark-emedgene run
+
+Rank every manifest case with `db rank` and read its export; write the byte-stable JSON report and print a summary. Refuses to write inside a git checkout (symlinks resolved) without `--force`. A case whose export has more than 5% unparsed ranks or variants fails with a reason; stdout prints the unparsed counts and warns on a rank against the row order or no export variant among the `db rank` candidates. The temporary scratch home's path goes to stderr; it is removed on exit, Ctrl-C, SIGTERM and SIGHUP.
+
+```bash
+vcfclick benchmark-emedgene run --manifest cases.tsv --column-map map.toml \
+    -o ~/bench/emedgene-benchmark.json --per-case ~/bench/emedgene-per-case.tsv
+```
+
+<details><summary>options</summary>
+
+```
+Usage: vcfclick benchmark-emedgene run [OPTIONS]
+
+  Rank every case with `db rank` (one preset for all) and read its Emedgene
+  export; report top-1/5/10/20 and the median rank for both tools, variant and
+  gene level, the paired top-10 table with an exact McNemar p, Wilson 95%
+  intervals, by singleton / duo / trio. Writes the byte-stable JSON report
+  (totals only) and prints a summary.
+
+Options:
+  --manifest FILE             Cases, TSV or JSON.  [required]
+  --column-map FILE           The export column map (TOML). A manifest row's
+                              column_map overrides it.
+  -o, --out FILE              The JSON report (totals only).  [default:
+                              emedgene-benchmark.json]
+  --per-case FILE             Also write one TSV row per case (case id, truth,
+                              ranks, matched gene and variant, errors). Holds
+                              case data: keep it with the cases.
+  --force                     Write a report or --per-case file inside a git
+                              checkout.
+  --preset NAME|PATH          The `db rank` preset for every case (default:
+                              the db rank default, broad-first-pass).
+  --mode [focused|discovery]  The `db rank` mode.  [default: focused]
+  --rank-limit INTEGER RANGE  `db rank --limit`: a truth below it is a miss.
+                              [default: 500; x>=20]
+  --fasta FILE                Indexed GRCh38 FASTA: left-align indels on every
+                              side before matching (trim only without it);
+                              also `db rank --fasta`.
+  --store FILE                The annotation store (default:
+                              $VCFCLICK_ANNOTATIONS_DB, else the package
+                              store).
+  --home DIRECTORY            VCFCLICK_HOME of the manifest's databases (a
+                              row's home overrides it; default:
+                              $VCFCLICK_HOME).
+  --scratch DIRECTORY         Ingest VCF cases here and keep it (default: a
+                              temporary home, removed).
+  --ingest-arg TEXT           Extra `db ingest` argument for VCF cases
+                              (repeatable), e.g. --ingest-arg=--csq-gff
+                              --ingest-arg=gencode.gff3.gz.
+  --timeout INTEGER RANGE     Seconds per vcfclick subprocess.  [default:
+                              3600; x>=10]
+  --help                      Show this message and exit.
 ```
 
 </details>

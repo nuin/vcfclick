@@ -1323,9 +1323,12 @@ def rank_document(
     ]
     share = shares(shown_units)
     candidates = []
+    first_of: dict[float, int] = {}
     for n, (u, p) in enumerate(zip(shown_units, share, strict=True), 1):
         if n > limit:
             break
+        # equal unrounded scores share the rank of the first of them
+        tie_group = first_of.setdefault(u.score, n)
         tier = (
             "most_likely"
             if n <= MOST_LIKELY
@@ -1338,6 +1341,7 @@ def rank_document(
                 "tier": tier,
                 "score": round(u.score, 4),
                 "share": round(p, 6),
+                "tie_group": tie_group,
                 "gene": u.gene,
                 "transcript": u.transcript,
                 "model": u.model,

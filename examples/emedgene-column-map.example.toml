@@ -1,0 +1,23 @@
+# Column map for `vcfclick benchmark-emedgene run --column-map`.
+# Copy it, then replace every placeholder name with the column name your
+# export uses. `vcfclick benchmark-emedgene inspect EXPORT` prints the
+# column names and the row count, never a row.
+# docs/BENCHMARK.md#head-to-head-with-emedgene describes every key.
+
+build = "GRCh38"          # GRCh37 / hg19 is refused: no offline liftover
+delimiter = "auto"        # auto (by extension, else sniffed), ",", "\t", ";", "|"
+header_row = 1            # 1-based line that holds the column names
+chrom_style = "auto"      # auto: drop the chr prefix on both sides; exact
+rank_order = "ascending"  # the rank column: ascending (1 is best) or descending
+
+[columns]
+gene = "GENE_COLUMN"                # genes split on , ; | (HGNC-like words kept)
+chrom = "CHROM_COLUMN"              # chrom, pos, ref and alt together ...
+pos = "POSITION_COLUMN"
+ref = "REF_COLUMN"                  # "-" or an empty cell is an empty allele
+alt = "ALT_COLUMN"
+# variant = "VARIANT_COLUMN"        # ... or one column: chr1:1000:A:G, 1-1000-A-G,
+                                    # chr1:1000 A>G, NC_000001.11:g.1000A>G
+rank = "RANK_COLUMN"                # omit: the rank is the row order; no commas
+score = "SCORE_COLUMN"              # optional, copied to --per-case
+classification = "CLASS_COLUMN"     # optional, copied to --per-case

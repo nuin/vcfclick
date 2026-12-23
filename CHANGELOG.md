@@ -8,6 +8,42 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `vcfclick benchmark-emedgene` (docs/BENCHMARK.md#head-to-head-with-emedgene):
+  `db rank` against an Emedgene export on the same solved cases. A manifest
+  (TSV or JSON) names each case's database + proband or VCF (+ PED), HPO
+  terms, causal variants and/or genes, and export; a TOML column map
+  (`examples/emedgene-column-map.example.toml`) names the export's columns
+  (split chrom/pos/ref/alt or one variant column, rank or row order).
+  Variants match after chr-prefix normalisation and trimming (left-aligned
+  with `--fasta`), genes through the HGNC aliases. The report gives
+  top-1/5/10/20 and the median rank for both tools at variant and gene
+  level, the paired top-10 table with an exact McNemar p, Wilson 95%
+  intervals, by family kind, pessimistic ties, and the cases a tool could
+  not run by reason; it records the vcfclick version, the preset
+  fingerprint and the annotation releases, and its JSON is byte-stable.
+  Stdout and the report carry totals only; case ids, genes and variants go
+  only to `--per-case`. `inspect` prints column names and the row count.
+  No network call. A report inside a git checkout is refused without
+  `--force`. GRCh37 exports are refused (no offline liftover); XLSX is
+  refused (openpyxl is not a dependency; save as CSV or TSV). A VCF case
+  with a PED is ingested with `--keep-reference`; the report counts the
+  `db rank` models that could not run and the cases whose HPO terms were
+  dropped. One counting rule for both tools: an item on the truth's own
+  export row or `db rank` candidate (a co-listed gene, a compound-het
+  partner) is no competitor; gene cells split on `,;|` and keep HGNC-like
+  words; vcfclick ties only on equal unrounded scores. More than 5%
+  unparsed ranks or variants fail a case (`export_rank_unreadable`,
+  `export_variant_unreadable`); a comma rank does not parse; a
+  multi-allelic alt lists each allele; stdout prints the unparsed counts
+  and warns on a rank against the row order and on no export variant among
+  the `db rank` candidates. Medians cap both tools at `--rank-limit`. The
+  report adds the git commit, the weights record, one digest of every
+  case's inputs (per-file hashes in `--per-case`) and
+  `not_run.by_declared_family`. The checkout guard resolves symlinks;
+  SIGTERM and SIGHUP remove the temporary scratch home.
+- `db rank --format json`: each candidate has `tie_group`, the rank of the
+  first candidate with the same unrounded score.
+
 - `db compare` (docs/COMPARE.md): label 2 to 32 samples of one ingestion
   affected / unaffected / compare, optionally in up to 8 groups, and get
   each variant's class (`shared`, `excluded_by_unaffected`, `near_shared`,
