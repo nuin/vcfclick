@@ -151,8 +151,11 @@ def test_phenotype_ranks_every_class_by_the_gene_score(store):
     assert view["count"] == 6 and view["n_matched"] == 4
     order = [r["pos"] for r in _rows(doc)]
     assert order[0] == 1100
-    assert order[-1] == 3100  # single het in a recessive gene: demoted, kept
-    assert order.index(5300) < order.index(7100)
+    # single het in a recessive gene: after the compatible matches, before
+    # the rows with no match; kept
+    assert order.index(5100) < order.index(3100) < order.index(7100)
+    assert order.index(5300) < order.index(3100)
+    assert set(order[-2:]) == {7100, 9100}
     hpo = doc["hpo"]
     assert hpo["terms"] == ["HP:0001263", "HP:0000252"]
     assert hpo["source"] == "flags" and hpo["method"] == "ic"
@@ -290,14 +293,56 @@ def test_compare_file_terms_score_per_sample_and_round_trip(store, tmp_path):
     assert again["future_top"] == [1, 2]
 
 
-def test_a_malformed_hpo_terms_value_is_refused(store, tmp_path):
+def test_a_malformed_hpo_terms_value_is_reported_never_refused(store, tmp_path):
+    secret = tmp_path / "secret.txt"
+    secret.write_text("TOPSECRET\n")
     path = tmp_path / "bad.compare.json"
     store.compare(*LABELS, *RARITY, "--write-compare-file", str(path))
     data = json.loads(path.read_text())
-    data["samples"][0]["hpo_terms"] = "HP:0000252"
+    by = {s["sample"]: s for s in data["samples"]}
+    by["A1"]["hpo_terms"] = "HP:0000252"  # not a list
+    by["P9"]["hpo_terms"] = ["HP:0001250", f"@{secret}", 7]  # never read as a file
     path.write_text(json.dumps(data))
-    r = store.compare("--compare-file", str(path), ok=False)
-    assert r.returncode != 0 and "hpo_terms" in r.stderr
+    store.doc("--compare-file", str(path), "--view", "shared")  # other views run
+    r = store.compare(
+        "--compare-file", str(path), "--view", "phenotype", "--format", "json"
+    )
+    assert "TOPSECRET" not in r.stdout + r.stderr
+    per = {p["sample"]: p for p in json.loads(r.stdout)["hpo"]["per_sample"]}
+    assert per["A1"]["usable"] is False
+    assert per["A1"]["problem"] == "hpo_terms is not a list"
+    assert per["P9"]["usable"] is True
+    assert per["P9"]["terms"] == ["HP:0001250"]
+    assert per["P9"]["problem"] == "not HPO ids, left out: 2"
+
+
+_API = """
+import json, sys
+from cli.compare_api import compare_api
+print(json.dumps(compare_api(**json.loads(sys.argv[1]))))
+"""
+
+
+def test_api_runs_the_phenotype_view(store, run_python):
+    body = {
+        "affected": ["A1", "A2", "P9"],
+        "unaffected": ["U1"],
+        "compare": ["C1"],
+        "groups": {"fam": ["A1", "A2", "U1"], "p9": ["P9"]},
+        "view": "phenotype",
+        "filters": {"max_af": 0.01},
+        "hpo_terms": [QUERY],
+    }
+    env = {
+        "VCFCLICK_BACKEND": store.backend,
+        "VCFCLICK_DB_NAME": "t",
+        "VCFCLICK_ANNOTATIONS_DB": str(store.ann),
+    }
+    out = run_python(store.home, _API, json.dumps(body), **env)
+    doc = json.loads(out[out.index("{") :])
+    cli = store.doc(*LABELS, *RARITY, "--view", "phenotype", "--hpo", QUERY)
+    assert doc["views"]["phenotype"] == cli["views"]["phenotype"]
+    assert doc["hpo"] == cli["hpo"]
 
 
 def test_text_tsv_and_html_list_the_phenotype_rows(store):

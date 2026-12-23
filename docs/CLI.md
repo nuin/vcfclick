@@ -1974,8 +1974,8 @@ saved run; `--tag` keeps a shortlist in the compare file; `--format html`
 is one printable page. `--view phenotype` ranks every listed class by the
 HPO match of its gene (`--hpo`, `--hpo-file`, else the affected samples'
 `hpo_terms` in the compare file; `--hpo-min` cuts), ranks a single het in
-a recessive-only gene last, and is blocked with `needs_hpo` or
-`needs_hpo_terms` when the data or the terms are missing.
+a recessive-only gene after the compatible matches, and is blocked with
+`needs_hpo` or `needs_hpo_terms` when the data or the terms are missing.
 
 <details><summary>options</summary>
 

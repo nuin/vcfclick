@@ -44,7 +44,7 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   samples' `hpo_terms` of the compare file are the query, and each such
   sample gets its own score (`per_sample`). `moi_compatible` reads the
   gene's modes in `gene_disease`: a single het in a recessive-only gene
-  ranks last, never dropped. New blocked reasons `needs_hpo` and
+  ranks after the compatible matches, never dropped. New blocked reasons `needs_hpo` and
   `needs_hpo_terms`. `POST /api/compare` and the MCP `compare` tool take
   `hpo_terms` and `hpo_min_score`.
 - `db trio --lineage` (docs/TRIO.md#grandparent-lineage): each dominant

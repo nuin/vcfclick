@@ -44,6 +44,7 @@ MOI_REASONS: tuple[str, ...] = (
     "homozygous",  # every affected carrier is hom-alt: fits any known mode
     "possible_compound_het",  # two het rows of the gene in each het carrier
     "single_het_in_recessive_gene",  # het only, every known mode recessive
+    "sex_chromosome",  # chrX: zygosity is not interpreted (null)
 )
 
 
@@ -53,8 +54,9 @@ class PhenotypeInput:
 
     typed: tuple[str, ...] = ()  # --hpo values and @FILE of --hpo-file
     min_score: float | None = None
-    # (sample, terms) from the compare file, every sample that has the key
-    sample_terms: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    # (sample, HPO ids, problem or None) from the compare file, every
+    # sample that has the key (sample_terms_of)
+    sample_terms: tuple[tuple[str, tuple[str, ...], str | None], ...] = ()
 
     @property
     def asked(self) -> bool:
@@ -67,26 +69,37 @@ class _Ctx:
     per_sample: list[tuple[str, Any]] = field(default_factory=list)
 
 
-def sample_terms_of(doc: dict | None) -> tuple[tuple[str, tuple[str, ...]], ...]:
-    """(sample, terms) of every compare-file sample with `hpo_terms`. Raises
-    ClickException for a value that is not a list of strings."""
+def sample_terms_of(
+    doc: dict | None,
+) -> tuple[tuple[str, tuple[str, ...], str | None], ...]:
+    """(sample, HPO ids, problem) of every compare-file sample with
+    `hpo_terms`. Never refuses (the reader is tolerant): a value that is not
+    a list, or an entry that is not an HPO id, is left out and named in
+    `problem`. An entry is never read as a path (`@FILE` is not an id)."""
+    from annotations.loaders.hpo import HPO_ID
+
     out = []
     for s in (doc or {}).get("samples") or []:
         terms = s.get("hpo_terms")
         if terms is None:
             continue
-        if not isinstance(terms, list) or not all(isinstance(t, str) for t in terms):
-            raise click.ClickException(
-                f"compare file: sample {s['sample']!r} `hpo_terms` must be a list "
-                "of HPO ids"
+        if not isinstance(terms, list):
+            out.append((s["sample"], (), "hpo_terms is not a list"))
+            continue
+        good = tuple(
+            dict.fromkeys(
+                t for t in terms if isinstance(t, str) and HPO_ID.fullmatch(t)
             )
-        out.append((s["sample"], tuple(terms)))
+        )
+        bad = [t for t in terms if not (isinstance(t, str) and HPO_ID.fullmatch(t))]
+        problem = f"not HPO ids, left out: {len(bad)}" if bad else None
+        out.append((s["sample"], good, problem))
     return tuple(out)
 
 
 def has_sample_terms(inp: PhenotypeInput, design: ca.Design) -> bool:
     affected = {design.members[i].sample for i in design.affected}
-    return any(t for s, t in inp.sample_terms if s in affected)
+    return any(t for s, t, _ in inp.sample_terms if s in affected)
 
 
 def hpo_loaded() -> bool:
@@ -121,7 +134,7 @@ def query(inp: PhenotypeInput, design: ca.Design) -> tuple[list[str], str]:
     if inp.typed:
         return list(inp.typed), "flags"
     affected = [design.members[i].sample for i in design.affected]
-    by = dict(inp.sample_terms)
+    by = {x[0]: x[1] for x in inp.sample_terms}
     terms: list[str] = []
     for s in affected:
         terms += [t for t in by.get(s, ()) if t not in terms]
@@ -144,13 +157,20 @@ def _best_gene(phenotype, index, chrom: str, pos: int) -> tuple[str | None, tupl
 
 
 def moi_compatible(
-    gene: str | None, states: Sequence[int], design: ca.Design, two_het: bool, knowledge
+    gene: str | None,
+    states: Sequence[int],
+    design: ca.Design,
+    two_het: bool,
+    knowledge,
+    is_x: bool = False,
 ) -> dict:
     """{compatible: true|false|null, reason, modes} for one row."""
     from cli.rank_analysis import MODEL_MOI
 
     if gene is None:
         return {"compatible": None, "reason": "no_gene", "modes": []}
+    if is_x:
+        return {"compatible": None, "reason": "sex_chromosome", "modes": []}
     modes = sorted(
         {
             r["moi"]
@@ -234,13 +254,18 @@ def phenotype_view(
     ctx = _Ctx(phenotype)
     per_sample_doc = []
     cache: dict[tuple[str, ...], Any] = {}
-    by_sample = dict(inp.sample_terms)
+    by_sample = {x[0]: x[1:] for x in inp.sample_terms}
     for i in design.affected:  # the column order, whatever the file's order
         sample = design.members[i].sample
-        terms = by_sample.get(sample, ())
-        if not terms:
+        if sample not in by_sample:
             continue
+        terms, problem = by_sample[sample]
         entry: dict[str, Any] = {"sample": sample, "terms": list(terms)}
+        if not terms:
+            if problem:
+                entry.update(usable=False, problem=problem, scored_terms=[])
+                per_sample_doc.append(entry)
+            continue
         if terms not in cache:
             try:
                 cache[terms] = _load(terms, None)
@@ -250,7 +275,7 @@ def phenotype_view(
         if isinstance(loaded, str):
             entry.update(usable=False, problem=loaded, scored_terms=[])
         else:
-            entry.update(usable=True, problem=None, scored_terms=list(loaded.terms))
+            entry.update(usable=True, problem=problem, scored_terms=list(loaded.terms))
             ctx.per_sample.append((sample, loaded))
         per_sample_doc.append(entry)
 
@@ -299,15 +324,24 @@ def phenotype_view(
                     hets[(gene, i)] = hets.get((gene, i), 0) + 1
     knowledge = _knowledge()
     moi = []
-    for _, gene, _, states in scored:
+    for r, gene, _, states in scored:
         het_carriers = [i for i in design.affected if states[i] == sv.HET]
         two = bool(het_carriers) and all(
             hets.get((gene, i), 0) >= 2 for i in het_carriers
         )
-        moi.append(moi_compatible(gene, states, design, two, knowledge))
+        moi.append(
+            moi_compatible(gene, states, design, two, knowledge, bool(int(r["is_x"])))
+        )
+    # matched rows first; among them an incompatible mode of inheritance
+    # ranks after the compatible ones, so a demoted match still precedes the
+    # rows with no match at all
     order = sorted(
         range(len(scored)),
-        key=lambda k: (moi[k]["compatible"] is False, -round(scored[k][2][0], 6)),
+        key=lambda k: (
+            round(scored[k][2][0], 6) <= 0,
+            moi[k]["compatible"] is False,
+            -round(scored[k][2][0], 6),
+        ),
     )
     limit = SUMMARY_ROWS if req.view == "summary" else req.limit
     top = order[:limit]

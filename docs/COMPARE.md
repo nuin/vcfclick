@@ -226,8 +226,10 @@ store `db rank` reads) against the affected carriers' genotypes:
 `single_het_in_recessive_gene` and false, unless each het carrier has a
 second het row in the gene (`possible_compound_het`, phase unknown). A
 row where every affected carrier is hom-alt is `homozygous`. A gene with no
-mode is `no_known_mode` (null). An incompatible row ranks after the
-compatible ones; it is never dropped (`n_moi_incompatible` counts them).
+mode is `no_known_mode` and a chrX row `sex_chromosome` (both null: zygosity
+is not interpreted on X). Rows with a match come first, by score; an
+incompatible one ranks after the compatible matches and before the rows
+with no match. It is never dropped (`n_moi_incompatible` counts them).
 
 The top-level `hpo` object has the query (`terms`, `unknown_terms`,
 `hpo_release`, `min_score`, `method` = `ic`, `term_check` when a term was
@@ -240,7 +242,10 @@ no rarity filter ran (as at gene level). Without a phenotype flag or
 
 HPO terms describe a patient. A typed `--hpo` is not written to the compare
 file; the per-sample `hpo_terms` are kept there (written by the desktop
-apps or by hand). No phenotype option can be in a preset.
+apps or by hand). A `hpo_terms` value that is not a list, or an entry that
+is not an HPO id, never stops a run: it is left out and named in that
+sample's `problem` (an entry is never read as a file). No phenotype option
+can be in a preset.
 
 ## Filters
 

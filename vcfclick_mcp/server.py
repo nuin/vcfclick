@@ -542,7 +542,7 @@ def compare(
     call per labelled sample. `phenotype` ranks every listed class by the
     HPO match of its gene for `hpo_terms` (HP:nnnnnnn ids; `hpo_min_score`
     0..1 drops rows below it), with `moi_compatible` (a single het in a
-    recessive-only gene ranks last, never dropped); it is blocked with
+    recessive-only gene ranks after the compatible matches, never dropped); it is blocked with
     needs_hpo (no HPO data loaded) or needs_hpo_terms (no usable term).
     Sample ids and HPO terms sent to or returned by this tool pass through
     the LLM client.
