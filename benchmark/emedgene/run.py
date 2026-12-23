@@ -9,6 +9,7 @@ and databases. Every failure becomes a fixed reason code for the report.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
@@ -39,16 +40,28 @@ RULES = {
     "hit": "a case hits at k when its best truth (variant or gene) ranks at k "
     "or better; a truth a tool does not list is a miss at every k",
     "ties": "pessimistic on both sides: a truth tied with other items (equal "
-    "db rank score, equal Emedgene rank value) takes the worst position of "
-    "its tie; `ties` counts the cases where that happened",
-    "vcfclick_rank": "db rank's list: a variant's value is its best unit "
-    "score, a gene's the best score of its units",
+    "unrounded db rank score, db rank's tie_group; equal Emedgene rank "
+    "value) takes the worst position of its tie; `ties` counts the cases "
+    "where that happened",
+    "competitors": "one rule for both tools: the rank is one plus every "
+    "distinct non-truth item listed by an entry (an export row, a db rank "
+    "candidate) placed before the truth's best entry, or tied with it and "
+    "listing no truth. Items on the truth's own entry (the other gene of a "
+    "row, the other variant of a compound het) are not counted against it",
+    "vcfclick_rank": "db rank's list: a variant's value is the place of its "
+    "best candidate, a gene's the place of its best candidate; db rank lists "
+    "only the variants each candidate reads (`chosen`), so a truth that is a "
+    "non-chosen member of a candidate is a variant miss "
+    "(vcfclick.variant_miss_not_chosen counts them)",
     "emedgene_rank": "the rank column (or the row order); a variant or gene "
-    "on several rows takes its best row; a row whose rank does not parse "
-    "sorts last, a row whose variant or gene does not parse still takes a "
-    "place",
-    "median_rank": "a miss counts as worse than any rank; null when the "
-    "median falls on a miss",
+    "on several rows takes its best row; a multi-allelic alt lists each "
+    "allele; a row whose rank does not parse sorts last, a row whose variant "
+    "or gene does not parse still takes a place; a case fails "
+    "(export_rank_unreadable, export_variant_unreadable) when more than 5% of "
+    "its rows have a rank or a variant that does not parse",
+    "median_rank": "a miss, or a rank beyond rank_limit (db rank --limit, "
+    "applied to both tools), counts as worse than any rank; null when the "
+    "median falls there",
     "paired": "every figure is over the cases where both tools ran and the "
     "case has a truth at that level; cases a tool could not run are under "
     "not_run, by reason",
@@ -63,8 +76,9 @@ DETAIL_MAX = 2000
 
 def checkout_of(path: Path) -> Path | None:
     """The git work tree holding `path`, if any (`.git` is a directory in a
-    clone and a file in a worktree)."""
-    p = path.expanduser().absolute()
+    clone and a file in a worktree). Symlinks are resolved first, so a link
+    that points into a checkout counts as inside it."""
+    p = path.expanduser().resolve(strict=False)
     for d in (p, *p.parents):
         if (d / ".git").exists():
             return d
@@ -91,9 +105,14 @@ class Context:
     fetch: match.Fetch | None
     progress: Callable[[str], None] = lambda _m: None
     weights: set = field(default_factory=set)
+    # JSON of each distinct {name, variant, fit} of db rank's weights
+    weights_detail: set = field(default_factory=set)
     # {(model, reason): cases} of db rank's blocked_models
     blocked: Counter = field(default_factory=Counter)
     hpo: Counter = field(default_factory=Counter)
+    # cases with a warning: rank_order_disagrees, no_variant_overlap,
+    # variant_miss_not_chosen
+    warnings: Counter = field(default_factory=Counter)
     export_counts: dict = field(
         default_factory=lambda: {
             "rows": 0,
@@ -223,16 +242,25 @@ def _key_str(k) -> str:
     return f"{c}:{p}:{r or '-'}:{a or '-'}"
 
 
+def _sort_value(c: dict) -> float:
+    """A candidate's place, lower first: db rank's tie_group (equal
+    unrounded scores share it), else the rounded score."""
+    if c.get("tie_group") is not None:
+        return float(c["tie_group"])
+    return -float(c["score"])
+
+
 def vcfclick_ranks(
     doc: dict, truth_keys: set, truth_genes: set, style: str, ctx: Context
 ) -> tuple[Ranks, dict]:
-    var_vals, gene_vals = [], []
+    var_entries, gene_entries = [], []
+    not_chosen: list = []  # (value, gene) of candidates with unlisted members
     for c in doc["candidates"]:
-        value = -float(c["score"])
+        value = _sort_value(c)
         gene = c.get("gene")
-        gene_vals.append(
-            (match.norm_gene(gene, ctx.aliases) if gene else ("cand", c["rank"]), value)
-        )
+        g = match.norm_gene(gene, ctx.aliases) if gene else ("cand", c["rank"])
+        gene_entries.append((value, (g,)))
+        keys = []
         for v in c["variants"]:
             try:
                 k = match.variant_key(
@@ -245,16 +273,25 @@ def vcfclick_ranks(
                 )
             except match.VariantError:
                 k = ("cand", c["rank"], v["pos"])
-            var_vals.append((k, value))
-    variants, genes = match.lowest(var_vals), match.lowest(gene_vals)
-    vr, vt = match.position(variants, truth_keys)
-    gr, gt = match.position(genes, truth_genes)
+            keys.append(k)
+        var_entries.append((value, tuple(keys)))
+        if (c.get("unit_variants") or 0) > len(c["variants"]):
+            not_chosen.append(g)
+    variants = match.lowest((k, v) for v, ks in var_entries for k in ks)
+    genes = match.lowest((g, v) for v, gs in gene_entries for g in gs)
+    vr, vt = match.entry_position(var_entries, truth_keys)
+    gr, gt = match.entry_position(gene_entries, truth_genes)
     hit_v, hit_g = _best(variants, truth_keys), _best(genes, truth_genes)
     return Ranks(vr, vt, gr, gt), {
         "kind": (doc.get("family") or {}).get("kind"),
         "listed": len(doc["candidates"]),
         "variant": _key_str(hit_v) if hit_v else "",
         "gene": hit_g or "",
+        # the truth gene's candidate holds members db rank did not list
+        "variant_miss_not_chosen": bool(truth_keys)
+        and vr is None
+        and bool(truth_genes.intersection(not_chosen)),
+        "keys": {k for k in variants if k[0] != "cand"},
     }
 
 
@@ -268,12 +305,14 @@ def run_emedgene(
         return None, e.reason, {"detail": str(e)}
     for k in ctx.export_counts:
         ctx.export_counts[k] += getattr(rows, k)
-    vr, vt = match.position(rows.variants, truth_keys)
-    gr, gt = match.position(rows.genes, truth_genes)
+    if rows.rank_order_disagrees:
+        ctx.warnings["rank_order_disagrees"] += 1
+    vr, vt = match.entry_position(rows.variant_entries, truth_keys)
+    gr, gt = match.entry_position(rows.gene_entries, truth_genes)
     hit_v, hit_g = _best(rows.variants, truth_keys), _best(rows.genes, truth_genes)
     score = cls = ""
     if hit_v is not None:
-        row = min((d for d in rows.detail if d[1] == hit_v), key=lambda d: d[0])
+        row = min((d for d in rows.detail if hit_v in d[1]), key=lambda d: d[0])
         score, cls = row[3], row[4]
     return (
         Ranks(vr, vt, gr, gt),
@@ -284,6 +323,7 @@ def run_emedgene(
             "gene": hit_g or "",
             "score": score,
             "classification": cls,
+            "keys": {k for k in rows.variants if k[0] != "row"},
         },
     )
 
@@ -301,6 +341,41 @@ def truth_of(case: Case, style: str, ctx: Context) -> tuple[set, set, str]:
     return keys, genes, ""
 
 
+def _file_sha(path: Path | None) -> str:
+    if path is None:
+        return ""
+    h = hashlib.sha256()
+    try:
+        with path.open("rb") as fh:
+            for block in iter(lambda: fh.read(1 << 20), b""):
+                h.update(block)
+    except OSError:
+        return "missing"
+    return h.hexdigest()
+
+
+def input_hashes(case: Case) -> dict:
+    """sha256 of the case's export, VCF and PED bytes and of its HPO terms
+    (one per line, as given). An absent file is `missing`, none given ""."""
+    return {
+        "export": _file_sha(case.export),
+        "vcf": _file_sha(case.vcf),
+        "ped": _file_sha(case.ped),
+        "hpo": hashlib.sha256("\n".join(case.hpo).encode()).hexdigest(),
+    }
+
+
+def inputs_digest(rows: list[dict]) -> str:
+    """One sha256 over every case's input hashes (the per-case rows'
+    HASH_COLUMNS), in manifest order: a changed export, VCF, PED or HPO list
+    changes it."""
+    text = "\n".join(
+        "\t".join(f"{k}={r[k]}" for k in HASH_COLUMNS)
+        for r in sorted(rows, key=lambda r: r["row"])
+    )
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
 def run_case(case: Case, cmap: ex.ColumnMap, ctx: Context) -> tuple[Outcome, dict]:
     keys, genes, problem = truth_of(case, cmap.chrom_style, ctx)
     if problem:
@@ -311,6 +386,7 @@ def run_case(case: Case, cmap: ex.ColumnMap, ctx: Context) -> tuple[Outcome, dic
             False,
             vcfclick_reason="truth_unreadable",
             emedgene_reason="truth_unreadable",
+            declared=case.family or "undeclared",
         )
         return out, _per_case(case, out, {}, {}, problem, problem)
     doc, v_reason, v_detail = run_vcfclick(case, ctx)
@@ -319,12 +395,24 @@ def run_case(case: Case, cmap: ex.ColumnMap, ctx: Context) -> tuple[Outcome, dic
         v_ranks, v_info = vcfclick_ranks(doc, keys, genes, cmap.chrom_style, ctx)
         w = doc.get("weights") or {}
         ctx.weights.add(str(w.get("name")))
+        ctx.weights_detail.add(
+            json.dumps(
+                {k: w.get(k) for k in ("name", "variant", "fit")}, sort_keys=True
+            )
+        )
         for model, reason in sorted((doc.get("blocked_models") or {}).items()):
             ctx.blocked[(model, reason or "blocked")] += 1
         hpo = doc.get("hpo") or {}
         ctx.hpo["terms_dropped"] += bool(hpo.get("unknown"))
         ctx.hpo["no_usable_term"] += bool(case.hpo) and not hpo.get("observed")
     e_ranks, e_reason, e_info = run_emedgene(case, cmap, keys, genes, ctx)
+    if v_info.get("variant_miss_not_chosen"):
+        ctx.warnings["variant_miss_not_chosen"] += 1
+    v_keys, e_keys = v_info.get("keys"), e_info.get("keys")
+    if v_keys and e_keys and not v_keys & e_keys:
+        # no export variant is a db rank candidate: a column map with ref
+        # and alt swapped, or pos mapped to an end column, looks like this
+        ctx.warnings["no_variant_overlap"] += 1
     kind = v_info.get("kind") or case.family or "unknown"
     out = Outcome(
         case.row,
@@ -335,6 +423,7 @@ def run_case(case: Case, cmap: ex.ColumnMap, ctx: Context) -> tuple[Outcome, dic
         e_ranks,
         v_reason,
         e_reason,
+        declared=case.family or "undeclared",
     )
     return out, _per_case(case, out, v_info, e_info, v_detail, e_info.get("detail", ""))
 
@@ -366,7 +455,12 @@ PER_CASE_COLUMNS = (
     "emedgene_classification",
     "vcfclick_detail",
     "emedgene_detail",
+    "export_sha256",
+    "vcf_sha256",
+    "ped_sha256",
+    "hpo_sha256",
 )
+HASH_COLUMNS = ("export_sha256", "vcf_sha256", "ped_sha256", "hpo_sha256")
 
 
 def _per_case(case, out: Outcome, v: dict, e: dict, v_detail, e_detail) -> dict:
@@ -403,6 +497,7 @@ def _per_case(case, out: Outcome, v: dict, e: dict, v_detail, e_detail) -> dict:
         **ranks("emedgene", out.emedgene),
         "vcfclick_detail": v_detail or "",
         "emedgene_detail": e_detail or "",
+        **{f"{k}_sha256": h for k, h in input_hashes(case).items()},
     }
 
 
@@ -423,13 +518,13 @@ def per_case_tsv(rows: list[dict]) -> str:
 # ───────────────────────────── the report ─────────────────────────────
 
 
-def build_report(outcomes: list[Outcome], meta: dict) -> dict:
+def build_report(outcomes: list[Outcome], meta: dict, cap: int | None = None) -> dict:
     return {
         "schema": SCHEMA,
         "banner": BANNER,
         "rules": RULES,
         **meta,
-        **summarise(outcomes),
+        **summarise(outcomes, cap),
     }
 
 
@@ -465,7 +560,7 @@ def summary_text(doc: dict) -> list[str]:
     head = (
         f"{'stratum':10} {'level':8} {'tool':9} {'n':>4}  "
         + "  ".join(f"{'top' + str(k):9}" for k in TOP_K)
-        + "  median"
+        + f"  median (ranks past {doc['vcfclick']['rank_limit']} count as a miss)"
     )
     lines.append(head)
     shown = {n: s for n, s in doc["strata"].items() if n == "all" or s["paired"]}
@@ -494,6 +589,30 @@ def summary_text(doc: dict) -> list[str]:
         for tool in TOOLS
     ]
     lines.append("ties broken to the worst position: " + ", ".join(ties))
+    xr = doc.get("export_rows") or {}
+    if xr:
+        lines.append(
+            f"export rows read: {xr.get('rows', 0)}; rank unparsed "
+            f"{xr.get('rank_unparsed', 0)}, variant unparsed "
+            f"{xr.get('variant_unparsed', 0)}, gene missing "
+            f"{xr.get('gene_missing', 0)}"
+        )
+    warn = doc.get("warnings") or {}
+    if any(warn.values()):
+        lines.append(
+            "warnings (cases): "
+            + ", ".join(f"{k} {n}" for k, n in sorted(warn.items()) if n)
+        )
+    if warn.get("rank_order_disagrees"):
+        lines.append(
+            "  rank_order_disagrees: the rank goes against the row order in most "
+            "rows; check the rank column and rank_order in the column map"
+        )
+    if warn.get("no_variant_overlap"):
+        lines.append(
+            "  no_variant_overlap: no export variant is a db rank candidate; "
+            "check chrom, pos, ref and alt in the column map"
+        )
     blocked = doc["vcfclick"].get("blocked_models") or {}
     if blocked:
         lines.append(

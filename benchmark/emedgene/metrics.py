@@ -43,6 +43,8 @@ class Outcome:
     emedgene: Ranks | None = None
     vcfclick_reason: str | None = None
     emedgene_reason: str | None = None
+    # the manifest's family (or "undeclared"): not_run counts by it
+    declared: str = "undeclared"
 
     def has_truth(self, level: str) -> bool:
         return self.has_variant_truth if level == "variant" else self.has_gene_truth
@@ -82,12 +84,16 @@ def mcnemar_exact(b: int, c: int) -> float:
     return _p(min(1.0, 2 * tail / 2**n))
 
 
-def median_rank(ranks: list[int | None]) -> float | None:
-    """The median with a miss counted as worse than any rank; None when the
-    median falls on a miss (or no case)."""
+def median_rank(ranks: list[int | None], cap: int | None = None) -> float | None:
+    """The median with a miss, or a rank beyond `cap`, counted as worse than
+    any rank; None when the median falls there (or no case). One cap for
+    both tools keeps db rank's --limit from reading as worse than an export
+    that lists every variant."""
     if not ranks:
         return None
-    s = sorted(math.inf if r is None else r for r in ranks)
+    s = sorted(
+        math.inf if r is None or (cap is not None and r > cap) else r for r in ranks
+    )
     n = len(s)
     m = s[n // 2] if n % 2 else (s[n // 2 - 1] + s[n // 2]) / 2
     if math.isinf(m):
@@ -99,7 +105,7 @@ def _hit(rank: int | None, k: int) -> bool:
     return rank is not None and rank <= k
 
 
-def tool_block(ranks: list[tuple[int | None, bool]]) -> dict:
+def tool_block(ranks: list[tuple[int | None, bool]], cap: int | None = None) -> dict:
     n = len(ranks)
     block = {}
     for k in TOP_K:
@@ -111,12 +117,12 @@ def tool_block(ranks: list[tuple[int | None, bool]]) -> dict:
         }
     block["listed"] = sum(r is not None for r, _ in ranks)
     block["missed"] = sum(r is None for r, _ in ranks)
-    block["median_rank"] = median_rank([r for r, _ in ranks])
+    block["median_rank"] = median_rank([r for r, _ in ranks], cap)
     block["ties"] = sum(1 for r, t in ranks if r is not None and t)
     return block
 
 
-def level_block(outcomes: list[Outcome], level: str) -> dict:
+def level_block(outcomes: list[Outcome], level: str, cap: int | None = None) -> dict:
     cases = [o for o in outcomes if o.paired and o.has_truth(level)]
     v = [o.vcfclick.at(level) for o in cases]
     e = [o.emedgene.at(level) for o in cases]
@@ -129,8 +135,8 @@ def level_block(outcomes: list[Outcome], level: str) -> dict:
         neither += not hv and not he
     return {
         "cases": len(cases),
-        "vcfclick": tool_block(v),
-        "emedgene": tool_block(e),
+        "vcfclick": tool_block(v, cap),
+        "emedgene": tool_block(e, cap),
         f"paired_top{PAIRED_K}": {
             "both": both,
             "only_vcfclick": only_v,
@@ -141,7 +147,7 @@ def level_block(outcomes: list[Outcome], level: str) -> dict:
     }
 
 
-def stratum(outcomes: list[Outcome]) -> dict:
+def stratum(outcomes: list[Outcome], cap: int | None = None) -> dict:
     paired = [o for o in outcomes if o.paired]
     return {
         "cases": len(outcomes),
@@ -149,7 +155,7 @@ def stratum(outcomes: list[Outcome]) -> dict:
         "no_truth": {
             level: sum(1 for o in paired if not o.has_truth(level)) for level in LEVELS
         },
-        **{level: level_block(outcomes, level) for level in LEVELS},
+        **{level: level_block(outcomes, level, cap) for level in LEVELS},
     }
 
 
@@ -161,13 +167,20 @@ def not_run(outcomes: list[Outcome]) -> dict:
         )
         out[tool] = dict(sorted(reasons.items()))
     out["either"] = sum(1 for o in outcomes if not o.paired)
+    out["by_declared_family"] = dict(
+        sorted(Counter(o.declared for o in outcomes if not o.paired).items())
+    )
     return out
 
 
-def summarise(outcomes: list[Outcome]) -> dict:
-    """{strata: {all, singleton, duo, trio, unknown (when present)}, not_run}."""
-    kinds = sorted({o.kind for o in outcomes})
-    strata = {"all": stratum(outcomes)}
-    for kind in kinds:
-        strata[kind] = stratum([o for o in outcomes if o.kind == kind])
+def summarise(outcomes: list[Outcome], cap: int | None = None) -> dict:
+    """{strata: {all, singleton, duo, trio, unknown (when present)}, not_run}.
+    `all` holds every case. A family stratum holds only the paired cases of
+    that kind (db rank's family kind), so its `cases` equals its `paired`.
+    A case a tool could not run is under not_run, counted by the manifest's
+    family in by_declared_family. `cap` is the median's rank cap."""
+    paired = [o for o in outcomes if o.paired]
+    strata = {"all": stratum(outcomes, cap)}
+    for kind in sorted({o.kind for o in paired}):
+        strata[kind] = stratum([o for o in paired if o.kind == kind], cap)
     return {"strata": strata, "not_run": not_run(outcomes)}

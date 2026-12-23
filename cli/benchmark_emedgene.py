@@ -13,8 +13,11 @@ docs/BENCHMARK.md#head-to-head-with-emedgene. Logic: benchmark/emedgene/.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import json
 import shutil
+import signal
 import tempfile
 from pathlib import Path
 
@@ -49,7 +52,8 @@ def benchmark_emedgene() -> None:
 def inspect_cmd(export: Path, column_map: Path | None, header_row: int | None) -> None:
     """Print the export's column names and its data row count, never a row,
     so a column map can be written. When a header cell looks like a data
-    value (the header row is likely a data row) no name is printed."""
+    value, falls outside the column-name shape or repeats a value of its
+    column (the header row is likely a data row), no name is printed."""
     from benchmark.emedgene import export as ex
 
     cmap = None
@@ -68,9 +72,15 @@ def inspect_cmd(export: Path, column_map: Path | None, header_row: int | None) -
     click.echo(f"header row: {hr}")
     click.echo(f"columns: {len(table.header)}")
     withheld = ex.data_like_cells(table.header)
+    odd = ex.unsafe_names(table)
     suspect = ex.header_problem(table)
-    if withheld or suspect:
-        why = suspect or f"{withheld} header cell(s) look like data values"
+    if withheld or odd or suspect:
+        why = suspect or (
+            f"{withheld} header cell(s) look like data values"
+            if withheld
+            else f"{odd} header cell(s) are not in the column-name shape or "
+            "repeat a value of their column"
+        )
         click.echo(
             f"  <withheld: {why}; the header row is likely not the column "
             "names. Pass --header-row>"
@@ -124,6 +134,56 @@ def _sources(store: Path | None) -> tuple[dict, dict]:
     finally:
         conn.close()
     return {r["source"]: r.get("release") for r in rows}, aliases
+
+
+@contextlib.contextmanager
+def _exit_on_signal(active: bool):
+    """While `active`, SIGTERM and SIGHUP raise SystemExit, so the caller's
+    `finally` removes the temporary scratch home (it holds the ingested
+    case VCFs). The previous handlers come back on exit."""
+    sigs = [s for s in (signal.SIGTERM, getattr(signal, "SIGHUP", None)) if s]
+    if not active:
+        yield
+        return
+
+    def _raise(signum, _frame):
+        raise SystemExit(128 + signum)
+
+    old = {}
+    try:
+        for s in sigs:
+            old[s] = signal.signal(s, _raise)
+    except ValueError:  # not the main thread: nothing to install
+        pass
+    try:
+        yield
+    finally:
+        for s, h in old.items():
+            signal.signal(s, h)
+
+
+def _code_identity() -> dict:
+    """The vcfclick version and, run from a vcfclick git checkout, its
+    commit (a development checkout keeps one version over many commits)."""
+    import subprocess
+
+    commit = None
+    # the checkout's top level holds cli/; an installed wheel has no .git
+    # there (a venv inside another repo must not report that repo's commit)
+    root = Path(__file__).resolve().parent.parent
+    if (root / ".git").exists():
+        try:
+            p = subprocess.run(
+                ["git", "-C", str(root), "rev-parse", "HEAD"],
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
+            if p.returncode == 0 and p.stdout.strip():
+                commit = p.stdout.strip()
+        except (OSError, subprocess.TimeoutExpired):
+            commit = None
+    return {"version": _version(), "commit": commit}
 
 
 def _version() -> str:
@@ -311,6 +371,9 @@ def run_cmd(
     if scratch is None:
         tmp = Path(tempfile.mkdtemp(prefix="vcfclick-emedgene-"))
         scratch_home = tmp
+        click.echo(
+            f"benchmark-emedgene: scratch home {tmp} (removed at the end)", err=True
+        )
     else:
         if scratch.exists() and any(scratch.iterdir()):
             raise click.UsageError(
@@ -336,31 +399,36 @@ def run_cmd(
     )
     outcomes, rows = [], []
     try:
-        for i, c in enumerate(cases, 1):
-            click.echo(f"benchmark-emedgene: case {i}/{len(cases)}", err=True)
-            cmap = maps[(c.column_map or column_map).resolve()]
-            o, r = er.run_case(c, cmap, ctx)
-            outcomes.append(o)
-            rows.append(r)
+        with _exit_on_signal(tmp is not None):
+            for i, c in enumerate(cases, 1):
+                click.echo(f"benchmark-emedgene: case {i}/{len(cases)}", err=True)
+                cmap = maps[(c.column_map or column_map).resolve()]
+                o, r = er.run_case(c, cmap, ctx)
+                outcomes.append(o)
+                rows.append(r)
     finally:
         if tmp is not None:
             shutil.rmtree(tmp, ignore_errors=True)
     from storage import backend as current_backend
 
+    code = _code_identity()
     meta = {
         "vcfclick": {
-            "version": _version(),
+            "version": code["version"],
+            "commit": code["commit"],
             "backend": current_backend(),
             "preset": preset_id,
             "mode": mode,
             "rank_limit": rank_limit,
             "weights": sorted(ctx.weights),
+            "weights_detail": [json.loads(w) for w in sorted(ctx.weights_detail)],
             "blocked_models": {
                 m: {r: n for (m2, r), n in sorted(ctx.blocked.items()) if m2 == m}
                 for m in sorted({m for m, _ in ctx.blocked})
             },
+            # the flag names only: a value (a path) never reaches the report
             "vcf_ingest_flags": sorted(
-                {a.split("=")[0] for a in ingest_arg if a.startswith("-")}
+                {a.split("=")[0].split()[0] for a in ingest_arg if a.startswith("-")}
             ),
             "vcf_with_ped_adds": er.KEEP_REFERENCE,
         },
@@ -374,8 +442,19 @@ def run_cmd(
         "inputs": {
             "manifest_sha256": hashlib.sha256(manifest.read_bytes()).hexdigest(),
             "column_map_sha256": sorted({m.sha256 for m in maps.values()}),
+            # one digest over each case's export, VCF, PED and HPO hashes;
+            # the per-file hashes are in --per-case
+            "case_inputs_sha256": er.inputs_digest(rows),
         },
         "export_rows": dict(sorted(ctx.export_counts.items())),
+        "warnings": {
+            k: ctx.warnings[k]
+            for k in (
+                "no_variant_overlap",
+                "rank_order_disagrees",
+                "variant_miss_not_chosen",
+            )
+        },
         "cases": {
             "total": len(cases),
             "without_hpo": sum(1 for c in cases if not c.hpo),
@@ -390,7 +469,7 @@ def run_cmd(
             ),
         },
     }
-    doc = er.build_report(outcomes, meta)
+    doc = er.build_report(outcomes, meta, cap=rank_limit)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(er.dumps(doc), encoding="utf-8")
     if per_case is not None:

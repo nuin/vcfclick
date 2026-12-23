@@ -28,7 +28,21 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   refused (openpyxl is not a dependency; save as CSV or TSV). A VCF case
   with a PED is ingested with `--keep-reference`; the report counts the
   `db rank` models that could not run and the cases whose HPO terms were
-  dropped.
+  dropped. One counting rule for both tools: an item on the truth's own
+  export row or `db rank` candidate (a co-listed gene, a compound-het
+  partner) is no competitor; gene cells split on `,;|` and keep HGNC-like
+  words; vcfclick ties only on equal unrounded scores. More than 5%
+  unparsed ranks or variants fail a case (`export_rank_unreadable`,
+  `export_variant_unreadable`); a comma rank does not parse; a
+  multi-allelic alt lists each allele; stdout prints the unparsed counts
+  and warns on a rank against the row order and on no export variant among
+  the `db rank` candidates. Medians cap both tools at `--rank-limit`. The
+  report adds the git commit, the weights record, one digest of every
+  case's inputs (per-file hashes in `--per-case`) and
+  `not_run.by_declared_family`. The checkout guard resolves symlinks;
+  SIGTERM and SIGHUP remove the temporary scratch home.
+- `db rank --format json`: each candidate has `tie_group`, the rank of the
+  first candidate with the same unrounded score.
 
 - Mosaic de novo model (docs/TRIO.md#mosaic-de-novo): `db trio --category
   mosaic` lists proband het calls with a low allele balance

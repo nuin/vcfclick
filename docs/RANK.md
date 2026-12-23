@@ -81,7 +81,9 @@ JSON: `banner`, `family`, `gates`, `hpo` (observed, excluded, unknown terms,
 releases), `weights` (name and fit record), `counts`, `candidates`,
 `sources` (every annotation source read, with its release), `attribution`
 and `notes`. Each candidate has its rank, tier, score, share, gene,
-transcript, model, variants, `components` (each component's contribution),
+transcript, model, variants, `tie_group` (the rank of the first candidate
+whose unrounded score equals this one's; the shown score is rounded to 4
+places), `components` (each component's contribution),
 `features`, `acmg_class` and `evidence_graph`.
 
 The evidence graph has nodes of type variant, gene, disease, moi, hpo and

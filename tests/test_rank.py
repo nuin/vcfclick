@@ -198,6 +198,21 @@ def test_limit_and_tiers(trio):
     assert doc["counts"]["listed"] == 2
 
 
+def test_tie_group_marks_equal_unrounded_scores(trio):
+    """tie_group is the rank of the first candidate with the same
+    unrounded score: never above its own rank, and a candidate whose
+    rounded score differs from the one before starts its own group."""
+    doc = _doc(trio, "t", "CHILD", "--hpo", SEIZURE, "--mode", "discovery")
+    prev = None
+    for c in doc["candidates"]:
+        assert 1 <= c["tie_group"] <= c["rank"]
+        if prev is not None and c["score"] != prev["score"]:
+            assert c["tie_group"] == c["rank"]
+        if c["tie_group"] != c["rank"]:
+            assert prev is not None and prev["tie_group"] == c["tie_group"]
+        prev = c
+
+
 def test_unknown_proband_and_bad_weights_are_refused(trio, tmp_path):
     r = _rank(trio, "t", "NOBODY", "--hpo", SEIZURE, ok=False)
     assert "NOBODY" in r.stderr

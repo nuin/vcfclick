@@ -11,13 +11,14 @@ examples/emedgene-column-map.example.toml:
     rank_order = "ascending"  # the rank column: ascending (1 best), descending
 
     [columns]
-    gene = "Gene"             # required; several genes split on , ; | / space
+    gene = "Gene"             # required; genes split on , ; | (HGNC-like words kept)
     chrom = "Chr"             # chrom, pos, ref, alt together ...
     pos = "Position"
     ref = "Ref"
     alt = "Alt"
     # variant = "Variant"     # ... or one variant column (match.parse_variant)
-    rank = "Rank"             # optional: without it the rank is the row order
+    rank = "Rank"             # optional: without it the rank is the row order;
+                              # digits only (a comma is not read)
     score = "Score"           # optional, copied to --per-case
     classification = "ACMG"   # optional, copied to --per-case
 
@@ -253,18 +254,39 @@ def missing_columns(cmap: ColumnMap, header: list[str]) -> list[str]:
     return out
 
 
+# a case fails when more of its export rows than this do not parse: a rank
+# mapped to the wrong column, or swapped ref / alt, would otherwise read as
+# an Emedgene miss
+MAX_UNPARSED_SHARE = 0.05
+# a rank cell: digits with an optional decimal point and exponent; a comma
+# (a thousands separator or a decimal comma) is not read
+_RANK = re.compile(r"^[-+]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][-+]?[0-9]+)?$")
+
+
 @dataclass
 class ExportRows:
     """The ranked items of one export, and counts of what could not be read."""
 
     variants: dict  # {Key or ("row", i): lowest sort value}
     genes: dict  # {gene or ("row", i): lowest sort value}
+    # one entry per row: (sort value, the variant keys or genes it lists)
+    variant_entries: list = field(default_factory=list)
+    gene_entries: list = field(default_factory=list)
     rows: int = 0
     variant_unparsed: int = 0
     rank_unparsed: int = 0
     gene_missing: int = 0
-    # per row: (sort value, variant key or None, genes, score, classification)
+    # adjacent row pairs whose rank value goes down (against the row order)
+    rank_against_order: int = 0
+    rank_pairs: int = 0
+    # per row: (sort value, variant keys, genes, score, classification)
     detail: list = field(default_factory=list)
+
+    @property
+    def rank_order_disagrees(self) -> bool:
+        """Most adjacent rows have the rank going against the row order: the
+        rank column (or rank_order) is probably wrong."""
+        return self.rank_pairs >= 2 and 2 * self.rank_against_order > self.rank_pairs
 
 
 def _cell(row: list[str], idx: int | None) -> str:
@@ -273,15 +295,30 @@ def _cell(row: list[str], idx: int | None) -> str:
     return row[idx].strip()
 
 
+def parse_rank(raw: str, order: str) -> float | None:
+    """The sort value of one rank cell (lower first), or None."""
+    raw = raw.strip()
+    if not _RANK.match(raw):
+        return None
+    value = float(raw)
+    if math.isnan(value) or math.isinf(value):
+        return None
+    return -value if order == "descending" else value
+
+
 def parse_rows(
     cmap: ColumnMap,
     table: Table,
     aliases: dict[str, str],
     fetch: match.Fetch | None = None,
 ) -> ExportRows:
-    """Every export row as a ranked variant and its genes. A row whose rank
-    does not parse sorts last; a row whose variant (gene) does not parse
-    still holds a place in the variant (gene) list, so no truth moves up."""
+    """Every export row as a ranked entry of its variant(s) and its genes. A
+    row whose rank does not parse sorts last; a row whose variant (gene)
+    does not parse still holds a place in the variant (gene) list, so no
+    truth moves up. A multi-allelic alt (`G,T`) lists one key per allele.
+    Raises ExportError (`export_rank_unreadable`,
+    `export_variant_unreadable`) when more than MAX_UNPARSED_SHARE of the
+    rows have a rank (variant) that does not parse."""
     missing = missing_columns(cmap, table.header)
     if missing:
         raise ExportError(
@@ -290,59 +327,77 @@ def parse_rows(
         )
     idx = {k: table.header.index(v) for k, v in cmap.columns.items()}
     out = ExportRows(variants={}, genes={})
-    var_vals: list = []
-    gene_vals: list = []
+    prev: float | None = None
     for i, row in enumerate(table.rows, 1):
         out.rows += 1
         if "rank" in idx:
-            raw = _cell(row, idx["rank"]).replace(",", "")
-            try:
-                value = float(raw)
-                if math.isnan(value):
-                    raise ValueError
-                if cmap.rank_order == "descending":
-                    value = -value
-            except ValueError:
+            parsed = parse_rank(_cell(row, idx["rank"]), cmap.rank_order)
+            if parsed is None:
                 value = match.INF
                 out.rank_unparsed += 1
+            else:
+                value = parsed
+                if prev is not None:
+                    out.rank_pairs += 1
+                    out.rank_against_order += value < prev
+                prev = value
         else:
             value = float(i)
-        key = None
+        keys: list = []
         try:
             if cmap.split_variant:
-                key = match.variant_key(
-                    _cell(row, idx["chrom"]),
-                    _cell(row, idx["pos"]),
-                    _cell(row, idx["ref"]),
-                    _cell(row, idx["alt"]),
-                    style=cmap.chrom_style,
-                    fetch=fetch,
-                )
+                alts = _cell(row, idx["alt"]).split(",")
+                for alt in alts:
+                    k = match.variant_key(
+                        _cell(row, idx["chrom"]),
+                        _cell(row, idx["pos"]),
+                        _cell(row, idx["ref"]),
+                        alt,
+                        style=cmap.chrom_style,
+                        fetch=fetch,
+                    )
+                    if k not in keys:
+                        keys.append(k)
             else:
                 c, p, r, a = match.parse_variant(_cell(row, idx["variant"]))
-                key = match.variant_key(c, p, r, a, style=cmap.chrom_style, fetch=fetch)
+                keys = [
+                    match.variant_key(c, p, r, a, style=cmap.chrom_style, fetch=fetch)
+                ]
         except match.VariantError:
+            keys = []
             out.variant_unparsed += 1
-        var_vals.append((key if key is not None else ("row", i), value))
-        genes = [
-            match.norm_gene(g, aliases)
-            for g in match.split_genes(_cell(row, idx["gene"]))
-        ]
+        out.variant_entries.append((value, tuple(keys) or (("row", i),)))
+        genes: list[str] = []
+        for g in match.split_genes(_cell(row, idx["gene"])):
+            n = match.norm_gene(g, aliases)
+            if n not in genes:
+                genes.append(n)
         if not genes:
             out.gene_missing += 1
-            gene_vals.append((("row", i), value))
-        gene_vals.extend((g, value) for g in genes)
+        out.gene_entries.append((value, tuple(genes) or (("row", i),)))
         out.detail.append(
             (
                 value,
-                key,
+                tuple(keys),
                 genes,
                 _cell(row, idx.get("score")),
                 _cell(row, idx.get("classification")),
             )
         )
-    out.variants = match.lowest(var_vals)
-    out.genes = match.lowest(gene_vals)
+    for reason, n, what in (
+        ("export_rank_unreadable", out.rank_unparsed, "rank"),
+        ("export_variant_unreadable", out.variant_unparsed, "variant"),
+    ):
+        if out.rows and n > MAX_UNPARSED_SHARE * out.rows:
+            raise ExportError(
+                reason,
+                f"{n} of {out.rows} export rows have a {what} that does not parse "
+                f"(more than {MAX_UNPARSED_SHARE:.0%}): check the column map",
+            )
+    out.variants = match.lowest(
+        (k, v) for v, items in out.variant_entries for k in items
+    )
+    out.genes = match.lowest((g, v) for v, items in out.gene_entries for g in items)
     return out
 
 
@@ -375,6 +430,26 @@ def header_problem(table: Table) -> str | None:
                 f"the header row has {len(table.header)} cell(s), the data rows {usual}"
             )
     return None
+
+
+_NAME_SHAPE = re.compile(r"^[A-Za-z0-9 _\-./()#%]{1,40}$")
+
+
+def unsafe_names(table: Table) -> int:
+    """How many header cells `inspect` must not print: a cell outside the
+    fixed name shape (letters, digits, space and `_-./()#%`, at most 40
+    characters), or a cell that also appears as a value in its own column
+    of a data row (a header row that is a data row, like a repeated
+    classification)."""
+    n = 0
+    for j, h in enumerate(table.header):
+        if not h:
+            continue
+        if not _NAME_SHAPE.match(h) or any(
+            j < len(r) and r[j].strip() == h for r in table.rows
+        ):
+            n += 1
+    return n
 
 
 def data_like_cells(header: list[str]) -> int:

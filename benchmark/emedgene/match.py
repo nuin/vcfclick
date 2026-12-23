@@ -151,30 +151,63 @@ def norm_gene(symbol: str, aliases: Mapping[str, str]) -> str:
     return aliases.get(s, s)
 
 
-_GENE_SPLIT = re.compile(r"[,;|/\s]+")
+_GENE_SPLIT = re.compile(r"[,;|]+")
+_GENE_WORD = re.compile(r"[\s/]+")
+# an HGNC-like symbol: a letter, then letters, digits or `-` (C9orf72,
+# HLA-A, KMT2D); `IGH@`-style locus groups keep their `@`
+_HGNC_LIKE = re.compile(r"^[A-Za-z][A-Za-z0-9-]{0,24}@?$")
 
 
 def split_genes(cell: str) -> list[str]:
-    return [g for g in _GENE_SPLIT.split(cell or "") if g]
+    """The gene symbols of one cell. Genes are separated by `,`, `;` or `|`;
+    inside each part the words that look like an HGNC symbol are kept and
+    the rest (`(NM_007294.4)`, `c.123A>G`, `p.(Arg1Ter)`) dropped, so
+    `BRCA1 (NM_007294.4)` is BRCA1 and `KCNQ2 KCNQ3` is KCNQ2 and KCNQ3."""
+    out: list[str] = []
+    for part in _GENE_SPLIT.split(cell or ""):
+        for word in _GENE_WORD.split(part.strip()):
+            if word and _HGNC_LIKE.match(word) and word not in out:
+                out.append(word)
+    return out
+
+
+Entry = tuple[float, Iterable[Hashable]]
+
+
+def entry_position(
+    entries: Iterable[Entry], truth: Iterable[Hashable]
+) -> tuple[int | None, bool]:
+    """(rank, tied) of the best-placed truth item over a ranked list of
+    entries (an export row, a db rank candidate), each a sort value (lower
+    first) and the items it lists. v is the best value of an entry that
+    lists a truth. The rank is pessimistic: one plus every distinct item that
+    is not a truth and is listed by an entry valued below v, or valued at v
+    and listing no truth. An item that shares the truth's entry (the other
+    gene of a row, the other variant of a compound het) is no competitor
+    through that entry. `tied` says a competitor sits at exactly v. None
+    when no entry lists a truth."""
+    truth = set(truth)
+    entries = [(v, tuple(items)) for v, items in entries]
+    held = [v for v, items in entries if truth.intersection(items)]
+    if not held:
+        return None, False
+    v = min(held)
+    ahead: set = set()
+    at: set = set()
+    for x, items in entries:
+        if x < v:
+            ahead.update(i for i in items if i not in truth)
+        elif x == v and not truth.intersection(items):
+            at.update(i for i in items if i not in truth)
+    return 1 + len(ahead | at), bool(at - ahead)
 
 
 def position(
     best: Mapping[Hashable, float], truth: Iterable[Hashable]
 ) -> tuple[int | None, bool]:
-    """(rank, tied) of the best-placed truth item. `best` holds each listed
-    item's sort value, lower first. The rank is pessimistic: one plus every
-    item that is not a truth and sorts at or before the truth, so a truth
-    tied with others takes the worst position of its tie. None when no truth
-    item is listed. `tied` says another item shared the value."""
-    truth = set(truth)
-    hits = [best[t] for t in truth if t in best]
-    if not hits:
-        return None, False
-    v = min(hits)
-    others = [x for k, x in best.items() if k not in truth]
-    rank = 1 + sum(1 for x in others if x <= v)
-    tied = any(x == v for x in others)
-    return rank, tied
+    """entry_position with one entry per item: `best` holds each listed
+    item's sort value, lower first."""
+    return entry_position(((x, (k,)) for k, x in best.items()), truth)
 
 
 def lowest(values: Iterable[tuple[Hashable, float]]) -> dict[Hashable, float]:

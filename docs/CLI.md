@@ -3172,8 +3172,9 @@ vcfclick benchmark-emedgene inspect exports/C001.csv --column-map map.toml
 Usage: vcfclick benchmark-emedgene inspect [OPTIONS] EXPORT
 
   Print the export's column names and its data row count, never a row, so a
-  column map can be written. When a header cell looks like a data value (the
-  header row is likely a data row) no name is printed.
+  column map can be written. When a header cell looks like a data value, falls
+  outside the column-name shape or repeats a value of its column (the header
+  row is likely a data row), no name is printed.
 
 Options:
   --column-map FILE           Check this map against the export (its delimiter
@@ -3187,7 +3188,7 @@ Options:
 
 #### benchmark-emedgene run
 
-Rank every manifest case with `db rank` and read its export; write the byte-stable JSON report and print a summary. Refuses to write inside a git checkout without `--force`.
+Rank every manifest case with `db rank` and read its export; write the byte-stable JSON report and print a summary. Refuses to write inside a git checkout (symlinks resolved) without `--force`. A case whose export has more than 5% unparsed ranks or variants fails with a reason; stdout prints the unparsed counts and warns on a rank against the row order or no export variant among the `db rank` candidates. The temporary scratch home's path goes to stderr; it is removed on exit, Ctrl-C, SIGTERM and SIGHUP.
 
 ```bash
 vcfclick benchmark-emedgene run --manifest cases.tsv --column-map map.toml \

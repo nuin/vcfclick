@@ -144,16 +144,50 @@ def test_gene_aliases_map_to_the_approved_symbol():
         "GENED",
         "GENEE",
     ]
+    # words that are not HGNC-like are dropped, not counted as genes
+    assert match.split_genes("BRCA1 (NM_007294.4)") == ["BRCA1"]
+    assert match.split_genes("KCNQ2 KCNQ3") == ["KCNQ2", "KCNQ3"]
+    assert match.split_genes("C9orf72; HLA-A | IGH@") == ["C9orf72", "HLA-A", "IGH@"]
+    assert match.split_genes("c.123A>G, p.(Arg41Ter)") == []
+
+
+def test_genes_sharing_a_row_with_the_truth_are_no_competitors(tmp_path):
+    """A second gene on the truth's row does not push it down: top-1 at the
+    gene level stays possible for a row listing two genes."""
+    p = _map(tmp_path, 'build = "GRCh38"\n[columns]\ngene = "g"\nvariant = "v"\n')
+    cmap = ex.load_column_map(p)
+    e = tmp_path / "e.csv"
+    e.write_text(
+        "v,g\n"
+        '1-5-A-G,"KCNQ2 KCNQ3"\n'
+        '1-6-A-G,"BRCA1 (NM_007294.4)"\n'
+        "1-7-A-G,KCNQ3\n"
+        "1-8-A-G,GENEX\n"
+    )
+    rows = _items(e, cmap)
+    assert match.entry_position(rows.gene_entries, {"KCNQ2"}) == (1, False)
+    # KCNQ3 is on row 1 too: it is still ahead of BRCA1 through that row
+    assert match.entry_position(rows.gene_entries, {"BRCA1"}) == (3, False)
+    assert match.entry_position(rows.gene_entries, {"KCNQ3"}) == (1, False)
+    assert match.entry_position(rows.gene_entries, {"GENEX"}) == (4, False)
+    # a tied row without the truth still counts, pessimistically
+    tied = [(1.0, ("A", "B")), (1.0, ("C",)), (2.0, ("D",))]
+    assert match.entry_position(tied, {"A"}) == (2, True)
 
 
 def test_vcfclick_ranks_break_score_ties_pessimistically():
+    """Only equal unrounded scores tie (db rank's tie_group); the shown
+    score is rounded and two candidates at 3.0 need not tie. A compound-het
+    partner on the truth's candidate is no competitor."""
     from benchmark.emedgene.run import Context, vcfclick_ranks
 
-    def cand(rank, score, gene, *variants):
+    def cand(rank, tie, score, gene, *variants, members=None):
         return {
             "rank": rank,
+            "tie_group": tie,
             "score": score,
             "gene": gene,
+            "unit_variants": members or len(variants),
             "variants": [
                 {"chrom": "chr1", "pos": p, "ref": r, "alt": a} for p, r, a in variants
             ],
@@ -162,11 +196,13 @@ def test_vcfclick_ranks_break_score_ties_pessimistically():
     doc = {
         "family": {"kind": "trio"},
         "candidates": [
-            cand(1, 5.0, "GENEX", (100, "A", "G")),
-            cand(2, 3.0, "GENEY", (200, "C", "T")),
-            cand(3, 3.0, "GENEA", (300, "G", "A")),
-            cand(4, 3.0, "GENEZ", (400, "T", "C"), (500, "A", "C")),
-            cand(5, 1.0, "GENEA", (600, "AC", "A")),
+            cand(1, 1, 5.0, "GENEX", (100, "A", "G")),
+            cand(2, 2, 3.0, "GENEY", (200, "C", "T")),  # exact tie with 3
+            cand(3, 2, 3.0, "GENEA", (300, "G", "A")),
+            cand(4, 4, 3.0, "GENEZ", (400, "T", "C"), (500, "A", "C")),  # rounded
+            cand(5, 5, 1.0, "GENEA", (600, "AC", "A")),
+            cand(6, 6, 0.5, "GENEW", (700, "G", "T"), (710, "C", "A")),  # comp het
+            cand(7, 7, 0.4, "GENEV", (800, "G", "T"), members=3),
         ],
     }
     ctx = Context(
@@ -176,20 +212,34 @@ def test_vcfclick_ranks_break_score_ties_pessimistically():
     )  # fmt: skip
     truth = {match.variant_key("chr1", 300, "G", "A")}
     ranks, info = vcfclick_ranks(doc, truth, {"GENEA"}, "auto", ctx)
-    # variant 300 ties with 200, 400 and 500 at 3.0: worst of the tie is 5
-    assert (ranks.variant, ranks.variant_tied) == (5, True)
-    # GENEA's best unit ties with GENEY and GENEZ: 4
-    assert (ranks.gene, ranks.gene_tied) == (4, True)
-    assert info == {
+    # 300 ties exactly with 200 only: 400 and 500 round to 3.0 but sit below
+    assert (ranks.variant, ranks.variant_tied) == (3, True)
+    assert (ranks.gene, ranks.gene_tied) == (3, True)
+    assert {k: info[k] for k in ("kind", "listed", "variant", "gene")} == {
         "kind": "trio",
-        "listed": 5,
+        "listed": 7,
         "variant": "1:300:G:A",
         "gene": "GENEA",
     }
-    # the deletion written unanchored matches, below the tie
+    assert info["variant_miss_not_chosen"] is False
+    # the deletion written unanchored matches, below the others
     late = {match.variant_key("1", 601, "C", "-")}
     r2, _ = vcfclick_ranks(doc, late, {"GENEX"}, "auto", ctx)
     assert (r2.variant, r2.variant_tied, r2.gene) == (6, False, 1)
+    # one variant of a compound het as truth: its partner does not count
+    het = {match.variant_key("chr1", 700, "G", "T")}
+    r3, _ = vcfclick_ranks(doc, het, {"GENEW"}, "auto", ctx)
+    assert (r3.variant, r3.variant_tied, r3.gene, r3.gene_tied) == (7, False, 5, False)
+    # a truth that is a member db rank did not list: counted as such
+    hidden = {match.variant_key("chr1", 850, "G", "T")}
+    r4, i4 = vcfclick_ranks(doc, hidden, {"GENEV"}, "auto", ctx)
+    assert r4.variant is None and r4.gene == 6
+    assert i4["variant_miss_not_chosen"] is True
+    # without tie_group the rounded score orders (older documents)
+    for c in doc["candidates"]:
+        del c["tie_group"]
+    r5, _ = vcfclick_ranks(doc, truth, {"GENEA"}, "auto", ctx)
+    assert (r5.variant, r5.variant_tied) == (5, True)
 
 
 def test_position_is_pessimistic_on_ties():
@@ -228,7 +278,8 @@ def test_summarise_pairs_and_counts_not_run():
     outs = [
         me.Outcome(1, "trio", True, True, r(1, False, 1, False), r(12, False, 3, False)),
         me.Outcome(2, "singleton", True, True, r(None, False, 4, False), r(2, True, 2, False)),
-        me.Outcome(3, "singleton", True, False, r(15, False), None, None, "export_missing"),
+        me.Outcome(3, "singleton", True, False, r(15, False), None, None, "export_missing",
+                   declared="singleton"),
         me.Outcome(4, "unknown", False, True, None, r(gene=1), "vcf_missing", None),
     ]  # fmt: skip
     doc = me.summarise(outs)
@@ -247,8 +298,20 @@ def test_summarise_pairs_and_counts_not_run():
         "vcfclick": {"vcf_missing": 1},
         "emedgene": {"export_missing": 1},
         "either": 2,
+        "by_declared_family": {"singleton": 1, "undeclared": 1},
     }
-    assert set(doc["strata"]) == {"all", "singleton", "trio", "unknown"}
+    # a family stratum holds its paired cases only: no `unknown` stratum
+    assert set(doc["strata"]) == {"all", "singleton", "trio"}
+    assert doc["strata"]["singleton"]["cases"] == doc["strata"]["singleton"]["paired"]
+    assert doc["strata"]["all"]["cases"] == 4
+
+
+def test_median_caps_both_tools_at_the_rank_limit():
+    # Emedgene at 600-900, db rank past its limit (a miss): both null at 500
+    assert me.median_rank([1, 600, 700, 800, 900], cap=500) is None
+    assert me.median_rank([1, None, None, None, None], cap=500) is None
+    assert me.median_rank([1, 600, 700], cap=None) == 600.0
+    assert me.median_rank([3, 4, 600], cap=500) == 4.0
 
 
 # ───────────────────────────── the column map ─────────────────────────────
@@ -343,20 +406,91 @@ def test_unparsed_rows_keep_their_place(tmp_path):
     w = _world_exports(tmp_path)
     cmap = ex.load_column_map(w["map_a"])
     p = tmp_path / "x.tsv"
+    # 20 good rows keep one unparsed rank and one unparsed variant under 5%
+    pad = [("GENEP", "chr1", 5000 + n, "A", "G", 10 + n, "", "") for n in range(20)]
     p.write_text(
         mk._a(
             [
                 ("", "chr1", "junk", "A", "G", 1, "", ""),
                 ("GENEA", "chr1", 1000, "A", "G", "n/a", "", ""),
                 ("GENEB", "chr1", 2000, "C", "T", 2, "", ""),
+                *pad,
             ]
         )
     )
     rows = _items(p, cmap)
     assert (rows.variant_unparsed, rows.rank_unparsed, rows.gene_missing) == (1, 1, 1)
     # the unparsed rank sorts last, behind the unparsed row-1 variant
-    assert match.position(rows.variants, {("1", 1000, "A", "G")}) == (3, False)
-    assert match.position(rows.genes, {"GENEB"}) == (2, False)
+    key = ("1", 1000, "A", "G")
+    assert match.entry_position(rows.variant_entries, {key}) == (23, False)
+    assert match.entry_position(rows.gene_entries, {"GENEB"}) == (2, False)
+
+
+@pytest.mark.parametrize(
+    ("rank", "ref_alt", "reason"),
+    [
+        (lambda n: "", None, "export_rank_unreadable"),  # blank ranks
+        (lambda n: f"{n}st", None, "export_rank_unreadable"),
+        (lambda n: f"{n},5", None, "export_rank_unreadable"),  # a comma decimal
+        (lambda n: n, ("1", "2"), "export_variant_unreadable"),  # pos as ref
+    ],
+)
+def test_an_unreadable_export_fails_the_case(tmp_path, rank, ref_alt, reason):
+    w = _world_exports(tmp_path)
+    cmap = ex.load_column_map(w["map_a"])
+    rows = []
+    for n in range(1, 11):
+        ref, alt = ref_alt or ("A", "G")
+        rows.append(("GENEA", "chr1", 1000 + n, ref, alt, rank(n), "", ""))
+    p = tmp_path / "x.tsv"
+    p.write_text(mk._a(rows))
+    with pytest.raises(ex.ExportError) as e:
+        _items(p, cmap)
+    assert e.value.reason == reason
+    assert "of 10 export rows" in str(e.value) and "GENEA" not in str(e.value)
+
+
+def test_rank_cells_and_multiallelic_alts(tmp_path):
+    assert ex.parse_rank("3", "ascending") == 3.0
+    assert ex.parse_rank("0.75", "descending") == -0.75
+    for bad in ("1,5", "1,500", "", "NA", "1st", "1/3", "nan", "inf"):
+        assert ex.parse_rank(bad, "ascending") is None, bad
+    w = _world_exports(tmp_path)
+    cmap = ex.load_column_map(w["map_a"])
+    p = tmp_path / "x.tsv"
+    p.write_text(
+        mk._a(
+            [
+                ("GENEB", "chr1", 2000, "C", "T", 1, "", ""),
+                ("GENEA", "chr1", 1000, "A", "G,T", 2, "", ""),
+            ]
+        )
+    )
+    rows = _items(p, cmap)
+    assert rows.variant_unparsed == 0
+    for alt in ("G", "T"):
+        key = ("1", 1000, "A", alt)
+        assert match.entry_position(rows.variant_entries, {key}) == (2, False)
+
+
+def test_a_rank_against_the_row_order_is_flagged(tmp_path):
+    w = _world_exports(tmp_path)
+    cmap = ex.load_column_map(w["map_a"])
+    # a score mapped as the rank with the default ascending order
+    p = tmp_path / "x.tsv"
+    p.write_text(
+        mk._a(
+            [
+                ("GENEA", "chr1", 1000 + n, "A", "G", f"0.{9 - n}", "", "")
+                for n in range(5)
+            ]
+        )
+    )
+    assert _items(p, cmap).rank_order_disagrees is True
+    p.write_text(
+        mk._a([("GENEA", "chr1", 1000 + n, "A", "G", n, "", "") for n in range(5)])
+    )
+    assert _items(p, cmap).rank_order_disagrees is False
 
 
 def test_descending_rank_order(tmp_path):
@@ -426,7 +560,15 @@ def test_checkout_guard(tmp_path):
     assert checkout_of(tmp_path / "report.json") is None
     (tmp_path / "repo").mkdir()
     (tmp_path / "repo" / ".git").write_text("gitdir: elsewhere\n")  # a worktree
-    assert checkout_of(tmp_path / "repo" / "sub" / "r.json") == tmp_path / "repo"
+    repo = (tmp_path / "repo").resolve()
+    assert checkout_of(tmp_path / "repo" / "sub" / "r.json") == repo
+    # a symlinked directory that points into the checkout is inside it
+    (tmp_path / "repo" / "scratch").mkdir()
+    (tmp_path / "bench").symlink_to(tmp_path / "repo" / "scratch")
+    assert checkout_of(tmp_path / "bench" / "emedgene-benchmark.json") == repo
+    # and so is an output file that is itself a link into the checkout
+    (tmp_path / "out.json").symlink_to(tmp_path / "repo" / "r.json")
+    assert checkout_of(tmp_path / "out.json") == repo
 
 
 # ───────────────────────────── the CLI ─────────────────────────────
@@ -560,12 +702,24 @@ def test_run_reports_totals_for_both_tools(ran):
         "vcfclick": {"ingest_failed": 1, "proband_missing": 1, "vcf_missing": 1},
         "emedgene": {"export_missing": 1},
         "either": 4,
+        "by_declared_family": {"undeclared": 4},
     }
     all_ = doc["strata"]["all"]
     assert all_["paired"] == 6
     assert all_["variant"]["cases"] == 5  # cases 1-5: case 6 has a gene truth only
     assert all_["gene"]["cases"] == 6
-    assert set(doc["strata"]) == {"all", "singleton", "trio", "unknown"}
+    assert set(doc["strata"]) == {"all", "singleton", "trio"}
+    assert doc["vcfclick"]["weights_detail"][0]["name"] == "rank_weights_v1"
+    assert set(doc["vcfclick"]["weights_detail"][0]) == {"name", "variant", "fit"}
+    # run from this checkout: the commit is recorded
+    assert len(doc["vcfclick"]["commit"]) == 40
+    assert len(doc["inputs"]["case_inputs_sha256"]) == 64
+    assert doc["export_rows"]["rank_unparsed"] == 0
+    assert doc["warnings"] == {
+        "no_variant_overlap": 0,
+        "rank_order_disagrees": 0,
+        "variant_miss_not_chosen": 0,
+    }
     assert doc["strata"]["trio"]["paired"] == 1
     assert doc["strata"]["singleton"]["paired"] == 5
     e = all_["gene"]["emedgene"]
@@ -772,6 +926,100 @@ def test_refuses_to_write_inside_the_checkout(tmp_path, world):
         )  # fmt: skip
     doc = json.loads((repo / "r.json").read_text())
     assert doc["not_run"]["vcfclick"] == {"vcf_missing": 2}
+
+
+def test_the_temporary_scratch_goes_on_sigterm(tmp_path):
+    """SIGTERM (and SIGHUP) while the temporary scratch home exists raise
+    SystemExit, so `finally` removes it with the ingested VCFs."""
+    import signal
+    import subprocess
+    import time
+
+    scratch = tmp_path / "scratch"
+    code = (
+        "import pathlib, shutil, sys, time\n"
+        "from cli.benchmark_emedgene import _exit_on_signal\n"
+        f"tmp = pathlib.Path({str(scratch)!r})\n"
+        "tmp.mkdir()\n"
+        "(tmp / 'case.vcf').write_text('x')\n"
+        "try:\n"
+        "    with _exit_on_signal(True):\n"
+        "        print('ready', flush=True)\n"
+        "        time.sleep(60)\n"
+        "finally:\n"
+        "    shutil.rmtree(tmp)\n"
+    )
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        p = subprocess.Popen(
+            [sys.executable, "-c", code], cwd=REPO, stdout=subprocess.PIPE, text=True
+        )
+        assert p.stdout.readline().strip() == "ready"
+        p.send_signal(sig)
+        assert p.wait(timeout=30) == 128 + sig
+        deadline = time.time() + 5
+        while scratch.exists() and time.time() < deadline:
+            time.sleep(0.05)
+        assert not scratch.exists()
+
+
+def test_ingest_flags_in_the_report_are_names_only(tmp_path, world):
+    m = _quick_manifest(tmp_path, world)
+    out = tmp_path / "r.json"
+    with mock.patch.dict(os.environ, _env(world)):
+        r = run_cli(
+            tmp_path, "duckdb", "benchmark-emedgene", "run", "--manifest", str(m),
+            "--column-map", str(world["map_a"]), "-o", str(out),
+            "--ingest-arg", "--sample-map /home/u/cases/JaneDoe.tsv",
+            "--ingest-arg=--csq-gff=/x/PrivateName.gff3",
+        )  # fmt: skip
+    doc = json.loads(out.read_text())
+    assert doc["vcfclick"]["vcf_ingest_flags"] == ["--csq-gff", "--sample-map"]
+    for text in (out.read_text(), r.stdout):
+        assert "JaneDoe" not in text and "PrivateName" not in text
+    assert "scratch home" in r.stderr
+
+
+def test_inspect_withholds_a_header_that_repeats_its_column(tmp_path, world):
+    e = tmp_path / "noheader.csv"
+    e.write_text(
+        "GENEA,Pathogenic,Likely causal\n"
+        "GENEB,Pathogenic,Likely causal\n"
+        "GENEC,VUS,Possible\n"
+    )
+    r = run_cli(tmp_path, "duckdb", "benchmark-emedgene", "inspect", str(e))
+    assert "withheld" in r.stdout
+    for s in ("GENEA", "Pathogenic", "Likely causal"):
+        assert s not in r.stdout
+    odd = tmp_path / "odd.csv"
+    odd.write_text("Gene,Note: free text here!\nGENEA,x\n")
+    r = run_cli(tmp_path, "duckdb", "benchmark-emedgene", "inspect", str(odd))
+    assert "withheld" in r.stdout and "free text" not in r.stdout
+
+
+def test_a_failed_export_reports_counts_only(tmp_path, world):
+    """A rank column that does not parse fails the case with a reason; the
+    stdout keeps to counts."""
+    m = tmp_path / "m.tsv"
+    bad = tmp_path / "bad.tsv"
+    bad.write_text(
+        mk._a([("GENEA", "chr1", 1000 + n, "A", "G", "NA", "", "") for n in range(4)])
+    )
+    m.write_text(
+        "case_id\tvcf\tproband\ttruth_genes\texport\n"
+        f"Q-SECRET-1\t{tmp_path / 'none.vcf'}\tS\tGENEA\t{bad}\n"
+    )
+    out = tmp_path / "r.json"
+    with mock.patch.dict(os.environ, _env(world)):
+        r = run_cli(
+            tmp_path, "duckdb", "benchmark-emedgene", "run", "--manifest", str(m),
+            "--column-map", str(world["map_a"]), "-o", str(out),
+        )  # fmt: skip
+    doc = json.loads(out.read_text())
+    assert doc["not_run"]["emedgene"] == {"export_rank_unreadable": 1}
+    assert "export_rank_unreadable 1" in r.stdout
+    assert "export rows read" in r.stdout
+    for text in (r.stdout, r.stderr, out.read_text()):
+        assert "Q-SECRET-1" not in text and "GENEA" not in text
 
 
 def test_grch37_map_and_bad_manifest_stop_the_run(tmp_path, world):

@@ -964,12 +964,19 @@ The command is built to run on real cases on your own machine:
   raw error text of a failed step go only to the `--per-case FILE` you ask
   for.
 - `inspect` prints an export's column names and row count, never a row.
-  When a header cell looks like a value (a number, `chr1`, `chr1:1000`, an
-  HGVS or HPO id), it prints no name at all: the header row is likely a
-  data row.
+  It prints no name at all when a header cell looks like a value (a number,
+  `chr1`, `chr1:1000`, an HGVS or HPO id), falls outside the name shape
+  (letters, digits, space and `_-./()#%`, at most 40 characters), or
+  repeats a value of its own column (a repeated `Pathogenic`): the header
+  row is then likely a data row. A data row of plain words that repeat
+  nowhere can still pass; check the printed names before you share them.
+- The temporary scratch home holds the ingested case VCFs. Its path goes to
+  stderr, and it is removed at the end, on Ctrl-C, SIGTERM and SIGHUP. A
+  `kill -9` leaves it: remove the printed directory.
 - The command refuses to write the report, `--per-case` or `--scratch`
-  inside a git work tree (any directory with a `.git` above it), so a run
-  from the checkout cannot be committed by accident. `--force` overrides.
+  inside a git work tree (any directory with a `.git` above it, after
+  symlinks are resolved), so a run from the checkout cannot be committed by
+  accident. `--force` overrides.
   `.gitignore` lists `emedgene-benchmark*.json` and `emedgene-per-case*`.
 
 The synthetic test cases are built by `tests/fixtures/make_emedgene_cases.py`.
@@ -1054,10 +1061,10 @@ A TOML file (`examples/emedgene-column-map.example.toml`):
 | `header_row` | 1-based line of the column names (exports with a preamble) |
 | `chrom_style` | `auto`: `chr` dropped and `M` read as `MT` on every side; `exact`: compared as written |
 | `rank_order` | `ascending` (rank 1 best) or `descending` (a score column used as the rank) |
-| `[columns] gene` | required; a cell with several genes splits on `,` `;` `\|` `/` space |
-| `[columns] chrom pos ref alt` | together, or instead one `variant` column |
+| `[columns] gene` | required; genes in one cell split on `,` `;` `\|`; inside each part the HGNC-like words (a letter, then letters, digits, `-`) are kept and the rest dropped, so `BRCA1 (NM_007294.4)` is BRCA1 and `KCNQ2 KCNQ3` is two genes |
+| `[columns] chrom pos ref alt` | together, or instead one `variant` column; a multi-allelic alt (`G,T`) lists one variant per allele |
 | `[columns] variant` | `chr1:1000:A:G`, `1-1000-A-G`, `chr1_1000_A_G`, `1:1000:A>G`, `chr1:1000 A>G`, `chr1 1000 A G`, HGVS genomic substitutions `chr1:g.1000A>G` and `NC_000001.11:g.1000A>G` (the accession version is not checked). HGVS `del`, `dup`, `ins` name no bases and do not parse. |
-| `[columns] rank` | optional; without it the rank is the row order |
+| `[columns] rank` | optional; without it the rank is the row order. Digits with an optional decimal point and exponent; a comma (`1,500`, `1,5`) does not parse |
 | `[columns] score`, `classification` | optional; copied to `--per-case` for the matched row |
 
 An unknown key, a missing required column, both `variant` and the split
@@ -1082,12 +1089,33 @@ dependency; save the sheet as CSV or TSV.
 
 ### Ranks and metrics
 
-- vcfclick: the `db rank` list. A variant's value is the best score of the
-  units holding it; a gene's, the best score of its units.
+- One counting rule for both tools. A list is a run of entries (an export
+  row, a `db rank` candidate), each listing variants and genes. A truth's
+  rank is one plus every distinct non-truth item listed by an entry placed
+  before the truth's best entry, or tied with it and listing no truth. The
+  other gene of the truth's row and the other variant of a compound-het
+  candidate are not counted against it.
+- vcfclick: the `db rank` list in `db rank`'s order. Candidates tie only
+  when their unrounded scores are equal (`tie_group` in the `db rank`
+  JSON); the shown score is rounded to 4 places. `db rank` lists only the
+  variants each candidate reads (`chosen`), so a truth that is an unlisted
+  member of a candidate is a variant miss while its gene hits;
+  `warnings.variant_miss_not_chosen` counts those cases. Emedgene lists
+  every row, so this counts against vcfclick only.
 - Emedgene: the rank column (or the row order). A variant or gene on
   several rows takes its best row. A row whose rank does not parse sorts
   last; a row whose variant or gene does not parse still takes a place, so
-  no truth moves up. `export_rows` counts them.
+  no truth moves up. `export_rows` counts them, and stdout prints the
+  counts. A case fails as `export_rank_unreadable` or
+  `export_variant_unreadable` when more than 5% of its rows have a rank or
+  a variant that does not parse (a rank mapped to a text column, ref and
+  alt mapped to the wrong columns).
+- Two warnings, counted in `warnings` and printed on stdout, flag a column
+  map that reads but is probably wrong: `rank_order_disagrees` (the rank
+  goes down along the rows in most rows: a score mapped as the rank, or
+  the wrong `rank_order`) and `no_variant_overlap` (no export variant is a
+  `db rank` candidate: swapped ref and alt, or `pos` mapped to an end
+  column). A short export can have no overlap legitimately.
 - Ties are pessimistic on both sides: a truth tied with other items takes
   the worst position of the tie (`ties` counts the cases). Two truths of
   one case in one tie do not push each other down.
@@ -1100,20 +1128,27 @@ dependency; save the sheet as CSV or TSV.
   `rank_output_unreadable`, `timeout`, `truth_unreadable`;
   `export_missing`, `export_unsupported_format`, `export_unreadable`,
   `export_columns_missing`.
-- Median rank counts a miss as worse than any rank; it is null when the
-  median falls on a miss.
+- Median rank counts a miss, or a rank beyond `rank_limit` on either
+  tool, as worse than any rank; it is null when the median falls there.
+  `db rank` lists at most `--rank-limit` candidates while an export lists
+  every row: the shared cap keeps the medians comparable.
 - Wilson 95% intervals on every top-k rate; the paired top-10 table (both,
   only vcfclick, only Emedgene, neither) with a two-sided exact McNemar p
   (binomial on the discordant pairs; 1 when there are none).
-- Strata: `all`, and one per family kind (`singleton`, `duo`, `trio`, and
-  `unknown` for a case `db rank` could not run with no declared family).
-  The kind is `db rank`'s own (`family.kind`).
+- Strata: `all` (every case), and one per family kind (`singleton`,
+  `duo`, `trio`) holding only the paired cases of that kind, so its
+  `cases` equals its `paired`. The kind is `db rank`'s own
+  (`family.kind`). `not_run.by_declared_family` counts the cases a tool
+  could not run by the manifest's `family` (`undeclared` without one).
 
-The report records `vcfclick.version`, `backend`, the preset name and
-fingerprint, `mode`, `rank_limit`, the weights, the blocked models, the
-`--ingest-arg` flags (not their values), the store's
-`annotation_sources` releases, and the sha256 of the manifest and each
-column map. It holds no path, time or case id, and its JSON is byte-stable
+The report records `vcfclick.version`, `vcfclick.commit` (the git commit
+when run from a vcfclick checkout, else null), `backend`, the preset name
+and fingerprint, `mode`, `rank_limit`, the weights (`weights_detail`: name,
+variant and fit record), the blocked models, the `--ingest-arg` flag names
+(not their values), the store's `annotation_sources` releases, the sha256
+of the manifest and each column map, and `inputs.case_inputs_sha256`, one
+digest over every case's export, VCF, PED and HPO hashes (the per-file
+hashes are in `--per-case`). It holds no path, time or case id, and its JSON is byte-stable
 (sorted keys, rates and intervals to 4 places, p to 6 significant digits):
 two runs on the same inputs give the same bytes.
 

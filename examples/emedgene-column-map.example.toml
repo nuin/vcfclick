@@ -11,13 +11,13 @@ chrom_style = "auto"      # auto: drop the chr prefix on both sides; exact
 rank_order = "ascending"  # the rank column: ascending (1 is best) or descending
 
 [columns]
-gene = "GENE_COLUMN"                # several genes in a cell split on , ; | / space
+gene = "GENE_COLUMN"                # genes split on , ; | (HGNC-like words kept)
 chrom = "CHROM_COLUMN"              # chrom, pos, ref and alt together ...
 pos = "POSITION_COLUMN"
 ref = "REF_COLUMN"                  # "-" or an empty cell is an empty allele
 alt = "ALT_COLUMN"
 # variant = "VARIANT_COLUMN"        # ... or one column: chr1:1000:A:G, 1-1000-A-G,
                                     # chr1:1000 A>G, NC_000001.11:g.1000A>G
-rank = "RANK_COLUMN"                # omit: the rank is the row order
+rank = "RANK_COLUMN"                # omit: the rank is the row order; no commas
 score = "SCORE_COLUMN"              # optional, copied to --per-case
 classification = "CLASS_COLUMN"     # optional, copied to --per-case
