@@ -173,6 +173,10 @@ def test_briefing_includes_non_obvious_invariants():
     # missing_genotypes; per-site called counts; the population panel.
     assert "missing_genotypes" in text and "an_called" in text
     assert "populations" in text and "super_population" in text
+    # Mosaic (step M): a low allele-balance model, and the warning that the
+    # "AB near 0.5" het filter excludes mosaics.
+    assert "mosaic" in text and "LOW allele balance" in text
+    assert '"AB near 0.5"' in text and "EXCLUDES mosaics" in text
 
 
 def test_briefing_states_how_haploid_calls_are_stored():

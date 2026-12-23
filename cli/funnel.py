@@ -311,6 +311,10 @@ def model_count(analysis: TrioAnalysis, model: str) -> int:
         return len(analysis.comphet_genes())
     if model == "xlinked":
         return len(analysis.x_rows())
+    if model == "mosaic":
+        from cli.trio_mosaic import rows
+
+        return len(rows(analysis))
     return int(analysis.count(model))
 
 
@@ -327,13 +331,14 @@ def funnel_entry(analysis: TrioAnalysis, model: str, blocked: str | None) -> dic
     model could not run (null when it could)."""
     count = model_count(analysis, model)
     unit = "genes" if model == "comphet" else "variants"
-    if model == "xlinked":
+    if model in ("xlinked", "mosaic"):
+        what = "X model" if model == "xlinked" else "mosaic model"
         return {
             "count": count,
             "unit": unit,
             "blocked_reason": blocked,
             "steps": [],
-            "note": "the X model's gates are applied together; not broken down",
+            "note": f"the {what}'s gates are applied together; not broken down",
         }
     steps = (
         comphet_funnel(analysis)
@@ -359,14 +364,15 @@ def not_run_counts(analysis: TrioAnalysis, category, genes_loaded: bool) -> list
     """`models_not_run`: each model `--category` (or the preset's category)
     left out, with the count it would report under the same gates; null for a
     model that does not apply to this family or cannot run on this database."""
-    from cli.trio_output import MODELS, selected_categories
+    from cli.trio_output import run_models, selected_categories
 
     wanted = selected_categories(category)
     if "all" in wanted:
         return []
     probe = _probe(analysis)
     out = []
-    for spec in MODELS.values():
+    # every model `all` would run (an opt-in one only when asked for)
+    for spec in run_models(analysis, ("all", *wanted)):
         if spec.name in wanted:
             continue
         count = None

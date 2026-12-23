@@ -370,6 +370,8 @@ def flags_for(filters: dict) -> list[str]:
         elif spec.is_bool:
             on, off = spec.flag.split("/")
             out.append(on if value else off)
+        elif isinstance(value, str):
+            out += [spec.flag, value]
         else:
             out += [spec.flag, repr(value)]
     return out

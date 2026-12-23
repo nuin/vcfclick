@@ -13,7 +13,9 @@ pins every fingerprint, so an accidental edit fails CI, and checks that a
 built-in's category list omits a registered model only when the model is in
 `excludes` with a reason. A step that registers a model (xlinked, mosaic, ...)
 therefore fails that test until it has decided what each built-in does about
-it.
+it. An opt-in model (mosaic: not in `--category all`) may instead be named in
+a built-in's `does_not_cover`, since that built-in never ran it; mosaic
+added the new name `mosaic-screen` and left the other four as they were.
 
 No built-in carries genes, regions, HPO terms or a knob that does nothing.
 Common to all of them before consequence filtering exists: there is NO
@@ -325,6 +327,65 @@ BUILTINS: dict[str, BuiltinPreset] = {
                     "note": "decides about the xlinked model: excluded, and the "
                     "X guard is written down. The filters are unchanged, so the "
                     "fingerprint is too",
+                },
+            ),
+        ),
+        BuiltinPreset(
+            name="mosaic-screen",
+            title="Mosaic screen (low allele-balance de novo; expect false positives)",
+            description=(
+                "Proband het calls below the germline allele-balance band, with "
+                "both parents 0/0 and no alt read in either, on the autosomes: a "
+                "screen for post-zygotic mosaic variants that the de novo model "
+                "leaves out. Every row needs orthogonal confirmation. Warn-only."
+            ),
+            revision=1,
+            covers=(
+                "The mosaic model: a heterozygous proband call on chr1-22 with "
+                "allele balance from 0.05 up to (not including) 0.25, at least 30 "
+                "reads and 5 alt reads, both parents 0/0 with allele depths, no "
+                "alt read and at least 20 reads each, parent GQ >= 20, FILTER=PASS "
+                '(unset or "." counts as PASS), INFO/AF <= 0.001 and gnomAD popmax '
+                "<= 0.0001. Each candidate carries its read counts, a parent "
+                "bound, p_het and warnings (strand bias, low GQ, sibling, "
+                "multiallelic locus)."
+            ),
+            does_not_cover=(
+                "Germline de novo, inherited, recessive, compound-het and X-linked "
+                "variants (the other models). chrX, chrY and chrM, and allele "
+                "fractions a caller writes as 0/0. A parent 0/0 without allele "
+                "depths (a gVCF reference block) is not accepted. There is no "
+                "mappability or repeat mask, so paralogous and low-complexity "
+                "regions are not filtered. Clonal hematopoiesis in adult blood "
+                "and culture-acquired mutations in cell lines look the same. "
+                f"{_ABSENT_FROM_GNOMAD} {_COHORT_AF} {_NO_CONSEQUENCE}"
+            ),
+            filters={
+                "category": ["mosaic"],
+                "min_gq": 20,
+                "min_ab": 0.25,
+                "max_af": 0.001,
+                "gnomad_max_af": 0.0001,
+                "pass_only": True,
+                "mosaic_min_ab": 0.05,
+                "mosaic_min_dp": 30,
+                "mosaic_min_alt": 5,
+                "mosaic_parent_max_alt": 0,
+                "mosaic_parent_min_dp": 20,
+                "mosaic_parent_evidence": "ad",
+            },
+            excludes={
+                "denovo": "a mosaic screen; use strict-denovo for germline de novo",
+                "recessive": "a mosaic screen of new variants in the proband",
+                "dominant": "a mosaic screen of new variants in the proband",
+                "comphet": "a mosaic screen of new variants in the proband",
+                "xlinked": "the mosaic model reads the autosomes only",
+            },
+            history=(
+                {
+                    "revision": 1,
+                    "fingerprint": "2373e453910b",
+                    "note": "first release",
                 },
             ),
         ),

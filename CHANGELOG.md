@@ -28,6 +28,45 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   PM3 drops an in-trans partner whose pair phase reports as cis or a
   conflict. `db ingest-batch --phasing` sets the policy for every file.
   Under `--funnel`, the comphet count is the phase path's, with a `note`.
+- Mosaic de novo model (docs/TRIO.md#mosaic-de-novo): `db trio --category
+  mosaic` lists proband het calls with a low allele balance
+  (`--mosaic-min-ab` 0.05 up to, not including, `--min-ab`) whose parents'
+  0/0 calls show no alt read, on autosomes, with read counts, a
+  Clopper-Pearson bound on parental alt fraction, a germline-het binomial
+  score (`p_het`), sibling carriers, warnings (`low_gq`, `strand_bias`,
+  `weak_parent_evidence`, `sibling_germline`, ...) and a `qc` block with a
+  contamination flag. It never overlaps the de novo list. Opt-in:
+  `--category all` runs it only with `--mosaic`, which also adds `ab`,
+  `p_het`, `siblings` and `warnings` (`skewed_het`, `shared_with_sibling`)
+  to de novo candidates; a run without either is byte-identical. New gates
+  `--mosaic-min-ab`, `--mosaic-max-ab`, `--mosaic-min-dp`,
+  `--mosaic-min-alt`, `--mosaic-min-gq`, `--mosaic-parent-max-alt`,
+  `--mosaic-parent-min-dp`, `--mosaic-parent-evidence ad|any`, all
+  presettable. A model that cannot run says why (`blocked_reason`:
+  `needs_parents`, `needs_keep_reference`, `needs_ad`, `needs_parent_ad`,
+  `no_autosomes`). `/api/trio?category=mosaic` on the web UI and the MCP
+  briefing name the model. The gate report of a mosaic-only run marks
+  `--min-dp` and `--max-ab` `gate_not_applicable` (the model reads
+  `--mosaic-min-dp` and uses `--min-ab` as its ceiling). Expect false
+  positives; confirm orthogonally.
+- New built-in preset `mosaic-screen` (revision 1, fingerprint
+  2373e453910b): the mosaic model alone, with `pass_only`, `max_af` 0.001,
+  `gnomad_max_af` 0.0001 and the mosaic gates at their defaults. The four
+  existing built-ins are unchanged.
+- `db trio --lineage` (docs/TRIO.md#grandparent-lineage): each dominant
+  candidate and compound-het allele gains a `lineage` object naming the
+  grandparent it came through (`confirmed`, `ambiguous`,
+  `arose_in_parent_candidate`, `inconsistent`, `unknown`) when the pedigree
+  declares sequenced grandparents. A grandparent 0/0 counts only with GQ >=
+  `--lineage-min-gq` (30), DP >= `--lineage-min-dp` (20) and no alt read. A
+  Mendelian-error check of the proband's and each parent's trio turns a
+  `suspect` link's labels to `unknown`; a duo's labels are `unknown`
+  (`other_parent_absent`). Candidate labels only: never PS2/PM6
+  or PM3 evidence, and `db evidence` / `db rank` do not read them. Off by
+  default; a run without the flag and without a preset is byte-identical.
+  New preset keys `lineage`, `lineage_min_gq`, `lineage_min_dp`, which a
+  preset run's `preset.resolved` now lists; the web and MCP trio routes do
+  not compute lineage and add a `note` when a preset sets it.
 - `db trio --funnel` and `db trio --near-miss N` (docs/PRESETS.md,
   "Diagnostics"): per model, the candidates left after each gate in the
   order the query applies them, ending at the model's count, plus the count

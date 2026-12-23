@@ -43,9 +43,12 @@ from storage import (
     table_columns,
     table_exists,
 )
-from cli.trio_analysis import CATEGORIES
+from cli.trio_analysis import CATEGORIES, OPT_IN_CATEGORIES
 from storage.sql_guard import is_read_only
 from vcfclick_web.page import INDEX_HTML
+
+# the models /api/trio lists: every model `db trio --category` names
+_TRIO_MODELS = CATEGORIES + OPT_IN_CATEGORIES
 
 # Raw exception text is never sent to the browser (it can carry paths and
 # internals); the detail goes to the terminal running `vcfclick web`.
@@ -384,11 +387,11 @@ def _trio_category(category: str | None, req) -> str:
     if req.state is None:
         return "denovo"
     wanted = req.resolved["category"].value or ["all"]
-    if len(wanted) == 1 and wanted[0] in CATEGORIES:
+    if len(wanted) == 1 and wanted[0] in _TRIO_MODELS:
         return wanted[0]
     raise click.ClickException(
         f"preset {req.state.located.preset.name!r} runs {', '.join(wanted)}; "
-        f"pass category= one of {', '.join(CATEGORIES)}"
+        f"pass category= one of {', '.join(_TRIO_MODELS)}"
     )
 
 
@@ -429,6 +432,7 @@ def _trio_analysis(sess, trio_ctx, req, category: str, *, has_reference, lacking
         parents_lacking_reference=lacking,
         gnomad_max_af=values["gnomad_max_af"],
         scope=scope,
+        mosaic=_mosaic_gates(values) if category == "mosaic" else None,
     )
     if needs_report(
         req.state,
@@ -457,6 +461,50 @@ def _trio_analysis(sess, trio_ctx, req, category: str, *, has_reference, lacking
         if scope is not None:
             _attach_scope(analysis, scope)
     return analysis, af_gate, af_message, notes
+
+
+def _mosaic_gates(values):
+    """The mosaic gates of a request: the preset's or the defaults, as
+    `db trio` resolves them (cli/trio_mosaic.mosaic_gates). An empty
+    allele-balance window is refused as the CLI refuses it."""
+    from cli.trio_mosaic import ceiling_problem, mosaic_gates
+
+    mosaic = mosaic_gates(values)
+    problem = ceiling_problem(mosaic, values["min_ab"])
+    if problem:
+        raise click.ClickException(problem)
+    return mosaic
+
+
+def _mosaic_result(analysis) -> tuple[dict, list[str]]:
+    """The mosaic model in the `_run_sql` envelope: the rows `db trio`
+    lists (its SQL, then the scope and gnomAD filters), with the read-count
+    columns. p_het, the warnings and the qc block are computed in Python and
+    are in `db trio --format json` only."""
+    from cli.trio_mosaic import COLUMNS, blocked, rows
+
+    data = rows(analysis)
+    result = {
+        "sql": None,
+        "columns": list(COLUMNS),
+        "rows": [list(r) for r in data],
+        "row_count": len(data),
+    }
+    reason = blocked(analysis)
+    notes = [
+        "Low allele-balance calls are dominated by false positives; p_het, the "
+        "warnings and the contamination check are in `db trio --category mosaic "
+        "--format json`."
+    ]
+    if reason is not None:
+        notes.insert(0, f"The mosaic model cannot run here: {reason}.")
+    else:
+        from cli.trio_mosaic import gates_of, mosaic_sql
+
+        result["sql"] = mosaic_sql(
+            analysis.trio, analysis.gates, gates_of(analysis), scope=analysis.scope
+        )
+    return result, notes
 
 
 def _post_filtered(analysis) -> bool:
@@ -533,11 +581,11 @@ def trio(
     # `preset` is a preset NAME (`NAME@FINGERPRINT` pins it), never a path.
     # `require_bound=false` is `--no-require-bound-gates`: a preset that
     # needs every gate to bind still runs where one cannot.
-    if category is not None and category not in CATEGORIES:
+    if category is not None and category not in _TRIO_MODELS:
         return {"error": f"unknown category {category!r}"}
     try:
         from cli.db_trio import Trio, _resolve_parents, _sole_ingest_id
-        from cli.preset_api import resolve_request
+        from cli.preset_api import lineage_note, resolve_request
         from cli.trio_analysis import parent_reference
         from cli.trio_output import MODELS
 
@@ -593,6 +641,9 @@ def trio(
         elif category == "comphet":
             result, extra = _comphet_result(analysis)
             notes += extra
+        elif category == "mosaic":
+            result, extra = _mosaic_result(analysis)
+            notes += extra
         else:
             result = _row_result(analysis, category)
         result["father"] = father
@@ -602,6 +653,8 @@ def trio(
         if af_message:
             notes.append(af_message)
         notes += scope_notes
+        if lineage := lineage_note(req):
+            notes.append(lineage)
         if notes:
             result["note"] = " ".join(notes)
         result.update(_run_echo(analysis, category))

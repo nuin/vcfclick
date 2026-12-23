@@ -200,7 +200,9 @@ correct cohort queries:
   non-PAR interval, the X guard predicate `db trio` adds to the classic
   models, and the `xlinked` patterns, and points to the CLI for X.
 - Family questions: the `pedigree` table, the inheritance models
-  (the same names `db trio --category` takes, including `comphet`), the
+  (the same names `db trio --category` takes, including `comphet` and the
+  opt-in `mosaic`, which looks for LOW allele balance and which "AB near 0.5"
+  de novo filters exclude), the
   sparse de-novo caveat, and that `db trio` applies its GQ/DP/AB/AF gates
   NULL-tolerantly (a missing value passes) where the generic
   `gq >= 20 AND dp >= 10` rule drops those rows. It also warns that a

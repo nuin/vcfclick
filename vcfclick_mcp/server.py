@@ -72,6 +72,13 @@ _TRIO_MODELS = f"""\
                    from each parent (the dominant pattern grouped by gene,
                    so it needs the annotation tools, not one SQL query)
      - xlinked:    sex- and PAR-aware patterns on non-PAR chrX (below)
+     - mosaic:     opt-in (--category mosaic, or --mosaic with all): a
+                   proband het at LOW allele balance, below --min-ab
+                   (default 0.05 <= AB < 0.25), both parents 0/0 with allele
+                   depths and no alt read, autosomes only. A post-zygotic
+                   variant sits in some cells, so the het allele-balance
+                   filter "AB near 0.5" (0.25-0.75) EXCLUDES mosaics; they
+                   are dominated by false positives and need confirmation.
    `vcfclick db trio --category` takes: {", ".join(CATEGORY_CHOICES)}."""
 
 _TRIO_DENOVO_CAVEAT = """\
@@ -558,7 +565,12 @@ def resolve_preset(
     import click
 
     from cli import filter_registry as fr
-    from cli.preset_api import preset_document, resolve_request, save_command
+    from cli.preset_api import (
+        lineage_note,
+        preset_document,
+        resolve_request,
+        save_command,
+    )
     from cli.preset_echo import compact
 
     if command not in ("trio", "segregate"):
@@ -568,7 +580,7 @@ def resolve_preset(
     except click.ClickException as e:
         return {"error": e.message}
     base = req.state.located.preset.name
-    return {
+    out = {
         "command": command,
         "preset": preset_document(req),
         "values": {
@@ -578,6 +590,9 @@ def resolve_preset(
         },
         "save_command": save_command("NEWNAME", base, req.explicit),
     }
+    if note := lineage_note(req):
+        out["note"] = note
+    return out
 
 
 @mcp.tool()

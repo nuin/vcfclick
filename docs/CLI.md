@@ -1159,6 +1159,8 @@ Candidate variants under Mendelian models (de-novo/recessive/dominant/comp-het) 
 
 `--category xlinked` lists the X-linked candidates (hemizygous sons, het and hom-alt daughters, X de novo, female compound het on non-PAR chrX); `--build auto|GRCh37|GRCh38` decides where non-PAR X is; `--min-male-x-dp`, `--max-af-x`, `--min-hemi-ab` and `--max-parent-alt-reads` are its gates. The X guard (on by default, `--no-x-guard` off) drops a het father and a het male proband on non-PAR X from the four classic models. See [TRIO.md](TRIO.md#chromosome-x).
 
+`--category mosaic` lists low allele-balance de novo candidates (a proband het with `--mosaic-min-ab` ≤ AB < `--min-ab`, parents 0/0 with no alt read); expect false positives. It is opt-in: `--category all` runs it only with `--mosaic`, which also adds `ab`, `p_het`, `siblings` and `warnings` to the de novo candidates. Its gates are `--mosaic-min-ab`, `--mosaic-max-ab`, `--mosaic-min-dp`, `--mosaic-min-alt`, `--mosaic-min-gq`, `--mosaic-parent-max-alt`, `--mosaic-parent-min-dp` and `--mosaic-parent-evidence ad|any`; the built-in preset `mosaic-screen` runs it alone. See [TRIO.md](TRIO.md#mosaic-de-novo).
+
 ```bash
 vcfclick db trio trio --proband HG002 --category denovo
 vcfclick db trio fams                      # the probands of every family
@@ -1174,7 +1176,7 @@ older rule, every child with both parents declared. `--format json` adds
 `families` list to the `trios` document; see
 [TRIO.md](TRIO.md#running-db-trio-over-a-family).
 
-`--preset NAME` applies a [filter preset](PRESETS.md): the built-in starting points `broad-first-pass`, `strict-denovo`, `rare-recessive` and `rare-dominant`, or your own. A flag typed next to it wins. A run with a preset says, on stdout, which of its gates cannot bind in this data (a `strict-denovo` run refuses instead). `--category` takes a comma list (`recessive,comphet`). `--strict-missing`, `--pass-only`, `--parent-alt-screen`, `--consequence`, `--min-impact` and `--require-bound-gates` are opt-in gates; with none of them and no preset the output is what it always was. See [PRESETS.md](PRESETS.md).
+`--preset NAME` applies a [filter preset](PRESETS.md): the built-in starting points `broad-first-pass`, `strict-denovo`, `rare-recessive`, `rare-dominant` and `mosaic-screen`, or your own. A flag typed next to it wins. A run with a preset says, on stdout, which of its gates cannot bind in this data (a `strict-denovo` run refuses instead). `--category` takes a comma list (`recessive,comphet`). `--strict-missing`, `--pass-only`, `--parent-alt-screen`, `--consequence`, `--min-impact` and `--require-bound-gates` are opt-in gates; with none of them and no preset the output is what it always was. See [PRESETS.md](PRESETS.md).
 
 `--funnel` adds, per model, the candidates left after each gate in the order
 the gates are applied, and the count of each model the category left out;
@@ -1189,6 +1191,17 @@ child and both parents (trio model; see
 [TRIO.md](TRIO.md#de-novo-posterior)). `--min-denovo-posterior P` (0 to 1)
 keeps the candidates that reach `P` and turns the field on. A candidate with no
 PL has `denovo_posterior: null`, passes the gate unjudged, and the run warns.
+
+`--lineage` labels each dominant candidate and each compound-het allele with
+the grandparent it came through, when the pedigree declares sequenced
+grandparents: `confirmed`, `ambiguous`, `arose_in_parent_candidate`,
+`inconsistent` or `unknown`. A grandparent 0/0 counts as proof only with GQ
+>= `--lineage-min-gq` (30) and DP >= `--lineage-min-dp` (20) and no alt read.
+A Mendelian-error check of the proband's trio and of each parent's own trio
+turns the labels of a `suspect` link to `unknown`; in a duo every label is
+`unknown` (`other_parent_absent`). The labels are candidates
+for review, never de novo (PS2/PM6) or in-trans (PM3) evidence; see
+[TRIO.md](TRIO.md#grandparent-lineage).
 
 `--parentage check` tests each declared parent against the proband with the
 KING-robust kinship and IBS0 of `db relatedness` (same markers: autosomal
@@ -1276,13 +1289,13 @@ Options:
                                   marked unaffected and parents who have
                                   children of their own (the rule before
                                   probands were defined).
-  --category [denovo|recessive|dominant|comphet|xlinked|all]
+  --category [denovo|recessive|dominant|comphet|xlinked|mosaic|all]
                                   Inheritance model: a name, a comma list
                                   (recessive,comphet) or 'all'. 'all' prints
-                                  per-model candidate counts. (db segregate
-                                  reads non-PAR chrX only in xlinked; its
-                                  other models skip sex contigs.)  [default:
-                                  all]
+                                  per-model candidate counts (db trio: mosaic
+                                  only with --mosaic). (db segregate reads
+                                  non-PAR chrX only in xlinked; its other
+                                  models skip sex contigs.)  [default: all]
   --min-gq INTEGER                Minimum genotype quality (GQ) of the proband
                                   and both parents (db segregate: of every
                                   member of the sibship). A call with no GQ
@@ -1379,6 +1392,38 @@ Options:
   --max-parent-alt-reads INTEGER  xlinked de novo: most alt reads a parent's
                                   stored 0/0 may carry (a missing allele depth
                                   passes).  [default: 1]
+  --mosaic / --no-mosaic          Run the mosaic model (low allele-balance de
+                                  novo calls) with --category all, and add
+                                  allele-balance evidence (ab, p_het,
+                                  siblings, warnings) to the de novo
+                                  candidates. --category mosaic implies it.
+  --mosaic-min-ab FLOAT           mosaic: lowest allele balance of the
+                                  proband's het call (inclusive).  [default:
+                                  0.05]
+  --mosaic-max-ab FLOAT           mosaic: allele balance ceiling (exclusive).
+                                  Default: --min-ab, so a het call is in de
+                                  novo or in mosaic, never both; a value above
+                                  --min-ab is capped there.
+  --mosaic-min-dp INTEGER         mosaic: lowest proband depth, ref + alt
+                                  allele depths.  [default: 30]
+  --mosaic-min-alt INTEGER        mosaic: fewest alt reads in the proband.
+                                  [default: 5]
+  --mosaic-min-gq INTEGER         mosaic: lowest proband GQ (a call without GQ
+                                  passes). The parents use --min-gq. A
+                                  candidate with GQ or PL(0/0) under 10
+                                  carries low_gq.  [default: 0]
+  --mosaic-parent-max-alt INTEGER
+                                  mosaic: most alt reads in each parent's 0/0.
+                                  [default: 0]
+  --mosaic-parent-min-dp INTEGER  mosaic: lowest depth of each parent's 0/0
+                                  (allele depths; DP for a 0/0 without them
+                                  under --mosaic-parent-evidence any).
+                                  [default: 20]
+  --mosaic-parent-evidence [ad|any]
+                                  mosaic: ad: both parents' 0/0 carry allele
+                                  depths. any: also a 0/0 without them (a gVCF
+                                  reference block), tagged
+                                  parent_alt_unchecked.  [default: ad]
   --genes SYMBOL[,SYMBOL...]      Only variants inside these genes: symbols
                                   (any case), Ensembl gene ids (ENSG...) and,
                                   after `vcfclick annotations load-hgnc`,
@@ -1444,6 +1489,20 @@ Options:
                                   pedigree: a statistically phased pair may be
                                   `probable`, and agreement with transmission
                                   is not reported as independent evidence.
+  --lineage / --no-lineage        Label each dominant candidate and compound-
+                                  het allele with the grandparent it came
+                                  through, when the pedigree declares
+                                  sequenced grandparents: confirmed,
+                                  ambiguous, arose_in_parent_candidate,
+                                  inconsistent or unknown. A candidate label
+                                  only, never de novo or in-trans evidence.
+                                  Needs stored 0/0 rows (--keep-reference).
+  --lineage-min-gq INTEGER        --lineage: lowest GQ of a grandparent's
+                                  stored 0/0 that proves it does not carry the
+                                  allele (a missing GQ fails).  [default: 30]
+  --lineage-min-dp INTEGER        --lineage: lowest DP of a grandparent's
+                                  stored 0/0 that proves it does not carry the
+                                  allele (a missing DP fails).  [default: 20]
   --allow-unresolved-genes        Run even when tokens of --genes / --exclude-
                                   genes resolve to no gene (by default a list
                                   of 20 or fewer may miss none, a longer one
@@ -1618,10 +1677,10 @@ Options:
   --category [denovo|recessive|dominant|comphet|xlinked|all]
                                   Inheritance model: a name, a comma list
                                   (recessive,comphet) or 'all'. 'all' prints
-                                  per-model candidate counts. (db segregate
-                                  reads non-PAR chrX only in xlinked; its
-                                  other models skip sex contigs.)  [default:
-                                  all]
+                                  per-model candidate counts (db trio: mosaic
+                                  only with --mosaic). (db segregate reads
+                                  non-PAR chrX only in xlinked; its other
+                                  models skip sex contigs.)  [default: all]
   --min-gq INTEGER                Minimum genotype quality (GQ) of the proband
                                   and both parents (db segregate: of every
                                   member of the sibship). A call with no GQ
@@ -2285,7 +2344,7 @@ Options:
   --title TEXT                    A short title.
   --description TEXT              What the preset is for.
   --force                         Replace a preset of that name.
-  --category [denovo|recessive|dominant|comphet|xlinked|all]
+  --category [denovo|recessive|dominant|comphet|xlinked|mosaic|all]
                                   Inheritance model: a name, a comma list
                                   (recessive,comphet) or 'all'. 'all' prints
                                   per-model candidate counts.
@@ -2358,6 +2417,34 @@ Options:
   --max-parent-alt-reads INTEGER  xlinked de novo: most alt reads a parent's
                                   stored 0/0 may carry (a missing allele depth
                                   passes).
+  --mosaic / --no-mosaic          Run the mosaic model (low allele-balance de
+                                  novo calls) with --category all, and add
+                                  allele-balance evidence (ab, p_het,
+                                  siblings, warnings) to the de novo
+                                  candidates. --category mosaic implies it.
+  --mosaic-min-ab FLOAT           mosaic: lowest allele balance of the
+                                  proband's het call (inclusive).
+  --mosaic-max-ab FLOAT           mosaic: allele balance ceiling (exclusive).
+                                  Default: --min-ab, so a het call is in de
+                                  novo or in mosaic, never both; a value above
+                                  --min-ab is capped there.
+  --mosaic-min-dp INTEGER         mosaic: lowest proband depth, ref + alt
+                                  allele depths.
+  --mosaic-min-alt INTEGER        mosaic: fewest alt reads in the proband.
+  --mosaic-min-gq INTEGER         mosaic: lowest proband GQ (a call without GQ
+                                  passes). The parents use --min-gq. A
+                                  candidate with GQ or PL(0/0) under 10
+                                  carries low_gq.
+  --mosaic-parent-max-alt INTEGER
+                                  mosaic: most alt reads in each parent's 0/0.
+  --mosaic-parent-min-dp INTEGER  mosaic: lowest depth of each parent's 0/0
+                                  (allele depths; DP for a 0/0 without them
+                                  under --mosaic-parent-evidence any).
+  --mosaic-parent-evidence [ad|any]
+                                  mosaic: ad: both parents' 0/0 carry allele
+                                  depths. any: also a 0/0 without them (a gVCF
+                                  reference block), tagged
+                                  parent_alt_unchecked.
   --genes SYMBOL[,SYMBOL...]      Only variants inside these genes: symbols
                                   (any case), Ensembl gene ids (ENSG...) and,
                                   after `vcfclick annotations load-hgnc`,

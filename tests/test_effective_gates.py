@@ -461,7 +461,9 @@ def test_only_the_models_the_run_selected_decide():
     assert report(stats, no_band, categories=["recessive"]).warnings == ()
     assert report(stats, categories=["denovo"]).bound["min_gq"] is False
     # a model name this version does not know reads everything, never nothing
-    assert report(stats, categories=["mosaic"]).bound["min_gq"] is True
+    assert report(stats, categories=["future"]).bound["min_gq"] is True
+    # the mosaic model reads --min-gq on the parents' 0/0 rows, as de novo does
+    assert report(stats, categories=["mosaic"]).bound["min_gq"] is False
     # the X-linked model is judged on the roles its gates read
     assert report(stats, categories=["xlinked"]).bound["min_gq"] is False
     assert not by_code(report(stats, categories=["xlinked"]), "gate_not_applicable")

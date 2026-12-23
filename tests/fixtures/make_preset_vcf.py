@@ -180,6 +180,9 @@ EXPECT = {
         ],
         "dominant": ["dom_pat"],
     },
+    # every de novo het here has AB 0.29 or more: nothing below the germline
+    # band (tests/fixtures/mosaic.vcf is the mosaic model's fixture)
+    "mosaic-screen": {"mosaic": []},
 }
 
 

@@ -74,10 +74,12 @@ parent genotypes fit the pattern. Genotype encoding: `gt` 0 = hom-ref,
 | `dominant` | proband het; exactly one parent carries, other hom-ref | yes |
 | `comphet` | two rare proband hets in the same gene, one from each parent | yes |
 | `xlinked` | sex-aware patterns on non-PAR chrX (see [Chromosome X](#chromosome-x)) | for its de novo and het-daughter patterns |
+| `mosaic` | proband het with a low allele balance; both parents 0/0 with no alt read (opt-in, see [Mosaic de novo](#mosaic-de-novo)) | yes |
 
 `--category all` (default) prints per-model counts; a specific
 `--category` prints the variants. The `xlinked` line of `all` is printed only
-when the trio has chrX genotype rows.
+when the trio has chrX genotype rows. `all` includes `mosaic` only with
+`--mosaic`.
 
 ### Compound heterozygous
 
@@ -561,6 +563,185 @@ The score is a prior-weighted summary of three PL triples. It does not model
 mapping artefacts, low-level mosaicism or a miscalled parent, and the fixed
 rate suits germline single-nucleotide sites only.
 
+## Mosaic de novo
+
+`db trio --category mosaic` lists post-zygotic (mosaic) de novo candidates:
+a proband het call whose allele balance is too low for the de novo model,
+with two parents that show no alt read. It is opt-in. `--category all` runs
+it only with `--mosaic`, and a run without `mosaic` in the category and
+without `--mosaic` prints and returns exactly what it did before.
+
+```bash
+vcfclick db trio fam --proband P --category mosaic
+vcfclick db trio fam --proband P --mosaic            # every model, mosaic included
+vcfclick db trio fam --proband P --preset mosaic-screen
+```
+
+**Expect false positives.** Low-allele-fraction calls from a diploid caller
+are mostly artefacts: mapping errors in paralogous or low-complexity
+sequence, strand-specific errors, contamination. vcfclick has no
+mappability, segmental-duplication or repeat mask. Treat the list as
+candidates to confirm by deep amplicon sequencing or ddPCR.
+
+### The partition with de novo
+
+The model reads the de novo allele balance with the same expression, so a
+het call sits in de novo or in mosaic, never both:
+
+| Model | Proband allele balance |
+|---|---|
+| `denovo` | `--min-ab` ≤ AB ≤ `--max-ab` |
+| `mosaic` | `--mosaic-min-ab` ≤ AB < ceiling |
+
+The ceiling is `--min-ab` (0.25 by default). `--mosaic-max-ab` lowers it;
+a value above `--min-ab` is capped at `--min-ab`. A window that is empty
+(`--mosaic-min-ab` at or above the ceiling) is a usage error, but only when
+the mosaic model runs. Lowering `--min-ab` instead does not find mosaics: at
+0.10 the de novo list also takes chrX and chrM calls, calls with 4 alt reads
+and calls whose parents have no allele depths, all of which the mosaic gates
+refuse.
+
+### Gates
+
+| Option | Default | Gate |
+|---|---|---|
+| `--mosaic-min-ab` | 0.05 | lowest proband AB (inclusive) |
+| `--mosaic-max-ab` | `--min-ab` | AB ceiling (exclusive), capped at `--min-ab` |
+| `--mosaic-min-dp` | 30 | proband depth, ref + alt allele depths |
+| `--mosaic-min-alt` | 5 | proband alt reads |
+| `--mosaic-min-gq` | 0 | proband GQ (a call without GQ passes) |
+| `--mosaic-parent-max-alt` | 0 | alt reads in each parent's 0/0 |
+| `--mosaic-parent-min-dp` | 20 | depth of each parent's 0/0 |
+| `--mosaic-parent-evidence` | `ad` | `ad`: both parents' 0/0 carry allele depths; `any`: a 0/0 without them is accepted |
+
+The proband call is a het (GT 0/1) on chr1-22 (or 1-22). The parents are
+stored 0/0 calls, so the model needs `--keep-reference` like de novo, and
+`--min-gq` applies to them. The shared gates apply as for de novo:
+`--max-af`, `--gnomad-max-af`, `--pass-only`, `--consequence` /
+`--min-impact`, and `--genes` / `--region` scopes.
+
+The model ignores `--min-dp` and `--max-ab`. The gate report of a run that
+selects only `mosaic` marks both `gate_not_applicable` (bound false, never a
+refusal), so `--require-bound-gates` does not count them as enforced.
+`--min-gq` is judged on the parents' 0/0 rows only.
+
+The proband GQ gate is off by default because a caller's GQ for a 10% call
+is low by construction: the call is only a weak het. A candidate with GQ or
+PL(0/0) under 10 carries the `low_gq` warning instead.
+
+Under `--mosaic-parent-evidence any` a parent's 0/0 from a gVCF reference
+block (no allele depths) is accepted on its DP. Such a candidate carries
+`parent_alt_unchecked`, and the model's caveats say that a block's depth is
+a minimum, not proof that no alt read was seen.
+
+### Blocked
+
+A model that cannot run reports `blocked: true` and a `blocked_reason`, with
+a note on stderr and zero candidates. The checks run in this order:
+
+| `blocked_reason` | Meaning |
+|---|---|
+| `needs_parents` | the trio has no two parents (a duo) |
+| `needs_keep_reference` | a parent has no stored 0/0 calls (ingested without `--keep-reference`) |
+| `needs_ad` | no proband call carries allele depths |
+| `no_autosomes` | no proband call on chr1-22 |
+| `needs_parent_ad` | under `ad`: a parent has no autosomal 0/0 call with allele depths (reference blocks `0/0:.:.`) |
+
+The GIAB trio of the validation below is `needs_parent_ad`: its parents'
+0/0 calls come from reference blocks without AD. With
+`--mosaic-parent-evidence any` it runs and finds no candidates, so GIAB
+cannot exercise this model at its defaults.
+
+### Output
+
+The JSON document gains `models.mosaic` with `count`, `blocked`,
+`blocked_reason`, `truncated`, `params` (the resolved gates and the
+constants the warnings use), `caveats`, `qc` and `candidates`. Each
+candidate has the de novo keys plus:
+
+| Key | Meaning |
+|---|---|
+| `ab` | proband alt reads / (ref + alt reads) |
+| `est_cell_fraction` | min(1, 2·AB), assuming a heterozygous mosaic |
+| `alt_reads`, `depth` | proband read counts |
+| `father_alt_reads`, `mother_alt_reads`, `father_depth`, `mother_depth` | parent read counts (null without allele depths) |
+| `parent_ab_max` | one-sided 95% upper bound on a parent's alt fraction, the worse parent (Clopper-Pearson) |
+| `p_het` | P(alt reads ≤ observed) under a germline het with p = 0.45 (binomial) |
+| `proband_gq`, `pl_ref` | proband GQ and PL of 0/0 |
+| `siblings` | full siblings that carry the alt: sample, gt, alt reads, depth, AB |
+| `warnings` | in this order: `low_gq`, `strand_bias`, `indel`, `weak_parent_evidence`, `parent_alt_unchecked`, `consistent_with_het`, `sibling_germline`, `sibling_low_af`, `multiallelic_locus`, `chip_gene` |
+
+The warnings are flags, not gates:
+
+- `strand_bias`: two-sided Fisher test on ADF / ADR below 0.05.
+- `weak_parent_evidence`: `parent_ab_max` above 0.10 (a parent depth of 20
+  with no alt read bounds the fraction at 0.139 only).
+- `consistent_with_het`: `p_het` of 0.05 or more.
+- `sibling_germline`: a full sibling carries the variant as a germline-looking
+  call (hom-alt, or a het at `--min-ab` or above): contamination or a missed
+  parental call. `sibling_low_af`: a sibling carries it below `--min-ab`.
+- `multiallelic_locus`: another alt allele at the same position.
+- `chip_gene`: the variant is in a clonal-hematopoiesis gene (DNMT3A, TET2,
+  ASXL1, JAK2, PPM1D, TP53, SF3B1, SRSF2; uncurated list, needs gene
+  annotations).
+
+`p_het` is an idealised screening score with no overdispersion. A small
+value says the reads fit a germline het badly; it is not strong evidence of
+mosaicism.
+
+`qc` covers the whole list before any `--limit`: `candidate_count`, an
+`ab_histogram` over the window in 0.05 bins, `ab_mode`,
+`sibling_germline_fraction`, `contamination_suspected` and `diagnostics`
+(`dropped_by_af`, `af_cohort_singletons`, `dropped_by_parent_evidence`: the
+candidates each gate removed).
+
+The text listing prints one line per candidate with AB, estimated cell
+fraction, alt / depth, the parents' alt reads, `parent_ab_max` and the
+warnings, then a `qc:` line. The summary line of `--category all --mosaic`
+reads `mosaic N (low-AF, expect false positives)`.
+
+### Contamination and other checks
+
+`contamination_suspected` is true, with a caveat first in `caveats` and a
+`warning: contamination_suspected` line on stderr, when:
+
+- 30 or more candidates fall in one 0.05-wide AB window and hold half the
+  list (a contaminating or swapped sample gives a cluster at its fraction),
+- or the list has 500 or more candidates,
+- or 5 or more candidates, and 30% or more of the list, are a
+  germline-looking call in a sibling.
+
+The rule is advisory. Confirm parentage (`db relatedness`) and check
+contamination with a dedicated tool such as VerifyBamID.
+
+The `--max-af` gate reads INFO/AF. When a candidate removed by it has an
+INFO/AF equal to 1/(2N) for the ingest's N samples, the AF is likely the
+cohort's own and `af_cohort_singletons` counts it; the caveats then advise
+`--max-af 1` with `--gnomad-max-af`. vcfclick does not change the gate on
+its own.
+
+### `--mosaic` on the de novo model
+
+With `--mosaic`, each de novo candidate also gains `ab`, `alt_reads`,
+`depth`, `p_het` (null without allele depths), `siblings` and `warnings`:
+`skewed_het` (`p_het` below 0.01, a het whose reads fit a germline het
+badly) and `shared_with_sibling` (a sibling carries it: the pattern of
+parental gonadal mosaicism). The other models are unchanged.
+
+### Blind spots
+
+- Autosomes only. chrX, chrY and chrM are not read.
+- A caller that emits 0/0 below about 10% allele fraction never stores a
+  het there; the model cannot see those variants. No search of sub-threshold
+  0/0 calls is made.
+- Parental blood reads do not exclude parental gonadal mosaicism.
+- Mosaic fraction differs between tissues. The model is meant for
+  primary-tissue trios (e.g. pediatric blood), not adult blood (clonal
+  hematopoiesis) or cell lines.
+- ACMG PS2 / PM6 assume a germline de novo event; applying them to a mosaic
+  call is the curator's decision.
+- Phenotype ranking (`--hpo`) is not applied to mosaic rows.
+
 ## Validation against the GIAB benchmark trio
 
 The inheritance models are tested against **real** genotypes from the
@@ -847,6 +1028,113 @@ the cache (the ingest time has whole-second resolution: a re-ingest of the
 same rows within the same second would hit). A cache file that cannot be
 read or has another shape is ignored and rewritten. Deleting the file is
 always safe.
+
+### Grandparent lineage
+
+`db trio --lineage` labels each dominant candidate, and each allele of a
+compound-het gene, with the grandparent it came through. It needs the
+grandparents declared in the pedigree (`db ped --parents F=PGF,PGM`, or a PED
+row for the parent) and sequenced in the same ingestion, and stored 0/0 rows
+(`--keep-reference`). It is off by default; a run without it prints what it
+always did.
+
+```bash
+vcfclick db trio fam1 --proband C1 --lineage
+vcfclick db trio fam1 --proband C1 --lineage --format json
+```
+
+The candidate's parent X is the one who carries it (`father_gt` or
+`mother_gt` above 0). Each of X's parents is read at the site as one class:
+
+| Class | Rule |
+|---|---|
+| zero | a stored 0/0 with GQ >= `--lineage-min-gq` (30) and DP >= `--lineage-min-dp` (20), both present, and no alt read (`ad_alt` 0 or absent) |
+| carrier | a stored 0/1 or 1/1 that passes the run's `--min-gq` / `--min-dp` (a missing value passes); a 0/1 with allele depths must sit inside `--min-ab`..`--max-ab` |
+| unknown | anything else, with a reason: `no_call` (no stored row), `weak_reference` (a 0/0 under the zero gate, or with alt reads), `low_quality_carrier`, `low_ab_carrier`, `low_mq` (a recorded MQ under 40), `not_sequenced` |
+
+The zero gate is stricter than the variant gate because tens of true new
+mutations per genome sit among thousands of inherited candidates: one missed
+grandparent call in a few hundred would outnumber them. The absence of a row
+is never proof of 0/0, even where the sparse store could say so, because only
+a stored row carries GQ, DP and AD.
+
+| X | Grandparents | Status |
+|---|---|---|
+| any | both unknown | `unknown` (`grandparents_unknown`) |
+| 0/1 | one carrier, the other zero | `confirmed`, that grandparent |
+| 0/1 | a 1/1 carrier (it must have passed the alt) | `confirmed`, that grandparent; both 1/1 is `inconsistent` |
+| 0/1 | both zero | `arose_in_parent_candidate` |
+| 0/1 | otherwise | `ambiguous`, with the origins left in `candidates` (a grandparent, or `arose_in_parent`) |
+| 1/1 | either zero | `inconsistent`, `note: deletion_or_upd_possible` |
+| 1/1 | both carriers | `confirmed`, `grandparent: both` |
+| 1/1 | otherwise | `ambiguous`, with the verified `carriers` |
+
+Before that rule, in order: a candidate off the autosomes (chrX, chrY, chrM)
+is `unknown` (`sex_chromosome`); every candidate is `unknown`
+(`parentage_suspect`) when the proband's own trio fails the Mendelian-error
+check below; a side without a sequenced grandparent is `unknown`
+(`no_grandparents`); in a duo every candidate is `unknown`
+(`other_parent_absent`: the duo models never read the absent parent, who may
+have transmitted the allele, so no grandparent is credited); a side where X or a grandparent has no stored 0/0 rows
+is `unknown` (`needs_keep_reference`); a side whose own trio (X; grandfather,
+grandmother) fails the check is `unknown` (`parentage_suspect`). X's own 0/1
+outside the allele-balance band adds `possible_parental_mosaic: true`.
+
+**The Mendelian-error check.** For the proband's trio and each parent's trio,
+over the autosomal sites where every member has a stored call (0/0, 0/1 or
+1/1) passing the run's GQ / DP gate and one of them carries the alt, it counts
+the sites no transmission explains: a carrier child of two 0/0 parents, a 0/0
+child of a 1/1 parent, a 1/1 child of a 0/0 parent, a 0/1 child of two 1/1
+parents (the autosomal rules of `bcftools +mendelian2`). `ok` below 2%, `warn`
+from 2%, `suspect` from 5% with at least 10 errors, `insufficient` under 100
+informative sites, `unverified` when a member has no stored 0/0 rows. A true
+trio sits near 0.1-0.5% (new mutations plus genotyping errors); a wrong parent
+gives tens of percent. The cuts are this feature's choice, not published
+values. This check is separate from `--parentage` (KING-robust kinship, above)
+and works on a gene panel where kinship cannot be judged.
+
+**What the labels are not.** A trio already gives the parent of origin and
+the cis / trans phase of a compound het; lineage does not change either. It
+checks the transmission chain one generation up and offers a candidate
+germline origin. It is never de novo evidence (PS2/PM6) or in-trans evidence
+(PM3): those need confirmed parentage and review. `db evidence --acmg`,
+`db rank` and the web and MCP trio routes do not compute or read it; when a
+preset sets `lineage`, the web `/api/trio` answer and the MCP `resolve_preset`
+answer carry a `note` saying no label was computed.
+`arose_in_parent_candidate` is expected in the tens per genome; hundreds point
+to grandparent call quality or a parentage problem.
+
+JSON (additive; `models` keeps its keys). A dominant candidate gains
+`lineage` when the proband has at least one sequenced grandparent:
+
+```json
+"lineage": {"parent": "paternal", "status": "confirmed",
+            "grandparent": "paternal_grandfather", "sample": "PGF",
+            "reason": null}
+```
+
+`candidates` appears on `ambiguous`, `carriers` on an `ambiguous` 1/1 parent,
+`note` on an `inconsistent` 1/1 parent, `possible_parental_mosaic` only when
+true. Each compound-het allele gains the same object and each gene a
+`lineage_status`: `confirmed` when every allele is, else the first of
+`inconsistent`, `arose_in_parent_candidate`, `ambiguous`, `unknown` that an
+allele has. A gene whose status is `arose_in_parent_candidate` is still an
+in-trans pair. `models.dominant` and `models.comphet` gain
+`lineage: {enabled, reason, summary, note}` (`reason`: `no_grandparents`,
+`parentage_suspect`, `other_parent_absent`, `needs_keep_reference` or null; `summary`: the count of
+each status over every candidate, not only the listed ones). The document
+gains `lineage: {grandparents, links, note}`, one link per checked trio
+(`child`, `father`, `mother`, `n_informative`, `n_errors`, `rate`,
+`verdict`, `reason`), and `gates` gains `lineage_min_gq` and
+`lineage_min_dp`. Text: a `lineage=...` suffix on each line of
+`--category dominant`, and after the counts one `lineage (dominant):` and one
+`lineage (comphet alleles):` line of status counts, a `lineage parentage:`
+line per link and the note above.
+
+`lineage`, `lineage_min_gq` and `lineage_min_dp` are preset keys. None of
+them narrows a run. Because every registered key is resolved, a `db trio --preset NAME
+--format json` run without `--lineage` now lists these three keys under
+`preset.resolved` (`from: default`); nothing else in that document changes.
 
 ### Older databases
 
@@ -1242,6 +1530,9 @@ family](#declaring-a-family-without-a-ped-file) for the rest of the flags).
   is skipped), `min_hemi_ab`, `max_parent_alt_reads` and `af_gate_x` (the X
   cap's own state, one of the `af_gate` values: `af_gate`, unless a typed
   `--max-af-x` is applied while `--max-af` is skipped).
+- With `--lineage`, `gates` ends with `lineage_min_gq` and `lineage_min_dp`,
+  and the document, `models.dominant`, `models.comphet` and their candidates
+  gain the `lineage` keys of [Grandparent lineage](#grandparent-lineage).
 - With a preset (`--preset`) the document ends with a `preset` object (what ran:
   name, source, revision, fingerprint, the filters requested and the value each
   filter took with where it came from, what a flag overrode, what was skipped)

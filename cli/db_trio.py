@@ -65,6 +65,7 @@ from cli.trio_analysis import trio_sql as trio_sql
 import cli.comphet  # noqa: F401  (registers the phase path's scope builder)
 import cli.denovo_posterior  # noqa: F401  (registers the output hooks)
 import cli.parentage  # noqa: F401  (registers the document hook)
+import cli.trio_lineage  # noqa: F401  (registers the --lineage hooks)
 from cli.trio_gate_output import show_parent_reads
 from cli.trio_gate_report import attach_gate_reports, needs_report
 from cli.trio_output import _trio_json, omitted_models, trio_text
@@ -125,6 +126,19 @@ class TrioOptions:
     parentage: str | None = None
     funnel: bool = False
     near_miss: int | None = None
+    # the mosaic model (cli/trio_mosaic.py)
+    mosaic: bool = False
+    mosaic_min_ab: float = 0.05
+    mosaic_max_ab: float | None = None
+    mosaic_min_dp: int = 30
+    mosaic_min_alt: int = 5
+    mosaic_min_gq: int = 0
+    mosaic_parent_max_alt: int = 0
+    mosaic_parent_min_dp: int = 20
+    mosaic_parent_evidence: str = "ad"
+    lineage: bool = False
+    lineage_min_gq: int = 30
+    lineage_min_dp: int = 20
     # read-backed phase for compound het (cli/comphet.py, step Ph)
     phase: str = "auto"
     min_phase_pq: int | None = None
@@ -355,6 +369,14 @@ def prepare_analyses(options: TrioOptions) -> tuple[list, list[TrioAnalysis]]:
             "--family and --all-trios choose which children to analyse; "
             "they cannot be combined with --proband."
         )
+    if not options.lineage:
+        ctx = click.get_current_context()
+        for param, flag in (
+            ("lineage_min_gq", "--lineage-min-gq"),
+            ("lineage_min_dp", "--lineage-min-dp"),
+        ):
+            if is_explicit(ctx, param):
+                raise click.UsageError(f"{flag} needs --lineage.")
     if options.min_denovo_posterior is not None and not (
         0.0 <= options.min_denovo_posterior <= 1.0
     ):
@@ -426,6 +448,7 @@ def prepare_analyses(options: TrioOptions) -> tuple[list, list[TrioAnalysis]]:
         gates = gates._replace(consequence_present=bool(consequence_sources))
     scope = _build_scope(ctx, options, sess, ingest_id)
     phenotype = _phenotype(options)
+    mosaic = _mosaic(options, gates)
     cohort_cache: dict = {}
     analyses = []
     for p in picks:
@@ -446,6 +469,7 @@ def prepare_analyses(options: TrioOptions) -> tuple[list, list[TrioAnalysis]]:
                 scope=scope,
                 cohort_cache=cohort_cache,
                 phenotype=phenotype,
+                mosaic=mosaic,
             )
         )
     for analysis in analyses:
@@ -513,7 +537,26 @@ def prepare_analyses(options: TrioOptions) -> tuple[list, list[TrioAnalysis]]:
     # read-backed phase for compound het (cli/comphet.py): only for a proband
     # with phase data, or when a phase option is given
     cli.comphet.attach(analyses, ctx, options)
+    if options.lineage:
+        _enable_lineage(options, graph, analyses)
     return picks, analyses
+
+
+def _enable_lineage(options: TrioOptions, graph, analyses) -> None:
+    """--lineage on every analysis (cli/trio_lineage.py)."""
+    from cli.trio_lineage import LineageGates, enable
+
+    gates = options.gates
+    lineage_gates = LineageGates(
+        min_gq=options.lineage_min_gq,
+        min_dp=options.lineage_min_dp,
+        carrier_gq=gates.min_gq,
+        carrier_dp=gates.min_dp,
+        min_ab=gates.min_ab,
+        max_ab=gates.max_ab,
+    )
+    for analysis in analyses:
+        enable(analysis, graph, lineage_gates, options.category)
 
 
 def _build_scope(
@@ -572,6 +615,24 @@ def _parentage(options: TrioOptions, sess, ingest_id: str, picks) -> list | None
         if message:
             raise click.ClickException(message)
     return blocks
+
+
+def _mosaic(options: TrioOptions, gates: Gates):
+    """The run's cli.trio_mosaic.MosaicGates when the mosaic model or its de
+    novo annotations are asked for (--category mosaic, --mosaic), else None.
+    An empty allele-balance window is a usage error only when the model runs."""
+    from dataclasses import asdict
+
+    from cli.trio_mosaic import ceiling_problem, mosaic_gates
+
+    if not (options.mosaic or "mosaic" in options.category):
+        return None
+    mosaic = mosaic_gates(asdict(options))
+    runs = "mosaic" in options.category or "all" in options.category
+    problem = ceiling_problem(mosaic, gates.min_ab) if runs else None
+    if problem:
+        raise click.UsageError(problem)
+    return mosaic
 
 
 def _phenotype(options: TrioOptions):

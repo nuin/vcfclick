@@ -264,7 +264,8 @@ register(
         ("trio", "segregate"),
         choices=_category_choices,
         help="Inheritance model: a name, a comma list (recessive,comphet) or "
-        "'all'. 'all' prints per-model candidate counts. (db segregate reads "
+        "'all'. 'all' prints per-model candidate counts (db trio: mosaic only "
+        "with --mosaic). (db segregate reads "
         "non-PAR chrX only in xlinked; its other models skip sex contigs.)",
     )
 )
@@ -568,6 +569,143 @@ register(
     )
 )
 
+# ───────────────────────────── the keys of M ─────────────────────────────
+# The mosaic model (cli/trio_mosaic.py): opt in with --category mosaic or
+# --mosaic; every other run ignores these keys.
+
+_MOSAIC = "mosaic: "
+register(
+    FilterKey(
+        "mosaic",
+        "mosaic",
+        "--mosaic/--no-mosaic",
+        "bool",
+        False,
+        "M",
+        ("trio",),
+        widening=False,
+        help="Run the mosaic model (low allele-balance de novo calls) with "
+        "--category all, and add allele-balance evidence (ab, p_het, siblings, "
+        "warnings) to the de novo candidates. --category mosaic implies it.",
+    )
+)
+register(
+    FilterKey(
+        "mosaic_min_ab",
+        "mosaic_min_ab",
+        "--mosaic-min-ab",
+        "float",
+        0.05,
+        "M",
+        ("trio",),
+        lo=0.0,
+        hi=1.0,
+        help=_MOSAIC + f"lowest {_AB} of the proband's het call (inclusive).",
+    )
+)
+register(
+    FilterKey(
+        "mosaic_max_ab",
+        "mosaic_max_ab",
+        "--mosaic-max-ab",
+        "float",
+        DERIVED,
+        "M",
+        ("trio",),
+        lo=0.0,
+        hi=1.0,
+        help=_MOSAIC + f"{_AB} ceiling (exclusive). Default: --min-ab, so a het "
+        "call is in de novo or in mosaic, never both; a value above --min-ab is "
+        "capped there.",
+    )
+)
+register(
+    FilterKey(
+        "mosaic_min_dp",
+        "mosaic_min_dp",
+        "--mosaic-min-dp",
+        "int",
+        30,
+        "M",
+        ("trio",),
+        lo=0,
+        hi=10000,
+        help=_MOSAIC + "lowest proband depth, ref + alt allele depths.",
+    )
+)
+register(
+    FilterKey(
+        "mosaic_min_alt",
+        "mosaic_min_alt",
+        "--mosaic-min-alt",
+        "int",
+        5,
+        "M",
+        ("trio",),
+        lo=0,
+        hi=10000,
+        help=_MOSAIC + "fewest alt reads in the proband.",
+    )
+)
+register(
+    FilterKey(
+        "mosaic_min_gq",
+        "mosaic_min_gq",
+        "--mosaic-min-gq",
+        "int",
+        0,
+        "M",
+        ("trio",),
+        lo=0,
+        hi=99,
+        help=_MOSAIC + "lowest proband GQ (a call without GQ passes). The parents "
+        "use --min-gq. A candidate with GQ or PL(0/0) under 10 carries low_gq.",
+    )
+)
+register(
+    FilterKey(
+        "mosaic_parent_max_alt",
+        "mosaic_parent_max_alt",
+        "--mosaic-parent-max-alt",
+        "int",
+        0,
+        "M",
+        ("trio",),
+        lo=0,
+        hi=10000,
+        help=_MOSAIC + "most alt reads in each parent's 0/0.",
+    )
+)
+register(
+    FilterKey(
+        "mosaic_parent_min_dp",
+        "mosaic_parent_min_dp",
+        "--mosaic-parent-min-dp",
+        "int",
+        20,
+        "M",
+        ("trio",),
+        lo=0,
+        hi=10000,
+        help=_MOSAIC + "lowest depth of each parent's 0/0 (allele depths; DP for "
+        "a 0/0 without them under --mosaic-parent-evidence any).",
+    )
+)
+register(
+    FilterKey(
+        "mosaic_parent_evidence",
+        "mosaic_parent_evidence",
+        "--mosaic-parent-evidence",
+        "text",
+        "ad",
+        "M",
+        ("trio",),
+        choices=lambda: ("ad", "any"),
+        help=_MOSAIC + "ad: both parents' 0/0 carry allele depths. any: also a "
+        "0/0 without them (a gVCF reference block), tagged parent_alt_unchecked.",
+    )
+)
+
 # ───────────────────────────── the keys of Pr-b ─────────────────────────────
 # The scope: which genes and regions a run looks at (cli/scope.py).
 
@@ -866,6 +1004,59 @@ register(
         help="Also list compatible candidates: nothing contradicts the model, "
         "but a child could not be resolved (no-call, low quality, no row) or a "
         "partial call blocks a reference proof. Counts always include them.",
+    )
+)
+
+# ───────────────────────────── the keys of P3 ─────────────────────────────
+# Grandparent lineage (cli/trio_lineage.py): an annotation, so none widens.
+
+register(
+    FilterKey(
+        "lineage",
+        "lineage",
+        "--lineage/--no-lineage",
+        "bool",
+        False,
+        "P3",
+        ("trio",),
+        widening=False,
+        help="Label each dominant candidate and compound-het allele with the "
+        "grandparent it came through, when the pedigree declares sequenced "
+        "grandparents: confirmed, ambiguous, arose_in_parent_candidate, "
+        "inconsistent or unknown. A candidate label only, never de novo or "
+        "in-trans evidence. Needs stored 0/0 rows (--keep-reference).",
+    )
+)
+register(
+    FilterKey(
+        "lineage_min_gq",
+        "lineage_min_gq",
+        "--lineage-min-gq",
+        "int",
+        30,
+        "P3",
+        ("trio",),
+        lo=0,
+        hi=10000,
+        widening=False,
+        help="--lineage: lowest GQ of a grandparent's stored 0/0 that proves "
+        "it does not carry the allele (a missing GQ fails).",
+    )
+)
+register(
+    FilterKey(
+        "lineage_min_dp",
+        "lineage_min_dp",
+        "--lineage-min-dp",
+        "int",
+        20,
+        "P3",
+        ("trio",),
+        lo=0,
+        hi=10000,
+        widening=False,
+        help="--lineage: lowest DP of a grandparent's stored 0/0 that proves "
+        "it does not carry the allele (a missing DP fails).",
     )
 )
 
