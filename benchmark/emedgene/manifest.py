@@ -14,6 +14,11 @@ Fields (relative paths resolve against the manifest's directory):
                  is required
 - export         that case's Emedgene export (CSV / TSV)
 - column_map     optional: this case's map instead of --column-map
+- build          optional: GRCh38 (default) or GRCh37 (hg19, b37): the
+                 build of the VCF and the truth variants. Without it a
+                 VCF case takes the build its ##contig lengths name, else
+                 GRCh38. A GRCh37 case needs `run --chain` and `--fasta`;
+                 a db case must be GRCh38.
 
 A JSON manifest is a list of objects (or {"cases": [...]}) with the same
 keys; hpo, truth_variants and truth_genes may be lists. Errors name the
@@ -43,6 +48,7 @@ FIELDS = (
     "truth_genes",
     "export",
     "column_map",
+    "build",
 )
 KINDS = ("singleton", "duo", "trio")
 _LIST_SPLIT = re.compile(r"[;,\s]+")
@@ -67,6 +73,8 @@ class Case:
     truth_variants: tuple[tuple[str, int, str, str], ...] = ()
     truth_genes: tuple[str, ...] = ()
     column_map: Path | None = None
+    # GRCh38 or GRCh37 as the manifest gives it; None when it gives none
+    build: str | None = None
 
 
 def _items(value) -> list[str]:
@@ -132,6 +140,21 @@ def _case(base: Path, n: int, raw: dict) -> Case:
             truths.append(match.parse_truth_variant(t))
         except match.VariantError as e:
             raise ManifestError(f"{where}: {e}") from None
+    build = None
+    if "build" in vals:
+        from ingest.liftover import norm_build
+
+        build = norm_build(str(vals["build"]))
+        if build is None:
+            raise ManifestError(
+                f"{where}: build must be GRCh38 or GRCh37 (hg19, b37, hs37d5)"
+            )
+        if build == "GRCh37" and "db" in vals:
+            raise ManifestError(
+                f"{where}: a db case must be GRCh38 (vcfclick databases and db "
+                "rank are GRCh38); give the GRCh37 VCF as vcf, and run with "
+                "--chain and --fasta to lift it"
+            )
     genes = tuple(_items(vals.get("truth_genes")))
     if not truths and not genes:
         raise ManifestError(f"{where}: give truth_variants or truth_genes")
@@ -149,6 +172,7 @@ def _case(base: Path, n: int, raw: dict) -> Case:
         truth_variants=tuple(truths),
         truth_genes=genes,
         column_map=_path(base, vals.get("column_map")),
+        build=build,
     )
 
 

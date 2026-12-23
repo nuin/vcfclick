@@ -104,6 +104,7 @@ for _module in (
     "cli.benchmark_acmg",
     "cli.benchmark_rank",
     "cli.benchmark_emedgene",
+    "cli.liftover",
     "cli.preset_cmds",
     "cli.preset_diff",
 ):

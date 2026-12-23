@@ -4,7 +4,7 @@ CSV and TSV only: XLSX needs openpyxl, which is not a vcfclick dependency
 (save the sheet as CSV or TSV). The map, with placeholder names, is
 examples/emedgene-column-map.example.toml:
 
-    build = "GRCh38"          # GRCh37 / hg19 is refused (no offline liftover)
+    build = "GRCh38"          # GRCh37 / hg19 / b37: lifted with run --chain
     delimiter = "auto"        # auto, ",", "\\t" (or "tab"), ";", "|"
     header_row = 1            # 1-based line holding the column names
     chrom_style = "auto"      # auto: chr prefix dropped on both sides; exact
@@ -37,8 +37,14 @@ from pathlib import Path
 
 from benchmark.emedgene import match
 
-BUILDS = {"grch38": "GRCh38", "hg38": "GRCh38"}
-REFUSED_BUILDS = {"grch37", "hg19", "b37", "hs37d5"}
+BUILDS = {
+    "grch38": "GRCh38",
+    "hg38": "GRCh38",
+    "grch37": "GRCh37",
+    "hg19": "GRCh37",
+    "b37": "GRCh37",
+    "hs37d5": "GRCh37",
+}
 DELIMITERS = {",": ",", "\t": "\t", "tab": "\t", ";": ";", "|": "|", "auto": None}
 RANK_ORDERS = ("ascending", "descending")
 TOP_KEYS = ("build", "delimiter", "header_row", "chrom_style", "rank_order", "columns")
@@ -88,9 +94,12 @@ def _fail(label: str, msg: str) -> MapError:
     return MapError(f"{label}: {msg}")
 
 
-def load_column_map(path: Path, label: str | None = None) -> ColumnMap:
+def load_column_map(
+    path: Path, label: str | None = None, lift: bool = False
+) -> ColumnMap:
     """Read and check a column map. `label` names it in errors (default:
-    its file name). Raises MapError."""
+    its file name). A GRCh37 map is refused unless `lift` (run --chain and
+    --fasta were given). Raises MapError."""
     label = label or f"column map {path.name}"
     try:
         raw = path.read_bytes()
@@ -110,15 +119,16 @@ def load_column_map(path: Path, label: str | None = None) -> ColumnMap:
     if not isinstance(build_raw, str) or not build_raw.strip():
         raise _fail(label, 'build is required ("GRCh38")')
     b = build_raw.strip().lower()
-    if b in REFUSED_BUILDS:
+    if b not in BUILDS:
+        raise _fail(label, f"build must be GRCh38 or GRCh37, not {build_raw!r}")
+    if BUILDS[b] == "GRCh37" and not lift:
         raise _fail(
             label,
-            f"build {build_raw} is refused: the annotation store and `db rank` "
-            "work on GRCh38 and vcfclick has no offline liftover. Export the "
-            "cases on GRCh38, or lift the export over first",
+            f"build {build_raw} is refused without --chain and --fasta: the "
+            "annotation store and `db rank` work on GRCh38. Pass --chain "
+            "hg19ToHg38.over.chain.gz and --fasta GRCh38.fa to lift the export "
+            "(offline liftover, docs/LIFTOVER.md)",
         )
-    if b not in BUILDS:
-        raise _fail(label, f"build must be GRCh38, not {build_raw!r}")
     delim_raw = doc.get("delimiter", "auto")
     if not isinstance(delim_raw, str) or delim_raw not in DELIMITERS:
         raise _fail(
@@ -276,6 +286,9 @@ class ExportRows:
     variant_unparsed: int = 0
     rank_unparsed: int = 0
     gene_missing: int = 0
+    # GRCh37 rows with an allele that does not lift; by reason
+    variant_unlifted: int = 0
+    unlifted: dict = field(default_factory=dict)
     # adjacent row pairs whose rank value goes down (against the row order)
     rank_against_order: int = 0
     rank_pairs: int = 0
@@ -306,11 +319,29 @@ def parse_rank(raw: str, order: str) -> float | None:
     return -value if order == "descending" else value
 
 
+def _key(cmap: ColumnMap, chrom, pos, ref, alt, fetch, lifter) -> match.Key | str:
+    """One variant's key; on a GRCh37 map, lifted first (no FASTA call on
+    GRCh37 coordinates). A reason string when it does not lift. Raises
+    match.VariantError."""
+    if cmap.build != "GRCh37":
+        return match.variant_key(
+            chrom, pos, ref, alt, style=cmap.chrom_style, fetch=fetch
+        )
+    c, p, r, a = match.variant_key(chrom, pos, ref, alt, style="auto")
+    res = lifter.lift_core(c, p, r, a)
+    if isinstance(res, str):
+        return res
+    return match.variant_key(
+        res.chrom, res.pos, res.ref, res.alt, style=cmap.chrom_style, fetch=fetch
+    )
+
+
 def parse_rows(
     cmap: ColumnMap,
     table: Table,
     aliases: dict[str, str],
     fetch: match.Fetch | None = None,
+    lifter=None,
 ) -> ExportRows:
     """Every export row as a ranked entry of its variant(s) and its genes. A
     row whose rank does not parse sorts last; a row whose variant (gene)
@@ -318,7 +349,14 @@ def parse_rows(
     truth moves up. A multi-allelic alt (`G,T`) lists one key per allele.
     Raises ExportError (`export_rank_unreadable`,
     `export_variant_unreadable`) when more than MAX_UNPARSED_SHARE of the
-    rows have a rank (variant) that does not parse."""
+    rows have a rank (variant) that does not parse.
+
+    A GRCh37 map's variants are lifted with `lifter` (ingest.liftover). A
+    row with an allele that does not lift keeps its rank and holds its
+    place with a placeholder, so a dropped row never moves a truth up;
+    `variant_unlifted` counts those rows (not part of the 5% rule)."""
+    if cmap.build == "GRCh37" and lifter is None:
+        raise ValueError("a GRCh37 column map needs a lifter")
     missing = missing_columns(cmap, table.header)
     if missing:
         raise ExportError(
@@ -344,28 +382,36 @@ def parse_rows(
         else:
             value = float(i)
         keys: list = []
+        unlifted: list[str] = []
         try:
             if cmap.split_variant:
                 alts = _cell(row, idx["alt"]).split(",")
-                for alt in alts:
-                    k = match.variant_key(
+                variants = [
+                    (
                         _cell(row, idx["chrom"]),
                         _cell(row, idx["pos"]),
                         _cell(row, idx["ref"]),
                         alt,
-                        style=cmap.chrom_style,
-                        fetch=fetch,
                     )
-                    if k not in keys:
-                        keys.append(k)
-            else:
-                c, p, r, a = match.parse_variant(_cell(row, idx["variant"]))
-                keys = [
-                    match.variant_key(c, p, r, a, style=cmap.chrom_style, fetch=fetch)
+                    for alt in alts
                 ]
+            else:
+                variants = [match.parse_variant(_cell(row, idx["variant"]))]
+            for c, p, r, a in variants:
+                k = _key(cmap, c, p, r, a, fetch, lifter)
+                if isinstance(k, str):
+                    unlifted.append(k)
+                elif k not in keys:
+                    keys.append(k)
         except match.VariantError:
-            keys = []
+            keys, unlifted = [], []
             out.variant_unparsed += 1
+        if unlifted:
+            out.variant_unlifted += 1
+            for reason in sorted(set(unlifted)):
+                out.unlifted[reason] = out.unlifted.get(reason, 0) + 1
+            # the allele that did not lift still holds a place
+            keys.append(("row", i))
         out.variant_entries.append((value, tuple(keys) or (("row", i),)))
         genes: list[str] = []
         for g in match.split_genes(_cell(row, idx["gene"])):

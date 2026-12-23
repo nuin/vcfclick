@@ -117,8 +117,21 @@ class Context:
         default_factory=lambda: {
             "rows": 0,
             "variant_unparsed": 0,
+            "variant_unlifted": 0,
             "rank_unparsed": 0,
             "gene_missing": 0,
+        }
+    )
+    # GRCh37 -> GRCh38 (ingest.liftover.Lifter), with `vcfclick liftover`'s
+    # --chain / --fasta arguments for VCF cases; None without --chain
+    lifter: object | None = None
+    liftover_args: tuple[str, ...] = ()
+    # totals per side: export rows, truth variants, VCF records
+    lift: dict = field(
+        default_factory=lambda: {
+            "export": Counter(),
+            "truth": Counter(),
+            "vcf": Counter(),
         }
     )
 
@@ -185,6 +198,11 @@ def run_vcfclick(case: Case, ctx: Context) -> tuple[dict | None, str | None, str
         if case.ped is not None and not case.ped.is_file():
             return None, "ped_missing", "the PED does not exist"
         home, name = ctx.scratch_home, f"case{case.row}"
+        vcf = case.vcf
+        if case.build == "GRCh37":
+            vcf, reason, detail = lift_case_vcf(case, ctx)
+            if vcf is None:
+                return None, reason, detail
         steps = [
             ("ingest_failed", ["db", "create", name]),
             (
@@ -193,7 +211,7 @@ def run_vcfclick(case: Case, ctx: Context) -> tuple[dict | None, str | None, str
                     "db",
                     "ingest",
                     name,
-                    str(case.vcf),
+                    str(vcf),
                     "--serial",
                     "--ingest-id",
                     "g1",
@@ -230,6 +248,36 @@ def run_vcfclick(case: Case, ctx: Context) -> tuple[dict | None, str | None, str
     except (json.JSONDecodeError, KeyError, TypeError):
         return None, "rank_output_unreadable", "db rank printed no JSON document"
     return doc, None, ""
+
+
+def lift_case_vcf(case: Case, ctx: Context) -> tuple[Path | None, str, str]:
+    """`vcfclick liftover` of a GRCh37 VCF case into the scratch home:
+    (lifted VCF, "", "") or (None, reason, detail). The totals of its JSON
+    summary go to ctx.lift["vcf"]; its stderr only to the per-case file."""
+    out_dir = ctx.scratch_home / "lifted"
+    out_dir.mkdir(mode=0o700, exist_ok=True)
+    out = out_dir / f"case{case.row}.grch38.vcf.gz"
+    # the scratch home passed the output guard (or --force) already
+    args = [
+        "liftover", str(case.vcf), *ctx.liftover_args, "-o", str(out),
+        "--format", "json", "--assume-grch37", "--force",
+    ]  # fmt: skip
+    ctx.progress("  liftover")
+    rc, stdout, err = ctx.call(None, args)
+    if rc != 0:
+        return None, "timeout" if rc == -1 else "liftover_failed", _detail(err)
+    try:
+        doc = json.loads(stdout)
+        counts = {
+            "records": int(doc["records"]),
+            "lifted": int(doc["lifted"]),
+            **{f"rejected_{k}": int(v) for k, v in doc["rejected"].items()},
+        }
+    except (json.JSONDecodeError, KeyError, TypeError, ValueError, AttributeError):
+        return None, "liftover_failed", "vcfclick liftover printed no JSON summary"
+    ctx.lift["vcf"]["cases"] += 1
+    ctx.lift["vcf"].update(counts)
+    return out, "", ""
 
 
 def _best(best: dict, truth) -> object | None:
@@ -300,11 +348,17 @@ def run_emedgene(
 ) -> tuple[Ranks | None, str | None, dict]:
     try:
         table = ex.read_table(case.export, cmap.delimiter, cmap.header_row)
-        rows = ex.parse_rows(cmap, table, ctx.aliases, ctx.fetch)
+        rows = ex.parse_rows(cmap, table, ctx.aliases, ctx.fetch, ctx.lifter)
     except ex.ExportError as e:
         return None, e.reason, {"detail": str(e)}
     for k in ctx.export_counts:
         ctx.export_counts[k] += getattr(rows, k)
+    if cmap.build == "GRCh37":
+        lx = ctx.lift["export"]
+        lx["rows"] += rows.rows
+        lx["rows_unlifted"] += rows.variant_unlifted
+        for reason, n in rows.unlifted.items():
+            lx[f"unlifted_{reason}"] += n
     if rows.rank_order_disagrees:
         ctx.warnings["rank_order_disagrees"] += 1
     vr, vt = match.entry_position(rows.variant_entries, truth_keys)
@@ -324,21 +378,35 @@ def run_emedgene(
             "score": score,
             "classification": cls,
             "keys": {k for k in rows.variants if k[0] != "row"},
+            "unlifted": rows.variant_unlifted,
+            "build": cmap.build,
         },
     )
 
 
-def truth_of(case: Case, style: str, ctx: Context) -> tuple[set, set, str]:
-    """(variant keys, gene symbols, problem). A truth variant that does not
-    normalise makes the case's variant truth empty and says so."""
+def truth_of(case: Case, style: str, ctx: Context) -> tuple[set, set, str, str]:
+    """(variant keys, gene symbols, problem, reason). A truth variant that
+    does not normalise (`truth_unreadable`), or on a GRCh37 case does not
+    lift (`truth_unlifted`), empties the case's truths and says so."""
     keys = set()
+    lifting = case.build == "GRCh37"
     for c, p, r, a in case.truth_variants:
         try:
+            if lifting:
+                c, p, r, a = match.variant_key(c, p, r, a, style="auto")
+                res = ctx.lifter.lift_core(c, p, r, a)
+                if isinstance(res, str):
+                    ctx.lift["truth"]["unlifted"] += 1
+                    ctx.lift["truth"][f"unlifted_{res}"] += 1
+                    ctx.lift["truth"]["cases_unlifted"] += 1
+                    return set(), set(), f"truth variant: {res}", "truth_unlifted"
+                ctx.lift["truth"]["lifted"] += 1
+                c, p, r, a = res.chrom, res.pos, res.ref, res.alt
             keys.add(match.variant_key(c, p, r, a, style=style, fetch=ctx.fetch))
         except match.VariantError as e:
-            return set(), set(), f"truth variant: {e}"
+            return set(), set(), f"truth variant: {e}", "truth_unreadable"
     genes = {match.norm_gene(g, ctx.aliases) for g in case.truth_genes}
-    return keys, genes, ""
+    return keys, genes, "", ""
 
 
 def _file_sha(path: Path | None) -> str:
@@ -377,15 +445,15 @@ def inputs_digest(rows: list[dict]) -> str:
 
 
 def run_case(case: Case, cmap: ex.ColumnMap, ctx: Context) -> tuple[Outcome, dict]:
-    keys, genes, problem = truth_of(case, cmap.chrom_style, ctx)
+    keys, genes, problem, reason = truth_of(case, cmap.chrom_style, ctx)
     if problem:
         out = Outcome(
             case.row,
             case.family or "unknown",
             False,
             False,
-            vcfclick_reason="truth_unreadable",
-            emedgene_reason="truth_unreadable",
+            vcfclick_reason=reason,
+            emedgene_reason=reason,
             declared=case.family or "undeclared",
         )
         return out, _per_case(case, out, {}, {}, problem, problem)
@@ -459,6 +527,9 @@ PER_CASE_COLUMNS = (
     "vcf_sha256",
     "ped_sha256",
     "hpo_sha256",
+    "case_build",
+    "export_build",
+    "emedgene_rows_unlifted",
 )
 HASH_COLUMNS = ("export_sha256", "vcf_sha256", "ped_sha256", "hpo_sha256")
 
@@ -498,6 +569,9 @@ def _per_case(case, out: Outcome, v: dict, e: dict, v_detail, e_detail) -> dict:
         "vcfclick_detail": v_detail or "",
         "emedgene_detail": e_detail or "",
         **{f"{k}_sha256": h for k, h in input_hashes(case).items()},
+        "case_build": case.build or "GRCh38",
+        "export_build": e.get("build", ""),
+        "emedgene_rows_unlifted": e.get("unlifted", ""),
     }
 
 
@@ -596,6 +670,23 @@ def summary_text(doc: dict) -> list[str]:
             f"{xr.get('rank_unparsed', 0)}, variant unparsed "
             f"{xr.get('variant_unparsed', 0)}, gene missing "
             f"{xr.get('gene_missing', 0)}"
+            + (
+                f", variant not lifted {xr.get('variant_unlifted', 0)}"
+                if doc.get("liftover")
+                else ""
+            )
+        )
+    lift = doc.get("liftover")
+    if lift:
+        t, v, x = lift["truth"], lift["vcf"], lift["export"]
+        rejected = sum(v["rejected"].values())
+        lines.append(
+            f"liftover GRCh37 -> GRCh38 (chain sha256 {lift['chain_sha256'][:12]}): "
+            f"export rows {x['rows']}, not lifted {x['rows_unlifted']}; truth "
+            f"variants lifted {t['lifted']}, not lifted {t['unlifted']} "
+            f"({t['cases_unlifted']} case(s) truth_unlifted); VCF cases "
+            f"{v['cases']}, records {v['records']}, lifted {v['lifted']}, "
+            f"rejected {rejected}"
         )
     warn = doc.get("warnings") or {}
     if any(warn.values()):
