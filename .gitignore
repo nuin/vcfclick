@@ -79,3 +79,7 @@ workspace-*.md
 # Case files hold patient identifiers and phenotype terms (db case, docs/CASE.md)
 *.case.json
 cases/
+
+# benchmark-emedgene reports hold case results (docs/BENCHMARK.md#head-to-head-with-emedgene)
+emedgene-benchmark*.json
+emedgene-per-case*

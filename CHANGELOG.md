@@ -8,6 +8,25 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `vcfclick benchmark-emedgene` (docs/BENCHMARK.md#head-to-head-with-emedgene):
+  `db rank` against an Emedgene export on the same solved cases. A manifest
+  (TSV or JSON) names each case's database + proband or VCF (+ PED), HPO
+  terms, causal variants and/or genes, and export; a TOML column map
+  (`examples/emedgene-column-map.example.toml`) names the export's columns
+  (split chrom/pos/ref/alt or one variant column, rank or row order).
+  Variants match after chr-prefix normalisation and trimming (left-aligned
+  with `--fasta`), genes through the HGNC aliases. The report gives
+  top-1/5/10/20 and the median rank for both tools at variant and gene
+  level, the paired top-10 table with an exact McNemar p, Wilson 95%
+  intervals, by family kind, pessimistic ties, and the cases a tool could
+  not run by reason; it records the vcfclick version, the preset
+  fingerprint and the annotation releases, and its JSON is byte-stable.
+  Stdout and the report carry totals only; case ids, genes and variants go
+  only to `--per-case`. `inspect` prints column names and the row count.
+  No network call. A report inside a git checkout is refused without
+  `--force`. GRCh37 exports are refused (no offline liftover); XLSX is
+  refused (openpyxl is not a dependency; save as CSV or TSV).
+
 - Mosaic de novo model (docs/TRIO.md#mosaic-de-novo): `db trio --category
   mosaic` lists proband het calls with a low allele balance
   (`--mosaic-min-ab` 0.05 up to, not including, `--min-ab`) whose parents'

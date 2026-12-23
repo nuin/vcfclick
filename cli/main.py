@@ -103,6 +103,7 @@ for _module in (
     "cli.benchmark",
     "cli.benchmark_acmg",
     "cli.benchmark_rank",
+    "cli.benchmark_emedgene",
     "cli.preset_cmds",
     "cli.preset_diff",
 ):

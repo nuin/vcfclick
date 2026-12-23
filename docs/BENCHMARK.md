@@ -33,6 +33,7 @@ benchmark many callers at once, and track metrics across pipeline versions.
 - [Rank benchmark (`vcfclick benchmark-rank`)](#rank-benchmark)
 - [db rank (M11)](#db-rank-m11)
 - [Case reanalysis (M12)](#case-reanalysis-m12)
+- [Head to head with Emedgene (`benchmark-emedgene`)](#head-to-head-with-emedgene)
 - [ACMG criteria (`benchmark-acmg`)](#acmg-criteria-benchmark-acmg)
 
 ## Install
@@ -937,6 +938,172 @@ uv run python scripts/m12_reanalysis_validation.py summary -o $M/run \
     --cases $M/cases.jsonl --old $M/stores/old.duckdb --new $M/stores/new.duckdb \
     --old-vcf clinvar_20251215.vcf.gz --new-vcf clinvar_20261215.vcf.gz
 ```
+
+## Head to head with Emedgene
+
+`vcfclick benchmark-emedgene` compares `db rank` with Emedgene on your own
+solved cases: the same VCF and the same HPO terms go to both tools, and the
+causal variant's rank is read from `db rank` and from that case's Emedgene
+export. It reports top-1/5/10/20 and the median rank for both tools, at
+variant and gene level, with the paired top-10 table. Research preview: a
+comparison of two rankers on solved cases, not diagnostic yield. Code:
+`cli/benchmark_emedgene.py`, `benchmark/emedgene/`.
+
+### Patient data
+
+The command is built to run on real cases on your own machine:
+
+- No network call: every input is a local file, and nothing is fetched.
+  The test suite runs the command with every socket connect and name
+  lookup blocked in every Python process it starts.
+- No model or LLM call.
+- Stdout, stderr and the JSON report carry totals only: counts, rates,
+  intervals, the paired table, reason codes. A case is named by its
+  manifest row number in progress lines and errors.
+- Case ids, truth variants and genes, matched rows, Emedgene scores and the
+  raw error text of a failed step go only to the `--per-case FILE` you ask
+  for.
+- `inspect` prints an export's column names and row count, never a row.
+  When a header cell looks like a value (a number, `chr1`, `chr1:1000`, an
+  HGVS or HPO id), it prints no name at all: the header row is likely a
+  data row.
+- The command refuses to write the report, `--per-case` or `--scratch`
+  inside a git work tree (any directory with a `.git` above it), so a run
+  from the checkout cannot be committed by accident. `--force` overrides.
+  `.gitignore` lists `emedgene-benchmark*.json` and `emedgene-per-case*`.
+
+The synthetic test cases are built by `tests/fixtures/make_emedgene_cases.py`.
+
+### How to run it on your cases
+
+1. Write the manifest, one object per solved case (JSON; a TSV with the
+   same keys as its header works too):
+
+   ```json
+   [
+     {"case_id": "C001", "vcf": "vcf/C001.vcf.gz", "ped": "ped/C001.ped",
+      "proband": "P1", "hpo": "@hpo/C001.txt",
+      "truth_variants": "chr7:117559590:ATCT:A", "truth_genes": "CFTR",
+      "export": "exports/C001.csv"},
+     {"case_id": "C002", "db": "fam2", "home": "/data/vcfclick", "proband": "P2",
+      "hpo": "HP:0001250,HP:0001263", "truth_genes": "SCN1A",
+      "export": "exports/C002.csv"}
+   ]
+   ```
+
+   | field | meaning |
+   |---|---|
+   | `case_id` | unique; written only to `--per-case` |
+   | `db` + `proband` | an existing vcfclick database, in `home` (else `--home`, else `$VCFCLICK_HOME`); its PED decides trio or singleton |
+   | `vcf` (+ `ped`) + `proband` | or a VCF to ingest into a scratch home (`db create`, `db ingest --serial`, `db ped`) |
+   | `family` | optional declared kind (`singleton`, `duo`, `trio`), used only when `db rank` could not run; `cases.family_kind_mismatch` counts disagreements |
+   | `hpo` | the same terms Emedgene got: a comma list or `@FILE` (one term per line, `#` comments) |
+   | `truth_variants` | causal variants, `chrom:pos:ref:alt` (`-` for an empty allele), `;` or `,` separated |
+   | `truth_genes` | causal genes, `;` or `,` separated; one of the two truths is required |
+   | `export` | that case's Emedgene export, CSV or TSV |
+   | `column_map` | optional: this case's map instead of `--column-map` (an export layout that changed between Emedgene versions) |
+
+   Relative paths resolve against the manifest's directory. Errors name the
+   manifest row, never the case id.
+
+2. Look at one export and write the column map:
+
+   ```bash
+   vcfclick benchmark-emedgene inspect exports/C001.csv
+   cp examples/emedgene-column-map.example.toml ~/bench/map.toml   # edit the names
+   vcfclick benchmark-emedgene inspect exports/C001.csv --column-map ~/bench/map.toml
+   ```
+
+3. Run it, writing outside the checkout:
+
+   ```bash
+   VCFCLICK_ANNOTATIONS_DB=~/stores/grch38.duckdb vcfclick benchmark-emedgene run \
+       --manifest ~/bench/cases.tsv --column-map ~/bench/map.toml \
+       -o ~/bench/emedgene-benchmark.json --per-case ~/bench/emedgene-per-case.tsv
+   ```
+
+   Options: `--preset` (the `db rank` preset for every case; default the
+   `db rank` default, broad-first-pass), `--mode focused|discovery`
+   (default focused), `--rank-limit` (`db rank --limit`, default 500; a
+   truth below it is a miss), `--fasta` (left-align indels before matching,
+   and `db rank --fasta`), `--store`, `--home`, `--scratch DIR` (keep the
+   scratch home; default a temporary directory, removed),
+   `--ingest-arg` (repeatable, passed to `db ingest` for VCF cases, e.g.
+   `--ingest-arg=--keep-reference` to keep the 0/0 parent calls the de novo
+   model reads), `--timeout` (seconds per subprocess).
+
+### The column map
+
+A TOML file (`examples/emedgene-column-map.example.toml`):
+
+| key | values |
+|---|---|
+| `build` | `GRCh38` (or `hg38`). `GRCh37`, `hg19`, `b37`, `hs37d5` are refused: the annotation store and `db rank` work on GRCh38 and there is no offline liftover. Export on GRCh38, or lift the export over first. |
+| `delimiter` | `auto` (`.tsv` tab, `.csv` comma, else sniffed from the header line), `,`, `\t` or `tab`, `;`, `\|` |
+| `header_row` | 1-based line of the column names (exports with a preamble) |
+| `chrom_style` | `auto`: `chr` dropped and `M` read as `MT` on every side; `exact`: compared as written |
+| `rank_order` | `ascending` (rank 1 best) or `descending` (a score column used as the rank) |
+| `[columns] gene` | required; a cell with several genes splits on `,` `;` `\|` `/` space |
+| `[columns] chrom pos ref alt` | together, or instead one `variant` column |
+| `[columns] variant` | `chr1:1000:A:G`, `1-1000-A-G`, `chr1_1000_A_G`, `1:1000:A>G`, `chr1:1000 A>G`, `chr1 1000 A G`, HGVS genomic substitutions `chr1:g.1000A>G` and `NC_000001.11:g.1000A>G` (the accession version is not checked). HGVS `del`, `dup`, `ins` name no bases and do not parse. |
+| `[columns] rank` | optional; without it the rank is the row order |
+| `[columns] score`, `classification` | optional; copied to `--per-case` for the matched row |
+
+An unknown key, a missing required column, both `variant` and the split
+columns, or a mapped column the export lacks is an error that names the key
+and the column. XLSX is refused: it needs openpyxl, which is not a vcfclick
+dependency; save the sheet as CSV or TSV.
+
+### Matching
+
+- Variant: chrom normalised (`chrom_style`), alleles upper case, `-` or `.`
+  an empty allele, then the shared suffix and the shared prefix trimmed
+  down to the empty string with POS moved past the prefix. The VCF's
+  anchored `chr1:1000:AC:A` and an export's `1:1001:C:-` match. With
+  `--fasta`, every side (truth, export, `db rank`) is left-aligned first
+  (`benchmark/normalize.left_align`); without it, an indel in a repeat
+  matches only when both sides chose the same position.
+  `matching.normalisation` says which was applied.
+- Gene: upper case, an alias or previous symbol mapped to the approved
+  symbol through the store's HGNC table (`annotations load-hgnc`), on the
+  truth, the export and the `db rank` genes. `matching.gene_aliases` is
+  false when the store has no alias table.
+
+### Ranks and metrics
+
+- vcfclick: the `db rank` list. A variant's value is the best score of the
+  units holding it; a gene's, the best score of its units.
+- Emedgene: the rank column (or the row order). A variant or gene on
+  several rows takes its best row. A row whose rank does not parse sorts
+  last; a row whose variant or gene does not parse still takes a place, so
+  no truth moves up. `export_rows` counts them.
+- Ties are pessimistic on both sides: a truth tied with other items takes
+  the worst position of the tie (`ties` counts the cases). Two truths of
+  one case in one tie do not push each other down.
+- A case hits at k when its best truth ranks at k or better. A truth a
+  tool does not list is a miss at every k.
+- Every figure is over the paired cases: both tools ran, and the case has
+  a truth at that level. A case a tool could not run is counted under
+  `not_run` by reason: `vcf_missing`, `ped_missing`, `ingest_failed`,
+  `ped_failed`, `db_missing`, `proband_missing`, `rank_failed`,
+  `rank_output_unreadable`, `timeout`, `truth_unreadable`;
+  `export_missing`, `export_unsupported_format`, `export_unreadable`,
+  `export_columns_missing`.
+- Median rank counts a miss as worse than any rank; it is null when the
+  median falls on a miss.
+- Wilson 95% intervals on every top-k rate; the paired top-10 table (both,
+  only vcfclick, only Emedgene, neither) with a two-sided exact McNemar p
+  (binomial on the discordant pairs; 1 when there are none).
+- Strata: `all`, and one per family kind (`singleton`, `duo`, `trio`, and
+  `unknown` for a case `db rank` could not run with no declared family).
+  The kind is `db rank`'s own (`family.kind`).
+
+The report records `vcfclick.version`, `backend`, the preset name and
+fingerprint, `mode`, `rank_limit`, the weights, the store's
+`annotation_sources` releases, and the sha256 of the manifest and each
+column map. It holds no path, time or case id, and its JSON is byte-stable
+(sorted keys, rates and intervals to 4 places, p to 6 significant digits):
+two runs on the same inputs give the same bytes.
 
 ## ACMG criteria (`benchmark-acmg`)
 

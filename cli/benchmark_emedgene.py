@@ -1,0 +1,376 @@
+"""`vcfclick benchmark-emedgene`: `db rank` against Emedgene on the same
+solved cases (same VCF, same HPO terms).
+
+    vcfclick benchmark-emedgene inspect export.csv
+    vcfclick benchmark-emedgene inspect export.csv --column-map map.toml
+    vcfclick benchmark-emedgene run --manifest cases.tsv --column-map map.toml \\
+        -o ~/bench/emedgene-benchmark.json --per-case ~/bench/per-case.tsv
+
+Stdout, stderr and the report carry totals only; case ids, genes and
+variants go only to --per-case. No network call. See
+docs/BENCHMARK.md#head-to-head-with-emedgene. Logic: benchmark/emedgene/.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import shutil
+import tempfile
+from pathlib import Path
+
+import click
+
+from cli.main import cli
+
+_FILE = click.Path(exists=True, dir_okay=False, path_type=Path)
+DEFAULT_REPORT = "emedgene-benchmark.json"
+
+
+@cli.group(name="benchmark-emedgene")
+def benchmark_emedgene() -> None:
+    """Head to head with Emedgene: `db rank` and an Emedgene export of the
+    same solved cases, top-1/5/10/20 for both. Research preview."""
+
+
+@benchmark_emedgene.command(name="inspect")
+@click.argument("export", type=_FILE)
+@click.option(
+    "--column-map",
+    type=_FILE,
+    default=None,
+    help="Check this map against the export (its delimiter and header_row apply).",
+)
+@click.option(
+    "--header-row",
+    type=click.IntRange(min=1),
+    default=None,
+    help="1-based line of the column names (default: the map's, else 1).",
+)
+def inspect_cmd(export: Path, column_map: Path | None, header_row: int | None) -> None:
+    """Print the export's column names and its data row count, never a row,
+    so a column map can be written. When a header cell looks like a data
+    value (the header row is likely a data row) no name is printed."""
+    from benchmark.emedgene import export as ex
+
+    cmap = None
+    if column_map is not None:
+        try:
+            cmap = ex.load_column_map(column_map)
+        except ex.MapError as e:
+            raise click.ClickException(str(e)) from None
+    hr = header_row or (cmap.header_row if cmap else 1)
+    try:
+        table = ex.read_table(export, cmap.delimiter if cmap else None, hr)
+    except ex.ExportError as e:
+        raise click.ClickException(str(e)) from None
+    names = {"\t": "tab", ",": "comma", ";": "semicolon", "|": "pipe"}
+    click.echo(f"delimiter: {names.get(table.delimiter, repr(table.delimiter))}")
+    click.echo(f"header row: {hr}")
+    click.echo(f"columns: {len(table.header)}")
+    withheld = ex.data_like_cells(table.header)
+    if withheld:
+        click.echo(
+            f"  <withheld: {withheld} header cell(s) look like data values; "
+            "the header row is likely a data row. Pass --header-row>"
+        )
+    else:
+        for i, name in enumerate(table.header, 1):
+            click.echo(f"  {i:>3}  {name}")
+    click.echo(f"rows: {len(table.rows)}")
+    if cmap is not None:
+        missing = ex.missing_columns(cmap, table.header)
+        if missing:
+            raise click.ClickException(
+                "the column map names column(s) the export lacks: " + ", ".join(missing)
+            )
+        click.echo("column map: ok (" + ", ".join(sorted(cmap.columns)) + ")")
+
+
+def _guard(path: Path | None, force: bool, flag: str) -> None:
+    from benchmark.emedgene.run import checkout_of
+
+    if path is None or force:
+        return
+    root = checkout_of(path)
+    if root is not None:
+        raise click.UsageError(
+            f"{flag} {path} is inside the git checkout {root}: a benchmark file "
+            "holds case results and must not be committed. Write it outside "
+            "the checkout, or pass --force",
+        )
+
+
+def _sources(store: Path | None) -> tuple[dict, dict]:
+    """({source: release}, HGNC alias map) of the annotation store."""
+    import os
+
+    import duckdb
+
+    if store is not None:
+        os.environ["VCFCLICK_ANNOTATIONS_DB"] = str(store)
+    from annotations.db import read_connection
+    from annotations.loaders.hpo import alias_map
+    from annotations.sources import list_sources
+
+    conn = read_connection()
+    try:
+        try:
+            rows = list_sources(conn)
+        except duckdb.CatalogException:
+            rows = []
+        aliases = {k.upper(): v.upper() for k, v in alias_map(conn).items()}
+    finally:
+        conn.close()
+    return {r["source"]: r.get("release") for r in rows}, aliases
+
+
+def _version() -> str:
+    from importlib.metadata import PackageNotFoundError, version
+
+    try:
+        return version("vcfclick")
+    except PackageNotFoundError:
+        return "unknown"
+
+
+@benchmark_emedgene.command(name="run")
+@click.option("--manifest", type=_FILE, required=True, help="Cases, TSV or JSON.")
+@click.option(
+    "--column-map",
+    type=_FILE,
+    default=None,
+    help="The export column map (TOML). A manifest row's column_map overrides it.",
+)
+@click.option(
+    "-o",
+    "--out",
+    type=click.Path(dir_okay=False, path_type=Path),
+    default=Path(DEFAULT_REPORT),
+    show_default=True,
+    help="The JSON report (totals only).",
+)
+@click.option(
+    "--per-case",
+    type=click.Path(dir_okay=False, path_type=Path),
+    default=None,
+    help="Also write one TSV row per case (case id, truth, ranks, matched gene "
+    "and variant, errors). Holds case data: keep it with the cases.",
+)
+@click.option(
+    "--force",
+    is_flag=True,
+    help="Write a report or --per-case file inside a git checkout.",
+)
+@click.option(
+    "--preset",
+    default=None,
+    metavar="NAME|PATH",
+    help="The `db rank` preset for every case (default: the db rank default, "
+    "broad-first-pass).",
+)
+@click.option(
+    "--mode",
+    type=click.Choice(["focused", "discovery"]),
+    default="focused",
+    show_default=True,
+    help="The `db rank` mode.",
+)
+@click.option(
+    "--rank-limit",
+    type=click.IntRange(min=20),
+    default=500,
+    show_default=True,
+    help="`db rank --limit`: a truth below it is a miss.",
+)
+@click.option(
+    "--fasta",
+    type=_FILE,
+    default=None,
+    help="Indexed GRCh38 FASTA: left-align indels on every side before matching "
+    "(trim only without it); also `db rank --fasta`.",
+)
+@click.option(
+    "--store",
+    type=_FILE,
+    default=None,
+    help="The annotation store (default: $VCFCLICK_ANNOTATIONS_DB, else the "
+    "package store).",
+)
+@click.option(
+    "--home",
+    type=click.Path(file_okay=False, path_type=Path),
+    default=None,
+    help="VCFCLICK_HOME of the manifest's databases (a row's home overrides it; "
+    "default: $VCFCLICK_HOME).",
+)
+@click.option(
+    "--scratch",
+    type=click.Path(file_okay=False, path_type=Path),
+    default=None,
+    help="Ingest VCF cases here and keep it (default: a temporary home, removed).",
+)
+@click.option(
+    "--ingest-arg",
+    multiple=True,
+    help="Extra `db ingest` argument for VCF cases (repeatable), e.g. "
+    "--ingest-arg=--csq-gff --ingest-arg=gencode.gff3.gz.",
+)
+@click.option(
+    "--timeout",
+    type=click.IntRange(min=10),
+    default=3600,
+    show_default=True,
+    help="Seconds per vcfclick subprocess.",
+)
+def run_cmd(
+    manifest: Path,
+    column_map: Path | None,
+    out: Path,
+    per_case: Path | None,
+    force: bool,
+    preset: str | None,
+    mode: str,
+    rank_limit: int,
+    fasta: Path | None,
+    store: Path | None,
+    home: Path | None,
+    scratch: Path | None,
+    ingest_arg: tuple[str, ...],
+    timeout: int,
+) -> None:
+    """Rank every case with `db rank` (one preset for all) and read its
+    Emedgene export; report top-1/5/10/20 and the median rank for both
+    tools, variant and gene level, the paired top-10 table with an exact
+    McNemar p, Wilson 95% intervals, by singleton / duo / trio. Writes the
+    byte-stable JSON report (totals only) and prints a summary."""
+    import os
+
+    from benchmark.emedgene import export as ex
+    from benchmark.emedgene import run as er
+    from benchmark.emedgene.manifest import ManifestError, read_manifest
+    from benchmark.rank.run import CliError, vcfclick_exe
+
+    _guard(out, force, "--out")
+    _guard(per_case, force, "--per-case")
+    _guard(scratch, force, "--scratch")
+    try:
+        cases = read_manifest(manifest)
+    except ManifestError as e:
+        raise click.ClickException(str(e)) from None
+    maps: dict[Path, ex.ColumnMap] = {}
+    try:
+        if column_map is not None:
+            maps[column_map.resolve()] = ex.load_column_map(column_map)
+        for c in cases:
+            if c.column_map is not None and c.column_map.resolve() not in maps:
+                maps[c.column_map.resolve()] = ex.load_column_map(
+                    c.column_map, label=f"the column map of manifest row {c.row}"
+                )
+            if c.column_map is None and column_map is None:
+                raise click.UsageError(
+                    f"manifest row {c.row} has no column_map and --column-map "
+                    "is not given"
+                )
+    except ex.MapError as e:
+        raise click.ClickException(str(e)) from None
+
+    from cli import case_store as cs
+    from cli.case_analysis import preset_identity
+
+    try:
+        preset_id = preset_identity(preset)
+    except cs.CaseError as e:
+        raise click.ClickException(str(e)) from None
+    sources, aliases = _sources(store)
+    fetch = None
+    if fasta is not None:
+        from benchmark.reference import Reference
+
+        try:
+            fetch = Reference(fasta).fetch
+        except ImportError:
+            raise click.ClickException(
+                "--fasta needs pyfaidx (pip install 'vcfclick[benchmark]')"
+            ) from None
+    try:
+        exe = vcfclick_exe()
+    except CliError as e:
+        raise click.ClickException(str(e)) from None
+    tmp = None
+    if scratch is None:
+        tmp = Path(tempfile.mkdtemp(prefix="vcfclick-emedgene-"))
+        scratch_home = tmp
+    else:
+        scratch.mkdir(parents=True, exist_ok=True)
+        scratch_home = scratch
+    ctx = er.Context(
+        exe=exe,
+        backend=os.environ.get("VCFCLICK_BACKEND"),
+        preset=preset,
+        mode=mode,
+        limit=rank_limit,
+        fasta=fasta.resolve() if fasta else None,
+        store=store.resolve() if store else None,
+        home=home.resolve() if home else None,
+        scratch_home=scratch_home.resolve(),
+        ingest_args=ingest_arg,
+        timeout=timeout,
+        aliases=aliases,
+        fetch=fetch,
+        progress=lambda m: click.echo(f"benchmark-emedgene:{m}", err=True),
+    )
+    outcomes, rows = [], []
+    try:
+        for i, c in enumerate(cases, 1):
+            click.echo(f"benchmark-emedgene: case {i}/{len(cases)}", err=True)
+            cmap = maps[(c.column_map or column_map).resolve()]
+            o, r = er.run_case(c, cmap, ctx)
+            outcomes.append(o)
+            rows.append(r)
+    finally:
+        if tmp is not None:
+            shutil.rmtree(tmp, ignore_errors=True)
+    from storage import backend as current_backend
+
+    meta = {
+        "vcfclick": {
+            "version": _version(),
+            "backend": current_backend(),
+            "preset": preset_id,
+            "mode": mode,
+            "rank_limit": rank_limit,
+            "weights": sorted(ctx.weights),
+        },
+        "annotation_sources": dict(sorted(sources.items())),
+        "matching": {
+            "normalisation": "left_align+trim" if fasta else "trim",
+            "chrom_style": sorted({m.chrom_style for m in maps.values()}),
+            "gene_aliases": bool(aliases),
+            "build": "GRCh38",
+        },
+        "inputs": {
+            "manifest_sha256": hashlib.sha256(manifest.read_bytes()).hexdigest(),
+            "column_map_sha256": sorted({m.sha256 for m in maps.values()}),
+        },
+        "export_rows": dict(sorted(ctx.export_counts.items())),
+        "cases": {
+            "total": len(cases),
+            "without_hpo": sum(1 for c in cases if not c.hpo),
+            "family_kind_mismatch": sum(
+                1
+                for c, o in zip(cases, outcomes, strict=True)
+                if c.family and o.vcfclick is not None and c.family != o.kind
+            ),
+        },
+    }
+    doc = er.build_report(outcomes, meta)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(er.dumps(doc), encoding="utf-8")
+    if per_case is not None:
+        per_case.parent.mkdir(parents=True, exist_ok=True)
+        per_case.write_text(er.per_case_tsv(rows), encoding="utf-8")
+    for line in er.summary_text(doc):
+        click.echo(line)
+    click.echo(f"report -> {out}")
+    if per_case is not None:
+        click.echo(f"per-case -> {per_case}")
