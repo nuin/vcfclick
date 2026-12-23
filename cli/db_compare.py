@@ -318,6 +318,9 @@ def db_compare(**kw) -> None:
         build=kw["build"],
         values=values,
         max_af_explicit=is_explicit(ctx, "max_af"),
+        explicit=tuple(
+            sorted(k.file_key for p, k in params.items() if is_explicit(ctx, p))
+        ),
         name=file_doc.get("name") if file_doc else None,
         source=source,
     )
@@ -351,12 +354,10 @@ def db_compare(**kw) -> None:
                     for s in doc["design"]["samples"]
                 ],
                 options={
-                    p: (
-                        list(ctx.params[p])
-                        if isinstance(ctx.params[p], tuple)
-                        else ctx.params[p]
-                    )
-                    for p in params
+                    p: list(v) if isinstance(v, tuple) else v
+                    for p, k in params.items()
+                    if resolved[k.file_key].source != fr.FROM_DERIVED
+                    for v in (resolved[k.file_key].value,)
                 },
                 explicit=explicit,
                 preset={

@@ -206,10 +206,13 @@ def test_an_unknown_key_is_never_skipped(vcfclick_home):
     ):
         assert "does not know" in answer["error"]
     from cli.preset_api import resolve_request
+    from cli.compare_api import compare_api
     from cli.segregation_api import segregate_api
-    from vcfclick_mcp.server import resolve_preset, segregate
+    from vcfclick_mcp.server import compare, resolve_preset, segregate
 
-    for fn in (resolve_request, segregate_api, resolve_preset, segregate):
+    for fn in (
+        resolve_request, segregate_api, resolve_preset, segregate, compare_api, compare,
+    ):  # fmt: skip
         assert not any("skip" in p for p in inspect.signature(fn).parameters)
 
 
@@ -225,6 +228,8 @@ def test_no_route_writes(vcfclick_home):
             assert not [p for p in paths if "preset" in p], verb
     assert set(methods) <= {"GET", "POST", "HEAD"}
     assert "/api/presets" in methods["GET"] and "/api/presets/{name}" in methods["GET"]
+    # db compare is read-only; POST only carries the sample lists
+    assert "/api/compare" in methods["POST"]
     for verb in ("post", "put", "delete", "patch"):
         r = getattr(client, verb)("/api/presets/good")
         assert r.status_code == 405, verb

@@ -103,6 +103,7 @@ def compare_api(
         build=build,
         values=req_filters.values,
         max_af_explicit=req_filters.sent("max_af"),
+        explicit=tuple(sorted(req_filters.explicit)),
         source="family" if family and not affected else "flags",
     )
     echo_blocks(

@@ -80,6 +80,7 @@ class CompareRequest:
     build: str = "auto"
     values: dict = field(default_factory=dict)
     max_af_explicit: bool = False
+    explicit: tuple[str, ...] = ()
     scope: Any = None
     name: str | None = None
     source: str = "flags"
@@ -786,7 +787,7 @@ def run_compare(sess, req: CompareRequest) -> dict:
                 for k, v in values.items()
                 if not isinstance(v, (list, tuple)) or v
             ],
-            "explicit": [],
+            "explicit": list(req.explicit),
             "min_impact": None,
         },
         "annotations": {
@@ -1346,7 +1347,8 @@ def _fetch(sess, plan, classes, *, mask, limit, sort, min_status) -> list[dict]:
 
 def _views(sess, req, plan, agg, want, mask, links, gnomad_on, min_status, other_count):
     """The `views` object, the count after the annotation filters (None when
-    none ran), and whether the sort had to fall back."""
+    none ran), and whether the sort had to fall back. Each listed view is its
+    own statement with its own limit."""
     from cli.trio_analysis import _gnomad_filter
     from cli.trio_output import decorate_rows, open_render
 
@@ -1354,12 +1356,27 @@ def _views(sess, req, plan, agg, want, mask, links, gnomad_on, min_status, other
     needs_python = gnomad_on or (plan.scope is not None and not plan.scope.exact_sql)
     fetch_limit = req.max_sql_rows + 1 if needs_python else limit + 1
     sql_classes = tuple(c for c in want if c in ca.SQL_CLASSES)
-    rows: list[dict] = []
-    if sql_classes:
+    if req.carrier_set:
+        fetches = [("patterns", sql_classes)] if sql_classes else []
+    else:
+        fetches = [
+            (name, cls)
+            for name, cls in (
+                ("shared", tuple(c for c in sql_classes if c == "shared")),
+                (
+                    "different",
+                    tuple(c for c in sql_classes if c in ca.DIFFERENT_CLASSES),
+                ),
+            )
+            if cls
+        ]
+    fetched: dict[str, tuple[list[dict], bool]] = {}
+    annotated = 0 if gnomad_on else None
+    for name, classes in fetches:
         rows = _fetch(
             sess,
             plan,
-            sql_classes,
+            classes,
             mask=mask,
             limit=fetch_limit,
             sort=req.sort,
@@ -1371,43 +1388,28 @@ def _views(sess, req, plan, agg, want, mask, links, gnomad_on, min_status, other
                 "Python-side filters; add a gene list, --max-af, a preset or "
                 "narrow --class"
             )
-    if plan.scope is not None and plan.panel_filter:
-        rows = [r for r in rows if plan.scope.contains(r["chrom"], int(r["pos"]))]
-    annotated = None
-    if gnomad_on and rows:
-        keys = [
-            (r["chrom"], int(r["pos"]), r["ref"], r["alt"], i)
-            for i, r in enumerate(rows)
-        ]
-        kept = {k[4] for k in _gnomad_filter(keys, req.values["gnomad_max_af"])}
-        rows = [r for i, r in enumerate(rows) if i in kept]
-        annotated = len(rows)
-    elif gnomad_on:
-        annotated = 0
-    truncated = len(rows) > limit
-    rows = rows[:limit]
+        if plan.scope is not None and plan.panel_filter:
+            rows = [r for r in rows if plan.scope.contains(r["chrom"], int(r["pos"]))]
+        if gnomad_on and rows:
+            keys = [
+                (r["chrom"], int(r["pos"]), r["ref"], r["alt"], i)
+                for i, r in enumerate(rows)
+            ]
+            kept = {k[4] for k in _gnomad_filter(keys, req.values["gnomad_max_af"])}
+            rows = [r for i, r in enumerate(rows) if i in kept]
+        if gnomad_on:
+            annotated += len(rows)
+        fetched[name] = (rows[:limit], len(rows) > limit)
+    outs_by: dict[str, list[dict]] = {}
     with open_render(None, limit) as render:
-        outs = [row_json(r, plan.design, links, plan.scope) for r in rows]
-        keys = [(r["chrom"], int(r["pos"]), r["ref"], r["alt"]) for r in rows]
-        outs = decorate_rows(outs, keys, render) if outs else []
-    by_class: dict[str, list[dict]] = {}
-    for o in outs:
-        by_class.setdefault(o["compare_class"], []).append(o)
+        for name, (rows, _) in fetched.items():
+            outs = [row_json(r, plan.design, links, plan.scope) for r in rows]
+            keys = [(r["chrom"], int(r["pos"]), r["ref"], r["alt"]) for r in rows]
+            outs_by[name] = decorate_rows(outs, keys, render) if outs else []
     counts = {c: agg.total(i) for i, c in enumerate(ca.SQL_CLASSES)}
     counts[ca.OTHER] = other_count
-    views: dict[str, Any] = {}
-    wanted_views = (
-        ("shared",)
-        if req.view == "summary"
-        else ca.COMPARE_VIEWS
-        if req.view == "all"
-        else (req.view,)
-    )
 
     def view(classes: Sequence[str], name: str) -> dict:
-        listed = name in wanted_views or (
-            req.classes and any(c in want for c in classes)
-        )
         entry: dict[str, Any] = {
             "count": sum(counts[c] for c in classes),
             "blocked": False,
@@ -1417,21 +1419,24 @@ def _views(sess, req, plan, agg, want, mask, links, gnomad_on, min_status, other
             entry["by_class"] = [
                 {"compare_class": c, "count": counts[c]} for c in classes
             ]
-        if listed:
-            cands = [o for o in outs if o["compare_class"] in classes]
-            entry["listed"] = sum(1 for o in outs if o["compare_class"] in classes)
-            entry["truncated"] = truncated and bool(cands)
-            entry["truncated_reason"] = f"limit {limit}" if entry["truncated"] else None
+        if name in fetched:
+            cands = outs_by[name]
+            truncated = fetched[name][1]
+            entry["listed"] = len(cands)
+            entry["truncated"] = truncated
+            entry["truncated_reason"] = f"limit {limit}" if truncated else None
             entry["candidates"] = cands
         return entry
 
-    views["shared"] = view(("shared",), "shared")
-    views["different"] = view(ca.DIFFERENT_CLASSES, "different")
+    views: dict[str, Any] = {
+        "shared": view(("shared",), "shared"),
+        "different": view(ca.DIFFERENT_CLASSES, "different"),
+    }
     pat = {**_patterns(agg, plan.design), "blocked": False, "blocked_reason": None}
     if req.carrier_set:
         pat["carrier_set"] = split_samples([req.carrier_set])
-        pat["candidates"] = outs
-        pat["candidates_truncated"] = truncated
+        pat["candidates"] = outs_by.get("patterns", [])
+        pat["candidates_truncated"] = fetched.get("patterns", ([], False))[1]
     views["patterns"] = pat
     return views, annotated, False
 

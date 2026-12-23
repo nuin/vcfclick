@@ -164,9 +164,11 @@ def test_min_status_drops_weaker_shared_rows(stores):
 def test_af_gate_applies_only_when_typed_in_a_small_cohort(stores):
     default = stores["keep"].doc(*LABELS, "--view", "shared")
     codes = {w["code"] for w in default["warnings"]}
-    if default["gates"]["af_gate"] == "unavailable":
-        assert "af_unverified_small_cohort" in codes
-        assert 1000 in _by_pos(default)
+    # 5 samples: too few for the cohort-AF probe to decide
+    assert default["gates"]["af_gate"] == "unavailable"
+    assert default["gates"]["af_applied"] is False
+    assert "af_unverified_small_cohort" in codes
+    assert 1000 in _by_pos(default)
     typed = stores["keep"].doc(*LABELS, "--view", "shared", "--max-af", "0.01")
     assert typed["gates"]["af_applied"] is True
     assert 1000 not in _by_pos(typed)
@@ -374,3 +376,135 @@ def test_api_web_and_mcp_give_the_cli_document(stores, run_python):
         s.home, _WEB, json.dumps({"affected": ["A1"], "view": "nope"}), **env
     )
     assert "view must be one of" in json.loads(bad[bad.index("{") :])["error"]
+
+
+PED = """\
+fam1 A1 0 0 1 2
+fam1 A2 0 0 2 2
+fam1 U1 0 0 1 1
+fam2 A3 0 0 1 2
+fam2 C1 0 0 2 0
+"""
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_pedigree_family_seeding_and_group_by(backend, vcfclick_home, tmp_path):
+    s = _make(vcfclick_home, tmp_path, backend, keep_reference=True)
+    ped = tmp_path / "cmp.ped"
+    ped.write_text(PED)
+    s.cli("db", "ped", "t", str(ped))
+    seeded = s.doc("--family", "fam1", "--view", "all")
+    labels = {m["sample"]: m["label"] for m in seeded["design"]["samples"]}
+    assert labels == {"A1": "affected", "A2": "affected", "U1": "unaffected"}
+    assert seeded["design"]["source"] == "family"
+    assert seeded["design"]["pedigree"] is True
+    # a label flag wins per sample
+    flagged = s.doc("--family", "fam1", "--compare", "U1")
+    by_sample = {m["sample"]: m["label"] for m in flagged["design"]["samples"]}
+    assert by_sample["U1"] == "compare"
+    by_family = s.doc(*LABELS, "--group-by", "family", "--view", "all")
+    groups = {g["group"]: g for g in by_family["design"]["groups"]}
+    assert set(groups) == {"fam1", "fam2"}
+    assert groups["fam1"]["n_unaffected"] == 1
+    rows = _by_pos(by_family)
+    # 200: U1 excludes in fam1 only; fam2 (A3) passes alone
+    assert rows[200]["compare_class"] == "shared"
+    pairs = {frozenset((r["a"], r["b"])) for r in by_family["design"]["relationships"]}
+    assert frozenset(("A1", "A2")) in pairs
+    assert all("n_independent_carriers" in r for r in rows.values())
+    sex = {x["sample"]: x["declared"] for x in by_family["identity"]["sex"]}
+    assert sex["A1"] == "male" and sex["A2"] == "female"
+    none = s.compare("--family", "nope", ok=False)
+    assert "no pedigree family" in none.stderr
+
+
+def test_family_needs_a_pedigree(stores):
+    r = stores["keep"].compare("--family", "fam1", ok=False)
+    assert "no pedigree loaded" in r.stderr
+
+
+@pytest.mark.parametrize("mode", ["filter", "flag"])
+def test_region_scope_in_both_panel_modes(stores, mode):
+    doc = stores["keep"].doc(
+        *LABELS, "--region", "chr1:50-450", "--panel-mode", mode, "--view", "all"
+    )
+    rows = _by_pos(doc)
+    assert doc["scope"] is not None
+    stage = {f["stage"]: f for f in doc["funnel"]}["in_scope"]
+    if mode == "filter":
+        assert set(rows) == {100, 200, 300, 400}
+        assert stage["status"] == "applied"
+        assert stage["n"] == 4
+    else:
+        assert 900 in rows and rows[900]["in_scope"] is False
+        assert rows[100]["in_scope"] is True
+        assert stage["status"] == "flagged"
+
+
+GNOMAD = """\
+##fileformat=VCFv4.2
+##contig=<ID=chr1>
+##INFO=<ID=AF,Number=A,Type=Float,Description="AF">
+##INFO=<ID=AF_grpmax,Number=A,Type=Float,Description="popmax">
+#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO
+chr1\t100\t.\tA\tG\t.\tPASS\tAF=0.2;AF_grpmax=0.3
+chr1\t900\t.\tA\tG\t.\tPASS\tAF=0.00001;AF_grpmax=0.00002
+"""
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_gnomad_filter_drops_common_shared_rows(
+    backend, vcfclick_home, tmp_path, monkeypatch
+):
+    from tests.conftest import bgzip_vcf
+
+    monkeypatch.setenv("VCFCLICK_ANNOTATIONS_DB", str(tmp_path / "ann.duckdb"))
+    s = _make(vcfclick_home, tmp_path, backend, keep_reference=True)
+    plain = tmp_path / "gnomad.vcf"
+    plain.write_text(GNOMAD)
+    gz = bgzip_vcf(plain, tmp_path / "gnomad.vcf.gz")
+    s.cli("annotations", "load-gnomad", str(gz))
+    doc = s.doc(*LABELS, "--view", "shared", "--gnomad-max-af", "0.01")
+    rows = _by_pos(doc)
+    assert 100 not in rows and 900 in rows
+    assert rows[900]["gnomad_popmax"] is not None
+    stage = {f["stage"]: f for f in doc["funnel"]}["pass_annotation"]
+    assert stage["status"] == "applied"
+    assert stage["n"] == len(rows)
+    assert doc["rarity"]["population_filter_applied"] is True
+
+
+def test_compare_file_keeps_the_values_a_preset_set(stores, tmp_path):
+    s = stores["keep"]
+    d = s.home / "presets"
+    d.mkdir(exist_ok=True)
+    preset = {
+        "schema": "vcfclick.preset",
+        "schema_version": 1,
+        "name": "gq31",
+        "filters": {"min_gq": 31},
+    }
+    (d / "gq31.json").write_text(json.dumps(preset))
+    path = tmp_path / "p.compare.json"
+    s.compare(*LABELS, "--preset", "gq31", "--write-compare-file", str(path))
+    doc = json.loads(path.read_text())
+    assert doc["filters"]["options"]["min_gq"] == 31
+    assert doc["filters"]["presets"][0]["name"] == "gq31"
+    assert "min_gq" not in doc["filters"]["explicit"]
+    again = s.doc("--compare-file", str(path))
+    assert again["gates"]["min_gq"] == 31
+
+
+def test_each_view_has_its_own_limit(stores):
+    doc = stores["keep"].doc(*LABELS, "--view", "all", "--limit", "2")
+    shared, different = doc["views"]["shared"], doc["views"]["different"]
+    assert len(shared["candidates"]) == 2 and shared["truncated"] is True
+    assert len(different["candidates"]) == 2 and different["truncated"] is True
+    wide = stores["keep"].doc(*LABELS, "--view", "all", "--limit", "5")
+    assert wide["views"]["different"]["truncated"] is False
+    assert len(wide["views"]["different"]["candidates"]) == 4
+
+
+def test_typed_filters_are_listed_as_explicit(stores):
+    doc = stores["keep"].doc(*LABELS, "--min-gq", "25")
+    assert "min_gq" in doc["filters"]["explicit"]
