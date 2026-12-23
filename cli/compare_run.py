@@ -248,6 +248,7 @@ def resolve_design(sess, req: CompareRequest, ingest_id: str, graph) -> ca.Desig
         )
     group_of: dict[str, str | None] = {}
     explicit = parse_groups(req.groups)
+    explicit_members = {s for members in explicit.values() for s in members}
     for g, members in explicit.items():
         for s in members:
             if s not in labels:
@@ -270,6 +271,13 @@ def resolve_design(sess, req: CompareRequest, ingest_id: str, graph) -> ca.Desig
             )
         else:
             group_of[s] = ca.MAIN_GROUP if label == "affected" else None
+    if group_by == "family":
+        # An unaffected sample whose family holds no affected sample is a
+        # global control: it excludes in every group.
+        affected_groups = {group_of[s] for s in order["affected"]}
+        for s in order["unaffected"]:
+            if s not in explicit_members and group_of[s] not in affected_groups:
+                group_of[s] = None
     groups: list[str] = []
     for s in order["affected"]:
         g = group_of[s]
@@ -589,7 +597,8 @@ def funnel_and_buckets(a_rows, plan: SqlPlan, scope) -> tuple[dict, dict, int]:
 class Agg:
     """B-agg folded: per class code, status code, mask, exclusion."""
 
-    rows: list[tuple]  # (cls, status, mask, excl, n_pass, is_x, inside, n)
+    # (cls, status, mask, excl, n_pass, is_x, inside, n, excl_mask)
+    rows: list[tuple]
 
     def total(self, cls=None, status=None) -> int:
         return sum(
@@ -601,7 +610,7 @@ class Agg:
 
 def fold_agg(raw, plan: SqlPlan, scope) -> Agg:
     out = []
-    for cls, status, mask, excl, n_pass, is_x, sc, ec, ep, cnt in raw:
+    for cls, status, mask, excl, n_pass, is_x, sc, ec, ep, emask, cnt in raw:
         inside = _scoped_in(scope, sc, ec, ep)
         if plan.panel_filter and not inside:
             continue
@@ -615,6 +624,7 @@ def fold_agg(raw, plan: SqlPlan, scope) -> Agg:
                 int(is_x),
                 inside,
                 int(cnt),
+                int(emask),
             )
         )
     return Agg(out)
@@ -910,10 +920,12 @@ def run_compare(sess, req: CompareRequest) -> dict:
         else ["position"],
         "degraded": sort_degraded,
     }
+    # `other` sites lie outside the candidate set (no rows): they are
+    # counted in `classes`, never in the funnel
     meets = sum(
         c["count"]
         for c in _class_list(agg, other_count, design)
-        if c["compare_class"] in want
+        if c["compare_class"] in want and c["compare_class"] in ca.SQL_CLASSES
     )
     funnel = _funnel(
         stages, meets, annotated, scope, panel_filter, gnomad_on, absent_called, want
@@ -1066,7 +1078,7 @@ def _exclusions(agg: Agg, design) -> list[dict]:
     for i in design.unaffected:
         bit = 1 << i
         exclusive = sum(r[7] for r in agg.rows if r[0] == 1 and r[3] == i + 1)
-        total = sum(r[7] for r in agg.rows if r[0] == 1 and r[2] & bit and not r[5])
+        total = sum(r[7] for r in agg.rows if r[0] == 1 and r[8] & bit)
         s = design.members[i].sample
         out.append(
             {
@@ -1351,15 +1363,11 @@ def row_json(r: dict, design: ca.Design, links, scope) -> dict:
             for i in design.unaffected
             if states[i] in design.unaff_unresolved
         ]
-    excluded_by = (
-        []
-        if is_x
-        else [
-            design.members[i].sample
-            for i in design.unaffected
-            if states[i] in design.unaff_excludes
-        ]
-    )
+    excluded_by = [
+        design.members[i].sample
+        for i in design.unaffected
+        if verdict.excl_mask >> i & 1
+    ]
     x_unaff = (
         [design.members[i].sample for i in design.unaffected if states[i] in sv.CARRIES]
         if is_x
@@ -1754,7 +1762,8 @@ def _gene_extents(symbol: str) -> list[tuple[str, str, int, int]]:
 
 def explain_genes(sess, plan, req, scope, min_status, genes_loaded) -> list[dict]:
     """--explain-gene: `explain` for every variant of a gene at which a
-    labelled sample has a stored row (at most EXPLAIN_GENE_MAX per locus)."""
+    labelled sample has a stored ALT call (at most EXPLAIN_GENE_MAX per locus,
+    counted after that filter)."""
     from cli.compare_sql import gene_region_sql
 
     out = []
@@ -1772,7 +1781,12 @@ def explain_genes(sess, plan, req, scope, min_status, genes_loaded) -> list[dict
         loci = []
         for name, chrom, start, end in _gene_extents(symbol):
             cand = gene_region_sql(
-                plan.design.ingest_id, chrom, start, end, EXPLAIN_GENE_MAX + 1
+                plan.design.ingest_id,
+                chrom,
+                start,
+                end,
+                EXPLAIN_GENE_MAX + 1,
+                plan.samples,
             )
             sql = rows_sql(
                 plan,
@@ -1817,9 +1831,17 @@ def _flagged_view(sess, req, plan, scope, min_status, clinvar_loaded) -> dict:
         )
     min_stars = int(req.values.get("rescue_min_stars", cc.DEFAULT_RESCUE_STARS))
     loci = cc.plp_loci(min_stars)
-    hits = cc.carried_loci(
-        sess, plan.design.ingest_id, plan.affected, loci, max_rows=req.max_sql_rows
-    )
+    try:
+        hits = cc.carried_loci(
+            sess,
+            plan.design.ingest_id,
+            plan.affected,
+            loci,
+            max_rows=req.max_sql_rows,
+        )
+    except cc.RowCapExceeded as e:
+        # The other views of a --view all run still return.
+        return _blocked_view("too_many_variants", str(e))
     truncated = len(hits) > cc.MAX_FLAGGED
     hits = hits[: cc.MAX_FLAGGED]
     rows: list[dict] = []

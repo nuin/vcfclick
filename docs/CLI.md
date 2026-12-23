@@ -2193,7 +2193,7 @@ Options:
                                   every stage that drops it (repeatable;
                                   ignores --view and --limit).
   --explain-gene SYMBOL           --explain for every variant of this gene a
-                                  labelled sample has a stored row at
+                                  labelled sample has a stored ALT call at
                                   (repeatable; needs the gene annotations).
   --sort [rank|position]          rank: class, status, groups passing,
                                   affected hom-alt dosage, INFO/AF, position.

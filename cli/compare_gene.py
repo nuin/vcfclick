@@ -224,20 +224,30 @@ def gene_rows(
     sites: Sequence[Site], d: ca.Design, genes_at, m: int
 ) -> tuple[list[dict], int]:
     """(the listed gene hits, how many genes were examined). `genes_at(chrom,
-    pos)` -> [GeneRange]."""
-    by_gene: dict[str, list[Site]] = {}
-    extent: dict[str, tuple[str, int, int]] = {}
+    pos)` -> [GeneRange].
+
+    A gene is one symbol on one contig: a symbol with loci on two contigs
+    (PAR genes on chrX and chrY) is two rows, each with its own extent. Loci
+    of one symbol on one contig (duplicate RefSeq rows) merge into one row
+    whose extent spans them, and a site inside two of them counts once."""
+    from storage.contigs import canonical_chrom
+
+    by_gene: dict[tuple[str, str], dict[str, Site]] = {}
+    extent: dict[tuple[str, str], tuple[str, int, int]] = {}
     for s in sites:
         for g in genes_at(s.chrom, s.pos):
-            by_gene.setdefault(g.gene_symbol, []).append(s)
-            extent.setdefault(g.gene_symbol, (g.chrom, g.start_pos, g.end_pos))
+            gk = (g.gene_symbol, canonical_chrom(str(g.chrom)))
+            by_gene.setdefault(gk, {}).setdefault(s.key, s)
+            c, lo, hi = extent.get(gk, (g.chrom, g.start_pos, g.end_pos))
+            extent[gk] = (c, min(lo, g.start_pos), max(hi, g.end_pos))
     out = []
-    for gene, gs in by_gene.items():
-        gs.sort(key=lambda s: (s.pos, s.ref, s.alt))
+    for gk, found in by_gene.items():
+        gene = gk[0]
+        gs = sorted(found.values(), key=lambda s: (s.pos, s.ref, s.alt))
         v = evaluate(gs, d, m)
         if v.gene_class is None:
             continue
-        chrom, start, end = extent[gene]
+        chrom, start, end = extent[gk]
         length = max(1, end - start + 1)
         names = [x.sample for x in d.members]
         variants = [
@@ -285,6 +295,7 @@ def gene_rows(
             -r["n_groups_passing"],
             -sum(len(g["samples"]) for g in r["groups"]),
             r["gene"],
+            r["chrom"],
         )
     )
     return out, len(by_gene)

@@ -97,6 +97,11 @@ def _spellings(chrom: str) -> list[str]:
     return list(dict.fromkeys([canonical_chrom(chrom), chrom, *chrom_aliases(chrom)]))
 
 
+class RowCapExceeded(Exception):
+    """The affected samples carry more than --max-sql-rows variants on a
+    session that cannot write the ClinVar loci to a Parquet file."""
+
+
 def carried_loci(sess, ingest_id: str, affected: Sequence[str], loci, *, max_rows: int):
     """The cohort's (chrom, pos, ref, alt) at the rescuable `loci` where an
     affected sample has a stored ALT row, in the cohort's spelling, sorted."""
@@ -156,7 +161,6 @@ def _carried_by_parquet(sess, where: str, loci) -> list[tuple]:
 
 
 def _carried_in_python(sess, where: str, loci, max_rows: int) -> list[tuple]:
-    from cli.compare_run import CompareError
     from storage import query_rows
     from storage.contigs import canonical_chrom
 
@@ -165,7 +169,7 @@ def _carried_in_python(sess, where: str, loci, max_rows: int) -> list[tuple]:
     )
     rows = query_rows(sess, f"{base} LIMIT {int(max_rows) + 1}")
     if len(rows) > max_rows:
-        raise CompareError(
+        raise RowCapExceeded(
             f"--view flagged: the affected samples carry more than {max_rows} "
             "variants and this session cannot write the ClinVar loci to a file; "
             "run `vcfclick db compare --view flagged` on the command line"

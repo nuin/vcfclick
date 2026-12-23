@@ -189,6 +189,7 @@ class Verdict:
     carry_mask: int
     excl_single: int  # index + 1 of the sole excluding unaffected sample, else 0
     passing: tuple[str, ...] = field(default=())
+    excl_mask: int = 0  # bit i: unaffected member i voids a possible group
 
 
 def classify(states: Sequence[int], d: Design, is_x: bool = False) -> Verdict:
@@ -206,6 +207,9 @@ def classify(states: Sequence[int], d: Design, is_x: bool = False) -> Verdict:
     inf_glob = 0 if is_x else count(glob, inf_set)
     passing: list[str] = []
     n_possible_groups = 0
+    # an unaffected carrier excludes only where it voids a possible group:
+    # a global one in every group, a group one in its own group
+    excluders = [] if is_x else [i for i in glob if states[i] in excl]
     compatible = False
     inferred = False
     for g in d.groups:
@@ -216,6 +220,8 @@ def classify(states: Sequence[int], d: Design, is_x: bool = False) -> Verdict:
         u = u_glob + (0 if is_x else count(un, excl))
         if poss:
             n_possible_groups += 1
+            if not is_x:
+                excluders += [i for i in un if states[i] in excl]
         if poss and u == 0:
             passing.append(g)
             if c < k or (not is_x and count(un, unres_set) > 0):
@@ -224,8 +230,8 @@ def classify(states: Sequence[int], d: Design, is_x: bool = False) -> Verdict:
                 inferred = True
     m = d.m_effective
     mask = sum(1 << i for i, s in enumerate(states) if s in ANY_CARRIER)
-    excluders = [] if is_x else [i for i in d.unaffected if states[i] in excl]
     excl_single = excluders[0] + 1 if len(excluders) == 1 else 0
+    excl_mask = sum(1 << i for i in excluders)
     n_pass = len(passing)
     if n_pass >= m:
         if compatible or unres_glob > 0:
@@ -234,7 +240,9 @@ def classify(states: Sequence[int], d: Design, is_x: bool = False) -> Verdict:
             status = sv.CONSISTENT_INFERRED
         else:
             status = sv.CONSISTENT
-        return Verdict("shared", status, n_pass, mask, excl_single, tuple(passing))
+        return Verdict(
+            "shared", status, n_pass, mask, excl_single, tuple(passing), excl_mask
+        )
     if n_possible_groups >= m:
         cls = "excluded_by_unaffected"
     else:
@@ -247,7 +255,7 @@ def classify(states: Sequence[int], d: Design, is_x: bool = False) -> Verdict:
             cls = "private"
         else:
             cls = "partial"
-    return Verdict(cls, None, n_pass, mask, excl_single, tuple(passing))
+    return Verdict(cls, None, n_pass, mask, excl_single, tuple(passing), excl_mask)
 
 
 # ───────────────────────────── the SQL of the same rule ─────────────────────────────
@@ -298,12 +306,8 @@ def count_columns(d: Design, x_col: str = "is_x") -> list[tuple[str, str]]:
     cols.append((_sum(every, ANY_CARRIER), "n_carriers"))
     cols.append((_sum(aff_all, ANY_CARRIER), "n_aff_any"))
     cols.append((_sum(aff_all, {sv.HOM_ALT}), "n_hom"))
-    unaff = [st(i) for i in d.unaffected]
-    cols.append((f"{nx} * {_sum(unaff, d.unaff_excludes)}", "n_excl"))
-    weighted = " + ".join(
-        f"{_flag(st(i), d.unaff_excludes)} * {i + 1}" for i in d.unaffected
-    )
-    cols.append((f"{nx} * ({weighted or '0'})", "excl_w"))
+    for i in d.unaffected:
+        cols.append((f"{nx} * {_flag(st(i), d.unaff_excludes)}", f"e_{i}"))
     from storage.sql import to_int64
 
     mask = " + ".join(
@@ -336,7 +340,27 @@ def verdict_columns(d: Design) -> list[tuple[str, str]]:
     cols.append((f"CASE WHEN {comp} THEN 1 ELSE 0 END", "comp"))
     inf = " OR ".join([*inf_terms, "i_glob > 0"])
     cols.append((f"CASE WHEN {inf} THEN 1 ELSE 0 END", "inferred"))
+    cols += excluder_columns(d)
     return cols
+
+
+def excluder_columns(d: Design) -> list[tuple[str, str]]:
+    """(expression, alias) over count_columns: n_excl, excl_w and excl_mask
+    over the unaffected that void a possible group (a global one always, a
+    group one only where its group is possible), as `classify` counts them."""
+    from storage.sql import to_int64
+
+    terms = [(f"e_{i}", i) for i in d.global_unaffected]
+    for j, g in enumerate(d.groups):
+        poss = f"(c_{j} >= 1 AND c_{j} + p_{j} >= {d.required(g)})"
+        terms += [
+            (f"(CASE WHEN {poss} THEN e_{i} ELSE 0 END)", i)
+            for i in d.group_unaffected(g)
+        ]
+    n_excl = " + ".join(t for t, _ in terms) or "0"
+    excl_w = " + ".join(f"{t} * {i + 1}" for t, i in terms) or "0"
+    mask = " + ".join(to_int64(f"{t} * {1 << i}") for t, i in terms) or to_int64("0")
+    return [(f"({n_excl})", "n_excl"), (f"({excl_w})", "excl_w"), (mask, "excl_mask")]
 
 
 def class_columns(d: Design) -> list[tuple[str, str]]:
@@ -366,7 +390,7 @@ def layered_select(
     """Three layers over `inner` (a SELECT with the state columns, `x_col`
     and the `keep` columns): the counts, the group verdicts, then the class.
     Every column of every layer is named; the result has `keep`, cls,
-    status, excl_single, n_pass, carry_mask, n_hom and pass_j."""
+    status, excl_single, n_pass, carry_mask, n_hom, excl_mask and pass_j."""
     counts = count_columns(d, x_col)
     k1 = [f"t.{c} AS {c}" for c in keep] + [f"{e} AS {a}" for e, a in counts]
     names1 = [*keep, *(a for _, a in counts)]
@@ -376,7 +400,7 @@ def layered_select(
     l2 = f"SELECT {', '.join(k2)} FROM ({l1}) k"
     final = class_columns(d)
     pass_cols = [f"pass_{j}" for j in range(len(d.groups))]
-    out = [*keep, "n_pass", "carry_mask", "n_hom", *pass_cols]
+    out = [*keep, "n_pass", "carry_mask", "n_hom", "excl_mask", *pass_cols]
     k3 = [f"w.{c} AS {c}" for c in out] + [f"{e} AS {a}" for e, a in final]
     return f"SELECT {', '.join(k3)} FROM ({l2}) w"
 

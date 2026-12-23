@@ -294,19 +294,32 @@ def _members(plan: SqlPlan) -> list[tuple[str, str]]:
 
 
 def gene_region_sql(
-    ingest_id: str, chrom: str, start: int, end: int, limit: int
+    ingest_id: str,
+    chrom: str,
+    start: int,
+    end: int,
+    limit: int,
+    samples,
 ) -> str:
-    """cand for --explain-gene: the ingestion's variants inside one gene,
-    the contig in any of its spellings, at most `limit` (by position)."""
+    """cand for --explain-gene: the ingestion's variants inside one gene at
+    which one of `samples` has a stored ALT call, the contig in any of
+    its spellings, at most `limit` (by position). The sample filter runs
+    before the limit, so a gene with many cohort-only variants still lists
+    the labelled samples' sites."""
     from storage.contigs import chrom_aliases
-    from storage.sql import chrom_in_sql
+    from storage.sql import chrom_in_sql, alt_call_site_sql
 
     names = tuple(dict.fromkeys([chrom, *chrom_aliases(chrom)]))
+    bound = (
+        f"gs.ingest_id = {q(ingest_id)} AND {chrom_in_sql('gs.chrom', names)} "
+        f"AND gs.pos >= {int(start)} AND gs.pos <= {int(end)}"
+    )
     return (
         "SELECT v.chrom AS chrom, v.pos AS pos, v.ref AS ref, v.alt AS alt "
         f"FROM variants v WHERE v.ingest_id = {q(ingest_id)} AND "
         f"{chrom_in_sql('v.chrom', names)} AND v.pos >= {int(start)} AND "
-        f"v.pos <= {int(end)} ORDER BY v.pos, v.ref, v.alt LIMIT {int(limit)}"
+        f"v.pos <= {int(end)} AND {alt_call_site_sql('v', samples, bound)} "
+        f"ORDER BY v.pos, v.ref, v.alt LIMIT {int(limit)}"
     )
 
 
@@ -392,13 +405,13 @@ _BASE = ("chrom", "pos", "ref", "alt", "af", "pc", "is_x", "sc", "ec", "ep", "n_
 
 def agg_sql(plan: SqlPlan) -> str:
     """B-agg: columns cls, status, carry_mask, excl_single, n_pass, is_x, sc,
-    ec, ep, n."""
+    ec, ep, excl_mask, n."""
     from storage import count_expr
 
     ctes, inner = _chain(plan, rows=False)
     states = [f"st_{i}" for i in range(len(plan.design.members))]
     body = ca.layered_select(plan.design, inner, [*_BASE, *states])
-    names = "cls, status, carry_mask, excl_single, n_pass, is_x, sc, ec, ep"
+    names = "cls, status, carry_mask, excl_single, n_pass, is_x, sc, ec, ep, excl_mask"
     return (
         f"WITH {', '.join(ctes)} SELECT {names}, {count_expr()} AS n "
         f"FROM ({body}) z GROUP BY {names}"

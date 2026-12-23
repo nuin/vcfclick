@@ -534,6 +534,7 @@ def test_blocked_reason_enum_is_closed_and_complete():
         "needs_clinvar",
         "needs_hpo",
         "needs_hpo_terms",
+        "too_many_variants",
     )
     from cli.trio_analysis import check_blocked_reason
 
