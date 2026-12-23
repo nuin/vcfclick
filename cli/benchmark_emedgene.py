@@ -327,6 +327,11 @@ def run_cmd(
     from benchmark.emedgene.manifest import ManifestError, read_manifest
     from benchmark.rank.run import CliError, vcfclick_exe
 
+    # one resolved path for the guard and the write (a symlink cannot point
+    # the write somewhere the guard did not check)
+    out = out.expanduser().resolve()
+    per_case = per_case.expanduser().resolve() if per_case is not None else None
+    scratch = scratch.expanduser().resolve() if scratch is not None else None
     _guard(out, force, "--out")
     _guard(per_case, force, "--per-case")
     _guard(scratch, force, "--scratch")

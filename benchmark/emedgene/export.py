@@ -433,19 +433,35 @@ def header_problem(table: Table) -> str | None:
 
 
 # words a variant export's column names use; `inspect` prints names only when
-# at least two header cells contain one (fail closed: a data row that passes
-# the shape checks rarely holds two of these words)
-_VOCAB = re.compile(
-    r"gene|symbol|chr|chrom|contig|pos|position|start|ref|alt|allele|rank|"
-    r"score|variant|hgvs|class|zygosity|genotype|transcript|consequence|effect|"
-    r"impact|frequency|af\b|acmg|inheritance|phenotype|disease|omim|id\b",
+# at least two header cells hold one as a whole word (fail closed), and never
+# when a cell is a value a data row holds (a consequence term, an ACMG class)
+_VOCAB = frozenset(
+    "gene genes symbol hgnc chr chrom chromosome contig pos position start end "
+    "ref reference alt alternate allele alleles rank ranking score variant "
+    "variants hgvs hgvsc hgvsp class classification zygosity genotype gt "
+    "transcript consequence effect impact frequency af maf gnomad acmg "
+    "inheritance moi phenotype disease omim id name type quality depth dp gq "
+    "coverage cdna protein exon intron location locus build".split()
+)
+_DATA_WORDS = re.compile(
+    r"^\s*(?:\w+_(?:variant|lost|gained|retained)|pathogenic|likely[ _]pathogenic|"
+    r"benign|likely[ _]benign|uncertain(?:[ _]significance)?|vus|possible|"
+    r"probable|het|hom|heterozygous|homozygous|hemizygous|de[ _]novo)\s*$",
     re.IGNORECASE,
 )
 
 
+def _tokens(cell: str) -> list[str]:
+    spaced = re.sub(r"([a-z])([A-Z])", r"\1 \2", cell)
+    return [t.lower() for t in re.split(r"[^A-Za-z0-9]+", spaced) if t]
+
+
 def vocabulary_cells(header: list[str]) -> int:
-    """How many header cells contain a column-name word of `_VOCAB`."""
-    return sum(1 for h in header if h and _VOCAB.search(h))
+    """How many header cells hold a column-name word of `_VOCAB` as a whole
+    token; 0 when any cell is a value a data row holds."""
+    if any(h and _DATA_WORDS.match(h) for h in header):
+        return 0
+    return sum(1 for h in header if h and any(t in _VOCAB for t in _tokens(h)))
 
 
 _NAME_SHAPE = re.compile(r"^[A-Za-z0-9 _\-./()#%]{1,40}$")

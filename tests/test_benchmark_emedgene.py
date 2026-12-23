@@ -1067,3 +1067,30 @@ def test_reports_are_owner_only(ran):
 
     for path in (ran["report"], ran["base"] / "out" / "per_case.tsv"):
         assert stat.S_IMODE(path.stat().st_mode) == 0o600, path
+
+
+@pytest.mark.parametrize(
+    "row",
+    ["CHRNA4\tmissense_variant\tPathogenic", "BRAF\tstart_lost\tPossible",
+     "Generic\tPositional\tReferral"],
+)  # fmt: skip
+def test_inspect_withholds_data_words_and_partial_matches(tmp_path, world, row):
+    exp = tmp_path / "x.tsv"
+    exp.write_text(row + "\nA\tB\tC\n")
+    r = run_cli(world["base"], "duckdb", "benchmark-emedgene", "inspect", str(exp))
+    assert "withheld" in r.stdout
+    for s in row.split("\t"):
+        assert s not in r.stdout
+
+
+def test_a_symlinked_output_into_the_checkout_is_refused(world, tmp_path):
+    repo = Path(__file__).resolve().parents[1]
+    link = tmp_path / "into-repo"
+    link.symlink_to(repo)
+    r = run_cli(
+        world["base"], "duckdb", "benchmark-emedgene", "run",
+        "--manifest", str(world["manifest"]), "--column-map", str(world["map_a"]),
+        "-o", str(link / "emedgene-benchmark.json"), ok=False,
+    )  # fmt: skip
+    assert "inside the git checkout" in (r.stdout + r.stderr)
+    assert not (repo / "emedgene-benchmark.json").exists()
