@@ -1026,11 +1026,19 @@ The synthetic test cases are built by `tests/fixtures/make_emedgene_cases.py`.
    `db rank` default, broad-first-pass), `--mode focused|discovery`
    (default focused), `--rank-limit` (`db rank --limit`, default 500; a
    truth below it is a miss), `--fasta` (left-align indels before matching,
-   and `db rank --fasta`), `--store`, `--home`, `--scratch DIR` (keep the
-   scratch home; default a temporary directory, removed),
+   and `db rank --fasta`), `--store`, `--home`, `--scratch DIR` (a new or
+   empty directory, kept; default a temporary directory, removed),
    `--ingest-arg` (repeatable, passed to `db ingest` for VCF cases, e.g.
-   `--ingest-arg=--keep-reference` to keep the 0/0 parent calls the de novo
-   model reads), `--timeout` (seconds per subprocess).
+   `--ingest-arg=--csq-gff --ingest-arg=gencode.gff3.gz`), `--timeout`
+   (seconds per subprocess).
+
+   A VCF case with a PED is ingested with `--keep-reference`: the de novo
+   model reads the parents' 0/0 calls and is blocked without them. A
+   database case is ranked as it was ingested. The report counts every
+   model `db rank` could not run, by reason (`vcfclick.blocked_models`),
+   and the cases whose HPO terms `db rank` dropped or could not use
+   (`cases.hpo`); stdout repeats both. A trio whose de novo model is
+   blocked is not ranked on the same evidence as in Emedgene.
 
 ### The column map
 
@@ -1099,7 +1107,8 @@ dependency; save the sheet as CSV or TSV.
   The kind is `db rank`'s own (`family.kind`).
 
 The report records `vcfclick.version`, `backend`, the preset name and
-fingerprint, `mode`, `rank_limit`, the weights, the store's
+fingerprint, `mode`, `rank_limit`, the weights, the blocked models, the
+`--ingest-arg` flags (not their values), the store's
 `annotation_sources` releases, and the sha256 of the manifest and each
 column map. It holds no path, time or case id, and its JSON is byte-stable
 (sorted keys, rates and intervals to 4 places, p to 6 significant digits):

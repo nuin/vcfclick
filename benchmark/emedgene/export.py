@@ -360,6 +360,23 @@ def looks_like_data(name: str) -> bool:
     return bool(_DATA_LIKE.match(name)) or len(name) > 60
 
 
+def header_problem(table: Table) -> str | None:
+    """Why the header row is probably not the column names (a comment line,
+    or a cell count unlike the data rows'), or None."""
+    if table.header and table.header[0].startswith("#"):
+        return "the header row starts with #"
+    if table.rows:
+        counts: dict[int, int] = {}
+        for r in table.rows:
+            counts[len(r)] = counts.get(len(r), 0) + 1
+        usual = max(counts, key=lambda n: (counts[n], n))
+        if usual != len(table.header):
+            return (
+                f"the header row has {len(table.header)} cell(s), the data rows {usual}"
+            )
+    return None
+
+
 def data_like_cells(header: list[str]) -> int:
     """How many header cells look like data values. Any at all means the
     header row is probably a data row: `inspect` then prints no name."""

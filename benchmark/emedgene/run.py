@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -90,6 +91,9 @@ class Context:
     fetch: match.Fetch | None
     progress: Callable[[str], None] = lambda _m: None
     weights: set = field(default_factory=set)
+    # {(model, reason): cases} of db rank's blocked_models
+    blocked: Counter = field(default_factory=Counter)
+    hpo: Counter = field(default_factory=Counter)
     export_counts: dict = field(
         default_factory=lambda: {
             "rows": 0,
@@ -129,6 +133,19 @@ def _detail(text: str) -> str:
     return one[-DETAIL_MAX:]
 
 
+KEEP_REFERENCE = "--keep-reference"
+
+
+def ingest_args(case: Case, ctx: Context) -> list[str]:
+    """`db ingest` arguments of a VCF case: --ingest-arg, plus
+    --keep-reference for a VCF with a PED (the de novo model reads the
+    parents' 0/0 calls; without them it is blocked)."""
+    args = list(ctx.ingest_args)
+    if case.ped is not None and KEEP_REFERENCE not in args:
+        args.append(KEEP_REFERENCE)
+    return args
+
+
 def _rank_reason(stderr: str) -> str:
     if "does not exist" in stderr:
         return "db_missing"
@@ -159,7 +176,7 @@ def run_vcfclick(case: Case, ctx: Context) -> tuple[dict | None, str | None, str
                     "--serial",
                     "--ingest-id",
                     "g1",
-                    *ctx.ingest_args,
+                    *ingest_args(case, ctx),
                 ],
             ),  # fmt: skip
         ]
@@ -300,6 +317,11 @@ def run_case(case: Case, cmap: ex.ColumnMap, ctx: Context) -> tuple[Outcome, dic
         v_ranks, v_info = vcfclick_ranks(doc, keys, genes, cmap.chrom_style, ctx)
         w = doc.get("weights") or {}
         ctx.weights.add(str(w.get("name")))
+        for model, reason in sorted((doc.get("blocked_models") or {}).items()):
+            ctx.blocked[(model, reason or "blocked")] += 1
+        hpo = doc.get("hpo") or {}
+        ctx.hpo["terms_dropped"] += bool(hpo.get("unknown"))
+        ctx.hpo["no_usable_term"] += bool(case.hpo) and not hpo.get("observed")
     e_ranks, e_reason, e_info = run_emedgene(case, cmap, keys, genes, ctx)
     kind = v_info.get("kind") or case.family or "unknown"
     out = Outcome(
@@ -470,4 +492,20 @@ def summary_text(doc: dict) -> list[str]:
         for tool in TOOLS
     ]
     lines.append("ties broken to the worst position: " + ", ".join(ties))
+    blocked = doc["vcfclick"].get("blocked_models") or {}
+    if blocked:
+        lines.append(
+            "db rank models that could not run: "
+            + ", ".join(
+                f"{m} ({r}) {n} case(s)"
+                for m, by in blocked.items()
+                for r, n in by.items()
+            )
+        )
+    h = doc["cases"].get("hpo") or {}
+    if h.get("terms_dropped") or h.get("no_usable_term"):
+        lines.append(
+            f"HPO: {h.get('terms_dropped', 0)} case(s) had terms db rank "
+            f"dropped, {h.get('no_usable_term', 0)} had no usable term"
+        )
     return lines

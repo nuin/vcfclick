@@ -25,7 +25,10 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   only to `--per-case`. `inspect` prints column names and the row count.
   No network call. A report inside a git checkout is refused without
   `--force`. GRCh37 exports are refused (no offline liftover); XLSX is
-  refused (openpyxl is not a dependency; save as CSV or TSV).
+  refused (openpyxl is not a dependency; save as CSV or TSV). A VCF case
+  with a PED is ingested with `--keep-reference`; the report counts the
+  `db rank` models that could not run and the cases whose HPO terms were
+  dropped.
 
 - Mosaic de novo model (docs/TRIO.md#mosaic-de-novo): `db trio --category
   mosaic` lists proband het calls with a low allele balance

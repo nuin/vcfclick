@@ -18,10 +18,13 @@ which the causal variant is spiked:
     6   PT-FOXTROT-06  DB SOLO6            GENEB only                  A, tie at 2
     7   PT-GOLF-07     DB SOLO2            GENEA                       missing file
     8   PT-HOTEL-08    VCF missing         GENEA                       A
+    9   PT-INDIA-09    VCF not a VCF       GENEA                       A
+    10  PT-JULIET-10   DB, SOLO9 absent    GENEA                       A
 
 Layout A is a TSV (header row 1, a rank column, `chr` prefix); layout B a
 CSV with two preamble lines (header row 3), one variant column, no prefix,
-rank = row order. Both carry a score / classification column.
+rank = row order, and a preamble line naming PREAMBLE_ID. Both carry
+a score / classification column.
 """
 
 from __future__ import annotations
@@ -37,9 +40,12 @@ CASE_IDS = (
     "PT-FOXTROT-06",
     "PT-GOLF-07",
     "PT-HOTEL-08",
+    "PT-INDIA-09",
+    "PT-JULIET-10",
 )
 COHORT_SAMPLES = ("SOLO2", "SOLO3", "SOLO4", "SOLO6")
 SEIZURE, CATARACT = "HP:0001250", "HP:0000518"
+PREAMBLE_ID = "PT-PREAMBLE-77"
 
 _HEADER = """##fileformat=VCFv4.2
 ##contig=<ID=chr1,length=10000000>
@@ -131,7 +137,8 @@ def _a(rows) -> str:
 
 def _b(rows) -> str:
     out = (
-        "# Emedgene export (synthetic)\n# build GRCh38\nVariant,Genes,Classification\n"
+        f"# Emedgene export (synthetic) for {PREAMBLE_ID}\n# build GRCh38\n"
+        "Variant,Genes,Classification\n"
     )
     return out + "".join(",".join(f'"{x}"' for x in r) + "\n" for r in rows)
 
@@ -205,6 +212,14 @@ EXPORTS = {
         "A",
         _a([("GENEA", "chr1", 1000, "A", "G", 1, "0.9", "Pathogenic")]),
     ),
+    "PT-INDIA-09": (
+        "A",
+        _a([("GENEA", "chr1", 1000, "A", "G", 1, "0.9", "Pathogenic")]),
+    ),
+    "PT-JULIET-10": (
+        "A",
+        _a([("GENEA", "chr1", 1000, "A", "G", 1, "0.9", "Pathogenic")]),
+    ),
 }
 
 
@@ -218,6 +233,8 @@ def write_world(tmp: Path, cohort_home: Path, trio_vcf: Path, trio_ped: Path) ->
     (tmp / "map_b.toml").write_text(MAP_B)
     (tmp / "hgnc_aliases.tsv").write_text(HGNC)
     (tmp / "seizure.txt").write_text(f"# terms\n{SEIZURE}\n")
+    broken = tmp / "PT-INDIA-09.broken.vcf"
+    broken.write_text("this is not a VCF\n")
     exports = tmp / "exports"
     exports.mkdir(exist_ok=True)
     layout = {}
@@ -245,6 +262,10 @@ def write_world(tmp: Path, cohort_home: Path, trio_vcf: Path, trio_ped: Path) ->
          "", "GENEA", "exports/PT-GOLF-07.tsv", ""),
         ("PT-HOTEL-08", "", "", "SOLO8", "", str(tmp / "absent.vcf"), "", SEIZURE,
          "", "GENEA", layout["PT-HOTEL-08"][1], ""),
+        ("PT-INDIA-09", "", "", "SOLO1", "", str(broken), "", SEIZURE,
+         "", "GENEA", layout["PT-INDIA-09"][1], ""),
+        ("PT-JULIET-10", "cohort", str(cohort_home), "SOLO9", "", "", "", SEIZURE,
+         "", "GENEA", layout["PT-JULIET-10"][1], ""),
     ]  # fmt: skip
     header = (
         "case_id\tdb\thome\tproband\tfamily\tvcf\tped\thpo\ttruth_variants\t"

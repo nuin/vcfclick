@@ -44,7 +44,10 @@ SECRETS = (
     "SOLO3",
     "SOLO4",
     "SOLO6",
+    "SOLO9",
     "CHILD",
+    ".broken.vcf",
+    mk.PREAMBLE_ID,
     "chr1:",
     "1:1000",
     "HP:0001250",
@@ -141,6 +144,52 @@ def test_gene_aliases_map_to_the_approved_symbol():
         "GENED",
         "GENEE",
     ]
+
+
+def test_vcfclick_ranks_break_score_ties_pessimistically():
+    from benchmark.emedgene.run import Context, vcfclick_ranks
+
+    def cand(rank, score, gene, *variants):
+        return {
+            "rank": rank,
+            "score": score,
+            "gene": gene,
+            "variants": [
+                {"chrom": "chr1", "pos": p, "ref": r, "alt": a} for p, r, a in variants
+            ],
+        }
+
+    doc = {
+        "family": {"kind": "trio"},
+        "candidates": [
+            cand(1, 5.0, "GENEX", (100, "A", "G")),
+            cand(2, 3.0, "GENEY", (200, "C", "T")),
+            cand(3, 3.0, "GENEA", (300, "G", "A")),
+            cand(4, 3.0, "GENEZ", (400, "T", "C"), (500, "A", "C")),
+            cand(5, 1.0, "GENEA", (600, "AC", "A")),
+        ],
+    }
+    ctx = Context(
+        exe="vcfclick", backend=None, preset=None, mode="focused", limit=50,
+        fasta=None, store=None, home=None, scratch_home=Path("."), ingest_args=(),
+        timeout=10, aliases={"OLDGA1": "GENEA"}, fetch=None,
+    )  # fmt: skip
+    truth = {match.variant_key("chr1", 300, "G", "A")}
+    ranks, info = vcfclick_ranks(doc, truth, {"GENEA"}, "auto", ctx)
+    # variant 300 ties with 200, 400 and 500 at 3.0: worst of the tie is 5
+    assert (ranks.variant, ranks.variant_tied) == (5, True)
+    # GENEA's best unit ties with GENEY and GENEZ: 4
+    assert (ranks.gene, ranks.gene_tied) == (4, True)
+    assert info == {
+        "kind": "trio",
+        "listed": 5,
+        "variant": "1:300:G:A",
+        "gene": "GENEA",
+    }
+    # the deletion written unanchored matches, below the tie
+    late = {match.variant_key("1", 601, "C", "-")}
+    r2, _ = vcfclick_ranks(doc, late, {"GENEX"}, "auto", ctx)
+    assert (r2.variant, r2.variant_tied, r2.gene) == (6, False, 1)
 
 
 def test_position_is_pessimistic_on_ties():
@@ -473,7 +522,7 @@ def ran(request, world):
         r = run_cli(
             base, backend, "benchmark-emedgene", "run", "--manifest", str(manifest),
             "--column-map", str(base / "map_a.toml"), "-o", str(out),
-            "--per-case", str(per_case), "--ingest-arg=--keep-reference",
+            "--per-case", str(per_case),
         )  # fmt: skip
     return {
         "backend": backend,
@@ -502,11 +551,15 @@ def test_run_reports_totals_for_both_tools(ran):
     assert doc["matching"]["gene_aliases"] is True
     assert doc["matching"]["normalisation"] == "trim"
     assert len(doc["inputs"]["column_map_sha256"]) == 2
-    assert doc["cases"]["total"] == 8
+    assert doc["cases"]["total"] == 10
+    assert doc["cases"]["hpo"] == {"terms_dropped": 0, "no_usable_term": 0}
+    assert doc["vcfclick"]["vcf_with_ped_adds"] == "--keep-reference"
+    # the trio was ingested with its 0/0 calls: no model is blocked for it
+    assert "denovo" not in doc["vcfclick"]["blocked_models"]
     assert doc["not_run"] == {
-        "vcfclick": {"vcf_missing": 1},
+        "vcfclick": {"ingest_failed": 1, "proband_missing": 1, "vcf_missing": 1},
         "emedgene": {"export_missing": 1},
-        "either": 2,
+        "either": 4,
     }
     all_ = doc["strata"]["all"]
     assert all_["paired"] == 6
@@ -560,6 +613,11 @@ def test_per_case_file_holds_the_case_rows(ran):
     assert pc["PT-GOLF-07"]["emedgene_status"] == "export_missing"
     assert pc["PT-HOTEL-08"]["vcfclick_status"] == "vcf_missing"
     assert pc["PT-HOTEL-08"]["kind"] == "unknown"
+    # a child's stderr reaches the per-case file only
+    assert pc["PT-INDIA-09"]["vcfclick_status"] == "ingest_failed"
+    assert pc["PT-INDIA-09"]["vcfclick_detail"]
+    assert pc["PT-JULIET-10"]["vcfclick_status"] == "proband_missing"
+    assert "SOLO9" in pc["PT-JULIET-10"]["vcfclick_detail"]
 
 
 def test_stdout_stderr_and_report_carry_no_case_data(ran):
@@ -569,7 +627,7 @@ def test_stdout_stderr_and_report_carry_no_case_data(ran):
         for s in SECRETS:
             assert s not in text, s
         assert "exports" not in text and "manifest.tsv" not in text
-    assert "benchmark-emedgene: 8 cases, 6 paired" in r.stdout
+    assert "benchmark-emedgene: 10 cases, 6 paired" in r.stdout
     assert "exact McNemar p" in r.stdout
 
 
@@ -613,7 +671,7 @@ def test_report_is_byte_stable(ran, world):
         run_cli(
             base, ran["backend"], "benchmark-emedgene", "run", "--manifest",
             str(ran["manifest"]), "--column-map", str(base / "map_a.toml"),
-            "-o", str(again), "--ingest-arg=--keep-reference",
+            "-o", str(again),
         )  # fmt: skip
     assert again.read_bytes() == ran["report"].read_bytes()
 
@@ -631,6 +689,10 @@ def test_inspect_prints_names_and_count_only(world):
         "--column-map", str(world["map_b"]),
     )  # fmt: skip
     assert "column map: ok" in r.stdout and "rows: 2" in r.stdout
+    # without the map, line 1 is the preamble: no name is printed
+    r = run_cli(world["base"], "duckdb", "benchmark-emedgene", "inspect", str(b))
+    assert "withheld: the header row starts with #" in r.stdout
+    assert mk.PREAMBLE_ID not in r.stdout and "Emedgene export" not in r.stdout
     # the wrong header row: a data row is withheld, never printed
     r = run_cli(
         world["base"], "duckdb", "benchmark-emedgene", "inspect", str(exp),

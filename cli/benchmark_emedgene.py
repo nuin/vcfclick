@@ -68,10 +68,12 @@ def inspect_cmd(export: Path, column_map: Path | None, header_row: int | None) -
     click.echo(f"header row: {hr}")
     click.echo(f"columns: {len(table.header)}")
     withheld = ex.data_like_cells(table.header)
-    if withheld:
+    suspect = ex.header_problem(table)
+    if withheld or suspect:
+        why = suspect or f"{withheld} header cell(s) look like data values"
         click.echo(
-            f"  <withheld: {withheld} header cell(s) look like data values; "
-            "the header row is likely a data row. Pass --header-row>"
+            f"  <withheld: {why}; the header row is likely not the column "
+            "names. Pass --header-row>"
         )
     else:
         for i, name in enumerate(table.header, 1):
@@ -301,6 +303,10 @@ def run_cmd(
         tmp = Path(tempfile.mkdtemp(prefix="vcfclick-emedgene-"))
         scratch_home = tmp
     else:
+        if scratch.exists() and any(scratch.iterdir()):
+            raise click.UsageError(
+                f"--scratch {scratch} is not empty: give a new or empty directory"
+            )
         scratch.mkdir(parents=True, exist_ok=True)
         scratch_home = scratch
     ctx = er.Context(
@@ -340,6 +346,14 @@ def run_cmd(
             "mode": mode,
             "rank_limit": rank_limit,
             "weights": sorted(ctx.weights),
+            "blocked_models": {
+                m: {r: n for (m2, r), n in sorted(ctx.blocked.items()) if m2 == m}
+                for m in sorted({m for m, _ in ctx.blocked})
+            },
+            "vcf_ingest_flags": sorted(
+                {a.split("=")[0] for a in ingest_arg if a.startswith("-")}
+            ),
+            "vcf_with_ped_adds": er.KEEP_REFERENCE,
         },
         "annotation_sources": dict(sorted(sources.items())),
         "matching": {
@@ -356,6 +370,10 @@ def run_cmd(
         "cases": {
             "total": len(cases),
             "without_hpo": sum(1 for c in cases if not c.hpo),
+            "hpo": {
+                "terms_dropped": ctx.hpo["terms_dropped"],
+                "no_usable_term": ctx.hpo["no_usable_term"],
+            },
             "family_kind_mismatch": sum(
                 1
                 for c, o in zip(cases, outcomes, strict=True)
