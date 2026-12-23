@@ -60,10 +60,10 @@ from cli.preset_options import PresetState, is_explicit
 from cli.trio_analysis import TrioAnalysis
 from cli.trio_gate_output import run_footer
 from cli.trio_output import (
-    MODELS,
     _annotation_status,
     _applicable,
     model_blockers,
+    run_models,
     selected_categories,
 )
 
@@ -367,7 +367,11 @@ def attach_gate_reports(
                     click.echo(f"note: {w['message']}", err=True)
         if state:
             wanted = selected_categories(options.category)
-            not_run = [m for m in MODELS if "all" not in wanted and m not in wanted]
+            not_run = [
+                s.name
+                for s in run_models(analysis, ("all", *wanted))
+                if "all" not in wanted and s.name not in wanted
+            ]
             block = preset_block(
                 state.located,
                 state.plan,

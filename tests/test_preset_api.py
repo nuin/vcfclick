@@ -329,6 +329,19 @@ def test_every_registered_key_reaches_the_run(command):
         assert trio_gates(changed) != trio_gates(base), key.file_key
 
 
+def test_every_mosaic_key_reaches_the_mosaic_gates():
+    """The mosaic keys are applied by hand (NON_GATE_KEYS): each one changes
+    the MosaicGates the CLI and /api/trio build."""
+    from cli.trio_mosaic import mosaic_gates
+
+    keys = [k for k in fr.keys_for("trio") if k.file_key.startswith("mosaic_")]
+    assert len(keys) == 8
+    base = mosaic_gates({})
+    for key in keys:
+        value = "any" if key.type == "text" else 0.2 if key.type == "float" else 3
+        assert mosaic_gates({key.file_key: value}) != base, key.file_key
+
+
 def test_the_routes_send_only_what_the_caller_sent():
     """Every filter parameter of the routes and the segregate tool defaults
     to None (not sent), so a preset's value is never overridden by a default."""
@@ -370,7 +383,8 @@ def test_a_preset_of_several_models_needs_a_category(vcfclick_home):
     out = client.get("/api/trio", params={"proband": "C", "preset": "rare-recessive"})
     assert out.json() == {
         "error": "preset 'rare-recessive' runs recessive, comphet, xlinked; "
-        "pass category= one of denovo, recessive, dominant, comphet, xlinked"
+        "pass category= one of denovo, recessive, dominant, comphet, xlinked, "
+        "mosaic"
     }
 
 
@@ -530,6 +544,18 @@ def test_the_routes_and_segregate_tool_take_require_bound():
 
     for fn in (trio, web_segregate, segregate):
         assert inspect.signature(fn).parameters["require_bound"].default is None
+
+
+def test_models_not_run_leaves_the_opt_in_mosaic_model_out():
+    """As on the CLI without --mosaic: a preset's echo never says the mosaic
+    model was left out, and it is not "not run" when the preset runs it."""
+    from cli.preset_api import models_not_run
+
+    assert models_not_run(["denovo"]) == ["recessive", "dominant", "comphet", "xlinked"]
+    assert models_not_run(["mosaic"]) == [
+        "denovo", "recessive", "dominant", "comphet", "xlinked"
+    ]  # fmt: skip
+    assert models_not_run(["all"]) == []
 
 
 def test_a_lineage_preset_says_these_routes_do_not_compute_it(vcfclick_home):

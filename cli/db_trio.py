@@ -125,6 +125,16 @@ class TrioOptions:
     parentage: str | None = None
     funnel: bool = False
     near_miss: int | None = None
+    # the mosaic model (cli/trio_mosaic.py)
+    mosaic: bool = False
+    mosaic_min_ab: float = 0.05
+    mosaic_max_ab: float | None = None
+    mosaic_min_dp: int = 30
+    mosaic_min_alt: int = 5
+    mosaic_min_gq: int = 0
+    mosaic_parent_max_alt: int = 0
+    mosaic_parent_min_dp: int = 20
+    mosaic_parent_evidence: str = "ad"
     lineage: bool = False
     lineage_min_gq: int = 30
     lineage_min_dp: int = 20
@@ -429,6 +439,7 @@ def prepare_analyses(options: TrioOptions) -> tuple[list, list[TrioAnalysis]]:
         gates = gates._replace(consequence_present=bool(consequence_sources))
     scope = _build_scope(ctx, options, sess, ingest_id)
     phenotype = _phenotype(options)
+    mosaic = _mosaic(options, gates)
     cohort_cache: dict = {}
     analyses = []
     for p in picks:
@@ -449,6 +460,7 @@ def prepare_analyses(options: TrioOptions) -> tuple[list, list[TrioAnalysis]]:
                 scope=scope,
                 cohort_cache=cohort_cache,
                 phenotype=phenotype,
+                mosaic=mosaic,
             )
         )
     for analysis in analyses:
@@ -591,6 +603,24 @@ def _parentage(options: TrioOptions, sess, ingest_id: str, picks) -> list | None
         if message:
             raise click.ClickException(message)
     return blocks
+
+
+def _mosaic(options: TrioOptions, gates: Gates):
+    """The run's cli.trio_mosaic.MosaicGates when the mosaic model or its de
+    novo annotations are asked for (--category mosaic, --mosaic), else None.
+    An empty allele-balance window is a usage error only when the model runs."""
+    from dataclasses import asdict
+
+    from cli.trio_mosaic import ceiling_problem, mosaic_gates
+
+    if not (options.mosaic or "mosaic" in options.category):
+        return None
+    mosaic = mosaic_gates(asdict(options))
+    runs = "mosaic" in options.category or "all" in options.category
+    problem = ceiling_problem(mosaic, gates.min_ab) if runs else None
+    if problem:
+        raise click.UsageError(problem)
+    return mosaic
 
 
 def _phenotype(options: TrioOptions):

@@ -72,6 +72,13 @@ _TRIO_MODELS = f"""\
                    from each parent (the dominant pattern grouped by gene,
                    so it needs the annotation tools, not one SQL query)
      - xlinked:    sex- and PAR-aware patterns on non-PAR chrX (below)
+     - mosaic:     opt-in (--category mosaic, or --mosaic with all): a
+                   proband het at LOW allele balance, below --min-ab
+                   (default 0.05 <= AB < 0.25), both parents 0/0 with allele
+                   depths and no alt read, autosomes only. A post-zygotic
+                   variant sits in some cells, so the het allele-balance
+                   filter "AB near 0.5" (0.25-0.75) EXCLUDES mosaics; they
+                   are dominated by false positives and need confirmation.
    `vcfclick db trio --category` takes: {", ".join(CATEGORY_CHOICES)}."""
 
 _TRIO_DENOVO_CAVEAT = """\

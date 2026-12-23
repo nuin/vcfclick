@@ -52,6 +52,18 @@ NON_GATE_KEYS: frozenset[str] = frozenset(
         "partial_calls",
         "parent_phenotype",
         "allow_unresolved",
+        # the mosaic model's keys: /api/trio builds its MosaicGates from them
+        # (cli/trio_mosaic.mosaic_gates) for category=mosaic; `mosaic` only adds
+        # fields to the CLI's de novo candidates
+        "mosaic",
+        "mosaic_min_ab",
+        "mosaic_max_ab",
+        "mosaic_min_dp",
+        "mosaic_min_alt",
+        "mosaic_min_gq",
+        "mosaic_parent_max_alt",
+        "mosaic_parent_min_dp",
+        "mosaic_parent_evidence",
         "lineage",
         "lineage_min_gq",
         "lineage_min_dp",
@@ -332,13 +344,20 @@ def lineage_note(req: Request) -> str | None:
 
 def models_not_run(category: str | Iterable[str]) -> list[str]:
     """The models a category list leaves out (the echo's `models_not_run`),
-    as cli.trio_gate_report computes them."""
+    as cli.trio_gate_report computes them. An opt-in model (mosaic) is not
+    "left out" unless something asked for it, as on the CLI without
+    --mosaic."""
+    from cli.trio_analysis import OPT_IN_CATEGORIES
     from cli.trio_output import MODELS, selected_categories
 
     wanted = selected_categories(
         category if isinstance(category, str) else tuple(category)
     )
-    return [m for m in MODELS if "all" not in wanted and m not in wanted]
+    return [
+        m
+        for m in MODELS
+        if "all" not in wanted and m not in wanted and m not in OPT_IN_CATEGORIES
+    ]
 
 
 def preset_document(req: Request) -> dict | None:

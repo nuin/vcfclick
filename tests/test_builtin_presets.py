@@ -23,10 +23,11 @@ PINNED = {
     "strict-denovo": (3, "30ffc72499a2"),
     "rare-recessive": (2, "8bfd197cdbe5"),
     "rare-dominant": (2, "466b94313b5c"),
+    "mosaic-screen": (1, "2373e453910b"),
 }
 
 
-def test_the_built_ins_are_these_four_in_this_order():
+def test_the_built_ins_are_these_in_this_order():
     assert list(BUILTINS) == list(PINNED)
 
 
@@ -57,8 +58,11 @@ def test_every_built_in_is_a_valid_starting_point_with_its_limits_in_words(name)
     assert set(b.filters) <= {
         "category", "min_gq", "min_dp", "min_ab", "max_ab", "max_af",
         "gnomad_max_af", "strict_missing", "require_bound", "pass_only",
-        "parent_alt_screen",
+        "parent_alt_screen", "mosaic_min_ab", "mosaic_min_dp", "mosaic_min_alt",
+        "mosaic_parent_max_alt", "mosaic_parent_min_dp", "mosaic_parent_evidence",
     }  # fmt: skip
+    # mosaic_max_ab is derived from min_ab: a preset must not freeze it
+    assert "mosaic_max_ab" not in b.filters
 
 
 @pytest.mark.parametrize("name", PINNED)
@@ -90,12 +94,22 @@ def test_strict_denovo_says_where_its_gates_do_not_reach():
 
 
 def test_every_registered_model_is_run_or_excluded():
-    """A built-in whose category list omits a registered model must say why."""
+    """A built-in whose category list omits a registered model must say why.
+    An opt-in model (mosaic) runs only when a built-in names it ('all' does
+    not include it); a built-in that does not must exclude it with a reason
+    or say in its does-not-cover text that it does not look for it."""
     for name, b in BUILTINS.items():
         run = set(builtin_preset(name).categories)
-        for model in MODELS:
-            if "all" in run or model in run:
+        for model, spec in MODELS.items():
+            runs = model in run or (
+                "all" in run and (spec.in_all is None or b.filters.get(model) is True)
+            )
+            if runs:
                 assert model not in b.excludes, (name, model)
+            elif spec.in_all is not None and model not in b.excludes:
+                assert f"{model} variants are not looked for" in b.does_not_cover or (
+                    f", {model};" in b.does_not_cover
+                ), f"{name} omits the opt-in {model} without saying so"
             else:
                 assert b.excludes.get(model), f"{name} omits {model} without a reason"
         assert set(b.excludes) <= set(MODELS), f"{name} excludes a model that is gone"
@@ -152,3 +166,20 @@ def test_strict_denovo_revision_two_changed_the_words_and_not_the_filters():
     assert (first["revision"], second["revision"]) == (1, 2)
     assert first["fingerprint"] == second["fingerprint"] == PINNED["strict-denovo"][1]
     assert "INFO/AF" in second["note"] and "fingerprint is too" in second["note"]
+
+
+def test_mosaic_screen_is_a_new_name_that_runs_only_the_mosaic_model():
+    """Step M added the mosaic model as a NEW built-in; the four before it kept
+    their revision and fingerprint (they say mosaic is not looked for)."""
+    b = BUILTINS["mosaic-screen"]
+    assert b.filters["category"] == ["mosaic"]
+    assert set(b.excludes) == set(MODELS) - {"mosaic"}
+    assert not b.filters.get("require_bound") and not b.filters.get("strict_missing")
+    assert "expect false positives" in b.title
+    for name in (
+        "broad-first-pass",
+        "strict-denovo",
+        "rare-recessive",
+        "rare-dominant",
+    ):
+        assert "mosaic" in BUILTINS[name].does_not_cover.lower(), name

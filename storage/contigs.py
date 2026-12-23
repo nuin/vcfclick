@@ -28,6 +28,10 @@ MITO_NAMES: tuple[str, ...] = ("chrM", "M", "MT", "chrMT", "chr26", "26")
 NON_AUTOSOMAL: frozenset[str] = frozenset(X_NAMES + Y_NAMES + PAR_NAMES + MITO_NAMES)
 
 _AUTOSOME_RE = re.compile(r"^(?:chr)?([1-9]|1[0-9]|2[0-2])$")
+# Every name `is_autosome` accepts, chr1..chr22 then 1..22: for `chrom IN (...)`.
+AUTOSOME_NAMES: tuple[str, ...] = tuple(f"chr{n}" for n in range(1, 23)) + tuple(
+    str(n) for n in range(1, 23)
+)
 
 
 def is_autosome(chrom: str) -> bool:

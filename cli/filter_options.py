@@ -65,13 +65,18 @@ def is_explicit(ctx: click.Context, name: str) -> bool:
     )
 
 
-def _option(key: fr.FilterKey, *, defaults: bool) -> click.Option:
+def _option(
+    key: fr.FilterKey, *, defaults: bool, command: str | None = None
+) -> click.Option:
     kwargs: dict[str, Any] = {"help": key.help or None}
     if key.type == "category":
         if key.file_key == "category":
-            from cli.trio_analysis import CATEGORY_CHOICES
+            from cli.trio_analysis import CATEGORY_CHOICES, OPT_IN_CATEGORIES
 
-            kwargs["type"] = CategoryList(CATEGORY_CHOICES)
+            choices = CATEGORY_CHOICES
+            if command == "segregate":  # the opt-in models are db trio's
+                choices = tuple(c for c in choices if c not in OPT_IN_CATEGORIES)
+            kwargs["type"] = CategoryList(choices)
         else:
             kwargs["type"] = CategoryList(key.choices())
             kwargs["metavar"] = "SO_TERM[,SO_TERM...]"
@@ -123,7 +128,7 @@ def gate_options(command: str | None, *, defaults: bool = True):
         for key in reversed(keys):
             if key.file_option:
                 fn = _file_option(key)(fn)
-            fn = _option(key, defaults=defaults)(fn)
+            fn = _option(key, defaults=defaults, command=command)(fn)
         return fn
 
     return decorate
