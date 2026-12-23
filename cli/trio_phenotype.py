@@ -143,11 +143,16 @@ def _with_aliases(
 
 
 def load_phenotype(
-    values: tuple[str, ...], min_score: float | None, method: str = "ic"
+    values: tuple[str, ...],
+    min_score: float | None,
+    method: str = "ic",
+    quiet: bool = False,
 ) -> Phenotype:
     """Parse --hpo, score every gene against it from the annotation store.
     Raises ClickException with no HPO data loaded, or no known term, or
-    method resnik without the ontology (`annotations load-hpo-ontology`)."""
+    method resnik without the ontology (`annotations load-hpo-ontology`).
+    quiet drops the stderr notes: a caller that reports `unknown` and
+    `term_check` itself (db compare's per-sample terms)."""
     from annotations.db import AnnotationStoreUnavailable, read_connection
     from annotations.loaders.hpo import (
         alias_map,
@@ -173,7 +178,7 @@ def load_phenotype(
                 "phenotype_to_genes.txt` first (the file is on the HPO releases "
                 "page)"
             )
-        terms, checked = check_hpo_terms(typed, "--hpo", term_index(conn))
+        terms, checked = check_hpo_terms(typed, "--hpo", term_index(conn), quiet=quiet)
         if not terms:
             raise click.ClickException(
                 f"none of the --hpo terms is usable: {', '.join(typed)} (obsolete "
@@ -213,13 +218,13 @@ def load_phenotype(
         )
     finally:
         conn.close()
-    if unknown:
+    if unknown and not quiet:
         click.echo(
             f"note: --hpo terms with no genes in the loaded HPO file, ignored: "
             f"{', '.join(unknown)}",
             err=True,
         )
-    if not genes_loaded:
+    if not genes_loaded and not quiet:
         click.echo(
             "note: no gene table loaded (`vcfclick annotations load`): variant "
             "candidates have no gene and score 0",

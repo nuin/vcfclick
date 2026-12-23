@@ -23,6 +23,8 @@ incompatible row is ranked after the compatible ones, never dropped.
 Blocked, never refused: needs_hpo (no HPO gene data), needs_hpo_terms (no
 term, or none usable), needs_genes (no gene table), needs_rarity_filter
 (no population frequency filter ran: every common variant would be scored).
+More than --max-sql-rows candidate rows refuse --view phenotype only; beside
+another view the phenotype view is blocked as too_many_variants.
 """
 
 from __future__ import annotations
@@ -45,6 +47,7 @@ MOI_REASONS: tuple[str, ...] = (
     "possible_compound_het",  # two het rows of the gene in each het carrier
     "single_het_in_recessive_gene",  # het only, every known mode recessive
     "sex_chromosome",  # chrX: zygosity is not interpreted (null)
+    "no_affected_carrier",  # no affected sample carries the row (null)
 )
 
 
@@ -120,13 +123,13 @@ def hpo_loaded() -> bool:
         conn.close()
 
 
-def _load(values: Sequence[str], min_score: float | None):
+def _load(values: Sequence[str], min_score: float | None, quiet: bool = False):
     # db trio first: importing cli.trio_phenotype registers its candidate
     # decorator, which must stay after db trio's other ones
     import cli.db_trio  # noqa: F401
     from cli.trio_phenotype import load_phenotype
 
-    return load_phenotype(tuple(values), min_score, "ic")
+    return load_phenotype(tuple(values), min_score, "ic", quiet=quiet)
 
 
 def query(inp: PhenotypeInput, design: ca.Design) -> tuple[list[str], str]:
@@ -181,8 +184,10 @@ def moi_compatible(
     if not modes:
         return {"compatible": None, "reason": "no_known_mode", "modes": []}
     carriers = [states[i] for i in design.affected if states[i] in sv.CARRIES]
+    if not carriers:
+        return {"compatible": None, "reason": "no_affected_carrier", "modes": modes}
     known = set(modes)
-    if carriers and all(s == sv.HOM_ALT for s in carriers):
+    if all(s == sv.HOM_ALT for s in carriers):
         return {"compatible": True, "reason": "homozygous", "modes": modes}
     if known & MODEL_MOI["het"]:
         return {"compatible": True, "reason": "fits_mode", "modes": modes}
@@ -248,7 +253,9 @@ def phenotype_view(
             "--gnomad-max-af (gnomAD loaded) or --max-other-alleles",
         ), None
     try:
-        phenotype = _load(values, inp.min_score)
+        # terms from the compare file: the `hpo` block reports unknown_terms
+        # and term_check, and stderr notes would name an --hpo nobody typed
+        phenotype = _load(values, inp.min_score, quiet=source == "compare_file")
     except click.ClickException as e:
         return _blocked_view("needs_hpo_terms", e.message), None
     ctx = _Ctx(phenotype)
@@ -263,19 +270,30 @@ def phenotype_view(
         entry: dict[str, Any] = {"sample": sample, "terms": list(terms)}
         if not terms:
             if problem:
-                entry.update(usable=False, problem=problem, scored_terms=[])
+                entry.update(
+                    usable=False, problem=problem, scored_terms=[], unknown_terms=[]
+                )
                 per_sample_doc.append(entry)
             continue
         if terms not in cache:
             try:
-                cache[terms] = _load(terms, None)
+                # quiet: the entry reports unknown_terms itself, and the
+                # stderr notes would name --hpo once per term set
+                cache[terms] = _load(terms, None, quiet=True)
             except click.ClickException as e:
                 cache[terms] = e.message
         loaded = cache[terms]
         if isinstance(loaded, str):
-            entry.update(usable=False, problem=loaded, scored_terms=[])
+            entry.update(
+                usable=False, problem=loaded, scored_terms=[], unknown_terms=[]
+            )
         else:
-            entry.update(usable=True, problem=problem, scored_terms=list(loaded.terms))
+            entry.update(
+                usable=True,
+                problem=problem,
+                scored_terms=list(loaded.terms),
+                unknown_terms=list(loaded.unknown),
+            )
             ctx.per_sample.append((sample, loaded))
         per_sample_doc.append(entry)
 
@@ -290,10 +308,15 @@ def phenotype_view(
         min_status=min_status,
     )
     if len(rows) > req.max_sql_rows:
-        raise CompareError(
+        message = (
             f"--view phenotype: more than {req.max_sql_rows} rows carry a variant "
             "of a labelled sample; add a gene list, --max-af or a preset"
         )
+        if req.view == "phenotype":
+            raise CompareError(message)
+        # the view rides along (--view all, or --hpo with another view):
+        # the requested views still return
+        return _blocked_view("too_many_variants", message), None
     if plan.scope is not None and plan.panel_filter:
         rows = [r for r in rows if plan.scope.contains(r["chrom"], int(r["pos"]))]
     if gnomad_on and rows:

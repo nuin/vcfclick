@@ -234,17 +234,23 @@ store `db rank` reads) against the affected carriers' genotypes:
 second het row in the gene (`possible_compound_het`, phase unknown). A
 row where every affected carrier is hom-alt is `homozygous`. A gene with no
 mode is `no_known_mode` and a chrX row `sex_chromosome` (both null: zygosity
-is not interpreted on X). Rows with a match come first, by score; an
+is not interpreted on X). A row no affected sample carries (an
+`excluded_by_unaffected` or `private` row of an unaffected sample) is
+`no_affected_carrier` (null). Rows with a match come first, by score; an
 incompatible one ranks after the compatible matches and before the rows
 with no match. It is never dropped (`n_moi_incompatible` counts them).
 
 The top-level `hpo` object has the query (`terms`, `unknown_terms`,
 `hpo_release`, `min_score`, `method` = `ic`, `term_check` when a term was
 mapped), `source` and `per_sample` (each sample's terms, `usable`,
-`problem`). The view is blocked, never refused: `needs_hpo` without HPO
+`problem`, `scored_terms`, `unknown_terms`; a sample's own terms print no
+stderr notes). The view is blocked, never refused: `needs_hpo` without HPO
 gene data (`annotations load-hpo`), `needs_hpo_terms` with no term or none
 usable, `needs_genes` without gene annotations, `needs_rarity_filter` when
-no rarity filter ran (as at gene level). Without a phenotype flag or
+no rarity filter ran (as at gene level). More than `--max-sql-rows`
+candidate rows refuse `--view phenotype`; when the view runs beside another
+one (`--view all`, or `--hpo` with `--view shared`) it is blocked as
+`too_many_variants` and the other views still return. Without a phenotype flag or
 `--view phenotype` the document has no `phenotype` view and no `hpo` key.
 
 HPO terms describe a patient. A typed `--hpo` is not written to the compare

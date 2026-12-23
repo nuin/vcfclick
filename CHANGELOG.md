@@ -46,7 +46,10 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   sample gets its own score (`per_sample`). `moi_compatible` reads the
   gene's modes in `gene_disease`: a single het in a recessive-only gene
   ranks after the compatible matches, never dropped. New blocked reasons `needs_hpo` and
-  `needs_hpo_terms`. `POST /api/compare` and the MCP `compare` tool take
+  `needs_hpo_terms`; past `--max-sql-rows` the view is blocked as
+  `too_many_variants` when it runs beside another view, and refuses only
+  `--view phenotype`. A row no affected sample carries is
+  `no_affected_carrier` (null). `POST /api/compare` and the MCP `compare` tool take
   `hpo_terms` and `hpo_min_score`.
 - `db trio --lineage` (docs/TRIO.md#grandparent-lineage): each dominant
   candidate and compound-het allele gains a `lineage` object naming the

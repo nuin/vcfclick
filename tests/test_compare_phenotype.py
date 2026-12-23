@@ -370,3 +370,66 @@ def test_api_refuses_a_file_reference_in_hpo_terms():
         compare_api(affected=["A1"], hpo_terms=["@/etc/hosts"])
     with pytest.raises(click.ClickException, match="between 0 and 1"):
         compare_api(affected=["A1"], hpo_terms=["HP:0000252"], hpo_min_score=2)
+
+
+def test_past_the_row_cap_the_view_blocks_beside_another_and_refuses_alone(store):
+    cap = ("--max-sql-rows", "3")
+    doc = store.doc(*LABELS, *RARITY, *cap, "--view", "shared", "--hpo", QUERY)
+    assert doc["views"]["shared"]["count"] == 5
+    view = doc["views"]["phenotype"]
+    assert view["blocked"] is True
+    assert view["blocked_reason"] == "too_many_variants"
+    assert doc.get("hpo") is None
+    every = store.doc(*LABELS, *RARITY, *cap, "--view", "all", "--hpo", QUERY)
+    assert every["views"]["phenotype"]["blocked_reason"] == "too_many_variants"
+    assert every["views"]["shared"]["count"] == 5
+    r = store.compare(
+        *LABELS, *RARITY, *cap, "--view", "phenotype", "--hpo", QUERY, ok=False
+    )
+    assert "more than 3 rows" in r.stderr
+
+
+def test_compare_file_terms_print_no_hpo_notes(store, tmp_path):
+    path = tmp_path / "quiet.compare.json"
+    store.compare(*LABELS, *RARITY, "--write-compare-file", str(path))
+    data = json.loads(path.read_text())
+    for s in data["samples"]:
+        if s["sample"] in ("A1", "P9"):
+            # HP:0009999 has no genes in the HPO extract
+            s["hpo_terms"] = ["HP:0000252", "HP:0009999"]
+        if s["sample"] == "A2":
+            s["hpo_terms"] = ["HP:0001263", "HP:0009999"]
+    path.write_text(json.dumps(data))
+    r = store.compare(
+        "--compare-file", str(path), "--view", "phenotype", "--format", "json"
+    )
+    assert "--hpo" not in r.stderr
+    hpo = json.loads(r.stdout)["hpo"]
+    assert hpo["unknown_terms"] == ["HP:0009999"]
+    per = {p["sample"]: p for p in hpo["per_sample"]}
+    assert set(per) == {"A1", "A2", "P9"}
+    assert all(p["unknown_terms"] == ["HP:0009999"] for p in per.values())
+    # a typed --hpo still prints its note
+    typed = store.compare(
+        *LABELS, *RARITY, "--view", "phenotype", "--hpo", "HP:0000252,HP:0009999"
+    )
+    assert "--hpo terms with no genes" in typed.stderr
+
+
+def test_a_row_no_affected_sample_carries_has_no_moi_verdict():
+    from types import SimpleNamespace
+
+    from cli import sample_verdict as sv
+    from cli.compare_phenotype import MOI_REASONS, moi_compatible
+
+    design = SimpleNamespace(affected=[0, 1])
+    knowledge = SimpleNamespace(of=lambda g: [{"moi": "AR"}])
+    out = moi_compatible("OTHER1", (sv.NO_CALL, 0, sv.HET), design, False, knowledge)
+    assert out == {
+        "compatible": None,
+        "reason": "no_affected_carrier",
+        "modes": ["AR"],
+    }
+    assert out["reason"] in MOI_REASONS
+    het = moi_compatible("OTHER1", (sv.HET, 0, 0), design, False, knowledge)
+    assert het["reason"] == "single_het_in_recessive_gene"
