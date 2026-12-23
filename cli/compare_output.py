@@ -38,7 +38,7 @@ def column_names(doc: dict) -> list[str]:
 def listed_rows(doc: dict) -> list[dict]:
     out: list[dict] = []
     seen = set()
-    for name in (*ca.COMPARE_VIEWS, "flagged"):
+    for name in (*ca.COMPARE_VIEWS, "flagged", "phenotype"):
         for r in doc["views"].get(name, {}).get("candidates", []) or []:
             key = (r["chrom"], r["pos"], r["ref"], r["alt"])
             if key not in seen:
@@ -173,6 +173,18 @@ def text_report(doc: dict, header: Sequence[str] = ()) -> None:
             )
         for g in genes.get("genes", []):
             click.echo("  " + gene_line(g))
+    pheno = doc["views"].get("phenotype")
+    if pheno is not None:
+        if pheno["blocked"]:
+            click.echo(f"phenotype: blocked ({pheno['blocked_reason']})")
+        else:
+            click.echo(
+                f"phenotype: {pheno['count']} rows, {pheno['n_matched']} with a "
+                f"match, {pheno['n_moi_incompatible']} ranked last (mode of "
+                "inheritance)"
+            )
+        for r in pheno.get("candidates", []):
+            click.echo("  " + phenotype_line(r))
     for e in doc.get("explain", []):
         click.echo(
             f"explain {e['variant']}: {e['compare_class'] or 'not evaluated'}"
@@ -200,6 +212,47 @@ def text_report(doc: dict, header: Sequence[str] = ()) -> None:
         )
     for note in doc["notes"]:
         click.echo(f"note: {note}", err=True)
+
+
+def _moi_text(m: dict) -> str:
+    if m["compatible"] is None:
+        return m["reason"]
+    return ("" if m["compatible"] else "not ") + f"compatible ({m['reason']})"
+
+
+def phenotype_line(r: dict) -> str:
+    terms = ",".join(r["phenotype_terms"])
+    return (
+        f"{r['chrom']}:{r['pos']}:{r['ref']}:{r['alt']}\t{r['compare_class']}\t"
+        f"{r['phenotype_gene'] or '-'}\tphenotype={r['phenotype_score']:.3f}"
+        f"{' [' + terms + ']' if terms else ''}\t{_moi_text(r['moi_compatible'])}"
+    )
+
+
+def _phenotype_tsv(doc: dict) -> None:
+    names = column_names(doc)
+    click.echo(
+        "\t".join(
+            ["chrom", "pos", "ref", "alt", "class", "status", "af", "gene",
+             "phenotype_score", "phenotype_terms", "moi_compatible", "moi_reason",
+             *names]
+        )
+    )  # fmt: skip
+    for r in doc["views"]["phenotype"].get("candidates", []):
+        m = r["moi_compatible"]
+        click.echo(
+            "\t".join(
+                str(x)
+                for x in [
+                    r["chrom"], r["pos"], r["ref"], r["alt"], r["compare_class"],
+                    r["status"] or "", "" if r["af"] is None else r["af"],
+                    r["phenotype_gene"] or "", r["phenotype_score"],
+                    ",".join(r["phenotype_terms"]),
+                    "" if m["compatible"] is None else str(m["compatible"]).lower(),
+                    m["reason"], *(glyph(c) for c in r["calls"]),
+                ]
+            )
+        )  # fmt: skip
 
 
 def gene_line(g: dict) -> str:
@@ -252,6 +305,9 @@ def tsv_report(doc: dict) -> None:
         click.echo(f"# {w['level']}: {w['message']}")
     if doc["rules"]["view"] == "genes" and "genes" in doc["views"]:
         _gene_tsv(doc)
+        return
+    if doc["rules"]["view"] == "phenotype" and "phenotype" in doc["views"]:
+        _phenotype_tsv(doc)
         return
     names = column_names(doc)
     click.echo(

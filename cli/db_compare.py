@@ -159,7 +159,32 @@ def _labels(value) -> tuple[str, ...]:
     help="summary: counts and the ten best-ranked shared rows. shared, "
     "different, patterns: that view's rows. genes: the gene-level hits (as "
     "--level gene). flagged: ClinVar P/LP an affected sample carries, whatever "
-    "gate dropped it. all: every view (genes only with --level gene).",
+    "gate dropped it. phenotype: every listed class ranked by the HPO match "
+    "of its gene (--hpo). all: every view (genes only with --level gene, "
+    "phenotype only with terms).",
+)
+@click.option(
+    "--hpo",
+    multiple=True,
+    metavar="HP:NNNNNNN",
+    help="HPO terms for --view phenotype (repeatable, comma lists, @FILE). "
+    "Without it the affected samples' hpo_terms of the compare file are used. "
+    "Needs `annotations load-hpo`.",
+)
+@click.option(
+    "--hpo-file",
+    type=click.Path(exists=True, dir_okay=False),
+    default=None,
+    help="HPO terms read from a file, one per line (`#` starts a comment); "
+    "added to --hpo.",
+)
+@click.option(
+    "--hpo-min",
+    "--hpo-min-score",
+    "hpo_min_score",
+    type=click.FloatRange(0.0, 1.0),
+    default=None,
+    help="With --view phenotype: drop rows whose gene scores below this (0..1).",
 )
 @click.option(
     "--class",
@@ -334,6 +359,14 @@ def db_compare(**kw) -> None:
     elif kw["family"]:
         source = "family"
 
+    from cli.compare_phenotype import PhenotypeInput, sample_terms_of
+
+    hpo_file = kw["hpo_file"]
+    phenotype = PhenotypeInput(
+        typed=tuple(kw["hpo"]) + ((f"@{hpo_file}",) if hpo_file else ()),
+        min_score=kw["hpo_min_score"],
+        sample_terms=sample_terms_of(file_doc),
+    )
     req = CompareRequest(
         affected=affected,
         unaffected=unaffected,
@@ -361,6 +394,7 @@ def db_compare(**kw) -> None:
         ),
         name=file_doc.get("name") if file_doc else None,
         source=source,
+        phenotype=phenotype,
     )
     echo_blocks(req, state, resolved, overridden, file_options, file_doc)
     req.scope = scope_for(
