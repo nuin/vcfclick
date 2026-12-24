@@ -354,3 +354,17 @@ def test_mcp_rank_candidates_takes_the_phase_parameters(world):
     assert [(c["gene"], c["model"], c.get("phase")) for c in got["candidates"]] == [
         (c["gene"], c["model"], c.get("phase")) for c in want["candidates"]
     ]
+
+
+def test_a_preset_s_phase_keys_reach_rank_and_a_typed_flag_wins(world):
+    home, backend, ann = world
+    _cli(
+        home, backend, ann, "preset", "save", "rkph", "--min-gq", "15",
+        "--min-dp", "8", "--min-phase-pq", "20", "--comphet-unphased",
+    )  # fmt: skip
+    d = doc(world, "ph", "--preset", "rkph")
+    assert d["phase"]["min_phase_pq"] == 20 and d["phase"]["unphased_listed"] is True
+    assert ("T17", "comphet") in pairs(d)  # possible, ranked with the preset's key
+    typed = doc(world, "ph", "--preset", "rkph", "--no-comphet-unphased")
+    assert typed["phase"]["unphased_listed"] is False
+    assert ("T17", "comphet") not in pairs(typed)
