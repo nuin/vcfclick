@@ -55,6 +55,16 @@ def test_sample_join_is_an_inner_join_keyed_on_the_site():
             sql.sample_join(bad, "S")
 
 
+def test_sample_left_join_returns_the_join_and_a_presence_predicate():
+    j, present = sql.sample_left_join("f", "DAD")
+    assert j == "LEFT" + sql.sample_join("f", "DAD")[len("INNER") :]
+    assert j.startswith("LEFT JOIN genotypes f ON ")
+    assert present == "(COALESCE(f.sample_id, '') = 'DAD')"
+    assert sql.sample_left_join("m", "o'brien")[1].endswith("= 'o''brien')")
+    with pytest.raises(ValueError):
+        sql.sample_left_join("f; --", "S")
+
+
 @pytest.mark.parametrize(
     "backend,expected",
     [
