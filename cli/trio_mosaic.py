@@ -15,15 +15,20 @@ either, nothing here runs and no document changes.
 `--mosaic-chrx` adds chrX (cli/xchrom.py regions, cli/sex.py sexes). PAR,
 and non-PAR X (NPX) of a female proband, read as the autosomes. NPX of a
 male proband reads a hemizygous call: a proband call stored gt 1 or gt 2
-whose allele balance is in [mosaic_min_ab, mosaic_male_max_ab], the
+whose allele balance is in [mosaic_min_ab, mosaic_male_max_ab] (gt 1
+capped below the ceiling under --no-x-guard, see below), the
 mother's 0/0 backed by reads (his X is hers), the father annotated
 (`father_flag`), never a gate on his genotype (the inner join still needs
 a stored row for him: a no-call father drops the site). NPX of a proband
 whose sex is unknown or conflicting is skipped and counted (`sex_unknown`),
 as is an unknown build's ambiguous band (`ambiguous_band`). The partition
-with de novo holds for het calls; a male NPX call stored gt 2 with a low AB
-can be in both lists. Without the option the SQL text, the rows and the
-document are what they were.
+with de novo holds for het calls: the X guard (on by default) drops a male
+proband's gt 1 on NPX from de novo, so the model reads those up to the male
+ceiling; under --no-x-guard de novo keeps them in its band, so the model
+reads them below the ceiling as on the autosomes. A male NPX call stored
+gt 2 with a low AB can be in both lists (de novo reads gt 2 without an AB
+band). Without the option the SQL text, the rows and the document are what
+they were.
 
 NULL semantics are the opposite of the tolerant classic gates: a mosaic call
 is defined on allele depths, so a proband (or, in `ad` mode, a parent)
@@ -70,11 +75,13 @@ class MosaicGates(NamedTuple):
 class XView(NamedTuple):
     """What `--mosaic-chrx` needs from the X context: the NPX intervals'
     build (cli/xchrom.py), its source, and the proband sex the model reads
-    (None: unknown or conflicting, NPX skipped)."""
+    (None: unknown or conflicting, NPX skipped). `guard`: the run's X guard
+    (TrioAnalysis.x_guard), which decides the male gt 1 window."""
 
     build: str
     sex: str | None
     build_source: str | None = None
+    guard: bool = True
 
 
 def mosaic_gates(values: dict) -> MosaicGates:
@@ -245,7 +252,9 @@ def where_parts(
     an unknown build and sex) `autosomes` becomes `regions`, and model,
     allele_balance, quality_parents and parent_evidence take a hemizygous
     branch on a male proband's NPX: a call stored gt 1 or 2, AB in
-    [min_ab, male_max_ab], the mother alone."""
+    [min_ab, male_max_ab], the mother alone. Under `x.guard` False (de novo
+    then keeps a male NPX gt 1 in its band) a gt 1 call takes the diploid
+    window [min_ab, ceiling) instead, so the partition with de novo holds."""
     from cli.scope import scope_sql
     from cli.trio_analysis import (
         AF_GATE_SKIPPED,
@@ -277,11 +286,10 @@ def where_parts(
         dip, hemi = region_sql(x)
         region = ("regions", f"({dip} OR {hemi})" if hemi else dip)
         model = _by_region(x, f"({model})", "(g.gt IN (1, 2) AND m.gt = 0)")
-        ab = _by_region(
-            x,
-            f"({ab})",
-            f"({frac} >= {mosaic.min_ab} AND {frac} <= {mosaic.male_max_ab})",
-        )
+        hemi_ab = f"({frac} >= {mosaic.min_ab} AND {frac} <= {mosaic.male_max_ab})"
+        if not x.guard:
+            hemi_ab = f"((g.gt = 2 AND {hemi_ab}) OR (g.gt = 1 AND {ab}))"
+        ab = _by_region(x, f"({ab})", hemi_ab)
         quality_parents = _by_region(x, f"({quality_parents})", parent_gq("m"))
         evidence = _by_region(x, f"({evidence})", _parent_evidence("m", mosaic))
     parts = [
@@ -940,15 +948,16 @@ def x_view(analysis) -> XView | None:
     """The X context the model reads under --mosaic-chrx (None without it):
     the NPX intervals' build of cli/xlinked.build_context and the proband's
     resolved sex, None when cli/sex.py leaves it unknown or its evidence
-    conflicts (TrioSexes.proband_conflict)."""
+    conflicts (TrioSexes.proband_conflict), and the run's X guard."""
     if not gates_of(analysis).chrx:
         return None
     ctx = analysis.x_context()
+    guard = bool(getattr(analysis, "x_guard", True))
     if not ctx.has_x:
-        return XView(UNKNOWN_BUILD, None, None)
+        return XView(UNKNOWN_BUILD, None, None, guard)
     sexes = ctx.sexes
     sex = None if sexes.proband_conflict else sexes.proband_sex
-    return XView(ctx.region_build, sex, ctx.build_source)
+    return XView(ctx.region_build, sex, ctx.build_source, guard)
 
 
 def analysis_sql(analysis) -> str:

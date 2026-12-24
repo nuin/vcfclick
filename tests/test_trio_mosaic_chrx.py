@@ -348,3 +348,225 @@ def test_cell_fraction_takes_the_expected_germline_fraction():
     assert tm.cell_fraction(0.6, 0.5) == 1.0
     for ab in (0.05, 0.1234, 0.2499):
         assert tm.cell_fraction(ab, 0.5) == min(1.0, 2 * ab)
+
+
+def test_the_male_histogram_runs_to_the_male_ceiling(world):
+    m = model(world, "SON")
+    bins = m["qc"]["ab_histogram"]
+    assert sum(b["n"] for b in bins) == m["count"]
+    assert bins[-1]["hi"] == 0.8
+    # a female proband's histogram stops at the ceiling (--min-ab)
+    assert model(world, "DAU")["qc"]["ab_histogram"][-1]["hi"] == 0.25
+
+
+def test_the_blocked_text_names_chrx_under_mosaic_chrx():
+    from types import SimpleNamespace
+
+    import cli.trio_output  # noqa: F401  (registers the models first)
+    from cli.trio_mosaic_output import _blocked_text
+
+    on = SimpleNamespace(mosaic=tm.MosaicGates(chrx=True))
+    off = SimpleNamespace(mosaic=tm.MosaicGates())
+    assert _blocked_text(on, "no_autosomes") == (
+        "no autosomal or chrX contigs recognised"
+    )
+    assert _blocked_text(off, "no_autosomes") != _blocked_text(on, "no_autosomes")
+    assert _blocked_text(on, "needs_ad") == _blocked_text(off, "needs_ad")
+
+
+# ─────────────────────── the partition with de novo ───────────────────────
+
+
+def _lists(world, *extra) -> tuple[set, set]:
+    out = trio(world, "SON", "--mosaic", "--mosaic-chrx", *extra, "--format", "json")
+    models = json.loads(out.stdout)["models"]
+    at = {(chrom, pos): name for name, chrom, pos, _ in SITES}
+
+    def names(key):
+        return {at[(c["chrom"], c["pos"])] for c in models[key]["candidates"]}
+
+    return names("denovo"), names("mosaic")
+
+
+def test_a_male_gt1_call_is_in_one_list_with_and_without_the_x_guard(world):
+    denovo, mosaic = _lists(world)
+    # the X guard drops a male het on NPX from de novo: N1 and N8 are mosaic
+    assert {"N1", "N8"} <= mosaic and not {"N1", "N8"} & denovo
+    # N6 (stored gt 2, AB 0.4) is in both: de novo reads gt 2 without a band
+    assert denovo & mosaic == {"N6"}
+    denovo, mosaic = _lists(world, "--no-x-guard")
+    # without the guard de novo keeps N1 (AB 0.30) and N8 (AB 0.70) in its
+    # band, and the mosaic model reads gt 1 below --min-ab
+    assert {"N1", "N8"} <= denovo and not {"N1", "N8"} & mosaic
+    assert denovo & mosaic == {"N6"}
+
+
+# ─────────────── a second store: boundaries, fathers, inferred sex ───────────────
+
+# SON2 (male) and DAU2 (female) declared; IM and IF sex 0, inferred from
+# chrX: IM carries 20 haploid ALT calls and one het (het share 1/21), IF 21
+# hets. DAD and MOM are 0/0 at every filler site, so no X transmission site
+# exists and the inference is not contradicted.
+CHILDREN2 = ("SON2", "DAU2", "IM", "IF")
+SAMPLES2 = (*CHILDREN2, "DAD", "MOM")
+PED2 = (
+    "FAM2\tDAD\t0\t0\t1\t1\n"
+    "FAM2\tMOM\t0\t0\t2\t1\n"
+    "FAM2\tSON2\tDAD\tMOM\t1\t2\n"
+    "FAM2\tDAU2\tDAD\tMOM\t2\t2\n"
+    "FAM2\tIM\tDAD\tMOM\t0\t2\n"
+    "FAM2\tIF\tDAD\tMOM\t0\t2\n"
+)
+DAU15 = call("0/1", 85, 15, 60)  # AB 0.15
+EDGES: dict[str, tuple[int, str, str]] = {
+    # name: (pos, GRCh37 region, GRCh38 region)
+    "E1": (2_699_520, "PAR", "PAR"),
+    "E2": (2_699_521, "NPX", "PAR"),
+    "E3": (2_781_479, "NPX", "PAR"),
+    "E4": (2_781_480, "NPX", "NPX"),
+    "E5": (154_931_043, "NPX", "NPX"),
+    "E6": (154_931_044, "PAR", "NPX"),  # GRCh37 PAR2 starts here
+    "E7": (155_000_000, "PAR", "NPX"),  # inside GRCh37 PAR2
+}
+SITES2: tuple[tuple[str, str, int, dict], ...] = (
+    ("M1", "chrX", 30_000_000, {"IM": HET30, "IF": DAU15}),
+    ("M2", "chrX", 31_000_000, {"SON2": call("0/1", 20, 80, 60)}),  # AB 0.80
+    ("M3", "chrX", 32_000_000, {"SON2": HET30, "DAD": call("0/1", 20, 20)}),
+    # a father 0/0 at GQ 5 (depth 40), then at depth 3 (GQ 99)
+    (
+        "M4",
+        "chrX",
+        33_000_000,
+        {"SON2": HET30, "DAU2": DAU15, "DAD": call("0", 40, 0, 5)},
+    ),  # fmt: skip
+    (
+        "M6",
+        "chrX",
+        34_000_000,
+        {"SON2": HET30, "DAU2": DAU15, "DAD": call("0", 3, 0)},
+    ),  # fmt: skip
+    ("M5", "chrX", 35_000_000, {"SON2": call("0/1", 15, 15, 60)}),  # AB 0.50
+    *(
+        (n, "chrX", pos, {"SON2": HET12, "DAU2": HET12})
+        for n, (pos, *_) in EDGES.items()
+    ),
+    *(
+        (
+            f"G{i:02d}",
+            "chrX",
+            100_000_000 + 1000 * i,
+            {"IM": call("1", 0, 40), "IF": call("0/1", 20, 20)},
+        )
+        for i in range(20)
+    ),  # fmt: skip
+)
+
+
+def background2(sample: str, pos: int) -> str:
+    npx = 2_781_480 <= pos <= 154_931_043  # NPX on both builds
+    if sample in ("DAD", "SON2", "IM") and npx:
+        return HAPLOID_REF
+    return PARENT_REF
+
+
+def vcf_text2() -> str:
+    lines = vcf_text().splitlines()[:8]
+    lines.append(
+        "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\t" + "\t".join(SAMPLES2)
+    )
+    for name, chrom, pos, calls in SITES2:
+        cells = [calls.get(s) or background2(s, pos) for s in SAMPLES2]
+        lines.append(
+            "\t".join([chrom, str(pos), name, "C", "T", "50", "PASS", "AF=0.0001",
+                       FORMAT, *cells])
+        )  # fmt: skip
+    return "\n".join(lines) + "\n"
+
+
+@pytest.fixture(scope="module", params=BACKENDS)
+def world2(request, tmp_path_factory):
+    backend = request.param
+    home = tmp_path_factory.mktemp(f"mosaic-chrx2-{backend}")
+    vcf, ped = home / "chrx2.vcf", home / "chrx2.ped"
+    vcf.write_text(vcf_text2())
+    ped.write_text(PED2)
+    run_cli(home, backend, "db", "create", "x")
+    run_cli(home, backend, "db", "ingest", "x", str(vcf), "--ingest-id", "i1",
+            "--keep-reference", "--serial")  # fmt: skip
+    run_cli(home, backend, "db", "ped", "x", str(ped))
+    return home, backend
+
+
+def by_name2(m: dict) -> dict[str, dict]:
+    at = {(chrom, pos): name for name, chrom, pos, _ in SITES2}
+    return {at[(c["chrom"], c["pos"])]: c for c in m["candidates"]}
+
+
+def test_the_male_ceiling_is_inclusive(world2):
+    assert by_name2(model(world2, "SON2"))["M2"]["ab"] == 0.8
+    assert "M2" not in by_name2(model(world2, "SON2", "--mosaic-male-max-ab", "0.79"))
+
+
+def test_a_father_het_is_annotated_anomalous_het(world2):
+    m3 = by_name2(model(world2, "SON2"))["M3"]
+    assert m3["father_gt"] == 1 and m3["father_flag"] == "anomalous_het"
+    assert m3["ploidy_model"] == "hemizygous"
+
+
+def test_the_father_s_gq_and_depth_bind_a_daughter_not_a_son(world2):
+    son = by_name2(model(world2, "SON2"))
+    assert {"M4", "M6"} <= set(son)
+    assert son["M4"]["father_flag"] is None and son["M6"]["father_depth"] == 3
+    dau = model(world2, "DAU2")
+    assert {"M4", "M6"}.isdisjoint(by_name2(dau))
+    # M6: the father's depth 3 is below --mosaic-parent-min-dp (M4 fails
+    # --min-gq 20, a quality gate, before the parent evidence)
+    assert dau["qc"]["diagnostics"]["dropped_by_parent_evidence"] == 1
+
+
+def test_a_male_gt1_call_at_ab_half_is_mosaic_or_de_novo_never_both(world2):
+    def lists(*extra):
+        out = trio(world2, "SON2", "--mosaic", "--mosaic-chrx", *extra,
+                   "--format", "json")  # fmt: skip
+        models = json.loads(out.stdout)["models"]
+        return tuple(
+            {c["pos"] for c in models[k]["candidates"]} for k in ("denovo", "mosaic")
+        )
+
+    pos = 35_000_000  # M5
+    denovo, mosaic = lists()
+    assert pos in mosaic and pos not in denovo
+    denovo, mosaic = lists("--no-x-guard")
+    assert pos in denovo and pos not in mosaic
+
+
+@pytest.mark.parametrize("sample", ["IM", "IF"])
+def test_an_inferred_sex_is_read(world2, sample):
+    m = model(world2, sample)
+    m1 = by_name2(m)["M1"]
+    if sample == "IM":
+        assert m["chrx"]["proband_sex"] == "male"
+        assert (m1["ploidy_model"], m1["ab"], m1["est_cell_fraction"]) == (
+            "hemizygous",
+            0.3,
+            0.3,
+        )
+    else:
+        assert m["chrx"]["proband_sex"] == "female"
+        assert (m1["ploidy_model"], m1["est_cell_fraction"]) == ("diploid", 0.3)
+    assert m["chrx"]["skipped"]["sex_unknown"] == 0
+
+
+@pytest.mark.parametrize("build", ["GRCh37", "GRCh38"])
+@pytest.mark.parametrize("proband", ["SON2", "DAU2"])
+def test_par_and_npx_edges_per_build(world2, build, proband):
+    got = by_name2(model(world2, proband, "--build", build))
+    column = 1 if build == "GRCh37" else 2
+    for name, row in EDGES.items():
+        region = row[column]
+        hemi = proband == "SON2" and region == "NPX"
+        assert (got[name]["region"], got[name]["ploidy_model"]) == (
+            region,
+            "hemizygous" if hemi else "diploid",
+        ), name
+        assert got[name]["est_cell_fraction"] == (0.12 if hemi else 0.24), name

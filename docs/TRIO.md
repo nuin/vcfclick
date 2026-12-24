@@ -741,7 +741,7 @@ as cli/sex.py resolves it.
 | autosome, any sex | diploid | het (gt 1), `--mosaic-min-ab` ≤ AB < ceiling | both 0/0 with read evidence |
 | PAR, any sex | diploid | the same | both |
 | NPX, female | diploid | the same | both |
-| NPX, male | hemizygous | stored gt 1 or gt 2, `--mosaic-min-ab` ≤ AB ≤ `--mosaic-male-max-ab` (0.8) | the mother's 0/0 with read evidence; the father is not read |
+| NPX, male | hemizygous | stored gt 1 or gt 2, `--mosaic-min-ab` ≤ AB ≤ `--mosaic-male-max-ab` (0.8); under `--no-x-guard` a gt 1 call below the ceiling | the mother's 0/0 with read evidence; the father's stored row is required, his call is annotated only (`father_flag`) |
 | NPX, unknown or conflicting sex | skipped | | |
 | an unknown build's ambiguous bands | skipped | | |
 
@@ -793,8 +793,19 @@ A low-AB male het on NPX can be listed here and is also counted by the
 X-linked model as an artefact (`context.excluded.male_het_calls`). The two
 read the same call differently: the X-linked model looks for germline
 hemizygous calls, this model for a post-zygotic one. That counter does not
-change with `--mosaic-chrx`. A male NPX call stored gt 2 with a low AB can
-also be in the de novo list, which reads gt 2 without an AB band.
+change with `--mosaic-chrx`.
+
+A male NPX call is in the de novo list or here, not both, for a gt 1 call.
+The X guard (on by default) drops a male proband's gt 1 on NPX from de
+novo, so this model reads gt 1 up to `--mosaic-male-max-ab`. Under
+`--no-x-guard` de novo keeps those calls in its `--min-ab`/`--max-ab` band,
+so this model reads gt 1 below the ceiling, as on the autosomes. A male NPX
+call stored gt 2 with a low AB can be in both lists: de novo reads gt 2
+without an AB band.
+
+`skipped` counts every proband non-reference call in the skipped region,
+before the model's depth, AB and parent gates: it is an upper bound on the
+candidates lost, usually far above it.
 
 `--max-af` applies on chrX as on the autosomes; the X-linked model's
 `--max-af-x` is not read.
