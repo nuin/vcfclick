@@ -252,6 +252,10 @@ PS3, BS3, PS4 and PP4 records. 1.7 added `acmg_generic` and `cspec` to
 `acmg.settings`, `acmg.cspec` to each variant record when ClinGen
 specifications are loaded, and `inputs.cspec` to a criterion record a
 specification changed (docs/ACMG.md "ClinGen VCEP specifications").
+PM3 on the phase path adds `basis`, `confidence` and `phase_flags` to each
+`inputs.partners` reading (docs/ACMG.md "PM3 and phase") with no bump: a
+store without phase data, and `--phase off`, keep 1.7's document byte for
+byte.
 `db trio --format json` is
 unchanged by this command; `tests/test_evidence_drift.py` maps every trio
 field the collectors read to one code (`cli/evidence.py`

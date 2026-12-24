@@ -178,10 +178,14 @@ def partner_class(sig: str | None) -> str | None:
 
 def pm3_phase(pair) -> str:
     """trans_confirmed, unknown, cis or conflict: the PM3 phase of one
-    cli/comphet.judge_pair verdict. A conflict is tested first: one conflict
-    verdict reads trans / probable / transmission."""
+    cli/comphet.judge_pair verdict. A conflict is tested first (one conflict
+    verdict reads trans / probable / transmission), then a statistical
+    basis, which is phase unknown whatever its relation."""
     if pair["conflict"]:
         return PM3_CONFLICT
+    if pair["basis"].startswith("phase_statistical"):
+        # statistical phase never confirms trans and never proves cis
+        return PM3_PHASE_UNKNOWN
     if pair["relation"] == "cis":
         return PM3_CIS
     if pair["relation"] != "trans":

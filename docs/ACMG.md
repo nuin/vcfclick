@@ -246,11 +246,11 @@ through `cli/acmg_family.pm3_phase`:
 | Verdict (`relation`, `basis`, `confidence`, flags) | PM3 phase | SVI PM3 v1.0 column |
 |---|---|---|
 | any verdict with `conflict` | `conflict`: 0 points, reason "conflict between phase and transmission" | none |
-| `cis` | `cis`: 0 points, reason "in cis (phase)" | none |
+| `cis`, `transmission`, `transmission+phase` or `phase_read_backed` | `cis`: 0 points, reason "in cis (phase)" | none |
 | `trans`, `transmission` or `transmission+phase`, `confirmed` | `trans_confirmed` | Confirmed in trans (parental testing) |
 | `trans`, `phase_read_backed`, `confirmed` | `trans_confirmed` | Confirmed in trans (vcfclick's reading, see below) |
 | `trans`, `phase_read_backed`, `probable` with `parent_carries_pair` | `trans_confirmed` | Confirmed in trans (vcfclick's reading) |
-| `trans`, `phase_statistical`, `phase_statistical_pedigree`, `phase_statistical_unreliable` | `unknown` | Phase unknown (scores in a singleton only) |
+| `trans` or `cis`, `phase_statistical`, `phase_statistical_pedigree` or `phase_statistical_unreliable` | `unknown` | Phase unknown (scores in a singleton only) |
 | `trans`, any other basis and confidence | `unknown` | Phase unknown |
 | `unknown` relation, no conflict | no partner | none |
 
@@ -263,14 +263,16 @@ that parental test. Read-backed phase is two ALT alleles on different
 haplotypes of one phase block of the proband's own reads, so the phase is
 determined without a parent; vcfclick counts it as confirmed. That is
 vcfclick's reading of "confirmed in trans", not a rule the SVI states.
-Statistical (population) phase is never confirmed.
+Statistical (population) phase is never confirmed, and a statistical cis
+call is phase unknown too.
 
 `judge_pair` caps a read-backed pair at `probable` when a sequenced parent
 carries both variants (`parent_carries_pair`, the T04 and T18 fixtures: a
 variant both parents carry). The cap comes from the parents' genotypes; the
 proband's reads still put the pair in trans, so PM3 counts it as
-confirmed. `segregation_conflict` (that parent is unaffected) stays in
-`phase_flags` for PP1 and BS4 to weigh; PM3 does not read it.
+confirmed. `segregation_conflict` (that parent is unaffected: T04) stays
+in `phase_flags` for the reader; no criterion reads it, so T04 reaches PM3
+Moderate with an unaffected father who carries both variants.
 
 On the phase path:
 

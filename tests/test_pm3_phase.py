@@ -68,6 +68,11 @@ def verdict(a, b, relation="trans", basis="phase_read_backed", confidence="confi
         ({"basis": "phase_statistical_unreliable", "confidence": "possible"}, "unknown"),
         ({"basis": "transmission", "confidence": "possible"}, "unknown"),
         ({"relation": "cis"}, "cis"),
+        # statistical phase proves neither trans nor cis
+        ({"relation": "cis", "basis": "phase_statistical_unreliable",
+          "confidence": "possible"}, "unknown"),
+        ({"relation": "cis", "basis": "phase_statistical", "confidence": "probable"},
+         "unknown"),
         ({"relation": "cis", "basis": "transmission+phase"}, "cis"),
         # a conflict is read before its basis: trans / probable / transmission
         ({"basis": "transmission", "confidence": "probable", "conflict": True}, "conflict"),
