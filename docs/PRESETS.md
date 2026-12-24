@@ -606,6 +606,7 @@ gate are fetched and judged in Python, widened only for a gate still short);
 | Resolve, without data | | `resolve_preset(name, overrides=None, command="trio")` |
 | Run `db trio` with a preset | `GET /api/trio?preset=NAME&category=MODEL` | |
 | Run `db segregate` with a preset | `GET /api/segregate?preset=NAME` | `segregate(preset=NAME)` |
+| Run `db rank` with a preset | `POST /api/rank` `{"preset": NAME}` | `rank_candidates(preset=NAME)` |
 
 - A preset is a NAME (`NAME@FINGERPRINT` pins it). A path, a leading dot, a
   `.json` ending or a Windows device name is refused before any file is read,

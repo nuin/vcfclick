@@ -715,3 +715,132 @@ def test_segregate_refuses_the_mosaic_screen_preset(trio_web_store):
         "error": "unknown category 'mosaic'; choose from denovo, recessive, "
         "dominant, comphet, xlinked, all"
     }
+
+
+# ───────────────────── read-backed phase: /api/trio, /api/rank ─────────────────────
+
+
+def _phase_store(trio_web_store, tmp_path, monkeypatch, **kw) -> str:
+    """tests/fixtures/phase_family.vcf (the planted compound-het cases of
+    `db trio --phase`) as a DuckDB trio, each case's gene seeded."""
+    import json
+
+    from annotations.db import get_connection
+
+    name = trio_web_store(FIX / "phase_family.vcf", ped=FIX / "phase_family.ped", **kw)
+    monkeypatch.setenv("VCFCLICK_ANNOTATIONS_DB", str(tmp_path / "ann.duckdb"))
+    conn = get_connection()
+    for v in json.loads((FIX / "phase_expected.json").read_text()).values():
+        conn.execute(
+            "INSERT INTO refseq_genes VALUES (?, ?, ?, ?, '+', 'id', 'protein_coding')",
+            [v["gene"], v["chrom"], v["start"], v["end"]],
+        )
+    conn.close()
+    return name
+
+
+def test_trio_endpoint_comphet_carries_the_phase_verdicts(
+    tmp_path, monkeypatch, trio_web_store
+):
+    _phase_store(trio_web_store, tmp_path, monkeypatch)
+    q = {"proband": "P1", "category": "comphet"}
+    d = client.get("/api/trio", params=q).json()
+    assert "error" not in d, d
+    assert d["phase"]["mode"] == "auto" and d["phase"]["available"] is True
+    by = {}
+    for p in d["pairs"]:
+        by.setdefault(p["gene"], p)  # each gene's best pair first
+    assert [by["T04"][k] for k in ("relation", "confidence", "basis")] == [
+        "trans",
+        "probable",
+        "phase_read_backed",
+    ]
+    assert by["T08"]["flags"]["conflict"] is True
+    assert by["T08"]["flags"]["conflict_with"] == "read_backed_phase"
+    assert set(d["count_by_confidence"]) == {
+        "confirmed",
+        "probable",
+        "possible",
+        "conflict",
+    }
+    # phase=off: the transmission-only rows, no phase keys
+    off = client.get("/api/trio", params={**q, "phase": "off"}).json()
+    assert "pairs" not in off and "phase" not in off
+    assert off["rows"] == d["rows"]
+    bad = client.get("/api/trio", params={**q, "phase": "on"}).json()
+    assert set(bad) == {"error"} and "phase" in bad["error"]
+    bad = client.get("/api/trio", params={**q, "min_phase_pq": -1}).json()
+    assert set(bad) == {"error"} and "between" in bad["error"]
+
+
+def test_trio_endpoint_without_phase_data_keeps_its_shape(
+    tmp_path, monkeypatch, trio_web_store
+):
+    trio_web_store(FIX / "trio.vcf.gz")
+    _seed_gene(tmp_path, monkeypatch)
+    d = client.get(
+        "/api/trio", params={"proband": "CHILD", "category": "comphet", "max_af": 0.3}
+    ).json()
+    assert "pairs" not in d and "phase" not in d
+
+
+def test_rank_endpoint_is_the_cli_json_with_the_phase_column(
+    tmp_path, monkeypatch, trio_web_store
+):
+    import json
+
+    name = _phase_store(trio_web_store, tmp_path, monkeypatch)
+    body = {"proband": "P1", "mode": "discovery", "limit": 1000}
+    # the CLI first: the app's cached DuckDB session then holds the file
+    r = subprocess.run(
+        [VCFCLICK_BIN, "db", "rank", name, "--proband", "P1", "--mode",
+         "discovery", "--limit", "1000", "--format", "json"],
+        env=dict(os.environ), capture_output=True, text=True,
+    )  # fmt: skip
+    assert r.returncode == 0, r.stderr
+    want = json.loads(r.stdout)
+    d = client.post("/api/rank", json=body).json()
+    assert "error" not in d, d
+
+    def rows(doc):
+        return [
+            (c["gene"], c["model"], c["score"], c.get("phase"))
+            for c in doc["candidates"]
+        ]
+
+    assert rows(d) == rows(want)
+    assert d["phase"] == want["phase"]
+    pair = next(c for c in d["candidates"] if c["gene"] == "T04")
+    assert pair["model"] == "comphet" and pair["phase"]["relation"] == "trans"
+    off = client.post("/api/rank", json={**body, "phase": "off"}).json()
+    assert "phase" not in off and not any("phase" in c for c in off["candidates"])
+
+
+@pytest.mark.parametrize(
+    "body, word",
+    [
+        ({"hpo": ["@/etc/hosts"]}, "@FILE"),
+        ({"hpo_exclude": ["@terms.txt"]}, "@FILE"),
+        ({"preset": "/tmp/p.json"}, "preset"),
+        ({"phase": "on"}, "phase"),
+        ({"close_bp": -5}, "between"),
+        ({"max_gene_variants": 201}, "at most 200"),
+        ({"hpo": ["HP:0001250"] * 501}, "at most 500"),
+        ({"hpo_exclude": ["HP:0001250"] * 501}, "at most 500"),
+    ],
+)
+def test_rank_endpoint_checks_its_input_before_reading(body, word):
+    d = client.post("/api/rank", json={"proband": "P1", **body}).json()
+    assert set(d) == {"error"} and word in d["error"], d
+
+
+def test_trio_endpoint_caps_the_gene_variants_of_a_remote_call():
+    q = {"proband": "P1", "category": "comphet", "max_gene_variants": 1000}
+    d = client.get("/api/trio", params=q).json()
+    assert set(d) == {"error"} and "at most 200" in d["error"], d
+
+
+def test_index_has_the_rank_view_and_the_phase_menus():
+    html = client.get("/").text
+    assert "/api/rank" in html and 'id="r-phase"' in html and 'id="t-phase"' in html
+    assert "<option>read-backed</option>" in html

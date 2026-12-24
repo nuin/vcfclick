@@ -134,6 +134,27 @@ class CompareBody(BaseModel):
     hpo_min_score: float | None = None
 
 
+class RankBody(BaseModel):
+    """`db rank` inputs; the same checks as the MCP rank_candidates tool
+    (HPO terms inline, never @FILE; a preset name, never a path). HPO ids
+    travel in the body, never the URL. A phase key left out (None) takes the
+    preset's value, else the default."""
+
+    proband: str
+    hpo: list[str] = []
+    hpo_exclude: list[str] = []
+    mode: str = "focused"
+    preset: str | None = None
+    limit: int = 50
+    phase: str | None = None
+    min_phase_pq: int | None = None
+    comphet_unphased: bool | None = None
+    max_gene_variants: int | None = None
+    stat_min_ac: int | None = None
+    close_bp: int | None = None
+    phaser_pedigree_aware: bool | None = None
+
+
 class CombineBody(BaseModel):
     first: str
     second: str
@@ -326,8 +347,12 @@ def _comphet_result(analysis) -> tuple[dict, list[str]]:
     table row per candidate variant, grouped under its gene. The model is
     reported per gene (cli.trio_output), so the SQL that ran is the
     candidate query and the rows come from the gene grouping, through the
-    route's TrioAnalysis (its gnomAD filter and scope, as `db trio`).
-    Returns the result and any notes for the user."""
+    route's TrioAnalysis (its gnomAD filter and scope, as `db trio`). On the
+    phase path (cli/comphet.py: the proband has phase data, or a phase key
+    was sent) the result adds `phase` (the `models.comphet.phase` block of
+    `db trio --format json`), `count_by_confidence` and `pairs`: one entry
+    per listed pair (gene, a, b, distance, relation, confidence, basis,
+    flags). Returns the result and any notes for the user."""
     from cli.trio_analysis import _comphet_sql
     from cli.trio_output import _annotation_status
 
@@ -353,6 +378,29 @@ def _comphet_result(analysis) -> tuple[dict, list[str]]:
             "No gene annotations are loaded, so compound hets cannot be "
             "grouped by gene: run `vcfclick annotations load`."
         )
+    run = analysis.stats.get("comphet_phase")
+    if run is not None:
+        from cli.comphet import pair_phase
+
+        phased = run.result()["genes"]
+        result["phase"] = run.block()
+        result["count_by_confidence"] = run.count_by_confidence(phased)
+        result["pairs"] = [
+            {
+                "gene": sym,
+                "a": p["a"],
+                "b": p["b"],
+                "distance": p["distance"],
+                **pair_phase(p),
+            }
+            for sym in analysis.gene_order(phased)
+            for p in phased[sym]["pairs"]
+        ]
+        if not result["phase"]["available"]:
+            notes.append(
+                "The proband has no phase the compound-het verdict can read "
+                f"(hint {result['phase']['hint']}; docs/PHASE.md)."
+            )
     return result, notes
 
 
@@ -604,15 +652,29 @@ def trio(
     max_ab: float | None = None,
     preset: str | None = None,
     require_bound: bool | None = None,
+    phase: str | None = None,
+    min_phase_pq: int | None = None,
+    comphet_unphased: bool | None = None,
+    max_gene_variants: int | None = None,
+    stat_min_ac: int | None = None,
+    close_bp: int | None = None,
+    phaser_pedigree_aware: bool | None = None,
 ) -> dict:
     # A parameter left out was not typed: it takes the preset's value, else
     # the default (`db trio` without the flag). `max_af` omitted also lets
     # the cohort-derived AF auto-skip apply; a value is always honoured.
+    # The phase keys (docs/PHASE.md) apply to category=comphet, as
+    # `db trio --phase`: checked as a typed flag is (type, range, choices).
     # `preset` is a preset NAME (`NAME@FINGERPRINT` pins it), never a path.
     # `require_bound=false` is `--no-require-bound-gates`: a preset that
     # needs every gate to bind still runs where one cannot.
     if category is not None and category not in _TRIO_MODELS:
         return {"error": f"unknown category {category!r}"}
+    from cli.rank_analysis import remote_max_gene_variants_problem
+
+    problem = remote_max_gene_variants_problem(max_gene_variants)
+    if problem:
+        return {"error": problem}
     try:
         from cli.db_trio import Trio, _resolve_parents, _sole_ingest_id
         from cli.preset_api import lineage_note, resolve_request
@@ -629,6 +691,13 @@ def trio(
                 ("max_ab", max_ab),
                 ("category", category),
                 ("require_bound", require_bound),
+                ("phase", phase),
+                ("min_phase_pq", min_phase_pq),
+                ("comphet_unphased", comphet_unphased),
+                ("max_gene_variants", max_gene_variants),
+                ("stat_min_ac", stat_min_ac),
+                ("close_bp", close_bp),
+                ("phaser_pedigree_aware", phaser_pedigree_aware),
             )
             if v is not None
         }
@@ -669,6 +738,7 @@ def trio(
             result, extra = _xlinked_result(analysis)
             notes += extra
         elif category == "comphet":
+            _attach_phase(analysis, req)
             result, extra = _comphet_result(analysis)
             notes += extra
         elif category == "mosaic":
@@ -695,6 +765,62 @@ def trio(
     except Exception:
         _log.exception("trio analysis failed")
         return {"error": "trio analysis failed (details in the vcfclick web log)"}
+
+
+def _attach_phase(analysis, req) -> None:
+    """The phase path of `db trio --category comphet` for this request
+    (cli/comphet.attach_runs): it runs for a trio whose proband has phase
+    data, or when a phase key was sent or set by the preset."""
+    from cli.comphet import PHASE_PARAMS, attach_runs
+
+    values = req.values
+    options = SimpleNamespace(
+        category=("comphet",), **{p: values[p] for p in PHASE_PARAMS}
+    )
+    attach_runs([analysis], options, asked=any(req.sent(p) for p in PHASE_PARAMS))
+
+
+@app.post("/api/rank")
+def rank(body: RankBody) -> dict:
+    """`db rank --format json` of a proband (cli/rank_analysis.run_rank) on
+    a read-only session, with the input checks of the MCP rank_candidates
+    tool. Research preview, not clinical: show `banner` and `attribution`
+    with the result."""
+    from cli.rank_analysis import remote_input_problem, run_rank
+
+    problem = remote_input_problem(
+        body.hpo,
+        body.hpo_exclude,
+        body.preset,
+        "the web",
+        max_gene_variants=body.max_gene_variants,
+    )
+    if problem:
+        return {"error": problem}
+    try:
+        return run_rank(
+            body.proband,
+            hpo=tuple(body.hpo),
+            hpo_exclude=tuple(body.hpo_exclude),
+            mode=body.mode,
+            preset=body.preset,
+            limit=min(max(body.limit, 1), 1000),
+            readonly=True,
+            phase={
+                "phase": body.phase,
+                "min_phase_pq": body.min_phase_pq,
+                "comphet_unphased": body.comphet_unphased,
+                "max_gene_variants": body.max_gene_variants,
+                "stat_min_ac": body.stat_min_ac,
+                "close_bp": body.close_bp,
+                "phaser_pedigree_aware": body.phaser_pedigree_aware,
+            },
+        )
+    except click.ClickException as e:  # includes UsageError
+        return {"error": e.format_message()}
+    except Exception:
+        _log.exception("rank failed")
+        return {"error": "rank failed (details in the vcfclick web log)"}
 
 
 def _segregation_envelope(doc: dict) -> dict:

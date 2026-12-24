@@ -88,6 +88,9 @@ SINGLETON_MODELS = ("het", "hom", "comphet_unphased")
 # The X-linked model's female compound hets (`models.xlinked.genes`): a pair
 # unit of its own, read against the X-linked modes.
 X_PAIR_MODEL = "xlinked_comphet"
+# A singleton's pair that the proband's read-backed (or trusted statistical)
+# phase puts in trans at confirmed or probable (cli/comphet.verdict).
+PHASED_SINGLETON_MODEL = "comphet_phased"
 # the models whose candidates read the parents (a parentage failure counts)
 PARENT_MODELS = (*TRIO_MODELS, X_PAIR_MODEL)
 MODEL_MOI: dict[str, frozenset[str]] = {
@@ -100,7 +103,13 @@ MODEL_MOI: dict[str, frozenset[str]] = {
     "het": frozenset({"AD", "SD", "XLD", "XL"}),
     "hom": frozenset({"AR", "SD", "XL", "XLR", "XLD"}),
     "comphet_unphased": frozenset({"AR", "SD"}),
+    PHASED_SINGLETON_MODEL: frozenset({"AR", "SD"}),
 }
+# The segregation feature of each model. A phased singleton pair reads the
+# unphased pair's weight: rank_weights_v1 was fit with no phased singleton
+# pair, and `seg_comphet` (-0.84, fit on trio pairs) would put a pair proven
+# in trans below an unphased one (+2.53). A weights file that fits its own
+# feature is a new weights version.
 SEG_FEATURE = {
     "denovo": "seg_denovo",
     "recessive": "seg_recessive",
@@ -110,8 +119,9 @@ SEG_FEATURE = {
     "dominant": "seg_dominant",
     "hom": "seg_hom",
     "comphet_unphased": "seg_comphet_unphased",
+    PHASED_SINGLETON_MODEL: "seg_comphet_unphased",
 }
-PAIR_MODELS = ("comphet", X_PAIR_MODEL, "comphet_unphased")
+PAIR_MODELS = ("comphet", X_PAIR_MODEL, "comphet_unphased", PHASED_SINGLETON_MODEL)
 # a phased pair reads its best paternal and best maternal variant
 PHASED_PAIR_MODELS = ("comphet", X_PAIR_MODEL)
 # The criteria the ACMG feature leaves out: the family and phenotype criteria
@@ -184,6 +194,29 @@ class GateSet:
     preset: str | None
     values: dict
     notes: tuple[str, ...] = ()
+    # a phase key (fr.RANK_KEYS) was typed or sent by the caller
+    phase_sent: bool = False
+
+    def phase_options(self):
+        """The cli/comphet.PhaseOptions of the run (typed > preset > default)."""
+        from cli.comphet import phase_options
+
+        return phase_options(self.phase_namespace())
+
+    def phase_namespace(self, category: str = "all"):
+        """The phase keys as the attributes cli/comphet.attach_runs reads."""
+        from types import SimpleNamespace
+
+        from cli.comphet import PHASE_PARAMS
+
+        return SimpleNamespace(
+            category=category, **{p: self.values[p] for p in PHASE_PARAMS}
+        )
+
+    def phase_asked(self) -> bool:
+        from cli.comphet import phase_asked
+
+        return phase_asked(self.phase_namespace(), self.phase_sent)
 
     def gates(self, af_gate: str = "applied"):
         from cli.trio_analysis import Gates
@@ -216,16 +249,44 @@ class GateSet:
         return {"preset": self.preset, **{k: self.values.get(k) for k in keys}}
 
 
-def gate_set(preset: str | None) -> GateSet:
+def phase_overrides(values: Mapping[str, Any] | None) -> dict:
+    """The phase keys a caller typed or sent ({file key: value}, a None value
+    meaning not sent), each checked as `db trio` and the web and MCP routes
+    check a sent filter (cli/preset_api.coerce_override: type, range,
+    choices). Raises RankError for an unknown key or a bad value."""
+    from cli import filter_registry as fr
+    from cli.preset_api import coerce_override
+
+    out = {}
+    for k, v in (values or {}).items():
+        if v is None:
+            continue
+        if k not in fr.RANK_KEYS:
+            raise RankError(
+                f"{k!r} is not a phase option of db rank "
+                f"(one of {', '.join(fr.RANK_KEYS)})"
+            )
+        try:
+            out[k] = coerce_override("trio", k, v)
+        except click.ClickException as e:
+            raise RankError(e.message) from None
+    return out
+
+
+def gate_set(preset: str | None, phase: Mapping[str, Any] | None = None) -> GateSet:
     """The `db trio` filter values of `preset` (a built-in or stored preset,
-    or a file), else the registry defaults. Scope keys (genes, regions) and
-    `category` are not applied: rank runs every model on the whole genome.
-    Raises RankError for an unknown or broken preset."""
+    or a file), else the registry defaults; `phase` (phase_overrides) wins
+    over both for the phase keys. Scope keys (genes, regions) and `category`
+    are not applied: rank runs every model on the whole genome. Raises
+    RankError for an unknown or broken preset."""
     from cli import filter_registry as fr
 
+    explicit = dict(phase or {})
     if preset is None:
-        resolved, _ = fr.resolve_filters_from_values("trio", {}, {})
-        return GateSet(None, {k: r.value for k, r in resolved.items()})
+        resolved, _ = fr.resolve_filters_from_values("trio", {}, explicit)
+        return GateSet(
+            None, {k: r.value for k, r in resolved.items()}, (), bool(explicit)
+        )
     from cli.presets import PresetError, locate, plan_apply
 
     try:
@@ -234,7 +295,7 @@ def gate_set(preset: str | None) -> GateSet:
     except PresetError as e:
         raise RankError(str(e)) from None
     resolved, _ = fr.resolve_filters_from_values(
-        "trio", plan.applicable, {}, plan.ignored
+        "trio", plan.applicable, explicit, plan.ignored
     )
     skipped = [
         k
@@ -250,7 +311,10 @@ def gate_set(preset: str | None) -> GateSet:
         else ()
     )
     return GateSet(
-        located.preset.name, {k: r.value for k, r in resolved.items()}, notes
+        located.preset.name,
+        {k: r.value for k, r in resolved.items()},
+        notes,
+        bool(explicit),
     )
 
 
@@ -292,6 +356,62 @@ class Collected:
     sources: list[dict]
     mane: dict[str, str | None]
     cohort_release: str = "unrecorded"  # the ingestion the calls come from
+    # (pair model, gene) -> PairRule: the pairs the proband's phase allows
+    pair_rules: dict = field(default_factory=dict)
+    # the `phase` block of a run on the phase path, None otherwise
+    phase: dict | None = None
+
+
+def _pair_id(a: Key, b: Key) -> frozenset:
+    return frozenset((a, b))
+
+
+@dataclass
+class PairRule:
+    """Which two members of a pair unit may be read together, and the phase
+    verdict of a pair (cli/comphet.pair_phase), on the phase path.
+
+    `allowed` lists the pairs a unit may read (with their verdict); without
+    it, every pair not in `excluded` may be read, its verdict from `judge`.
+    `select` False keeps the transmission sides of pick_members (a gene the
+    transmission-only model lists whose pairs the phase path did not list):
+    the pair's verdict is then `fixed`."""
+
+    allowed: dict | None = None
+    excluded: frozenset = frozenset()
+    judge: Any = None  # (Key, Key) -> phase object
+    fixed: dict | None = None
+    close_bp: int = 50
+    select: bool = True
+
+    def verdict(self, a: Key, b: Key) -> dict | None:
+        """The phase object of the pair, None for a pair the unit may not read."""
+        if not self.select:
+            return _fixed_phase(self.fixed, a, b, self.close_bp)
+        pid = _pair_id(a, b)
+        if self.allowed is not None:
+            return self.allowed.get(pid)
+        if pid in self.excluded:
+            return None
+        return self.judge(a, b)
+
+
+def _fixed_phase(fixed: dict | None, a: Key, b: Key, close_bp: int) -> dict:
+    f = fixed or {}
+    return {
+        "relation": f.get("relation", "trans"),
+        "confidence": f.get("confidence", "confirmed"),
+        "basis": f.get("basis", "transmission"),
+        "flags": {
+            "conflict": bool(f.get("conflict", False)),
+            "conflict_with": None,
+            "phase_discordant": bool(f.get("phase_discordant", False)),
+            "note": None,
+            "parent_carries_pair": [],
+            "segregation_conflict": False,
+            "close_pair": a[0] == b[0] and abs(a[1] - b[1]) < close_bp,
+        },
+    }
 
 
 def _singleton_rows(sess, family: Family, gates, gnomad_max_af) -> list:
@@ -314,8 +434,11 @@ def _singleton_rows(sess, family: Family, gates, gnomad_max_af) -> list:
     return rows
 
 
-def _trio_rows(sess, family: Family, gates, gnomad_max_af, limit: int):
-    """The `db trio --format json` document of the family (every model)."""
+def _trio_rows(sess, family: Family, gates, gnomad_max_af, limit: int, gate_set_=None):
+    """The `db trio --format json` document of the family (every model).
+    With `gate_set_`, compound het runs the phase path as `db trio` runs it
+    for the same phase keys (cli/comphet.attach_runs): for a trio whose
+    proband has phase data, or when a phase key was given."""
     import cli.db_trio  # noqa: F401  (the decorator chain `db trio` uses)
     from cli.trio_analysis import Trio, TrioAnalysis, parent_reference
     from cli.trio_output import _trio_json
@@ -338,6 +461,10 @@ def _trio_rows(sess, family: Family, gates, gnomad_max_af, limit: int):
         gnomad_max_af=gnomad_max_af,
         siblings=family.siblings,
     )
+    if gate_set_ is not None:
+        from cli.comphet import attach_runs
+
+        attach_runs([analysis], gate_set_.phase_namespace(), asked=gate_set_.phase_sent)
     return _trio_json(analysis, "all", limit)
 
 
@@ -368,6 +495,8 @@ def collect(
     run_family = family if not singleton else Family(family.ingest_id, family.proband)
     rows: dict[str, list[Key]] = {}
     comphet: dict[tuple[str, str], dict[str, list[Key]]] = {}
+    pair_rules: dict[tuple[str, str], PairRule] = {}
+    phase: dict | None = None
     blocked: dict[str, str | None] = {}
     parent_block = None
     gt_of: dict[Key, int] = {}
@@ -384,13 +513,20 @@ def collect(
             rows.setdefault("hom" if int(gt) == 2 else "het", []).append(k)
     else:
         mode = run_family.kind
-        doc = _trio_rows(sess, run_family, gates, gate_set_.gnomad_max_af, limit)
+        doc = _trio_rows(
+            sess, run_family, gates, gate_set_.gnomad_max_af, limit, gate_set_
+        )
         for m, obj in (doc.get("models") or {}).items():
             if obj.get("blocked"):
                 blocked[m] = obj.get("blocked_reason") or "blocked"
             if obj.get("truncated"):
                 notes.append(f"the {m} model was cut at {limit} candidates")
         rows, comphet, af_of, posterior = trio_candidates(doc)
+        phase = ((doc.get("models") or {}).get("comphet") or {}).get("phase")
+        if phase is not None:  # the phase path ran (cli/comphet.py)
+            popts = gate_set_.phase_options()
+            comphet, pair_rules = trio_phase_pairs(doc, comphet, popts)
+            notes.extend(_truncated_notes(doc, popts.max_gene_variants))
         if parentage and (run_family.father or run_family.mother):
             parent_block = _parentage(sess, run_family, parentage, cache_path)
     keys = sorted({k for ks in rows.values() for k in ks} | _comphet_keys(comphet))
@@ -409,10 +545,16 @@ def collect(
         if posterior.get(k) is not None:
             f.denovo_posterior = posterior[k]
     if mode == "singleton":
-        comphet = {
-            ("comphet_unphased", g): sides
-            for g, sides in _unphased_pairs(rows.get("het", []), facts).items()
-        }
+        phased = singleton_phase_pairs(
+            sess, run_family, gates, gate_set_, rows.get("het", []), facts
+        )
+        if phased is None:
+            comphet = {
+                ("comphet_unphased", g): sides
+                for g, sides in _unphased_pairs(rows.get("het", []), facts).items()
+            }
+        else:
+            comphet, pair_rules, phase = phased
     from annotations.db import read_connection
     from annotations.sources import list_sources
 
@@ -438,6 +580,8 @@ def collect(
         sources,
         mane,
         _cohort_release(sess, family.ingest_id),
+        pair_rules,
+        phase,
     )
 
 
@@ -504,6 +648,162 @@ def _unphased_pairs(hets: Sequence[Key], facts: Mapping[Key, Facts]) -> dict:
         for g in facts[k].genes:
             by_gene.setdefault(g, []).append(k)
     return {g: {"unphased": ks} for g, ks in by_gene.items() if len(ks) >= 2}
+
+
+def _key_of_id(text: str) -> Key:
+    chrom, pos, ref, alt = text.rsplit(":", 3)
+    return (chrom, int(pos), ref, alt)
+
+
+def trio_phase_pairs(doc: Mapping, pairs: dict, options) -> tuple[dict, dict]:
+    """The compound-het pair units of a trio on the phase path, from the
+    verdicts `db trio` lists (`models.comphet.genes[].pairs`, cli/comphet.py).
+
+    A gene's unit reads only a listed pair whose relation is trans, at
+    confirmed or probable (at possible too with --comphet-unphased): a pair
+    the verdict calls cis, or leaves unknown, is never read as a pair, and a
+    gene with no such pair has no pair unit (its variants stay the
+    single-variant candidates their models list). A conflict keeps its
+    `conflict` flag. A gene the transmission-only model lists whose pairs
+    the phase path did not list keeps its paternal and maternal sides, with
+    the gene's verdict. Returns (pairs, {(model, gene): PairRule}); a member
+    is on its transmission side, else on its trio origin (de_novo, either,
+    unknown)."""
+    from cli.comphet import pair_phase
+
+    out = dict(pairs)
+    rules: dict = {}
+    for entry in ((doc.get("models") or {}).get("comphet") or {}).get("genes") or []:
+        pk = ("comphet", entry["gene"])
+        if pk not in pairs or "pairs" not in entry:
+            continue  # the X model's gene
+        if not entry["pairs"]:
+            rules[pk] = PairRule(fixed=entry, close_bp=options.close_bp, select=False)
+            continue
+        allowed: dict = {}
+        for p in entry["pairs"]:
+            if p["relation"] != "trans":
+                continue
+            if p["confidence"] == "possible" and not options.comphet_unphased:
+                continue
+            allowed[_pair_id(_key_of_id(p["a"]), _key_of_id(p["b"]))] = pair_phase(p)
+        if not allowed:
+            del out[pk]
+            continue
+        side_of = {k: side for side, ks in pairs[pk].items() for k in ks}
+        origin = {_k(v): v["origin"] for v in entry.get("variants") or []}
+        sides: dict[str, list[Key]] = {}
+        for pid in allowed:
+            for k in sorted(pid):
+                side = side_of.get(k) or origin.get(k, "unknown")
+                if k not in sides.setdefault(side, []):
+                    sides[side].append(k)
+        out[pk] = sides
+        rules[pk] = PairRule(allowed=allowed, close_bp=options.close_bp)
+    return out, rules
+
+
+def _truncated_notes(doc: Mapping, cap: int) -> list[str]:
+    """A note per gene whose pair list `db trio` cut at --max-gene-variants
+    (`pairs_truncated`): a trans pair beyond the cap is not ranked."""
+    genes = ((doc.get("models") or {}).get("comphet") or {}).get("genes") or []
+    return [
+        f"compound het {e['gene']}: the pairs were cut at --max-gene-variants "
+        f"{cap}; a pair beyond the cap is not ranked"
+        for e in genes
+        if e.get("pairs_truncated")
+    ]
+
+
+def singleton_phase_pairs(
+    sess, family: Family, gates, gate_set_: GateSet, hets: Sequence[Key], facts
+) -> tuple[dict, dict, dict] | None:
+    """A singleton's compound-het pair units read with the proband's phase,
+    or None when the phase path does not run (--phase off; no phase data and
+    no phase key given: the unphased pairs of `_unphased_pairs`, as before).
+
+    Per gene with two or more hets, each pair of phased hets gets the
+    cli/comphet verdict (shape singleton: phase alone decides). A pair in
+    trans at confirmed or probable is read by the gene's `comphet_phased`
+    unit; a cis pair by no unit; every other pair (unknown, or trans at
+    possible) by the gene's `comphet_unphased` unit, built only for a gene
+    with no `comphet_phased` unit (a gene is one pair unit, as in a trio).
+    Returns (pairs, rules, the `phase` block)."""
+    from itertools import combinations
+
+    from cli import comphet as ch
+    from cli.trio_analysis import Trio
+
+    popts = gate_set_.phase_options()
+    if popts.mode == "off":
+        return None
+    column = ch.has_alt_hap(sess)
+    have = column and ch.proband_has_phase(
+        sess, family.ingest_id, family.proband, popts.mode
+    )
+    if not (have or gate_set_.phase_asked()):
+        return None
+    trio = Trio(family.ingest_id, family.proband, None, None)
+    calls, _skipped = ch.proband_calls(
+        sess,
+        trio,
+        gates,
+        scope=None,
+        gnomad_max_af=gate_set_.gnomad_max_af,
+        options=popts,
+        column=column,
+    )
+    by_key = {(c.chrom, c.pos, c.ref, c.alt): c for c in calls}
+    ctx = ch.Context("singleton", popts)
+    counts = ch.phase_counts(sess, family.ingest_id, family.proband, column)
+    block = ch.phase_block(popts, column, counts, ch.available_of(popts, counts))
+
+    def unphased_rule(gcalls):
+        def judge(a: Key, b: Key) -> dict | None:
+            v = ch.pair_phase(ch.judge_pair(gcalls[a], gcalls[b], ctx))
+            return None if _strong_or_cis(v) else v
+
+        return judge
+
+    out: dict = {}
+    rules: dict = {}
+    for gene, sides in _unphased_pairs(hets, facts).items():
+        ks = sides["unphased"]
+        gcalls = {k: by_key.get(k) or ch.Call(*k) for k in ks}
+        phased = [k for k in ks if gcalls[k].alt_hap is not None]
+        strong: dict = {}
+        excluded: set = set()
+        for a, b in combinations(phased, 2):
+            v = ch.pair_phase(ch.judge_pair(gcalls[a], gcalls[b], ctx))
+            if _strong_or_cis(v):
+                excluded.add(_pair_id(a, b))
+                if v["relation"] == "trans":
+                    strong[_pair_id(a, b)] = v
+        if strong:
+            hap: dict[str, list[Key]] = {}
+            for k in ks:
+                if any(k in pid for pid in strong):
+                    hap.setdefault(f"hap{gcalls[k].alt_hap}", []).append(k)
+            out[(PHASED_SINGLETON_MODEL, gene)] = hap
+            rules[(PHASED_SINGLETON_MODEL, gene)] = PairRule(
+                allowed=strong, close_bp=popts.close_bp
+            )
+        elif len(ks) * (len(ks) - 1) // 2 > len(excluded):
+            out[("comphet_unphased", gene)] = {"unphased": ks}
+            rules[("comphet_unphased", gene)] = PairRule(
+                excluded=frozenset(excluded),
+                judge=unphased_rule(gcalls),
+                close_bp=popts.close_bp,
+            )
+    return out, rules, block
+
+
+def _strong_or_cis(v: dict) -> bool:
+    """A verdict the unphased pair model does not read: cis, or trans at
+    confirmed or probable (the phased pair model's)."""
+    return v["relation"] == "cis" or (
+        v["relation"] == "trans" and v["confidence"] in ("confirmed", "probable")
+    )
 
 
 def _parentage(sess, family: Family, mode: str, cache_path) -> dict | None:
@@ -773,6 +1073,8 @@ class Unit:
     score: float = 0.0
     contributions: dict[str, float] = field(default_factory=dict)
     chosen: list[Key] = field(default_factory=list)
+    # on the phase path: which pairs the unit may read (PairRule)
+    pair_rule: Any = None
 
     @property
     def keys(self) -> list[Key]:
@@ -973,7 +1275,9 @@ def build_units(col: Collected, knowledge: GeneKnowledge) -> list[Unit]:
                 units.append(unit(g, model, [member(k, g, None)]))
     for (pair_model, gene), sides in sorted(col.comphet.items()):
         members = [member(k, gene, side) for side, ks in sides.items() for k in ks]
-        units.append(unit(gene, pair_model, members))
+        u = unit(gene, pair_model, members)
+        u.pair_rule = col.pair_rules.get((pair_model, gene))
+        units.append(u)
     return units
 
 
@@ -1075,6 +1379,11 @@ def add_phenotype(
 # ───────────────────────────── scoring ─────────────────────────────
 
 
+# the order of a pair's two members in the output (a stable sort: two
+# members on one side stay strongest first)
+_SIDE_ORDER = {"paternal": 0, "maternal": 1, "hap1": 0, "hap2": 1}
+
+
 def member_score(m: Member, weights: Mapping[str, float]) -> float:
     return sum(weights.get(f, 0.0) * v for f, v in m.features.items())
 
@@ -1082,10 +1391,22 @@ def member_score(m: Member, weights: Mapping[str, float]) -> float:
 def pick_members(u: Unit, weights: Mapping[str, float]) -> list[Member]:
     """The member(s) the unit's score reads: the one variant; for a phased
     compound het the best paternal and the best maternal; for an unphased one
-    the two best."""
+    the two best. On the phase path (`u.pair_rule`) the pair whose weaker
+    member scores highest among the pairs the rule allows, the stronger
+    partner first on a tie."""
     if u.model not in PAIR_MODELS:
         return u.members[:1]
     ranked = sorted(u.members, key=lambda m: (-member_score(m, weights), m.key))
+    rule = u.pair_rule
+    if rule is not None and rule.select:
+        for j in range(1, len(ranked)):
+            for i in range(j):
+                if rule.verdict(ranked[i].key, ranked[j].key) is not None:
+                    # the paternal half first, as the transmission sides read
+                    return sorted(
+                        (ranked[i], ranked[j]), key=lambda m: _SIDE_ORDER.get(m.side, 9)
+                    )
+        return ranked[:1]
     if u.model in PHASED_PAIR_MODELS:
         out = [
             next(m for m in ranked if m.side == side)
@@ -1335,6 +1656,9 @@ def rank_document(
             else ("candidates" if n <= MOST_LIKELY + CANDIDATES else "other")
         )
         f0 = col.facts[u.chosen[0]] if u.chosen else None
+        extra = {}
+        if col.phase is not None and u.model in PAIR_MODELS:
+            extra["phase"] = pair_verdict(u)
         candidates.append(
             {
                 "rank": n,
@@ -1371,9 +1695,10 @@ def rank_document(
                 "evidence_graph": evidence_graph(
                     u, col, hpo.get("observed", []), col.sources
                 ),
+                **extra,
             }
         )
-    return {
+    doc = {
         "schema_version": SCHEMA_VERSION,
         "banner": BANNER,
         "label": "public literature weights, not diagnostic yield",
@@ -1414,6 +1739,18 @@ def rank_document(
         ),
         "notes": col.notes,
     }
+    if col.phase is not None:
+        doc["phase"] = col.phase
+    return doc
+
+
+def pair_verdict(u: Unit) -> dict | None:
+    """The `phase` object of a ranked pair on the phase path: the verdict
+    of the two members it reads (relation, confidence, basis, flags), None
+    for a pair the phase path did not judge (the X-linked pairs)."""
+    if u.pair_rule is None or len(u.chosen) != 2:
+        return None
+    return u.pair_rule.verdict(*u.chosen)
 
 
 def _variant_json(f: Facts, m: Member) -> dict:
@@ -1457,9 +1794,22 @@ TSV_COLUMNS = (
 )
 
 
+def _phase_cell(phase: dict | None) -> str:
+    """relation/confidence/basis of a ranked pair, `;conflict` when flagged;
+    `.` for a candidate with no verdict."""
+    if not phase:
+        return "."
+    cell = f"{phase['relation']}/{phase['confidence']}/{phase['basis']}"
+    return cell + (";conflict" if phase["flags"]["conflict"] else "")
+
+
 def tsv_lines(doc: dict) -> list[str]:
+    """The TSV of a rank document. A run on the phase path adds a last
+    column, `phase` (`_phase_cell`); a run without it prints the columns it
+    always did."""
+    with_phase = "phase" in doc
     lines = [f"# {doc['banner']}"] + [f"# {a}" for a in doc["attribution"]]
-    lines.append("\t".join(TSV_COLUMNS))
+    lines.append("\t".join(TSV_COLUMNS + (("phase",) if with_phase else ())))
     for c in doc["candidates"]:
         variants = ",".join(
             f"{v['chrom']}:{v['pos']}:{v['ref']}:{v['alt']}" for v in c["variants"]
@@ -1481,6 +1831,8 @@ def tsv_lines(doc: dict) -> list[str]:
             c["acmg_class"] or "",
             *(c["components"][k] for k in COMPONENTS),
         ]
+        if with_phase:
+            row.append(_phase_cell(c.get("phase")))
         lines.append("\t".join(str(x) for x in row))
     return lines
 
@@ -1587,6 +1939,55 @@ def rarity_note(col: Collected) -> str | None:
     )
 
 
+# A remote caller (the MCP tools, the web routes) judges at most this many
+# variants per gene: --max-gene-variants N judges N*(N-1)/2 pairs per gene,
+# and the CLI's ceiling (1000) is half a million. The CLI keeps 1000.
+REMOTE_MAX_GENE_VARIANTS = 200
+# the most HPO terms a remote caller sends in one list
+REMOTE_MAX_TERMS = 500
+
+
+def remote_max_gene_variants_problem(value: int | None) -> str | None:
+    """Why a remote caller's `max_gene_variants` is refused, or None."""
+    if (
+        isinstance(value, int)
+        and not isinstance(value, bool)
+        and value > REMOTE_MAX_GENE_VARIANTS
+    ):
+        return (
+            f"max_gene_variants must be at most {REMOTE_MAX_GENE_VARIANTS} "
+            "through a remote call (the CLI takes up to 1000)"
+        )
+    return None
+
+
+def remote_input_problem(
+    hpo: Sequence[str] | None,
+    hpo_exclude: Sequence[str] | None,
+    preset: str | None,
+    surface: str = "MCP",
+    max_gene_variants: int | None = None,
+) -> str | None:
+    """Why a remote caller's rank input (the MCP tool, the web route) would
+    read a local file or cost more than a remote call may, or None. The CLI
+    takes `@FILE` term lists and a preset path; a remote caller may not, so
+    no file content can come back in its result."""
+    for terms in (hpo, hpo_exclude):
+        if len(terms or ()) > REMOTE_MAX_TERMS:
+            return f"at most {REMOTE_MAX_TERMS} hpo terms per list"
+    problem = remote_max_gene_variants_problem(max_gene_variants)
+    if problem:
+        return problem
+    for term in (*(hpo or ()), *(hpo_exclude or ())):
+        if str(term).lstrip().startswith("@"):
+            return f"hpo terms are given inline; @FILE is not read through {surface}"
+    from cli.presets import looks_like_path
+
+    if preset is not None and looks_like_path(preset):
+        return "preset must be a preset name, not a path"
+    return None
+
+
 def run_rank(
     proband: str,
     *,
@@ -1600,9 +2001,12 @@ def run_rank(
     fasta: str | None = None,
     cache_path=None,
     readonly: bool = False,
+    phase: Mapping[str, Any] | None = None,
 ) -> dict:
-    """The `db rank` document of `proband` on the active database. Raises
-    click.ClickException for a refusal."""
+    """The `db rank` document of `proband` on the active database. `phase`
+    holds the phase keys the caller typed or sent ({file key: value},
+    fr.RANK_KEYS; None values are not sent). Raises click.ClickException for
+    a refusal."""
     from cli.rank_weights import WeightsError, load_weights
     from cli.trio_analysis import _sole_ingest_id
     from storage import get_readonly_session, get_session
@@ -1611,6 +2015,7 @@ def run_rank(
         raise click.UsageError(f"--mode must be one of {', '.join(MODES)}")
     if limit < 1:
         raise click.UsageError("--limit must be at least 1")
+    phase_sent = phase_overrides(phase)
     try:
         weights_doc = load_weights(weights_path)
     except WeightsError as e:
@@ -1623,7 +2028,7 @@ def run_rank(
         )
     sess = get_readonly_session() if readonly else get_session()
     family = family_of(sess, ingest_id, proband)
-    gates = gate_set(preset or DEFAULT_PRESET)
+    gates = gate_set(preset or DEFAULT_PRESET, phase_sent)
     hits, hpo_block = hpo_ranking(hpo, hpo_exclude, hpo_weight)
     try:
         settings = acmg_run_settings(fasta)

@@ -36,9 +36,9 @@ from cli.presets import Located, list_presets, load_named, plan_apply
 # applied by the caller (the category picks the models, gnomad_max_af is the
 # Python gnomAD filter, require_bound is the gate report, the scope keys build
 # a cli.scope.Scope, the segregation policy keys are SegOptions fields; the
-# phase keys of step Ph are cli/comphet.PhaseOptions fields, read only by
-# `db trio`: the web and MCP routes run compound het without phase, which
-# lists no more than the phase path does, so leaving them out never widens; the
+# phase keys of step Ph are cli/comphet.PhaseOptions fields, read by `db
+# trio`, `db rank`, `/api/trio` (category comphet, vcfclick_web/app.py
+# _attach_phase) and the rank routes, never by the Gates; the
 # lineage keys only annotate `db trio` candidates and narrow nothing, and the
 # web and MCP trio routes do not compute lineage).
 # tests/test_preset_api.py fails when a registered key is in neither place.

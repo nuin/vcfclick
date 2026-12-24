@@ -87,12 +87,38 @@ def test_the_flag_is_declared_by_the_option():
         assert set(key.flag.split("/")) == declared, key.file_key
 
 
-def test_every_rank_option_is_never_presettable():
+def test_every_rank_option_is_never_presettable_or_a_rank_key():
     """`db rank` takes its gates from `--preset` (resolved as `db trio`), so
-    none of its own options is a filter: each must be in NEVER_PRESET."""
+    its own options are in NEVER_PRESET, except the registered `db trio`
+    phase keys it also takes (fr.RANK_KEYS). Each of those is declared with
+    the registry's flag and a default of None (not typed: the preset's
+    value, else the registry default)."""
     cmd = _command("rank")
     assert cmd is not None
-    assert unaccounted_options(cmd, "rank") == []
+    rank_params = {fr.REGISTRY[k].param for k in fr.RANK_KEYS}
+    assert [p for p in unaccounted_options(cmd, "rank") if p not in rank_params] == []
+    options = {p.name: p for p in cmd.params if isinstance(p, click.Option)}
+    for k in fr.RANK_KEYS:
+        key = fr.REGISTRY[k]
+        assert "trio" in key.commands and key.owner == "Ph", k
+        opt = options[key.param]
+        assert set(key.flag.split("/")) == set(opt.opts) | set(opt.secondary_opts), k
+        assert opt.default is None, k
+    from cli.comphet import PHASE_PARAMS
+
+    assert set(fr.RANK_KEYS) == set(PHASE_PARAMS)
+
+
+def test_the_rank_check_is_not_vacuous():
+    """An option added to `db rank` that is neither a rank key nor in
+    NEVER_PRESET is caught."""
+    cmd = click.Command(
+        "rank", params=[*_command("rank").params, click.Option(["--min-qual"])]
+    )
+    rank_params = {fr.REGISTRY[k].param for k in fr.RANK_KEYS}
+    assert [p for p in unaccounted_options(cmd, "rank") if p not in rank_params] == [
+        "min_qual"
+    ]
 
 
 @pytest.mark.parametrize("sub", ["create", "reanalyze"])

@@ -134,6 +134,21 @@ def gate_options(command: str | None, *, defaults: bool = True):
     return decorate
 
 
+def key_options(file_keys, *, defaults: bool = False):
+    """The Click options of these registered keys, in registration order,
+    each with the registry's flag, type and help. `db rank` takes the phase
+    keys (fr.RANK_KEYS) this way, with a default of None: a key not typed
+    takes its --preset's value, else the registry default."""
+    keys = [fr.REGISTRY[k] for k in file_keys]
+
+    def decorate(fn):
+        for key in reversed(keys):
+            fn = _option(key, defaults=defaults)(fn)
+        return fn
+
+    return decorate
+
+
 def file_option_tokens(key: fr.FilterKey, path: str) -> list[str]:
     """The tokens a list key's file companion holds: a gene file is one token
     per line (`#` starts a comment; commas and blanks also separate), a region

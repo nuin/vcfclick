@@ -165,6 +165,23 @@ transmission-only model.
 Under `--funnel`, `funnel.models.comphet.count` is the phase path's gene
 count, and a `note` says the steps break down the transmission-only model.
 
+## Phase in `db rank`, the web UI and MCP
+
+`db rank` takes the same phase options (`--phase`, `--min-phase-pq`,
+`--comphet-unphased`, `--max-gene-variants`, `--stat-min-ac`, `--close-bp`,
+`--phaser-pedigree-aware`) and ranks compound-het pairs by these verdicts:
+a trio's cis pair is never ranked as a pair, a pair only phase resolves
+(T04: a variant both parents carry) is, and a conflict keeps its flag. A
+singleton's pairs get the verdict with no parent: trans at confirmed or
+probable is model `comphet_phased`, cis is dropped, the rest stays
+`comphet_unphased`. Every ranked pair carries a `phase` object (relation,
+confidence, basis, flags). See [RANK.md](RANK.md#phase).
+
+The web UI's `/api/trio?category=comphet` takes the phase keys and returns
+the `phase` block and one row per listed pair; `POST /api/rank` and the MCP
+tool `rank_candidates` return the `db rank` document
+([WEB.md](WEB.md), [MCP.md](MCP.md)).
+
 ## `db phase`
 
 ```bash
@@ -200,7 +217,8 @@ This reads read-backed phase only and ignores PQ and transmission.
 
 ## Limits
 
-- Trio only. The verdict handles duos and singletons, but `db trio` keeps
-  compound het trio-only for now.
+- `db trio`: trio only. The verdict handles duos and singletons; `db rank`
+  uses it for a singleton (below), and a duo runs no phase path.
+- `db segregate` reads transmission only (no phase option).
 - No chrX phase (the X-linked model handles X), no structural variants.
 - Phase sets are per sample; two samples' `ps` values are not comparable.

@@ -14,6 +14,8 @@ import json
 
 import click
 
+from cli.filter_options import key_options
+from cli.filter_registry import RANK_KEYS
 from cli.main import _set_db, db
 
 
@@ -88,6 +90,9 @@ from cli.main import _set_db, db
     help="List at most this many candidates (tiers: 1-10 most_likely, 11-50 "
     "candidates, beyond that other).",
 )
+# the `db trio` phase options (docs/PHASE.md): not typed, a key takes the
+# --preset's value, else the registry default
+@key_options(RANK_KEYS)
 def db_rank(
     name: str,
     proband: str,
@@ -100,11 +105,13 @@ def db_rank(
     fasta: str | None,
     out_format: str,
     limit: int,
+    **phase,
 ) -> None:
     """Rank a proband's candidate variants: phenotype likelihood ratio, mode of
     inheritance fit, variant prior, segregation, parentage, call quality and
-    ACMG points, combined with fitted weights. Research preview, not
-    clinical."""
+    ACMG points, combined with fitted weights. Compound het reads the
+    proband's phase as `db trio --phase` does (docs/RANK.md). Research
+    preview, not clinical."""
     from cli.parentage import CACHE_FILE
     from cli.rank_analysis import run_rank, tsv_lines
     from storage import db_path
@@ -123,6 +130,7 @@ def db_rank(
         weights_path=weights,
         fasta=fasta,
         cache_path=db_path(name) / CACHE_FILE,
+        phase=phase,
     )
     for note in doc["notes"]:
         click.echo(f"note: {note}", err=True)
