@@ -742,10 +742,20 @@ def _x_kept(chrom: str, pos: int, x: XScope | None) -> str | None:
     return None
 
 
+def _x_origin(father: int | None, mother: int | None) -> str:
+    """`origin` of a daughter's het on NPX: her father has one X, so his
+    stored ALT (gt 2) is her ALT whatever is known of her mother (a
+    hom-alt mother is impossible for a het daughter)."""
+    if father == 2 and (mother is None or mother <= 1):
+        return "paternal"
+    return origin(father, mother)
+
+
 def decode(rows: list, trio, x: XScope | None = None) -> tuple[list[Call], int]:
     """Calls from candidate_sql rows, and how many were skipped: every
     non-autosome without `x`; with it, the chrX calls `x` keeps are judged
-    (on NPX a father's het call is an artefact and reads unknown), and chrY,
+    (on NPX a father's het call is an artefact and reads unknown, and his
+    stored ALT makes the het paternal: `_x_origin`), and chrY,
     chrM and the rest of chrX are skipped."""
     from storage.contigs import is_autosome
 
@@ -774,7 +784,7 @@ def decode(rows: list, trio, x: XScope | None = None) -> tuple[list[Call], int]:
                 _int(alt_hap),
                 _int(ps),
                 _int(pq),
-                origin(father, mother),
+                _x_origin(father, mother) if kept == "npx" else origin(father, mother),
                 legacy_origin(lf, lm),
                 # the raw carrier state for parent_carries_pair
                 lf,

@@ -121,8 +121,11 @@ variants stay the single-variant candidates their models list. A PAR pair
 is a `comphet` entry for a son or a daughter
 ([PHASE.md](PHASE.md#chromosome-x)). A singleton's chrX hets are judged
 in PAR for anyone and on non-PAR X for a female (the sex declared in the
-PED, else inferred from the chrX het fraction); a male singleton's non-PAR
-hets stay `comphet_unphased`, as before. The TSV gains a last column, `phase`:
+PED, else inferred from the chrX het fraction; under 20 non-PAR calls
+the sex reads unknown and only PAR is judged); a male singleton's non-PAR
+hets stay `comphet_unphased`, as before. A singleton's chrX hets carry the
+singleton gates of every other het (no `--max-af-x` cap), and the build is
+read from the chrX positions (`db rank` has no `--build`). The TSV gains a last column, `phase`:
 `relation/confidence/basis`, `;conflict` when flagged, `.` for an entry that
 is no pair. Neither key nor column is present when the phase path did not
 run.

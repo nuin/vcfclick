@@ -18,8 +18,12 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   `models.comphet`. `db rank` reads `xlinked_comphet` pairs under the
   `comphet` rule (a cis or unknown pair is no pair; the `phase` object is
   filled in place of null) and judges a female singleton's non-PAR X hets
-  (`comphet_phased`). A son's non-PAR X, `--phase off`, and a store
-  without phase print what they printed before.
+  (`comphet_phased`). On a store with phase data `models.comphet` lists
+  PAR pairs and drops the `non_autosomal_skipped` note when every
+  non-autosomal candidate is a PAR call. A son's non-PAR X, `--phase
+  off`, and a run on a store without phase and with no typed phase option
+  print what they printed before; a typed phase option on such a store
+  adds the keys.
 - `db rank` reads the proband's read-backed phase for compound het
   (docs/RANK.md#phase), with the verdict of `db trio --phase`
   (cli/comphet.py) and its options (`--phase auto|read-backed|off`,

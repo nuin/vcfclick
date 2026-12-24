@@ -57,6 +57,8 @@ def world(request, tmp_path_factory):
     home.mkdir()
     solo = base / "solo.ped"
     solo.write_text("fam1\tD1\t0\t0\t2\t2\nfam2\tS1\t0\t0\t1\t2\n")
+    nosex = base / "nosex.ped"  # no declared sex: inferred from chrX
+    nosex.write_text("fam1\tD1\t0\t0\t0\t2\nfam2\tS1\t0\t0\t0\t2\n")
     b = request.param
     vcf = str(FIXTURES / "phase_x.vcf")
     with mock.patch.dict(os.environ, {"VCFCLICK_ANNOTATIONS_DB": str(ann)}):
@@ -65,6 +67,7 @@ def world(request, tmp_path_factory):
             ("x", keep, FIXTURES / "phase_x.ped"),
             ("xoff", (*keep, "--phasing", "off"), FIXTURES / "phase_x.ped"),
             ("solo", keep, solo),
+            ("nosex", keep, nosex),
             ("sparse", (), FIXTURES / "phase_x.ped"),  # no stored 0/0
         ):
             run_cli(home, b, "db", "create", db)
@@ -100,10 +103,12 @@ def _genes(model: dict) -> dict:
 
 
 def _cases(child: str, region: str) -> dict:
+    """The cases of `child` in `region` that every build classifies alike
+    (the boundary cases, judged under one `build`, are left out)."""
     return {
         n: c
         for n, c in EXPECTED.items()
-        if c["child"] == child and c["region"] == region
+        if c["child"] == child and c["region"] == region and c["build"] is None
     }
 
 
@@ -182,6 +187,41 @@ def test_par_pairs_are_judged_with_the_autosomes(world):
             assert g["pairs"][0]["relation"] == case["truth"]
 
 
+@pytest.mark.parametrize("name", ["XPARB", "XPAR2B"])
+def test_a_par_boundary_pair_is_judged_under_the_build_that_makes_it_par(world, name):
+    """XPARB (2.72 Mb) is PAR1 on GRCh38 only, XPAR2B (155.0 Mb) PAR2 on
+    GRCh37 only: under that build the son's pair is judged with the
+    autosomes; under the other it is non-PAR (no pair for a son); with
+    `auto` (unknown here) it lies in an ambiguous band, which the phase
+    path skips."""
+    case = EXPECTED[name]
+    other = {"GRCh37": "GRCh38", "GRCh38": "GRCh37"}[case["build"]]
+    g = _genes(trio(world, "x", "S1", "--build", case["build"])["comphet"])[name]
+    assert [g["relation"], g["confidence"], g["basis"]] == case["expect"]
+    assert g["pairs"][0]["relation"] == case["truth"]
+    assert name not in _genes(trio(world, "x", "S1", "--build", other)["comphet"])
+    # auto: the transmission-only model lists the gene, phase judges no pair
+    g = _genes(trio(world, "x", "S1")["comphet"])[name]
+    assert [g["basis"], g["pairs"]] == ["transmission", []]
+
+
+def test_a_daughters_non_par_gene_under_comphet_keeps_the_transmission_verdict(
+    world,
+):
+    """models.comphet judges no NPX pair of a daughter (the X model does):
+    a gene the transmission-only model pairs there keeps its halves and
+    the transmission verdict, with `pairs: []`."""
+    genes = _genes(trio(world, "x", "D1")["comphet"])
+    for name in _cases("D1", "npx"):
+        if name in genes:
+            assert [genes[name]["basis"], genes[name]["pairs"]] == [
+                "transmission",
+                [],
+            ], name
+    assert "XTRANS1" in genes
+    assert [len(genes["XTRANS1"][s]) for s in ("paternal", "maternal")] == [1, 1]
+
+
 def test_a_son_has_no_non_par_pair_and_his_x_model_is_unchanged(world):
     with_phase = trio(world, "x", "S1")
     assert with_phase["xlinked"] == trio(world, "x", "S1", "--phase", "off")["xlinked"]
@@ -209,6 +249,11 @@ def test_the_text_listing_prints_the_x_pairs(world):
     ).stdout
     assert "pair chrX:51001000+chrX:51005000 trans confirmed (phase_read_backed)" in out
     assert "XCIS" not in out.split("X compound-het genes:")[1]
+    a, b = EXPECTED["XCONF"]["positions"]
+    assert (
+        f"CONFLICT chrX:{a}+chrX:{b} trans probable "
+        "(transmission; conflicts with read_backed_phase)"
+    ) in out
 
 
 # ───────────────────────────── db rank ─────────────────────────────
@@ -273,6 +318,19 @@ def test_a_male_singleton_keeps_his_non_par_hets_unphased(world):
     assert ("XMALE", "comphet_unphased") in unphased
     for name in ("XPAR1", "XPAR2"):  # PAR is diploid: judged for a son too
         assert (name, ra.PHASED_SINGLETON_MODEL) in phased
+
+
+def test_a_singleton_with_no_declared_sex_is_judged_by_the_inferred_sex(world):
+    """No PED sex: D1 (22 non-PAR het calls) reads female and her non-PAR
+    pairs are judged; S1 (2 non-PAR calls, under the 20 infer_sex needs)
+    reads unknown, so only his PAR pairs are judged."""
+    d1 = _pairs(rank(world, "nosex", "D1"))
+    assert (("XTRANS1", ra.PHASED_SINGLETON_MODEL)) in d1
+    assert not [k for k in d1 if k[0] == "XCIS"]
+    s1 = _pairs(rank(world, "nosex", "S1"))
+    assert ("XMALE", "comphet_unphased") in s1
+    for name in ("XPAR1", "XPAR2"):
+        assert (name, ra.PHASED_SINGLETON_MODEL) in s1
 
 
 # ────────────────── gate parity on the X model's own fixture ──────────────────

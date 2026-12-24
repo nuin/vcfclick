@@ -119,7 +119,10 @@ chrX pairs get the same verdict, split by region
 ([TRIO.md](TRIO.md#regions-and-the-build)):
 
 - PAR is diploid in everyone. A PAR pair is judged with the autosomes and
-  listed under `models.comphet`, for a son or a daughter.
+  listed under `models.comphet`, for a son or a daughter. On a store with
+  phase data this changes `models.comphet` of a trio with chrX calls: PAR
+  pairs are listed, and the note `non_autosomal_skipped` is dropped when
+  every non-autosomal candidate is a PAR call.
 - On non-PAR X (NPX) a daughter's pairs are judged under the X-linked
   model's gates (the father at the male DP floor, the X rarity cap) and
   listed under `models.xlinked.genes`. Each gene gains the keys a
@@ -127,8 +130,9 @@ chrX pairs get the same verdict, split by region
   `phase_discordant`, `conflict`, `imprinted`, `pairs_truncated`,
   `variants`, `pairs`), and the text listing prints a `pair` or
   `CONFLICT` line under the gene. The transmission witness reads the
-  father's hemizygous X: a stored ALT (gt 2) is paternal, a stored REF
-  (gt 0) is not; a het father call there is an artefact and reads unknown.
+  father's hemizygous X: a stored ALT (gt 2) is paternal whatever is known
+  of the mother, a stored REF (gt 0) is not; a het father call there is an
+  artefact and reads unknown.
   The listing rules are the autosomal ones, and every gene the
   transmission-only X model lists stays, with its halves. Read-backed phase
   needs no stored 0/0, so on the phase path a sparse store's X compound het
@@ -244,7 +248,7 @@ This reads read-backed phase only and ignores PQ and transmission.
 - `db segregate` reads transmission only (no phase option).
 - No chrY or chrM phase, no structural variants. `models.comphet` still
   lists a daughter's NPX gene that the transmission-only model pairs, with
-  no `pairs` and the transmission verdict; its phase verdict is the one
+  `pairs: []` and the transmission verdict; its phase verdict is the one
   under `models.xlinked.genes`, which `db rank` reads.
 - The web route `/api/trio --category xlinked` lists the X candidates
   only; its X compound-het verdicts are in `db trio --format json` and

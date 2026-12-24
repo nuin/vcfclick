@@ -12,6 +12,7 @@
    "confirmed",
    "transmission+phase"
   ],
+  "build": null,
   "positions": [
    50001000,
    50005000
@@ -30,6 +31,7 @@
    "confirmed",
    "phase_read_backed"
   ],
+  "build": null,
   "positions": [
    51001000,
    51005000
@@ -44,6 +46,7 @@
   "child": "D1",
   "truth": "cis",
   "expect": null,
+  "build": null,
   "positions": [
    52001000,
    52005000
@@ -58,6 +61,7 @@
   "child": "S1",
   "truth": "trans",
   "expect": null,
+  "build": null,
   "positions": [
    53001000,
    53005000
@@ -76,6 +80,7 @@
    "confirmed",
    "phase_read_backed"
   ],
+  "build": null,
   "positions": [
    54001000,
    54005000
@@ -94,6 +99,7 @@
    "probable",
    "transmission"
   ],
+  "build": null,
   "positions": [
    55001000,
    55005000
@@ -112,6 +118,7 @@
    "confirmed",
    "transmission+phase"
   ],
+  "build": null,
   "positions": [
    1001000,
    1005000
@@ -130,6 +137,7 @@
    "confirmed",
    "phase_read_backed"
   ],
+  "build": null,
   "positions": [
    1201000,
    1205000
@@ -144,9 +152,154 @@
   "child": "D1",
   "truth": "cis",
   "expect": null,
+  "build": null,
   "positions": [
    1401000,
    1405000
+  ]
+ },
+ "XFDP": {
+  "gene": "XFDP",
+  "chrom": "chrX",
+  "start": 56000000,
+  "end": 56100000,
+  "region": "npx",
+  "child": "D1",
+  "truth": "trans",
+  "expect": [
+   "trans",
+   "confirmed",
+   "phase_read_backed"
+  ],
+  "build": null,
+  "positions": [
+   56001000,
+   56005000
+  ]
+ },
+ "XFDP7": {
+  "gene": "XFDP7",
+  "chrom": "chrX",
+  "start": 57000000,
+  "end": 57100000,
+  "region": "npx",
+  "child": "D1",
+  "truth": "trans",
+  "expect": [
+   "trans",
+   "confirmed",
+   "transmission+phase"
+  ],
+  "build": null,
+  "positions": [
+   57001000,
+   57005000
+  ]
+ },
+ "XMAB": {
+  "gene": "XMAB",
+  "chrom": "chrX",
+  "start": 58000000,
+  "end": 58100000,
+  "region": "npx",
+  "child": "D1",
+  "truth": "trans",
+  "expect": [
+   "trans",
+   "confirmed",
+   "phase_read_backed"
+  ],
+  "build": null,
+  "positions": [
+   58001000,
+   58005000
+  ]
+ },
+ "XHEMI": {
+  "gene": "XHEMI",
+  "chrom": "chrX",
+  "start": 59000000,
+  "end": 59100000,
+  "region": "npx",
+  "child": "D1",
+  "truth": "trans",
+  "expect": [
+   "trans",
+   "confirmed",
+   "transmission+phase"
+  ],
+  "build": null,
+  "positions": [
+   59001000,
+   59005000
+  ]
+ },
+ "XPDP": {
+  "gene": "XPDP",
+  "chrom": "chrX",
+  "start": 60000000,
+  "end": 60100000,
+  "region": "npx",
+  "child": "D1",
+  "truth": "trans",
+  "expect": null,
+  "build": null,
+  "positions": [
+   60001000,
+   60005000
+  ]
+ },
+ "XAF": {
+  "gene": "XAF",
+  "chrom": "chrX",
+  "start": 61000000,
+  "end": 61100000,
+  "region": "npx",
+  "child": "D1",
+  "truth": "trans",
+  "expect": null,
+  "build": null,
+  "positions": [
+   61001000,
+   61005000
+  ]
+ },
+ "XPARB": {
+  "gene": "XPARB",
+  "chrom": "chrX",
+  "start": 2720000,
+  "end": 2820000,
+  "region": "par",
+  "child": "S1",
+  "truth": "trans",
+  "expect": [
+   "trans",
+   "confirmed",
+   "transmission+phase"
+  ],
+  "build": "GRCh38",
+  "positions": [
+   2721000,
+   2725000
+  ]
+ },
+ "XPAR2B": {
+  "gene": "XPAR2B",
+  "chrom": "chrX",
+  "start": 155000000,
+  "end": 155100000,
+  "region": "par",
+  "child": "S1",
+  "truth": "trans",
+  "expect": [
+   "trans",
+   "confirmed",
+   "transmission+phase"
+  ],
+  "build": "GRCh37",
+  "positions": [
+   155001000,
+   155005000
   ]
  }
 }
