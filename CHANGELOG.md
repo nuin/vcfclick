@@ -13,8 +13,7 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   read as the autosomes. A male proband's non-PAR X reads a hemizygous
   call: stored gt 1 or 2, AB from `--mosaic-min-ab` to the new
   `--mosaic-male-max-ab` (0.8), the mother's 0/0 as the only parent
-  evidence, the father annotated (`father_flag`; his stored row is still
-  required, so a no-call father drops the site). Under `--no-x-guard` a
+  evidence, the father annotated (`father_flag`). Under `--no-x-guard` a
   male gt 1 call is read below the ceiling, so it is listed by de novo or
   mosaic, never both. Non-PAR X of a proband of
   unknown or conflicting sex is skipped and counted (`sex_unknown`). Each
@@ -763,6 +762,14 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   source is loaded again. See `docs/SOURCES.md`.
 
 ### Fixed
+
+- `db trio --mosaic-chrx` lists a male proband's non-PAR X candidate whose
+  father has no stored row at the site (a no-call or no row). The father
+  was inner-joined, so such a site was dropped. The candidate reads
+  `father_gt` -1 and `father_flag` `no_call`, and `models.mosaic.chrx`
+  gains `father_no_call` (their count). Autosomes, PAR and a female
+  proband's non-PAR X still need both parents' rows. A run without
+  `--mosaic-chrx` is unchanged.
 
 - `/api/trio` with a preset applies every gate the preset holds through
   the same `TrioAnalysis` as `db trio`: the gnomAD filter (the comphet

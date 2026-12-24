@@ -742,16 +742,19 @@ as cli/sex.py resolves it.
 | autosome, any sex | diploid | het (gt 1), `--mosaic-min-ab` ≤ AB < ceiling | both 0/0 with read evidence |
 | PAR, any sex | diploid | the same | both |
 | NPX, female | diploid | the same | both |
-| NPX, male | hemizygous | stored gt 1 or gt 2, `--mosaic-min-ab` ≤ AB ≤ `--mosaic-male-max-ab` (0.8); under `--no-x-guard` a gt 1 call below the ceiling | the mother's 0/0 with read evidence; the father's stored row is required, his call is annotated only (`father_flag`) |
+| NPX, male | hemizygous | stored gt 1 or gt 2, `--mosaic-min-ab` ≤ AB ≤ `--mosaic-male-max-ab` (0.8); under `--no-x-guard` a gt 1 call below the ceiling | the mother's 0/0 with read evidence; the father is annotated only (`father_flag`), with or without a stored row |
 | NPX, unknown or conflicting sex | skipped | | |
 | an unknown build's ambiguous bands | skipped | | |
 
 A germline hemizygous call has AB near 1.0, so the male ceiling sits below
 it. A son's X is his mother's: her 0/0 is the evidence, and `--min-gq`,
 `--mosaic-parent-max-alt` and `--mosaic-parent-min-dp` apply to her alone.
-The father is annotated (`father_flag`), never a filter. The site still
-needs a stored row for him, as every model joined on both parents does: a
-no-call father (`.`) drops the site. The effective-gate report still judges
+The father is annotated (`father_flag`), never a filter. A father with
+no stored row at the site (a no-call `.`, kept in `missing_genotypes`, or
+no row at all) does not drop it: the candidate reads `father_gt` -1, null
+`father_alt_reads` and `father_depth`, and `father_flag` `no_call`. His
+row is still required on the autosomes and PAR, where both parents are
+read. The effective-gate report still judges
 `--min-gq` on both parents' 0/0 rows, as for the autosomes.
 
 The sex is unknown when the pedigree gives none and chrX does not decide it.
@@ -765,7 +768,7 @@ Each candidate gains three keys:
 |---|---|
 | `region` | `autosome`, `PAR` or `NPX` |
 | `ploidy_model` | `diploid`, or `hemizygous` for a male proband's NPX call |
-| `father_flag` | on a hemizygous call, the father's stored call: `hemizygous_alt` (gt 2) or `anomalous_het` (gt 1); null otherwise |
+| `father_flag` | on a hemizygous call, the father's call: `hemizygous_alt` (gt 2), `anomalous_het` (gt 1) or `no_call` (no stored row, `father_gt` -1); null otherwise |
 
 On a hemizygous call `est_cell_fraction` is AB (the germline fraction is
 1.0, against 0.5 for a het), `p_het` is the binomial P(alt reads ≤ observed)
@@ -785,10 +788,12 @@ model is blocked):
 | `proband_sex` | the sex the model read; null when unknown or conflicting |
 | `regions` | candidates per region (`autosome`, `PAR`, `NPX`), before any `--limit` |
 | `skipped` | proband non-reference calls not read, in the scope: `sex_unknown` (NPX, sex unknown or conflicting), `ambiguous_band` (an unknown build's bands) |
+| `father_no_call` | candidates whose father has no stored row at the site (`father_flag` `no_call`), before any `--limit` |
 
 For a male proband the `ab_histogram` runs up to `--mosaic-male-max-ab`.
 The text listing adds `region=<region>/<ploidy_model>` (and
-`father=<father_flag>`) to each line and a `chrx:` line after `qc:`.
+`father=<father_flag>`) to each line and a `chrx:` line after `qc:`
+(regions, skipped counts, `father no_call` count).
 
 A low-AB male het on NPX can be listed here and is also counted by the
 X-linked model as an artefact (`context.excluded.male_het_calls`). The two
@@ -1715,7 +1720,8 @@ Two reader rules hold for every model: a parent genotype in a candidate may be
 `null` (that parent was not sequenced: `denovo`, `recessive` and `dominant`
 emit it for the missing parent of a duo, see [Duos](#duos)), and
 `-1` as a genotype means *a sequenced parent with no stored row at the site*
-(the `xlinked` model emits it for a son's no-call father). The stored `genotypes.gt` is never
+(the `xlinked` model, and the `mosaic` model under `--mosaic-chrx`, emit it
+for a son's no-call father). The stored `genotypes.gt` is never
 negative (see [SCHEMA.md](SCHEMA.md#identity--genotype-encoding)), so a `-1`
 here is a display state, not a genotype: **an exporter must not do arithmetic
 on it or write it into a VCF**; render it as `./.`.

@@ -357,6 +357,21 @@ def sample_join(
     )
 
 
+def sample_left_join(
+    alias: str, sample_id: str, *, base: str = "g", table: str = "genotypes"
+) -> tuple[str, str]:
+    """(`LEFT JOIN genotypes <alias> ...`, presence predicate) for a sample
+    whose absence must not drop the row of `base`.
+
+    An unmatched row reads defaults on chDB (gt = 0, sample_id = '') and
+    NULL on DuckDB, so no column of `alias` may be read without the
+    predicate: `COALESCE(<alias>.sample_id, '') = '<sample_id>'` is true
+    only when the sample has a stored row, on both backends."""
+    inner = sample_join(alias, sample_id, base=base, table=table)
+    present = f"(COALESCE({_ident(alias)}.sample_id, '') = {sql_quote_str(sample_id)})"
+    return "LEFT" + inner[len("INNER") :], present
+
+
 def to_int64(expr: str) -> str:
     """NULL-safe widening to a 64-bit integer. chDB's CAST(x AS BIGINT)
     throws on a NULL in a Nullable column; toInt64 propagates the NULL."""

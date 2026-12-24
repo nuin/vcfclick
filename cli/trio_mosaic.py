@@ -18,8 +18,9 @@ male proband reads a hemizygous call: a proband call stored gt 1 or gt 2
 whose allele balance is in [mosaic_min_ab, mosaic_male_max_ab] (gt 1
 capped below the ceiling under --no-x-guard, see below), the
 mother's 0/0 backed by reads (his X is hers), the father annotated
-(`father_flag`), never a gate on his genotype (the inner join still needs
-a stored row for him: a no-call father drops the site). NPX of a proband
+(`father_flag`), never a gate on his genotype: for a male proband he is
+LEFT JOINed, and a father with no stored row reads gt -1 and `father_flag`
+`no_call` (the autosomes and PAR still need his row). NPX of a proband
 whose sex is unknown or conflicting is skipped and counted (`sex_unknown`),
 as is an unknown build's ambiguous band (`ambiguous_band`). The partition
 with de novo holds for het calls: the X guard (on by default) drops a male
@@ -285,6 +286,10 @@ def where_parts(
         x = x or XView(UNKNOWN_BUILD, None)
         dip, hemi = region_sql(x)
         region = ("regions", f"({dip} OR {hemi})" if hemi else dip)
+        if father_optional(mosaic, x):
+            # the father is LEFT JOINed (_from_where): the diploid branch
+            # still needs his stored row
+            model = f"{_father_present(trio)} AND {model}"
         model = _by_region(x, f"({model})", "(g.gt IN (1, 2) AND m.gt = 0)")
         hemi_ab = f"({frac} >= {mosaic.min_ab} AND {frac} <= {mosaic.male_max_ab})"
         if not x.guard:
@@ -317,13 +322,43 @@ def where_parts(
     return parts
 
 
-def _from_where(trio, parts: Iterable[tuple[str, str]]) -> str:
+def father_optional(mosaic: MosaicGates, x: XView | None) -> bool:
+    """True when the father's row is looked up, not required: under
+    --mosaic-chrx for a male proband, whose NPX call reads the mother alone.
+    His autosome and PAR rows still need the father (`_father_present`)."""
+    return bool(mosaic.chrx and x is not None and x.sex == "male")
+
+
+def _father_present(trio) -> str:
+    from storage.sql import sample_left_join
+
+    return sample_left_join("f", trio.father)[1]
+
+
+def _joins(trio, optional: bool) -> str:
+    """The parents and the variant `v`: both parents inner-joined, or under
+    `optional` the mother inner-joined and the father LEFT JOINed (every
+    read of `f` then goes through `_father_present`)."""
     from cli.trio_analysis import parent_joins
+    from storage.sql import sample_join, sample_left_join
+
+    if not optional:
+        return parent_joins(trio.father, trio.mother)
+    return (
+        f"{sample_join('m', trio.mother)} {sample_left_join('f', trio.father)[0]} "
+        "LEFT JOIN variants v ON v.ingest_id = g.ingest_id AND v.chrom = g.chrom "
+        "AND v.pos = g.pos AND v.ref = g.ref AND v.alt = g.alt"
+    )
+
+
+def _from_where(
+    trio, parts: Iterable[tuple[str, str]], *, father_optional: bool = False
+) -> str:
     from storage import sql_quote_str
 
     predicate = " AND ".join(sql for _, sql in parts)
     return (
-        f"FROM genotypes g {parent_joins(trio.father, trio.mother)} "
+        f"FROM genotypes g {_joins(trio, father_optional)} "
         f"WHERE g.ingest_id = {sql_quote_str(trio.ingest_id)} "
         f"AND g.sample_id = {sql_quote_str(trio.proband)} AND {predicate}"
     )
@@ -344,24 +379,44 @@ def mosaic_sql(
     from storage.sql import allele_fraction_sql, to_int64
 
     mosaic = mosaic or MosaicGates()
-    body = _from_where(trio, where_parts(trio, gates, mosaic, scope=scope, x=x))
+    optional = father_optional(mosaic, x)
+    body = _from_where(
+        trio,
+        where_parts(trio, gates, mosaic, scope=scope, x=x),
+        father_optional=optional,
+    )
     if count_only:
         return f"SELECT {count_expr()} {body}"
+    father_gt = "f.gt AS father_gt"
+    father_alt = "f.ad_alt AS father_alt_reads"
+    father_depth = f"COALESCE({_depth('f')}, {to_int64('f.dp')}) AS father_depth"
+    if optional:
+        # a father with no stored row reads gt -1 (docs/TRIO.md: a sequenced
+        # parent with no row at the site) and NULL reads, on both backends
+        present = _father_present(trio)
+        father_gt = (
+            f"CASE WHEN {present} THEN {to_int64('f.gt')} ELSE -1 END AS father_gt"
+        )
+        father_alt = f"CASE WHEN {present} THEN f.ad_alt END AS father_alt_reads"
+        father_depth = (
+            f"CASE WHEN {present} THEN COALESCE({_depth('f')}, {to_int64('f.dp')}) "
+            "END AS father_depth"
+        )
     cols = [
         "g.chrom",
         "g.pos",
         "g.ref",
         "g.alt",
         "g.gt AS proband_gt",
-        "f.gt AS father_gt",
+        father_gt,
         "m.gt AS mother_gt",
         "v.info_AF AS af",
         f"{allele_fraction_sql('g.ad_alt', 'g.ad_ref')} AS ab",
         "g.ad_alt AS alt_reads",
         f"{_depth('g')} AS depth",
-        "f.ad_alt AS father_alt_reads",
+        father_alt,
         "m.ad_alt AS mother_alt_reads",
-        f"COALESCE({_depth('f')}, {to_int64('f.dp')}) AS father_depth",
+        father_depth,
         f"COALESCE({_depth('m')}, {to_int64('m.dp')}) AS mother_depth",
         "g.gq AS proband_gq",
         "g.pl_ref_ref AS pl_ref",
@@ -449,13 +504,14 @@ def diagnostics(
     from storage import count_expr, query_rows, sql_quote_str
 
     parts = where_parts(trio, gates, mosaic, scope=scope, x=x)
+    optional = father_optional(mosaic, x)
     named = dict(parts)
     out = {"dropped_by_af": 0, "af_cohort_singletons": 0}
     if "population_af" in named:
         rest = [p for p in parts if p[0] != "population_af"]
         rows = query_rows(
             session,
-            f"SELECT v.info_AF {_from_where(trio, rest)} "
+            f"SELECT v.info_AF {_from_where(trio, rest, father_optional=optional)} "
             f"AND NOT ({named['population_af']})",
         )
         n = query_rows(
@@ -470,8 +526,14 @@ def diagnostics(
                 1 for (af,) in rows if af is not None and abs(float(af) - single) < 1e-4
             )
     rest = [p for p in parts if p[0] != "parent_evidence"]
-    loose = query_rows(session, f"SELECT {count_expr()} {_from_where(trio, rest)}")
-    kept = query_rows(session, f"SELECT {count_expr()} {_from_where(trio, parts)}")
+    loose = query_rows(
+        session,
+        f"SELECT {count_expr()} {_from_where(trio, rest, father_optional=optional)}",
+    )
+    kept = query_rows(
+        session,
+        f"SELECT {count_expr()} {_from_where(trio, parts, father_optional=optional)}",
+    )
     out["dropped_by_parent_evidence"] = int(loose[0][0]) - int(kept[0][0])
     return out
 
@@ -972,6 +1034,7 @@ def analysis_sql(analysis) -> str:
 
 
 REGION_LABEL = {"other": "autosome", "par": "PAR", "npx": "NPX"}
+NO_CALL = "no_call"  # father_flag of a son's NPX call with no father row
 REGIONS: tuple[str, ...] = ("autosome", "PAR", "NPX")
 SKIPPED: tuple[str, ...] = ("sex_unknown", "ambiguous_band")
 
@@ -987,13 +1050,14 @@ def region_of(x: XView, chrom: str, pos: int) -> str:
 def chrx_keys(x: XView, row: Sequence) -> dict:
     """The keys --mosaic-chrx adds to a candidate: region, ploidy_model and,
     for a male proband's NPX call, father_flag (cli/xlinked.father_flag's
-    words: hemizygous_alt, anomalous_het), null otherwise."""
+    words: hemizygous_alt, anomalous_het; and no_call, the father with no
+    stored row at the site), null otherwise."""
     reg = region_of(x, row[0], row[1])
     hemi = reg == "NPX" and x.sex == "male"
     father = row[5]
     flag = None
     if hemi and father is not None:
-        flag = {2: "hemizygous_alt", 1: "anomalous_het"}.get(int(father))
+        flag = {2: "hemizygous_alt", 1: "anomalous_het", -1: NO_CALL}.get(int(father))
     return {
         "region": reg,
         "ploidy_model": "hemizygous" if hemi else "diploid",
@@ -1021,13 +1085,16 @@ def chrx_block(analysis, extra: Sequence[dict]) -> dict:
     """`models.mosaic.chrx`: the build and the proband sex the model read,
     the candidates per region (before any --limit) and the proband's
     non-reference calls it skipped, by reason: `sex_unknown` (NPX, the sex
-    unknown or conflicting), `ambiguous_band` (an unknown build's bands)."""
+    unknown or conflicting), `ambiguous_band` (an unknown build's bands),
+    and `father_no_call`: the candidates (male NPX) whose father has no
+    stored row at the site, listed, flagged `no_call`."""
     from cli.xchrom import band_sql, npx_sql
 
     x = x_view(analysis)
     regions = dict.fromkeys(REGIONS, 0)
     for e in extra:
         regions[e["region"]] += 1
+    no_call = sum(1 for e in extra if e["father_flag"] == NO_CALL)
     skipped = dict.fromkeys(SKIPPED, 0)
     if x.build_source is not None:
         if x.sex is None:
@@ -1044,6 +1111,7 @@ def chrx_block(analysis, extra: Sequence[dict]) -> dict:
         "proband_sex": x.sex,
         "regions": regions,
         "skipped": skipped,
+        "father_no_call": no_call,
     }
 
 
