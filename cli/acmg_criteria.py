@@ -124,6 +124,10 @@ class AcmgRun:
     mother: str | None = None
     siblings: tuple[str, ...] = ()
     trio: Mapping[str, Any] | None = None  # the `db trio --format json` document
+    # {gene: [cli/comphet.judge_pair entries]} when the phase path ran
+    # (cli/comphet.judged_pairs, or a singleton's pairs from `db rank`); None
+    # otherwise: PM3 then reads the transmission-only comphet model
+    phase_pairs: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True)

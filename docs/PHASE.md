@@ -181,12 +181,18 @@ are unchanged.
 but nothing recorded), `statistical_candidate` (phased calls without `PS`,
 nothing recorded) or `unphased`.
 
-`db evidence` and `db acmg` run the phase path with the defaults when the
-proband has phase data. PM3 credits a partner from the transmission-only
-halves, less a pair the phase path reports as `cis` or as a conflict; a
-pair it does not list keeps the transmission label `trans_confirmed`. A pair
-only phase found (empty halves) adds no PM3 partner. `db rank` reads the
-transmission-only model.
+`db evidence` (and `--acmg`) takes the same phase options and runs the
+phase path when the proband has phase data or a phase option is given;
+`--phase off` gives the transmission-only document and PM3. On the phase
+path PM3's partners are every pair the verdict judged with the variant, cis
+pairs included (they are not listed in `pairs`): trans by transmission or
+by read-backed phase counts as confirmed in trans, statistical phase as
+phase unknown, and a cis pair or a conflict scores 0 (the mapping table is
+in [ACMG.md](ACMG.md#pm3-and-phase)). A pair only phase found (T04, T06,
+T18) is a PM3 partner. A daughter's non-PAR chrX pairs count too; the
+evidence document itself still lists no X compound-het verdict. `db rank`
+prints the same PM3 record for each pair candidate's variant
+(`variants[].pm3`), and `db case` reads the pairs its rank judged.
 
 Under `--funnel`, `funnel.models.comphet.count` is the phase path's gene
 count, and a `note` says the steps break down the transmission-only model.

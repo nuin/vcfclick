@@ -360,6 +360,14 @@ class Collected:
     pair_rules: dict = field(default_factory=dict)
     # the `phase` block of a run on the phase path, None otherwise
     phase: dict | None = None
+    # the `db trio` document of a trio or duo run
+    trio: dict | None = None
+    # {gene: [cli/comphet.judge_pair entries]}: every pair the phase path
+    # judged (AcmgRun.phase_pairs, PM3's partners), None off the phase path
+    phase_pairs: dict | None = None
+    # {key: PM3 record} of the listed pair candidates' variants on the phase
+    # path (pm3_records), None otherwise
+    pm3: dict | None = None
 
 
 def _pair_id(a: Key, b: Key) -> frozenset:
@@ -435,10 +443,11 @@ def _singleton_rows(sess, family: Family, gates, gnomad_max_af) -> list:
 
 
 def _trio_rows(sess, family: Family, gates, gnomad_max_af, limit: int, gate_set_=None):
-    """The `db trio --format json` document of the family (every model).
-    With `gate_set_`, compound het runs the phase path as `db trio` runs it
-    for the same phase keys (cli/comphet.attach_runs): for a trio whose
-    proband has phase data, or when a phase key was given."""
+    """(the `db trio --format json` document of the family (every model),
+    the phase path's judged pairs, cli/comphet.judged_pairs). With
+    `gate_set_`, compound het runs the phase path as `db trio` runs it for
+    the same phase keys (cli/comphet.attach_runs): for a trio whose proband
+    has phase data, or when a phase key was given."""
     import cli.db_trio  # noqa: F401  (the decorator chain `db trio` uses)
     from cli.trio_analysis import Trio, TrioAnalysis, parent_reference
     from cli.trio_output import _trio_json
@@ -465,7 +474,9 @@ def _trio_rows(sess, family: Family, gates, gnomad_max_af, limit: int, gate_set_
         from cli.comphet import attach_runs
 
         attach_runs([analysis], gate_set_.phase_namespace(), asked=gate_set_.phase_sent)
-    return _trio_json(analysis, "all", limit)
+    from cli.comphet import judged_pairs
+
+    return _trio_json(analysis, "all", limit), judged_pairs(analysis)
 
 
 def collect(
@@ -497,6 +508,8 @@ def collect(
     comphet: dict[tuple[str, str], dict[str, list[Key]]] = {}
     pair_rules: dict[tuple[str, str], PairRule] = {}
     phase: dict | None = None
+    trio_doc: dict | None = None
+    phase_pairs: dict | None = None
     blocked: dict[str, str | None] = {}
     parent_block = None
     gt_of: dict[Key, int] = {}
@@ -513,9 +526,10 @@ def collect(
             rows.setdefault("hom" if int(gt) == 2 else "het", []).append(k)
     else:
         mode = run_family.kind
-        doc = _trio_rows(
+        doc, phase_pairs = _trio_rows(
             sess, run_family, gates, gate_set_.gnomad_max_af, limit, gate_set_
         )
+        trio_doc = doc
         for m, obj in (doc.get("models") or {}).items():
             if obj.get("blocked"):
                 blocked[m] = obj.get("blocked_reason") or "blocked"
@@ -545,8 +559,9 @@ def collect(
         if posterior.get(k) is not None:
             f.denovo_posterior = posterior[k]
     if mode == "singleton":
+        judged: dict = {}
         phased = singleton_phase_pairs(
-            sess, run_family, gates, gate_set_, rows.get("het", []), facts
+            sess, run_family, gates, gate_set_, rows.get("het", []), facts, judged
         )
         if phased is None:
             comphet = {
@@ -555,6 +570,7 @@ def collect(
             }
         else:
             comphet, pair_rules, phase = phased
+            phase_pairs = judged
     from annotations.db import read_connection
     from annotations.sources import list_sources
 
@@ -582,6 +598,8 @@ def collect(
         _cohort_release(sess, family.ingest_id),
         pair_rules,
         phase,
+        trio_doc,
+        phase_pairs,
     )
 
 
@@ -734,7 +752,13 @@ def _truncated_notes(doc: Mapping, cap: int) -> list[str]:
 
 
 def singleton_phase_pairs(
-    sess, family: Family, gates, gate_set_: GateSet, hets: Sequence[Key], facts
+    sess,
+    family: Family,
+    gates,
+    gate_set_: GateSet,
+    hets: Sequence[Key],
+    facts,
+    judged: dict | None = None,
 ) -> tuple[dict, dict, dict] | None:
     """A singleton's compound-het pair units read with the proband's phase,
     or None when the phase path does not run (--phase off; no phase data and
@@ -748,7 +772,9 @@ def singleton_phase_pairs(
     unit; a cis pair by no unit; every other pair (unknown, or trans at
     possible) by the gene's `comphet_unphased` unit, built only for a gene
     with no `comphet_phased` unit (a gene is one pair unit, as in a trio).
-    Returns (pairs, rules, the `phase` block)."""
+    Returns (pairs, rules, the `phase` block). `judged`, when given, gets
+    {gene: every judge_pair entry of the gene's phased hets} (PM3's
+    partners)."""
     from itertools import combinations
 
     from cli import comphet as ch
@@ -795,7 +821,10 @@ def singleton_phase_pairs(
         strong: dict = {}
         excluded: set = set()
         for a, b in combinations(phased, 2):
-            v = ch.pair_phase(ch.judge_pair(gcalls[a], gcalls[b], ctx))
+            entry = ch.judge_pair(gcalls[a], gcalls[b], ctx)
+            if judged is not None:
+                judged.setdefault(gene, []).append(entry)
+            v = ch.pair_phase(entry)
             if _strong_or_cis(v):
                 excluded.add(_pair_id(a, b))
                 if v["relation"] == "trans":
@@ -955,12 +984,23 @@ def acmg_points(sess, family: Family, keys: list[Key], entries, settings) -> dic
 
 
 def parentless_records(
-    sess, family: Family, keys: list[Key], entries, settings, *, skip_family=True
+    sess,
+    family: Family,
+    keys: list[Key],
+    entries,
+    settings,
+    *,
+    skip_family=True,
+    run=None,
 ) -> list[tuple]:
     """(key, genes, evidence items by code, ACMG result) per key: the M5
     evidence items read with no parent and the ACMG engine on them.
     `skip_family` leaves out the criteria in ACMG_FAMILY (the rank feature);
-    `db case` keeps them for a singleton, where they are not_evaluable."""
+    `db case` keeps them for a singleton, where they are not_evaluable.
+    `run` (an AcmgRun) replaces the parentless run the criteria read: PM3
+    on the phase path reads its parents and phase_pairs (pm3_records). A
+    `run` with a trio document also gives the inheritance items its models'
+    state and listings, as `db evidence` reads them (PM3 reads INH_COMPHET)."""
     import dataclasses
 
     from cli.acmg_analysis import classify
@@ -1001,7 +1041,14 @@ def parentless_records(
     settings = dataclasses.replace(
         settings, inputs={**settings.inputs, "skip_criteria": skip}
     )
-    variants = [Variant(k) for k in keys]
+    models = {m: {"present": False} for m in TRIO_MODELS}
+    listed: dict = {}
+    if run is not None and run.trio is not None:
+        from cli.evidence_analysis import run_context, variants_from_trio
+
+        models = run_context(run.trio).models
+        listed = {k: v.models for k, v in variants_from_trio(run.trio).items()}
+    variants = [Variant(k, models=list(listed.get(k, ()))) for k in keys]
     store = load_store(keys, {v.key: _genes(v, None, entries) for v in variants})
     prov = Provenance(store.sources, cohort_release(sess, family.ingest_id))
     b = Builder(prov)
@@ -1016,7 +1063,7 @@ def parentless_records(
         siblings=[],
         gates={"min_gq": 0, "min_dp": 0, "min_ab": 0.0, "max_ab": 1.0, "max_af": 1.0}
         | {"af_gate": "applied"},
-        models={m: {"present": False} for m in TRIO_MODELS},
+        models=models,
         parentage=None,
     )
     records = []
@@ -1047,7 +1094,8 @@ def parentless_records(
         ]
         assert [i.code for i in items] == list(CODES)
         records.append((v.key, genes, {i.code: i.to_dict() for i in items}))
-    run = AcmgRun(ingest_id=family.ingest_id, proband=family.proband)
+    if run is None:
+        run = AcmgRun(ingest_id=family.ingest_id, proband=family.proband)
     extra = prepare(run, keys, settings)
     out = []
     for key, genes, items in records:
@@ -1692,7 +1740,9 @@ def rank_document(
                 "model": u.model,
                 "variants": [
                     _variant_json(
-                        col.facts[k], next(m for m in u.members if m.key == k)
+                        col.facts[k],
+                        next(m for m in u.members if m.key == k),
+                        (col.pm3 or {}).get(k) if u.model in PAIR_MODELS else None,
                     )
                     for k in u.chosen
                 ],
@@ -1765,6 +1815,41 @@ def rank_document(
     return doc
 
 
+def pm3_records(sess, col: Collected, keys: Sequence[Key], settings) -> dict:
+    """{key: PM3 record} of `keys` on the phase path: the ACMG engine on the
+    rank feature's evidence items with the run's parents and its judged pairs
+    (col.phase_pairs), the partner list `db evidence --acmg` and `db case`
+    read. Outside the score: rank's ACMG feature skips PM3 (ACMG_FAMILY)."""
+    from cli.acmg_criteria import AcmgRun
+    from cli.evidence_analysis import consequence_entries
+
+    if not keys or col.phase_pairs is None:
+        return {}
+    fam = col.family
+    run = AcmgRun(
+        ingest_id=fam.ingest_id,
+        proband=fam.proband,
+        father=fam.father,
+        mother=fam.mother,
+        trio=col.trio,
+        phase_pairs=col.phase_pairs,
+    )
+    entries = consequence_entries(sess, fam.ingest_id, list(keys))
+    out = {}
+    for key, _genes, _items, res in parentless_records(
+        sess, fam, list(keys), entries, settings, skip_family=False, run=run
+    ):
+        out[key] = next(c for c in res["criteria"] if c["code"] == "PM3")
+    return out
+
+
+def listed_units(units: Sequence[Unit], mode: str, limit: int) -> list[Unit]:
+    """The units rank_document lists, in order."""
+    return [u for u in units if mode == "discovery" or is_focused(u.disease_rows)][
+        :limit
+    ]
+
+
 def pair_verdict(u: Unit) -> dict | None:
     """The `phase` object of a ranked pair on the phase path: the verdict
     of the two members it reads (relation, confidence, basis, flags), None
@@ -1774,10 +1859,12 @@ def pair_verdict(u: Unit) -> dict | None:
     return u.pair_rule.verdict(*u.chosen)
 
 
-def _variant_json(f: Facts, m: Member) -> dict:
+def _variant_json(f: Facts, m: Member, pm3: dict | None = None) -> dict:
+    """A ranked variant; `pm3` (a pair's variant on the phase path) adds
+    its PM3 record."""
     c, p, r, a = f.key
     csq = m.csq or {}
-    return {
+    out = {
         "chrom": c,
         "pos": p,
         "ref": r,
@@ -1796,6 +1883,9 @@ def _variant_json(f: Facts, m: Member) -> dict:
         "call": f.call,
         "denovo_posterior": f.denovo_posterior,
     }
+    if pm3 is not None:
+        out["pm3"] = pm3
+    return out
 
 
 TSV_COLUMNS = (
@@ -2023,11 +2113,13 @@ def run_rank(
     cache_path=None,
     readonly: bool = False,
     phase: Mapping[str, Any] | None = None,
+    keep: dict | None = None,
 ) -> dict:
     """The `db rank` document of `proband` on the active database. `phase`
     holds the phase keys the caller typed or sent ({file key: value},
-    fr.RANK_KEYS; None values are not sent). Raises click.ClickException for
-    a refusal."""
+    fr.RANK_KEYS; None values are not sent). `keep`, when given, gets
+    `phase_pairs` (Collected.phase_pairs: `db case` reads PM3 from the same
+    verdicts) and `phase` (the run's non-default or sent phase keys). Raises click.ClickException for a refusal."""
     from cli.rank_weights import WeightsError, load_weights
     from cli.trio_analysis import _sole_ingest_id
     from storage import get_readonly_session, get_session
@@ -2077,6 +2169,25 @@ def run_rank(
     if rarity:
         col.notes.append(rarity)
     ordered = score_units(units, weights_doc["weights"])
+    if col.phase_pairs is not None:
+        pm3_keys = {
+            k
+            for u in listed_units(ordered, mode, limit)
+            if u.model in PAIR_MODELS
+            for k in u.chosen
+        }
+        col.pm3 = pm3_records(sess, col, sorted(pm3_keys), settings)
+    if keep is not None:
+        from cli import filter_registry as fr
+
+        keep["phase_pairs"] = col.phase_pairs
+        # the phase keys the run read that differ from the registry defaults
+        # (or were sent): `db case` runs its evidence trio document on them
+        keep["phase"] = {
+            k: gates.values[k]
+            for k in fr.RANK_KEYS
+            if k in phase_sent or gates.values[k] != fr.DEFAULTS[k]
+        }
     return rank_document(
         col,
         ordered,

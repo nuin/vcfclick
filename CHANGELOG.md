@@ -8,6 +8,28 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- PM3 from read-backed phase (docs/ACMG.md#pm3-and-phase). On the
+  compound-het phase path PM3's partners are the `cli/comphet.py` pair
+  verdicts `db trio --phase` prints, cis pairs included: trans by
+  transmission or by read-backed phase is confirmed in trans (a read-backed
+  pair an affected or unknown-affection parent carries whole, capped at
+  `probable`, too), statistical trans is phase unknown (points in a
+  singleton only), and a cis pair (read-backed or statistical), a conflict
+  and a pair an unaffected parent carries whole (`segregation_conflict`,
+  T04) are listed with 0 points. Pairs only phase proves (T18: a variant
+  both parents carry, an affected mother; T06: a de novo partner; T14: a
+  parental call that fails GQ) now earn PM3; a daughter's non-PAR chrX
+  pairs count too. Partner readings gain `basis`, `confidence` and
+  `phase_flags`, and their `phase` takes five values on the phase path
+  (`trans_confirmed`, `unknown`, `cis`, `conflict`,
+  `segregation_conflict`; two before); the PM3 `rule` gains a
+  phase-path sentence. SVI points, caps and the PM2 condition do
+  not change. `db evidence` takes the `db trio` phase options (`--phase`,
+  `--min-phase-pq`, ...); `db rank` prints each pair candidate's PM3
+  record as `variants[].pm3`, outside the score; `db case` reads the pairs
+  its rank judged, so a singleton case now scores PM3 from phase. A store
+  without phase data, and `--phase off`, print what they printed before,
+  byte for byte.
 - `db trio --mosaic-chrx` extends the mosaic model to chrX
   (docs/TRIO.md#chrx---mosaic-chrx). PAR, and a female proband's non-PAR X,
   read as the autosomes. A male proband's non-PAR X reads a hemizygous

@@ -327,7 +327,7 @@ from cli.trio_analysis import _sole_ingest_id
 from storage import get_readonly_session
 
 sess = get_readonly_session()
-doc, _ = _trio_document(
+doc, _, _ = _trio_document(
     sess, _sole_ingest_id(None), "P1", build="auto", limit=1000, cache_path=None
 )
 model = doc["models"]["comphet"]

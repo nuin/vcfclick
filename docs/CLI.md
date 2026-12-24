@@ -1945,6 +1945,14 @@ not. The table ends with the attribution lines of the sources read (HPO,
 Orphanet, MONDO, GenCC, ClinGen, gnomAD, ClinVar, GENCODE); JSON carries them
 in `attribution`.
 
+The `db trio` phase options (`--phase`, `--min-phase-pq`,
+`--comphet-unphased`, `--max-gene-variants`, `--stat-min-ac`, `--close-bp`,
+`--phaser-pedigree-aware`) decide the compound-het phase path, as on `db
+trio` and `db rank`. On that path PM3 reads the pair verdicts `db trio
+--phase` prints: trans by read-backed phase counts as confirmed in trans
+([ACMG.md](ACMG.md#pm3-and-phase)). `--phase off`, or a store without phase
+data, gives the transmission-only document.
+
 `--evidence-file` reads user-asserted PS3, BS3, PS4 and PP4 evidence, one
 row per observation with its PMIDs, assessor and date; a row without a PMID
 stops the command with its line number. A file variant that matches no
@@ -1964,7 +1972,8 @@ Usage: vcfclick db evidence [OPTIONS] NAME
   predictor's calibrated band, each met, not_met or not_evaluable with its
   source, release and licence. Without --acmg no ACMG criterion is decided;
   --acmg adds the criterion records, the Tavtigian points and class under a
-  research-preview banner. The trio run uses the default gates.
+  research-preview banner. The trio run uses the default gates; compound het
+  and PM3 read the proband's phase as `db trio --phase` does.
 
 Options:
   --proband TEXT                  Sample id of the affected child.  [required]
@@ -2055,6 +2064,40 @@ Options:
                                   the fit; without it every PP4 row counts as
                                   the same assessment. With --acmg.
   --format [json|table]           [default: table]
+  --phase [auto|read-backed|off]  Compound het with the proband's phase
+                                  (genotypes.alt_hap, see `db ingest
+                                  --phasing`). auto: transmission, read-backed
+                                  and (if ingested) statistical phase, used
+                                  when the proband has phase data or a phase
+                                  option is given; read-backed: statistical
+                                  phase ignored; off: the transmission-only
+                                  model.
+  --min-phase-pq INTEGER          Split a phase block at every call whose PQ
+                                  is below this: two variants compare only
+                                  when no weaker link lies between them. Off
+                                  by default (PQ semantics differ by phaser).
+  --comphet-unphased / --no-comphet-unphased
+                                  Also list compound-het genes whose best pair
+                                  is only `possible` (phase and transmission
+                                  both unresolved).
+  --max-gene-variants INTEGER     Per gene, the variants (best evidence first)
+                                  whose pairs are judged and listed, and the
+                                  most pairs listed; `pairs_truncated` says
+                                  when it binds.
+  --stat-min-ac INTEGER           Statistical (population) phase may make a
+                                  pair `probable` only when both variants have
+                                  at least this cohort alt-allele count. Off
+                                  by default: statistical phase of rare
+                                  variants is near a coin flip, so it stays
+                                  `possible`.
+  --close-bp INTEGER              Pairs closer than this many bases are
+                                  flagged `close_pair`, and statistical phase
+                                  is not used for them.
+  --phaser-pedigree-aware / --no-phaser-pedigree-aware
+                                  Declare that the statistical phaser used the
+                                  pedigree: a statistically phased pair may be
+                                  `probable`, and agreement with transmission
+                                  is not reported as independent evidence.
   --help                          Show this message and exit.
 ```
 
@@ -2414,9 +2457,11 @@ ranked as a pair, a pair only phase resolves is, and a conflict keeps its
 flag; a singleton's pair in trans at confirmed or probable is model
 `comphet_phased`, a cis pair is dropped. On the phase path the JSON adds a
 `phase` block and a `phase` object (relation, confidence, basis, flags) on
-every pair entry, and the TSV a last `phase` column. `--phase off`, or a
-proband with no phase data and no phase option, prints what `db rank`
-printed before phase. See [RANK.md](RANK.md#phase).
+every pair entry, and the TSV a last `phase` column. Each variant of a
+listed pair entry also carries `pm3`, its PM3 record read from the same
+verdicts ([ACMG.md](ACMG.md#pm3-and-phase)); `pm3` is outside the score.
+`--phase off`, or a proband with no phase data and no phase option, prints
+what `db rank` printed before phase. See [RANK.md](RANK.md#phase).
 
 ```bash
 vcfclick db rank fam1 --proband CHILD --hpo HP:0001250 --phase read-backed
@@ -2460,7 +2505,9 @@ vcfclick db rank solo --proband S1 --hpo HP:0001250 --phase off
 
 A saved case for one proband: `create` runs `db rank` and collects the
 evidence and ACMG criteria of every ranked variant (the rank reads the
-proband's phase at the default `--phase auto`, see [RANK.md](RANK.md#phase)), and stores them with
+proband's phase at the default `--phase auto`, see [RANK.md](RANK.md#phase); PM3 scores
+the pairs that rank judged, a singleton's included, see
+[ACMG.md](ACMG.md#pm3-and-phase)), and stores them with
 the HPO terms, preset fingerprint and annotation releases under
 `$VCFCLICK_HOME/cases/<db>/<case>/`. `tag` appends to a hash-chained
 classification log (tag, class, criterion overrides that recompute points
