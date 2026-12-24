@@ -435,7 +435,9 @@ def judge_gene(calls: list[Call], ctx: Context) -> dict:
     listed = sorted((p for p in pairs if reported(p, ctx.options)), key=pair_order)
     if len(listed) > cap:
         listed, truncated = listed[:cap], True
-    return {"pairs": listed, "pairs_truncated": truncated}
+    # `judged`: every pair, listed or not (PM3 reads a cis pair too); kept in
+    # memory, never printed
+    return {"pairs": listed, "pairs_truncated": truncated, "judged": pairs}
 
 
 # ───────────────────────────── the run ─────────────────────────────
@@ -543,25 +545,49 @@ def _attach_both(analysis, popts: PhaseOptions, column: bool, runs: dict) -> Non
         analysis.stats["xlinked_phase"] = XPhaseRun(analysis, popts, column)
 
 
-def attach_default(analysis) -> None:
-    """The phase path of `attach` under the registry defaults, for callers
-    that build their own TrioAnalysis (`db evidence`, `db acmg`): it runs
-    only for a trio whose proband has phase data, so an unphased proband's
-    document does not change."""
+def attach_default(analysis, options=None, *, asked: bool = False) -> None:
+    """The phase path of `attach` for callers that build their own
+    TrioAnalysis (`db evidence`, `db acmg`, `db case`): `options` has the
+    PHASE_PARAMS names (default: the registry defaults) and `asked` says a
+    phase option was typed or sent. It runs for a trio whose proband has
+    phase data, or when a phase option was given; with the defaults an
+    unphased proband's document does not change."""
     from cli.filter_registry import DEFAULTS
 
-    if analysis.trio.kind != "trio" or DEFAULTS["phase"] == "off":
+    if options is None:
+        from types import SimpleNamespace
+
+        options = SimpleNamespace(**{p: DEFAULTS[p] for p in PHASE_PARAMS})
+    if analysis.trio.kind != "trio" or options.phase == "off":
         return
-    popts = PhaseOptions(
-        mode=DEFAULTS["phase"], **{p: DEFAULTS[p] for p in PHASE_PARAMS[1:]}
-    )
+    popts = phase_options(options)
     sess, trio = analysis.session, analysis.trio
-    if has_alt_hap(sess) and proband_has_phase(
-        sess, trio.ingest_id, trio.proband, popts.mode
-    ):
-        # models.comphet only (the autosomes and PAR): `db evidence` and `db
-        # acmg` read no X compound-het verdict
-        _attach_both(analysis, popts, True, {"comphet_phase": True})
+    column = has_alt_hap(sess)
+    have = column and proband_has_phase(sess, trio.ingest_id, trio.proband, popts.mode)
+    if have or phase_asked(options, asked):
+        # models.comphet only (the autosomes and PAR): the evidence document
+        # lists no X compound-het verdict; PM3 reads a daughter's non-PAR X
+        # pairs from judged_pairs
+        _attach_both(analysis, popts, column, {"comphet_phase": True})
+
+
+def judged_pairs(analysis) -> dict[str, list[dict]] | None:
+    """{gene: every pair the phase path judged}, `judge_pair` entries listed
+    or not: models.comphet's genes (autosomes and PAR) and, for a daughter,
+    her non-PAR X genes (XPhaseRun, run here when no X phase run is attached).
+    None when the phase path did not run for this analysis. The PM3 partner
+    list (cli/acmg_family.py) reads these verdicts and no others."""
+    run = analysis.stats.get("comphet_phase")
+    if run is None:
+        return None
+    out = {g: list(ps) for g, ps in run.result()["judged"].items()}
+    x = analysis.stats.get("xlinked_phase") or XPhaseRun(
+        analysis, run.options, run.column_present
+    )
+    if x.active():
+        for g, ps in x.result()["judged"].items():
+            out.setdefault(g, []).extend(ps)
+    return out
 
 
 def candidate_sql(trio, gates, *, x_guard: str | None, scope, column: bool) -> str:
@@ -1028,8 +1054,10 @@ class PhaseRun:
                 by_gene.setdefault(gr.gene_symbol, []).append(c)
         legacy = self._legacy()
         genes: dict[str, dict] = {}
+        every: dict[str, list[dict]] = {}
         for sym, gcalls in by_gene.items():
             judged = judge_gene(gcalls, ctx)
+            every[sym] = judged.pop("judged")
             if judged["pairs"] or sym in legacy:
                 genes[sym] = {"calls": gcalls, **judged}
         if a.scope is not None:
@@ -1049,6 +1077,7 @@ class PhaseRun:
             "counts": counts,
             "available": available,
             "skipped": skipped,
+            "judged": every,
         }
 
     # ── rendering helpers ──

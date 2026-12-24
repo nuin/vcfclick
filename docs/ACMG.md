@@ -212,17 +212,20 @@ PM3, points per proband (SVI PM3 v1.0 Table 1):
 | Homozygous | 0.5 (cap 1.0) | - |
 | Uncertain significance | 0.25 (cap 0.5) | 0 |
 
-- In trans means the `db trio` comphet model pairs the variant with a
-  half from the other parent: parent-confirmed trans counts as phase
-  confirmed.
+- Without phase data (or with `--phase off`), in trans means the `db trio`
+  comphet model pairs the variant with a half from the other parent:
+  parent-confirmed trans counts as phase confirmed.
+- On the phase path (below), the partners are the pair verdicts `db trio
+  --phase` prints.
 - The partner must meet PM2 too. Its class comes from ClinVar in the
   store, else the cohort VCF's `INFO/CLNSIG`; a conflict reads as VUS and
   `Pathogenic/Likely_pathogenic` as LP. No star filter applies (PP5 needs
   2 stars); a multi-valued `CLNSIG` reads its first value.
 - A proband scores its best observation. A VUS partner alone (0.25) stays
   below 0.5, so it is `not_met`.
-- `db evidence` needs a trio or a duo, so the phase-unknown column has no
-  input yet; the points function implements it.
+- The phase-unknown column has input only on the phase path of a singleton
+  (`db case` and `db rank` on a proband with no declared parent):
+  statistical phase there scores 0.5 (P) or 0.25 (LP).
 - PM3 is the recessive in-trans criterion. A dominant mode of inheritance
   makes it `not_met`: the caller's mode, or GENE_MOI rows that name only
   dominant modes (AD, XLD, SD). With no mode, or rows naming both, PM3 is
@@ -232,6 +235,64 @@ PM3, points per proband (SVI PM3 v1.0 Table 1):
   chrM) is stored as gt=2 too, so it scores nothing
   (`inputs.hom_not_counted`). On non-PAR chrX with the proband's sex
   unknown, PM3 is `not_evaluable`.
+
+#### PM3 and phase
+
+When the compound-het phase path runs (the proband has phase data, or a
+phase option is given; [PHASE.md](PHASE.md)), PM3's partners are the pair
+verdicts of `cli/comphet.py`, the ones `db trio --phase` prints, read
+through `cli/acmg_family.pm3_phase`:
+
+| Verdict (`relation`, `basis`, `confidence`, flags) | PM3 phase | SVI PM3 v1.0 column |
+|---|---|---|
+| any verdict with `conflict` | `conflict`: 0 points, reason "conflict between phase and transmission" | none |
+| `cis` | `cis`: 0 points, reason "in cis (phase)" | none |
+| `trans`, `transmission` or `transmission+phase`, `confirmed` | `trans_confirmed` | Confirmed in trans (parental testing) |
+| `trans`, `phase_read_backed`, `confirmed` | `trans_confirmed` | Confirmed in trans (vcfclick's reading, see below) |
+| `trans`, `phase_read_backed`, `probable` with `parent_carries_pair` | `trans_confirmed` | Confirmed in trans (vcfclick's reading) |
+| `trans`, `phase_statistical`, `phase_statistical_pedigree`, `phase_statistical_unreliable` | `unknown` | Phase unknown (scores in a singleton only) |
+| `trans`, any other basis and confidence | `unknown` | Phase unknown |
+| `unknown` relation, no conflict | no partner | none |
+
+The source. SVI PM3 v1.0 Table 1 has two columns, "Confirmed in trans" and
+"Phase unknown". Its Phasing consideration says: "In confirmation of
+phasing, if only one parent is tested and found to carry one allele,
+variants can be counted as in trans." It names no other method, and it
+does not mention sequencing reads or haplotypes. Transmission in a trio is
+that parental test. Read-backed phase is two ALT alleles on different
+haplotypes of one phase block of the proband's own reads, so the phase is
+determined without a parent; vcfclick counts it as confirmed. That is
+vcfclick's reading of "confirmed in trans", not a rule the SVI states.
+Statistical (population) phase is never confirmed.
+
+`judge_pair` caps a read-backed pair at `probable` when a sequenced parent
+carries both variants (`parent_carries_pair`, the T04 and T18 fixtures: a
+variant both parents carry). The cap comes from the parents' genotypes; the
+proband's reads still put the pair in trans, so PM3 counts it as
+confirmed. `segregation_conflict` (that parent is unaffected) stays in
+`phase_flags` for PP1 and BS4 to weigh; PM3 does not read it.
+
+On the phase path:
+
+- Each partner reading gains `basis`, `confidence` and `phase_flags` (the
+  verdict's flags, as `db rank` prints them under `phase.flags`). A
+  transmission pair the phase path did not judge (outside its candidate
+  set or its `--max-gene-variants` cap) keeps the transmission label, with
+  `basis` `transmission` and `phase_flags` null.
+- A cis partner and a conflict are listed with 0 points; neither makes PM3
+  `not_evaluable` when their PM2 cannot be judged.
+- A daughter's non-PAR chrX pairs are read too (the X-linked model's
+  verdicts, `models.xlinked.genes` in `db trio`).
+- The record's `rule` adds the phase-path sentence; `source`, the point
+  table and the caps (`pm3_total`) do not change.
+
+`db evidence --acmg`, `db case` and `db rank` read the same verdicts: `db
+evidence` takes the `db trio` phase options (`--phase`, `--min-phase-pq`,
+...); `db case` passes the pairs its `db rank` judged (the preset's phase
+keys); `db rank` prints the PM3 record of each pair candidate's variant as
+`variants[].pm3`, outside the score. `db evidence` runs with the default
+gates and `db rank` with its preset's, so a call one keeps and the other
+drops can still differ.
 
 PP1 and BS4 read `db segregate` on every sibship of the proband's family
 (one call per couple with genotyped children), plus the calls of every

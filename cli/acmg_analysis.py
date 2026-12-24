@@ -189,9 +189,13 @@ def _class_counts(results: Sequence[dict]) -> dict:
     return {k: c[k] for k in CLASSES}
 
 
-def add_to_document(doc: dict, settings: AcmgSettings, trio: dict | None) -> None:
+def add_to_document(
+    doc: dict, settings: AcmgSettings, trio: dict | None, phase_pairs=None
+) -> None:
     """Add `acmg` to each variant record of an evidence document, and the
-    run's `acmg` block (banner, settings, class counts) to the document."""
+    run's `acmg` block (banner, settings, class counts) to the document.
+    `phase_pairs` (AcmgRun.phase_pairs) are the phase path's pair verdicts,
+    None when it did not run."""
     run = AcmgRun(
         ingest_id=doc["trio"]["ingest_id"],
         proband=doc["proband"],
@@ -199,6 +203,7 @@ def add_to_document(doc: dict, settings: AcmgSettings, trio: dict | None) -> Non
         mother=doc["trio"]["mother"],
         siblings=tuple(doc["trio"]["siblings"]),
         trio=trio,
+        phase_pairs=phase_pairs,
     )
     keys = [(r["chrom"], r["pos"], r["ref"], r["alt"]) for r in doc["variants"]]
     extra = prepare(run, keys, settings)

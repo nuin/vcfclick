@@ -32,6 +32,14 @@ model, with the default gates (`--min-gq 20`, `--min-dp 10`, `--max-af 0.01`,
 run behind it is `db trio` itself with `--denovo-posterior` and `--parentage
 check` turned on; `db trio` output is not changed by it. The command takes no
 gate options and no preset: a run with other gates is `db trio`'s job.
+It does take the `db trio` phase options (`--phase`, `--min-phase-pq`,
+`--comphet-unphased`, `--max-gene-variants`, `--stat-min-ac`, `--close-bp`,
+`--phaser-pedigree-aware`; [PHASE.md](PHASE.md)): the phase path runs when
+the proband has phase data or one is given, and `--phase off` gives the
+transmission-only run. The compound-het candidates and `INH_COMPHET` items
+follow `models.comphet` of that run, as in `db trio`; with `--acmg`, PM3
+reads the pair verdicts of the phase path, a daughter's non-PAR chrX
+pairs included ([ACMG.md](ACMG.md#pm3-and-phase)).
 `--limit` caps each model's listing as in `db trio`; a cut model is named in
 `truncated_models`, and its items for a variant it did not list are
 `not_evaluable`.

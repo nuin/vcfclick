@@ -124,7 +124,9 @@ def ranked_keys(rank: Mapping) -> list[Key]:
     return list(keys)
 
 
-def _parentless_evidence(proband: str, keys: list[Key], settings) -> dict:
+def _parentless_evidence(
+    proband: str, keys: list[Key], settings, phase_pairs=None
+) -> dict:
     from cli.evidence import SCHEMA_VERSION
     from cli.evidence_analysis import consequence_entries
     from cli.rank_analysis import family_of, parentless_records
@@ -134,9 +136,17 @@ def _parentless_evidence(proband: str, keys: list[Key], settings) -> dict:
     sess = get_session()
     family = family_of(sess, _sole_ingest_id(None), proband)
     entries = consequence_entries(sess, family.ingest_id, keys)
+    run = None
+    if phase_pairs is not None:
+        from cli.acmg_criteria import AcmgRun
+
+        # PM3 reads the singleton pairs `db rank` judged with the phase
+        run = AcmgRun(
+            ingest_id=family.ingest_id, proband=proband, phase_pairs=phase_pairs
+        )
     records = []
     for key, genes, items, res in parentless_records(
-        sess, family, keys, entries, settings, skip_family=False
+        sess, family, keys, entries, settings, skip_family=False, run=run
     ):
         c, p, r, a = key
         records.append(
@@ -190,6 +200,7 @@ def build_run(
     from storage import db_path
 
     preset_id = preset_identity(preset)
+    kept: dict = {}
     rank = run_rank(
         proband,
         hpo=tuple(hpo),
@@ -200,14 +211,17 @@ def build_run(
         limit=limit,
         fasta=fasta,
         cache_path=db_path(db) / CACHE_FILE,
+        keep=kept,
     )
+    # PM3 reads the pair verdicts the rank judged (its preset's phase keys)
+    phase_pairs = kept.get("phase_pairs")
     ingest_id = _sole_ingest_id(None)
     keys = ranked_keys(rank)
     settings = acmg_run_settings(fasta)
     if not keys:
         evidence = {"schema_version": EVIDENCE_SCHEMA, "variants": [], "notes": []}
     elif rank["family"]["kind"] == "singleton":
-        evidence = _parentless_evidence(proband, keys, settings)
+        evidence = _parentless_evidence(proband, keys, settings, phase_pairs)
     else:
         evidence = evidence_document(
             proband,
@@ -215,6 +229,7 @@ def build_run(
             cache_path=db_path(db) / CACHE_FILE,
             acmg=settings,
             variants=keys,
+            phase_pairs=phase_pairs,
         )
         evidence["kind"] = "family"
     from cli import case_reanalysis as cr

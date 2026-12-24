@@ -109,6 +109,23 @@ def test_every_rank_option_is_never_presettable_or_a_rank_key():
     assert set(fr.RANK_KEYS) == set(PHASE_PARAMS)
 
 
+def test_evidence_takes_the_rank_phase_keys_as_rank_does():
+    """`db evidence` takes the `db trio` phase keys (fr.RANK_KEYS) for its
+    compound-het phase path and PM3: each declared with the registry's flag
+    and a default of None (not typed: the registry default), and no other
+    registered `db trio` key, so no gate can be typed on it."""
+    cmd = db.commands["evidence"]
+    options = {p.name: p for p in cmd.params if isinstance(p, click.Option)}
+    for k in fr.RANK_KEYS:
+        key = fr.REGISTRY[k]
+        opt = options[key.param]
+        assert set(key.flag.split("/")) == set(opt.opts) | set(opt.secondary_opts), k
+        assert opt.default is None, k
+    rank_params = {fr.REGISTRY[k].param for k in fr.RANK_KEYS}
+    trio_params = set(fr.by_param("trio"))
+    assert (set(options) & trio_params) - rank_params == set()
+
+
 def test_the_rank_check_is_not_vacuous():
     """An option added to `db rank` that is neither a rank key nor in
     NEVER_PRESET is caught."""

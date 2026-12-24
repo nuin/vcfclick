@@ -16,7 +16,7 @@ the read-only session, so the CLI and the MCP server share it.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -1303,11 +1303,17 @@ def insilico_items(
     return out
 
 
-def _trio_document(sess, ingest_id: str, proband: str, *, build, limit, cache_path):
-    """The `db trio --format json` document of `proband` with the default gates,
-    --denovo-posterior and --parentage check."""
+def _trio_document(
+    sess, ingest_id: str, proband: str, *, build, limit, cache_path, phase=None
+):
+    """(the `db trio --format json` document of `proband` with the default
+    gates, --denovo-posterior and --parentage check; notes; the phase path's
+    judged pairs, cli/comphet.judged_pairs, None when it did not run).
+    `phase` is (the phase options, asked) of `phase_settings`, None for the
+    registry defaults."""
     import cli.db_trio  # noqa: F401  (the decorator chain `db trio` uses)
     from cli.comphet import attach_default as attach_phase
+    from cli.comphet import judged_pairs
     from cli.denovo_posterior import enable as enable_posterior
     from cli.family_checks import trio_af_gate
     from cli.filter_registry import DEFAULTS
@@ -1352,11 +1358,34 @@ def _trio_document(sess, ingest_id: str, proband: str, *, build, limit, cache_pa
     )
     enable_posterior(analysis)
     # read-backed phase for compound het, as `db trio` runs it by default
-    attach_phase(analysis)
+    options, asked = phase or (None, False)
+    attach_phase(analysis, options, asked=asked)
     analysis.stats["parentage"] = check_parentage(
         sess, ingest_id, proband, father, mother, cache_path=cache_path
     )
-    return _trio_json(analysis, "all", limit), notes
+    return _trio_json(analysis, "all", limit), notes, judged_pairs(analysis)
+
+
+def phase_settings(phase: Mapping | None):
+    """(the phase options, asked) for _trio_document from the phase keys a
+    caller typed or sent ({file key: value}, fr.RANK_KEYS; a None value is
+    not sent), each checked as `db rank` checks it; None when none was sent
+    (the registry defaults)."""
+    from cli.rank_analysis import RankError, gate_set, phase_overrides
+
+    try:
+        sent = phase_overrides(phase)
+    except RankError as e:
+        raise click.ClickException(e.message) from None
+    if not sent:
+        return None
+    gs = gate_set(None, sent)
+    return gs.phase_namespace(), gs.phase_sent
+
+
+# evidence_document's `phase_pairs` when the caller gives none: the trio
+# run's own (cli/comphet.judged_pairs)
+FROM_TRIO = object()
 
 
 def _variant_row(sess, ingest_id: str, key: Key) -> float | None:
@@ -1394,6 +1423,8 @@ def evidence_document(
     predictor: str = "alphamissense",
     acmg=None,
     variants: Sequence[Key] | None = None,
+    phase: Mapping | None = None,
+    phase_pairs=FROM_TRIO,
 ) -> dict:
     """The evidence document of `proband` on the active database. Raises
     click.ClickException for a refusal (no single ingestion, unknown proband,
@@ -1402,7 +1433,11 @@ def evidence_document(
     `acmg` (an AcmgSettings) adds the ACMG criteria, points and class of
     each variant (cli/acmg_analysis.py). `variants` (a list of keys, not
     with `variant`) keeps the records of those keys only, in that order,
-    each a non-candidate record when no model lists it (`db case`)."""
+    each a non-candidate record when no model lists it (`db case`).
+    `phase` holds the phase keys typed or sent (fr.RANK_KEYS, as `db rank`
+    takes them); `phase_pairs` replaces the trio run's judged pairs for PM3
+    (`db case` passes the ones its `db rank` judged, None for no phase
+    path)."""
     from annotations.predictors import PRIMARY
 
     from cli.trio_analysis import _sole_ingest_id
@@ -1422,9 +1457,17 @@ def evidence_document(
             "joint-called cohort (as `db trio`)"
         )
     sess = get_readonly_session()
-    doc, notes = _trio_document(
-        sess, ingest_id, proband, build=build, limit=limit, cache_path=cache_path
+    doc, notes, judged = _trio_document(
+        sess,
+        ingest_id,
+        proband,
+        build=build,
+        limit=limit,
+        cache_path=cache_path,
+        phase=phase_settings(phase),
     )
+    if phase_pairs is FROM_TRIO:
+        phase_pairs = judged
     ctx = run_context(doc)
     found = variants_from_trio(doc)
     if wanted is not None:
@@ -1533,7 +1576,7 @@ def evidence_document(
     if acmg is not None:
         from cli.acmg_analysis import add_to_document
 
-        add_to_document(out, acmg, doc)
+        add_to_document(out, acmg, doc, phase_pairs)
     return out
 
 

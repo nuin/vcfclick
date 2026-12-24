@@ -14,6 +14,8 @@ import json
 
 import click
 
+from cli.filter_options import key_options
+from cli.filter_registry import RANK_KEYS
 from cli.main import _set_db, db
 from cli.xchrom import BUILD_CHOICES
 
@@ -167,6 +169,10 @@ from cli.xchrom import BUILD_CHOICES
     default="table",
     show_default=True,
 )
+# the `db trio` phase options (docs/PHASE.md), as `db rank` takes them: not
+# typed, a key takes the registry default. They decide the compound-het
+# phase path and the PM3 partners (docs/ACMG.md).
+@key_options(RANK_KEYS)
 def db_evidence(
     name: str,
     proband: str,
@@ -188,6 +194,7 @@ def db_evidence(
     evidence_file: str | None,
     acmg_phenotype_assessment: str | None,
     out_format: str,
+    **phase,
 ) -> None:
     """Evidence items for every `db trio` candidate of a proband (or one
     --variant): inheritance model, call quality per member, de novo
@@ -197,7 +204,8 @@ def db_evidence(
     not_evaluable with its source, release and licence. Without --acmg no
     ACMG criterion is decided; --acmg adds the criterion records, the
     Tavtigian points and class under a research-preview banner. The trio run
-    uses the default gates."""
+    uses the default gates; compound het and PM3 read the proband's phase as
+    `db trio --phase` does."""
     from cli.evidence_analysis import evidence_document, table_rows
     from cli.parentage import CACHE_FILE
     from storage import db_path
@@ -277,6 +285,7 @@ def db_evidence(
         cache_path=db_path(name) / CACHE_FILE,
         predictor=predictor,
         acmg=settings,
+        phase=phase,
     )
     for note in doc["notes"]:
         click.echo(f"note: {note}", err=True)

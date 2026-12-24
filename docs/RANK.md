@@ -130,12 +130,17 @@ read from the chrX positions (`db rank` has no `--build`). The TSV gains a last 
 is no pair. Neither key nor column is present when the phase path did not
 run.
 
-PM3: the ACMG feature of `db rank` leaves PM3 out (see below). `db
-evidence --acmg` and `db case` read PM3 from the same `models.comphet`
-verdicts: a pair the phase path calls cis or a conflict is no in-trans
-partner. A PM3 partner pair of `db trio` is a ranked pair, and a ranked
-pair's verdict is the one `db trio` lists
+PM3: the ACMG feature of `db rank` leaves PM3 out of the score (see
+below). On the phase path each variant of a listed pair candidate carries
+`pm3`, its PM3 record (docs/ACMG.md, PM3 and phase), built from every pair
+verdict this run judged: a trio's `models.comphet` and daughter X verdicts,
+a singleton's phased-het verdicts. The record does not change the score.
+`db evidence --acmg` reads the same verdicts for the same phase options,
+and `db case` reads the pairs its own `db rank` judged, so the three agree
+on a store where their gates keep the same calls. A ranked pair's verdict
+is the one `db trio` lists
 (tests/test_rank_phase.py::test_pm3_partners_and_ranked_pairs_read_the_same_verdicts).
+Without the phase path `pm3` is absent.
 
 ## Score
 

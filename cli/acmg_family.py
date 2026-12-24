@@ -111,6 +111,24 @@ PM3_HOM_MAX = 1.0
 PM3_TRANS_VUS = 0.25
 PM3_VUS_MAX = 0.5
 
+# The PM3 phase of a cli/comphet pair verdict (docs/ACMG.md, PM3 and phase).
+# SVI PM3 v1.0 scores "confirmed in trans" against "phase unknown"; its
+# Phasing consideration names parental testing (one tested parent carrying
+# one allele is enough) and no other method. Transmission is that parental
+# testing. Read-backed phase (one phase block of the proband's own reads)
+# also determines the phase: vcfclick counts it as confirmed.
+PM3_TRANS_CONFIRMED = "trans_confirmed"
+PM3_PHASE_UNKNOWN = "unknown"
+PM3_CIS = "cis"
+PM3_CONFLICT = "conflict"
+# the bases that confirm trans at confidence `confirmed`: parental testing
+PM3_PARENTAL_BASES = ("transmission", "transmission+phase")
+# read-backed phase confirms trans at `confirmed`, and at `probable` when the
+# only cap is cli/comphet.judge_pair's parent_carries_pair (a parent carries
+# both variants; the proband's reads still put them in trans). Any other
+# `probable`, and every statistical basis (phase_statistical*), is unknown.
+PM3_READ_BACKED = "phase_read_backed"
+
 # Jarvik and Browning 2016 Table 1: the largest N = 1/BF for a strength.
 JARVIK_SINGLE = ((1 / 32, STRONG), (1 / 16, MODERATE), (1 / 8, SUPPORTING))
 JARVIK_MULTI = ((1 / 16, STRONG), (1 / 8, MODERATE), (1 / 4, SUPPORTING))
@@ -158,11 +176,36 @@ def partner_class(sig: str | None) -> str | None:
     }.get(s)
 
 
+def pm3_phase(pair) -> str:
+    """trans_confirmed, unknown, cis or conflict: the PM3 phase of one
+    cli/comphet.judge_pair verdict. A conflict is tested first: one conflict
+    verdict reads trans / probable / transmission."""
+    if pair["conflict"]:
+        return PM3_CONFLICT
+    if pair["relation"] == "cis":
+        return PM3_CIS
+    if pair["relation"] != "trans":
+        return PM3_PHASE_UNKNOWN
+    basis, conf = pair["basis"], pair["confidence"]
+    if basis in PM3_PARENTAL_BASES and conf == "confirmed":
+        return PM3_TRANS_CONFIRMED
+    if basis == PM3_READ_BACKED and (
+        conf == "confirmed" or (conf == "probable" and pair["parent_carries_pair"])
+    ):
+        return PM3_TRANS_CONFIRMED
+    return PM3_PHASE_UNKNOWN
+
+
 def pm3_observation_points(
     partner: str | None, phase: str, singleton: bool
 ) -> tuple[float, str]:
     """(points, why) for one in-trans observation per SVI PM3 v1.0 Table 1.
-    `phase` is trans_confirmed or unknown."""
+    `phase` is trans_confirmed or unknown; cis and conflict (pm3_phase) score
+    nothing."""
+    if phase == PM3_CIS:
+        return 0.0, "in cis (phase)"
+    if phase == PM3_CONFLICT:
+        return 0.0, "conflict between phase and transmission: no confirmed trans"
     if partner in ("P", "LP"):
         if phase == "trans_confirmed":
             return PM3_TRANS_PLP, f"{partner} partner confirmed in trans"
@@ -670,15 +713,77 @@ def in_trans_partners(model: dict, keys: Sequence[Key]) -> dict[Key, list[dict]]
     return partners
 
 
+def phase_partners(
+    pairs, keys: Sequence[Key], model: dict | None = None
+) -> dict[Key, list[dict]]:
+    """Per key of `keys`, its PM3 partners on the phase path: every pair
+    cli/comphet judged with the key (AcmgRun.phase_pairs) whose relation is
+    trans or cis, or that is a conflict, with its pm3_phase and the
+    verdict's relation, basis, confidence and flags; then each transmission
+    pair of `model` (a `models.comphet` object) the phase path did not judge,
+    as in_trans_partners reads it. A pair neither witness resolved (relation
+    unknown, no conflict) is no partner."""
+    from cli.comphet import PAIR_FLAGS
+
+    wanted = set(keys)
+    partners: dict[Key, list[dict]] = {}
+    judged: set[frozenset] = set()
+    for gene, gpairs in pairs.items():
+        for p in gpairs:
+            judged.add(frozenset((p["a"], p["b"])))
+            if p["relation"] == "unknown" and not p["conflict"]:
+                continue
+            phase = pm3_phase(p)
+            ends = (_id_key(p["a"]), _id_key(p["b"]))
+            for k, pk in (ends, ends[::-1]):
+                if k not in wanted:
+                    continue
+                partners.setdefault(k, []).append(
+                    {
+                        "key": pk,
+                        "gene": gene,
+                        "phase": phase,
+                        "relation": p["relation"],
+                        "basis": p["basis"],
+                        "confidence": p["confidence"],
+                        "phase_flags": {f: p[f] for f in PAIR_FLAGS},
+                    }
+                )
+    for k, ps in in_trans_partners(model or {}, keys).items():
+        for p in ps:
+            if frozenset((_key_id(k), _key_id(p["key"]))) in judged:
+                continue
+            partners.setdefault(k, []).append(
+                p
+                | {
+                    "relation": "trans",
+                    "basis": "transmission",
+                    "confidence": "confirmed",
+                    "phase_flags": None,
+                }
+            )
+    return partners
+
+
+def _id_key(text: str) -> Key:
+    chrom, pos, ref, alt = text.rsplit(":", 3)
+    return (chrom, int(pos), ref, alt)
+
+
 @preparer("comphet")
 def prepare_comphet(run: AcmgRun | None, keys: Sequence[Key]) -> dict:
-    """Per key: the in-trans partners the `db trio` comphet model pairs it
-    with (`in_trans_partners`), each with the partner's store items (for its
-    own PM2 and ClinVar) and its cohort INFO/CLNSIG."""
-    if run is None or not run.trio or not keys:
+    """Per key: its PM3 partners, each with the partner's store items (for
+    its own PM2 and ClinVar) and its cohort INFO/CLNSIG. On the phase path
+    (run.phase_pairs) the partners are the cli/comphet verdicts
+    (`phase_partners`); otherwise the in-trans partners the `db trio`
+    comphet model pairs the key with (`in_trans_partners`)."""
+    if run is None or not keys or not (run.trio or run.phase_pairs is not None):
         return {}
-    model = (run.trio.get("models") or {}).get("comphet") or {}
-    partners = in_trans_partners(model, keys)
+    model = ((run.trio or {}).get("models") or {}).get("comphet") or {}
+    if run.phase_pairs is not None:
+        partners = phase_partners(run.phase_pairs, keys, model)
+    else:
+        partners = in_trans_partners(model, keys)
     if not partners:
         return {
             k: {"blocked": model.get("blocked_reason"), "partners": []} for k in keys
@@ -876,6 +981,13 @@ PM3_RULE = (
     "cohort's INFO/CLNSIG. Total 0.5 Supporting, 1 Moderate, 2 Strong, "
     "4 Very Strong"
 )
+# PM3_RULE on the phase path (AcmgRun.phase_pairs)
+PM3_RULE_PHASE = (
+    PM3_RULE + "; phase path: the partners are the `db trio` phase verdicts "
+    "(trans by transmission or by read-backed phase is confirmed; "
+    "statistical phase is phase unknown; a cis pair, or a conflict between "
+    "phase and transmission, scores 0)"
+)
 
 
 def _partner_reading(ctx: AcmgContext, p: dict, singleton: bool) -> dict:
@@ -898,13 +1010,13 @@ def _partner_reading(ctx: AcmgContext, p: dict, singleton: bool) -> dict:
     )
     pm2 = CRITERIA["PM2"].fn(pctx)
     pts, why = pm3_observation_points(cls, p["phase"], singleton)
-    if pm2.met != MET:
+    if pm2.met != MET and p["phase"] not in (PM3_CIS, PM3_CONFLICT):
         pts, why = (
             0.0,
             f"partner PM2 {pm2.met}"
             + (f" ({pm2.missing_input})" if pm2.missing_input else ""),
         )
-    return {
+    out = {
         "partner": _label(p["key"]),
         "gene": p.get("gene"),
         "phase": p["phase"],
@@ -915,6 +1027,13 @@ def _partner_reading(ctx: AcmgContext, p: dict, singleton: bool) -> dict:
         "svi_points": pts,
         "why": why,
     }
+    if "basis" in p:  # the phase path: the cli/comphet verdict behind `phase`
+        out |= {
+            "basis": p["basis"],
+            "confidence": p["confidence"],
+            "phase_flags": p["phase_flags"],
+        }
+    return out
 
 
 @criterion("PM3", PATHOGENIC, source=SRC_PM3)
@@ -922,6 +1041,7 @@ def pm3(ctx: AcmgContext):
     code = "PM3"
     if ctx.run is None:
         return _no_run(ctx, code, PM3_RULE)
+    rule = PM3_RULE if ctx.run.phase_pairs is None else PM3_RULE_PHASE
     fam = ctx.extra.get("family") or {}
     comp = ctx.extra.get("comphet") or {}
     affected = (fam.get("affection") or {}).get("proband")
@@ -933,7 +1053,7 @@ def pm3(ctx: AcmgContext):
             NOT_EVALUABLE,
             inputs=inputs,
             missing="proband affection status (PED phenotype 2)",
-            rule=PM3_RULE,
+            rule=rule,
             reason="the proband's affection status is unknown",
         )
     if affected != "affected":
@@ -942,7 +1062,7 @@ def pm3(ctx: AcmgContext):
             code,
             NOT_MET,
             inputs=inputs,
-            rule=PM3_RULE,
+            rule=rule,
             reason="SVI PM3 applies to an affected proband only",
         )
     models, moi_from = gene_moi(ctx)
@@ -954,7 +1074,7 @@ def pm3(ctx: AcmgContext):
             code,
             NOT_MET,
             inputs=inputs,
-            rule=PM3_RULE,
+            rule=rule,
             reason=f"dominant mode of inheritance ({moi_from}): PM3 is the "
             "recessive in-trans criterion",
         )
@@ -967,7 +1087,7 @@ def pm3(ctx: AcmgContext):
             pm2.met,
             inputs=inputs,
             missing=f"PM2: {pm2.missing_input}" if pm2.met == NOT_EVALUABLE else None,
-            rule=PM3_RULE,
+            rule=rule,
             reason=f"the variant does not meet PM2 ({pm2.met})",
         )
     singleton = ctx.run.father is None and ctx.run.mother is None
@@ -1020,7 +1140,7 @@ def pm3(ctx: AcmgContext):
             MET,
             strength,
             inputs=inputs,
-            rule=PM3_RULE,
+            rule=rule,
             reason=f"{what}: {total:g} SVI points",
         )
     comphet = ctx.items.get("INH_COMPHET") or {}
@@ -1031,7 +1151,7 @@ def pm3(ctx: AcmgContext):
             NOT_EVALUABLE,
             inputs=inputs,
             missing="proband sex (a non-PAR chrX gt=2 is hom-alt or haploid)",
-            rule=PM3_RULE,
+            rule=rule,
             reason="the proband's sex decides whether the call is homozygous",
         )
     if not readings and not hom and comphet.get("met") == NOT_EVALUABLE:
@@ -1041,17 +1161,18 @@ def pm3(ctx: AcmgContext):
             NOT_EVALUABLE,
             inputs=inputs,
             missing=comphet.get("missing_input") or "comphet model",
-            rule=PM3_RULE,
+            rule=rule,
             reason="the comphet model could not run",
         )
-    if readings and all(r["partner_pm2"] == NOT_EVALUABLE for r in readings):
+    scoring = [r for r in readings if r["phase"] not in (PM3_CIS, PM3_CONFLICT)]
+    if scoring and all(r["partner_pm2"] == NOT_EVALUABLE for r in scoring):
         return record(
             ctx,
             code,
             NOT_EVALUABLE,
             inputs=inputs,
             missing="PM2 of the in-trans partner",
-            rule=PM3_RULE,
+            rule=rule,
             reason="no partner's frequency can be judged",
         )
     reason = (
@@ -1064,7 +1185,7 @@ def pm3(ctx: AcmgContext):
         code,
         NOT_MET,
         inputs=inputs,
-        rule=PM3_RULE,
+        rule=rule,
         reason=f"{total:g} SVI points: {reason}",
     )
 
