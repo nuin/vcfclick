@@ -614,7 +614,8 @@ refuse.
 | `--mosaic-parent-min-dp` | 20 | depth of each parent's 0/0 |
 | `--mosaic-parent-evidence` | `ad` | `ad`: both parents' 0/0 carry allele depths; `any`: a 0/0 without them is accepted |
 
-The proband call is a het (GT 0/1) on chr1-22 (or 1-22). The parents are
+The proband call is a het (GT 0/1) on chr1-22 (or 1-22), and on chrX
+with `--mosaic-chrx` (see [chrX](#chrx---mosaic-chrx)). The parents are
 stored 0/0 calls, so the model needs `--keep-reference` like de novo, and
 `--min-gq` applies to them. The shared gates apply as for de novo:
 `--max-af`, `--gnomad-max-af`, `--pass-only`, `--consequence` /
@@ -644,8 +645,8 @@ a note on stderr and zero candidates. The checks run in this order:
 | `needs_parents` | the trio has no two parents (a duo) |
 | `needs_keep_reference` | a parent has no stored 0/0 calls (ingested without `--keep-reference`) |
 | `needs_ad` | no proband call carries allele depths |
-| `no_autosomes` | no proband call on chr1-22 |
-| `needs_parent_ad` | under `ad`: a parent has no autosomal 0/0 call with allele depths (reference blocks `0/0:.:.`) |
+| `no_autosomes` | no proband call on chr1-22 (with `--mosaic-chrx`: on chr1-22 or chrX) |
+| `needs_parent_ad` | under `ad`: a parent has no autosomal 0/0 call with allele depths (reference blocks `0/0:.:.`); with `--mosaic-chrx` a chrX 0/0 call counts too |
 
 The GIAB trio of the validation below is `needs_parent_ad`: its parents'
 0/0 calls come from reference blocks without AD. With
@@ -720,6 +721,83 @@ cohort's own and `af_cohort_singletons` counts it; the caveats then advise
 `--max-af 1` with `--gnomad-max-af`. vcfclick does not change the gate on
 its own.
 
+### chrX (`--mosaic-chrx`)
+
+`--mosaic-chrx` extends the model to chrX. It is off by default; without it
+the SQL, the rows and the document are what they were. It changes nothing
+unless the mosaic model runs (`--category mosaic`, or `--mosaic`), and the
+built-in `mosaic-screen` (revision 1) does not set it.
+
+```bash
+vcfclick db trio fam --proband P --category mosaic --mosaic-chrx
+```
+
+The regions come from `--build` and the chrX data as for the X-linked model
+([Chromosome X](#chromosome-x)); the proband's sex from the pedigree and chrX,
+as cli/sex.py resolves it.
+
+| Region, proband | Read as | Proband call | Parents |
+|---|---|---|---|
+| autosome, any sex | diploid | het (gt 1), `--mosaic-min-ab` ≤ AB < ceiling | both 0/0 with read evidence |
+| PAR, any sex | diploid | the same | both |
+| NPX, female | diploid | the same | both |
+| NPX, male | hemizygous | stored gt 1 or gt 2, `--mosaic-min-ab` ≤ AB ≤ `--mosaic-male-max-ab` (0.8) | the mother's 0/0 with read evidence; the father is not read |
+| NPX, unknown or conflicting sex | skipped | | |
+| an unknown build's ambiguous bands | skipped | | |
+
+A germline hemizygous call has AB near 1.0, so the male ceiling sits below
+it. A son's X is his mother's: her 0/0 is the evidence, and `--min-gq`,
+`--mosaic-parent-max-alt` and `--mosaic-parent-min-dp` apply to her alone.
+The father is annotated (`father_flag`), never a filter. The site still
+needs a stored row for him, as every model joined on both parents does: a
+no-call father (`.`) drops the site.
+
+The sex is unknown when the pedigree gives none and chrX does not decide it.
+It is conflicting when the pedigree and a confident chrX call disagree, or
+the chrX het fraction and X transmission do. The X-linked model keeps the
+pedigree sex in the first case; this model skips NPX in both.
+
+Each candidate gains three keys:
+
+| Key | Meaning |
+|---|---|
+| `region` | `autosome`, `PAR` or `NPX` |
+| `ploidy_model` | `diploid`, or `hemizygous` for a male proband's NPX call |
+| `father_flag` | on a hemizygous call, the father's stored call: `hemizygous_alt` (gt 2) or `anomalous_het` (gt 1); null otherwise |
+
+On a hemizygous call `est_cell_fraction` is AB (the germline fraction is
+1.0, against 0.5 for a het), `p_het` is the binomial P(alt reads ≤ observed)
+under a germline hemizygous call with p = 0.9 (the het's 0.45 with the same
+reference skew), and `parent_ab_max`, `weak_parent_evidence` and
+`parent_alt_unchecked` read the mother only. The warning keeps its name,
+`consistent_with_het`: on a hemizygous call it means the reads fit a
+germline hemizygous call.
+
+`params` gains `chrx: true`, `male_max_ab` and `hemizygous_null_p` (0.9), and
+`autosomes_only` turns false. The model block gains `chrx` (null when the
+model is blocked):
+
+| Key | Meaning |
+|---|---|
+| `build`, `build_source` | the NPX intervals' build and where it came from (null without chrX data) |
+| `proband_sex` | the sex the model read; null when unknown or conflicting |
+| `regions` | candidates per region (`autosome`, `PAR`, `NPX`), before any `--limit` |
+| `skipped` | proband non-reference calls not read, in the scope: `sex_unknown` (NPX, sex unknown or conflicting), `ambiguous_band` (an unknown build's bands) |
+
+For a male proband the `ab_histogram` runs up to `--mosaic-male-max-ab`.
+The text listing adds `region=<region>/<ploidy_model>` (and
+`father=<father_flag>`) to each line and a `chrx:` line after `qc:`.
+
+A low-AB male het on NPX can be listed here and is also counted by the
+X-linked model as an artefact (`context.excluded.male_het_calls`). The two
+read the same call differently: the X-linked model looks for germline
+hemizygous calls, this model for a post-zygotic one. That counter does not
+change with `--mosaic-chrx`. A male NPX call stored gt 2 with a low AB can
+also be in the de novo list, which reads gt 2 without an AB band.
+
+`--max-af` applies on chrX as on the autosomes; the X-linked model's
+`--max-af-x` is not read.
+
 ### `--mosaic` on the de novo model
 
 With `--mosaic`, each de novo candidate also gains `ab`, `alt_reads`,
@@ -730,7 +808,8 @@ parental gonadal mosaicism). The other models are unchanged.
 
 ### Blind spots
 
-- Autosomes only. chrX, chrY and chrM are not read.
+- Autosomes only by default. chrX is read with `--mosaic-chrx`; chrY and
+  chrM are never read.
 - A caller that emits 0/0 below about 10% allele fraction never stores a
   het there; the model cannot see those variants. No search of sub-threshold
   0/0 calls is made.

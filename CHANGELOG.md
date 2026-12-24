@@ -8,6 +8,17 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `db trio --mosaic-chrx` extends the mosaic model to chrX
+  (docs/TRIO.md#chrx---mosaic-chrx). PAR, and a female proband's non-PAR X,
+  read as the autosomes. A male proband's non-PAR X reads a hemizygous
+  call: stored gt 1 or 2, AB from `--mosaic-min-ab` to the new
+  `--mosaic-male-max-ab` (0.8), the mother's 0/0 as the only parent
+  evidence, the father annotated (`father_flag`). Non-PAR X of a proband of
+  unknown or conflicting sex is skipped and counted (`sex_unknown`). Each
+  candidate gains `region`, `ploidy_model` and `father_flag`; the model
+  block gains `chrx` (build, proband sex, per-region counts, skipped
+  counts). Off by default: a run without it prints what it printed before,
+  byte for byte. `mosaic-screen` is unchanged (revision 1, autosomes only).
 - `db rank` reads the proband's read-backed phase for compound het
   (docs/RANK.md#phase), with the verdict of `db trio --phase`
   (cli/comphet.py) and its options (`--phase auto|read-backed|off`,

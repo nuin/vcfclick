@@ -1,0 +1,195 @@
+{
+  "trio": {
+    "ingest_id": "i1",
+    "proband": "SON",
+    "father": "DAD",
+    "mother": "MOM",
+    "family_id": "FAM1",
+    "kind": "trio",
+    "siblings": [
+      {
+        "sample": "CON",
+        "kind": "full"
+      },
+      {
+        "sample": "DAU",
+        "kind": "full"
+      },
+      {
+        "sample": "UNK",
+        "kind": "full"
+      }
+    ]
+  },
+  "keep_reference": true,
+  "gates": {
+    "min_gq": 20,
+    "min_dp": 10,
+    "max_af": 0.01,
+    "min_ab": 0.25,
+    "max_ab": 0.75,
+    "gnomad_max_af": null,
+    "af_gate": "applied",
+    "min_male_x_dp": 5,
+    "max_af_x": 0.001,
+    "min_hemi_ab": 0.75,
+    "max_parent_alt_reads": 1,
+    "af_gate_x": "applied"
+  },
+  "annotations": {
+    "genes": false,
+    "clinvar": false,
+    "gnomad": false
+  },
+  "models": {
+    "denovo": {
+      "count": 2,
+      "blocked": false,
+      "blocked_reason": null,
+      "truncated": false,
+      "candidates": [
+        {
+          "chrom": "chrX",
+          "pos": 40000000,
+          "ref": "C",
+          "alt": "T",
+          "proband_gt": 2,
+          "father_gt": 0,
+          "mother_gt": 0,
+          "af": 0.0001,
+          "genes": [],
+          "gnomad_popmax": null,
+          "clinvar": null
+        },
+        {
+          "chrom": "chrX",
+          "pos": 70000000,
+          "ref": "C",
+          "alt": "T",
+          "proband_gt": 2,
+          "father_gt": 0,
+          "mother_gt": 0,
+          "af": 0.0001,
+          "genes": [],
+          "gnomad_popmax": null,
+          "clinvar": null
+        }
+      ],
+      "x_guard_excluded": 3
+    },
+    "recessive": {
+      "count": 0,
+      "blocked": false,
+      "blocked_reason": null,
+      "truncated": false,
+      "candidates": [],
+      "x_guard_excluded": 0
+    },
+    "dominant": {
+      "count": 0,
+      "blocked": false,
+      "blocked_reason": null,
+      "truncated": false,
+      "candidates": [],
+      "x_guard_excluded": 2
+    },
+    "comphet": {
+      "count": 0,
+      "blocked": false,
+      "blocked_reason": "needs_genes",
+      "needs_genes": true,
+      "truncated": false,
+      "genes": [],
+      "x_guard_excluded": 0
+    },
+    "xlinked": {
+      "count": 1,
+      "blocked": false,
+      "blocked_reason": null,
+      "truncated": false,
+      "needs_genes": false,
+      "context": {
+        "build": "unknown",
+        "build_source": "unknown",
+        "proband_sex": "male",
+        "proband_sex_source": "pedigree",
+        "father_sex": "male",
+        "father_sex_source": "pedigree",
+        "mother_sex": "female",
+        "mother_sex_source": "pedigree",
+        "warnings": [
+          {
+            "code": "build_unknown",
+            "level": "warning",
+            "key": null,
+            "message": "1 proband alt calls in 2,699,521-2,781,479 / 154,931,044-155,260,560 left unclassified; pass --build"
+          }
+        ],
+        "excluded": {
+          "male_het_calls": 7,
+          "father_het_calls": 0,
+          "ambiguous_band": 1,
+          "mendel_consistent_unpatterned": 0,
+          "mendel_error_other": 0
+        }
+      },
+      "modes": {
+        "recessive": {
+          "applicable": true,
+          "count": 0,
+          "blocked": false,
+          "blocked_reason": null
+        },
+        "dominant": {
+          "applicable": false,
+          "count": 0,
+          "blocked": false,
+          "blocked_reason": null
+        },
+        "female_het": {
+          "applicable": false,
+          "count": 0,
+          "blocked": false,
+          "blocked_reason": null
+        },
+        "denovo": {
+          "applicable": true,
+          "count": 1,
+          "blocked": false,
+          "blocked_reason": null
+        },
+        "comphet": {
+          "applicable": false,
+          "count": 0,
+          "blocked": false,
+          "blocked_reason": null
+        }
+      },
+      "candidates": [
+        {
+          "chrom": "chrX",
+          "pos": 40000000,
+          "ref": "C",
+          "alt": "T",
+          "proband_gt": 2,
+          "father_gt": 0,
+          "mother_gt": 0,
+          "af": 0.0001,
+          "genes": [],
+          "gnomad_popmax": null,
+          "clinvar": null,
+          "mode": "denovo",
+          "pattern": "x_denovo_son",
+          "hemizygous": [
+            "proband",
+            "father"
+          ],
+          "father_flag": null,
+          "parent_affected": false
+        }
+      ],
+      "genes": []
+    }
+  },
+  "x_guard": true
+}

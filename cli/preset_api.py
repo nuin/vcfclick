@@ -74,6 +74,8 @@ NON_GATE_KEYS: frozenset[str] = frozenset(
         "mosaic_parent_max_alt",
         "mosaic_parent_min_dp",
         "mosaic_parent_evidence",
+        "mosaic_chrx",
+        "mosaic_male_max_ab",
         "lineage",
         "lineage_min_gq",
         "lineage_min_dp",
