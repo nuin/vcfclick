@@ -8,6 +8,31 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `db rank` reads the proband's read-backed phase for compound het
+  (docs/RANK.md#phase), with the verdict of `db trio --phase`
+  (cli/comphet.py) and its options (`--phase auto|read-backed|off`,
+  `--min-phase-pq`, `--comphet-unphased`, `--max-gene-variants`,
+  `--stat-min-ac`, `--close-bp`, `--phaser-pedigree-aware`; registered as
+  `RANK_KEYS` in cli/filter_registry.py, typed > preset > default). Trio: a
+  pair the verdict calls cis is never ranked as a pair, a pair only phase
+  resolves (a variant both parents carry, a de novo partner) is, and a
+  conflict keeps its flag. Singleton: a pair in trans at confirmed or
+  probable is the new model `comphet_phased` (it reads the
+  `seg_comphet_unphased` weight; rank_weights_v1 is unchanged), a cis pair
+  is dropped, the rest stays `comphet_unphased`. On the phase path the JSON
+  adds a top-level `phase` block and a `phase` object (relation,
+  confidence, basis, flags) on every pair entry, and the TSV a last `phase`
+  column. A store without phase data, or `--phase off`, prints what `db
+  rank` printed before, byte for byte.
+- Web: `/api/trio?category=comphet` takes the phase keys and, on the phase
+  path, returns the `phase` block, `count_by_confidence` and one `pairs`
+  row per listed pair; the Trio tab has a *phase* menu and a pair table.
+  New `POST /api/rank` (the `db rank` JSON on a read-only session, the MCP
+  tool's input checks) and a *Rank* tab with a phase column
+  (docs/WEB.md).
+- MCP: `rank_candidates` takes the phase parameters, checked as the CLI
+  checks them (docs/MCP.md).
+
 - `vcfclick liftover` (docs/LIFTOVER.md): a GRCh37 (hg19, b37) VCF to
   GRCh38 offline, through a UCSC chain file the user supplies (plain or
   gzip, parsed in pure Python, errors name the line, sha256 recorded) and

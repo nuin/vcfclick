@@ -482,7 +482,23 @@ def attach(analyses: list, ctx, options) -> None:
     to something other than its default. `--phase off` never runs it, and a
     run that does not select compound het asks nothing."""
     from cli.filter_options import is_explicit
+
+    asked = ctx is not None and any(is_explicit(ctx, p) for p in PHASE_PARAMS)
+    attach_runs(analyses, options, asked=asked)
+
+
+def phase_asked(options, asked: bool = False) -> bool:
+    """Was a phase option given: `asked` (typed, or sent by a web or MCP
+    caller), or a value (from a preset) other than the registry default?"""
     from cli.filter_registry import DEFAULTS
+
+    return asked or any(getattr(options, p) != DEFAULTS.get(p) for p in PHASE_PARAMS)
+
+
+def attach_runs(analyses: list, options, *, asked: bool = False) -> None:
+    """`attach` for a caller without a Click context (`db rank`, the web
+    route): `asked` says a phase option was typed or sent. `options` has the
+    PHASE_PARAMS names and `category`."""
     from cli.trio_output import selected_categories
 
     if options.phase == "off":
@@ -490,11 +506,7 @@ def attach(analyses: list, ctx, options) -> None:
     wanted = selected_categories(options.category)
     if "all" not in wanted and "comphet" not in wanted:
         return
-    asked = any(
-        (ctx is not None and is_explicit(ctx, p))
-        or getattr(options, p) != DEFAULTS.get(p)
-        for p in PHASE_PARAMS
-    )
+    asked = phase_asked(options, asked)
     popts = phase_options(options)
     column = None
     for analysis in analyses:
@@ -684,6 +696,153 @@ def decode(rows: list, trio) -> tuple[list[Call], int]:
     return out, skipped
 
 
+# ───────────────────────── the proband's calls ─────────────────────────
+
+
+def proband_calls(
+    sess, trio, gates, *, scope, gnomad_max_af, options: PhaseOptions, column: bool
+) -> tuple[list[Call], int]:
+    """The proband's eligible hets as Calls (candidate_sql through the scope
+    and the gnomAD filter, decoded; statistical phase dropped in read-backed
+    mode; PQ sub-blocks with --min-phase-pq), and how many rows lay off the
+    autosomes. A trio whose father and mother are None is a singleton:
+    every origin is unknown."""
+    from cli.scope import drop_excluded
+    from storage import query_rows
+
+    sql = candidate_sql(
+        trio,
+        gates,
+        x_guard=None,  # decode() skips every non-autosome row
+        scope=scope,
+        column=column,
+    )
+    rows = drop_excluded(query_rows(sess, sql), scope)
+    if gnomad_max_af is not None:
+        from cli.trio_analysis import _gnomad_filter
+
+        rows = _gnomad_filter(rows, gnomad_max_af)
+    calls, skipped = decode(rows, trio)
+    if options.mode == "read-backed":
+        from dataclasses import replace
+
+        calls = [
+            replace(c, alt_hap=None) if c.source == "statistical" else c for c in calls
+        ]
+    if options.min_phase_pq is not None and column:
+        links = low_links(sess, trio.ingest_id, trio.proband, options.min_phase_pq)
+        calls = assign_sub_blocks(calls, links)
+    return calls, skipped
+
+
+def low_links(sess, ingest_id: str, proband: str, min_pq: int) -> dict:
+    """{(chrom, ps): [positions]} of `low_link_sql`: where --min-phase-pq
+    splits a block."""
+    from storage import query_rows
+
+    links: dict = {}
+    for chrom, ps, pos in query_rows(sess, low_link_sql(ingest_id, proband, min_pq)):
+        links.setdefault((chrom, int(ps)), []).append(int(pos))
+    return links
+
+
+def phase_counts(sess, ingest_id: str, proband: str, column: bool) -> dict:
+    """The proband's phased hets by alt_hap source, for the `phase` block
+    and its hint."""
+    from storage import query_rows, sql_quote_str
+
+    who = (
+        f"ingest_id = {sql_quote_str(ingest_id)} "
+        f"AND sample_id = {sql_quote_str(proband)}"
+    )
+    if column:
+        hap = (
+            "sum(CASE WHEN alt_hap IS NOT NULL AND ps IS NOT NULL THEN 1 ELSE 0 END), "
+            "sum(CASE WHEN alt_hap IS NOT NULL AND ps IS NULL THEN 1 ELSE 0 END), "
+        )
+    else:
+        hap = "0, 0, "
+    row = query_rows(
+        sess,
+        f"SELECT {hap}"
+        "sum(CASE WHEN phased = 1 THEN 1 ELSE 0 END), "
+        "sum(CASE WHEN phased = 1 AND ps IS NOT NULL THEN 1 ELSE 0 END) "
+        f"FROM genotypes WHERE {who} AND gt = 1",
+    )[0]
+    rb, st, phased, with_ps = (int(x or 0) for x in row)
+    return {
+        "read_backed": rb,
+        "statistical": st,
+        "phased": phased,
+        "with_ps": with_ps,
+    }
+
+
+def available_of(options: PhaseOptions, counts: dict) -> bool:
+    """Is there phase the verdict reads (statistical phase not counted in
+    read-backed mode)?"""
+    stat = 0 if options.mode == "read-backed" else counts["statistical"]
+    return counts["read_backed"] + stat > 0
+
+
+def hint_of(column: bool, counts: dict, available: bool) -> str:
+    """ok, reingest, statistical_candidate or unphased (docs/PHASE.md)."""
+    if not column:
+        return "reingest"
+    if available:
+        return "ok"
+    if counts["with_ps"]:
+        return "reingest"
+    if counts["phased"]:
+        return "statistical_candidate"
+    return "unphased"
+
+
+def phase_block(
+    options: PhaseOptions, column: bool, counts: dict, available: bool
+) -> dict:
+    """The `phase` object: the mode, the proband's phased hets, the options."""
+    return {
+        "mode": options.mode.replace("-", "_"),
+        "column_present": column,
+        "available": available,
+        "hint": hint_of(column, counts, available),
+        "proband_phased_hets": {
+            "read_backed": counts["read_backed"],
+            "statistical": counts["statistical"],
+        },
+        "min_phase_pq": options.min_phase_pq,
+        "unphased_listed": options.comphet_unphased,
+        "phaser_pedigree_aware": options.phaser_pedigree_aware,
+        "stat_min_ac": options.stat_min_ac,
+        "close_bp": options.close_bp,
+        "max_gene_variants": options.max_gene_variants,
+    }
+
+
+# The keys of a `judge_pair` entry that `pair_phase` puts under `flags`.
+PAIR_FLAGS: tuple[str, ...] = (
+    "conflict",
+    "conflict_with",
+    "phase_discordant",
+    "note",
+    "parent_carries_pair",
+    "segregation_conflict",
+    "close_pair",
+)
+
+
+def pair_phase(pair: dict) -> dict:
+    """A `judge_pair` entry as the `phase` object of a ranked pair (`db
+    rank`) or a web pair row: relation, confidence, basis, flags."""
+    return {
+        "relation": pair["relation"],
+        "confidence": pair["confidence"],
+        "basis": pair["basis"],
+        "flags": {k: pair[k] for k in PAIR_FLAGS},
+    }
+
+
 class PhaseRun:
     """The phase path of one trio analysis, computed on first use."""
 
@@ -696,43 +855,16 @@ class PhaseRun:
     # ── inputs ──
 
     def _rows(self) -> tuple[list[Call], int]:
-        from cli.scope import drop_excluded
-        from storage import query_rows
-
         a = self.analysis
-        sql = candidate_sql(
+        return proband_calls(
+            a.session,
             a.trio,
             a.gates,
-            x_guard=None,  # decode() skips every non-autosome row
             scope=a.scope,
+            gnomad_max_af=a.gnomad_max_af,
+            options=self.options,
             column=self.column_present,
         )
-        rows = drop_excluded(query_rows(a.session, sql), a.scope)
-        if a.gnomad_max_af is not None:
-            from cli.trio_analysis import _gnomad_filter
-
-            rows = _gnomad_filter(rows, a.gnomad_max_af)
-        calls, skipped = decode(rows, a.trio)
-        if self.options.mode == "read-backed":
-            from dataclasses import replace
-
-            calls = [
-                replace(c, alt_hap=None) if c.source == "statistical" else c
-                for c in calls
-            ]
-        if self.options.min_phase_pq is not None and self.column_present:
-            calls = assign_sub_blocks(calls, self._low_links())
-        return calls, skipped
-
-    def _low_links(self) -> dict:
-        from storage import query_rows
-
-        trio = self.analysis.trio
-        links: dict = {}
-        sql = low_link_sql(trio.ingest_id, trio.proband, self.options.min_phase_pq)
-        for chrom, ps, pos in query_rows(self.analysis.session, sql):
-            links.setdefault((chrom, int(ps)), []).append(int(pos))
-        return links
 
     def _parent_affected(self) -> dict:
         from storage import query_rows, sql_quote_str, table_exists
@@ -749,36 +881,10 @@ class PhaseRun:
         return {roles[s]: a for s, a in query_rows(self.analysis.session, sql)}
 
     def _phase_counts(self) -> dict:
-        """The proband's phased hets by alt_hap source, for the `phase` block
-        and its hint."""
-        from storage import query_rows, sql_quote_str
-
         trio = self.analysis.trio
-        who = (
-            f"ingest_id = {sql_quote_str(trio.ingest_id)} "
-            f"AND sample_id = {sql_quote_str(trio.proband)}"
+        return phase_counts(
+            self.analysis.session, trio.ingest_id, trio.proband, self.column_present
         )
-        if self.column_present:
-            hap = (
-                "sum(CASE WHEN alt_hap IS NOT NULL AND ps IS NOT NULL THEN 1 ELSE 0 END), "
-                "sum(CASE WHEN alt_hap IS NOT NULL AND ps IS NULL THEN 1 ELSE 0 END), "
-            )
-        else:
-            hap = "0, 0, "
-        row = query_rows(
-            self.analysis.session,
-            f"SELECT {hap}"
-            "sum(CASE WHEN phased = 1 THEN 1 ELSE 0 END), "
-            "sum(CASE WHEN phased = 1 AND ps IS NOT NULL THEN 1 ELSE 0 END) "
-            f"FROM genotypes WHERE {who} AND gt = 1",
-        )[0]
-        rb, st, phased, with_ps = (int(x or 0) for x in row)
-        return {
-            "read_backed": rb,
-            "statistical": st,
-            "phased": phased,
-            "with_ps": with_ps,
-        }
 
     # ── the answer ──
 
@@ -819,11 +925,7 @@ class PhaseRun:
         genes = {s: e for s, e in genes.items() if s in a._phenotype_genes(genes)}
         for sym in legacy:
             genes.setdefault(sym, {"calls": [], "pairs": [], "pairs_truncated": False})
-        available = (
-            counts["read_backed"]
-            + (0 if self.options.mode == "read-backed" else counts["statistical"])
-            > 0
-        )
+        available = available_of(self.options, counts)
         return {
             "genes": genes,
             "legacy": legacy,
@@ -837,14 +939,8 @@ class PhaseRun:
     def hint(self) -> str:
         if not self.column_present:
             return "reingest"
-        counts = self.result()["counts"]
-        if self.result()["available"]:
-            return "ok"
-        if counts["with_ps"]:
-            return "reingest"
-        if counts["phased"]:
-            return "statistical_candidate"
-        return "unphased"
+        res = self.result()
+        return hint_of(True, res["counts"], res["available"])
 
     def best(self, sym: str) -> dict:
         """relation / confidence / basis / flags of a gene's best pair; a
@@ -887,23 +983,9 @@ class PhaseRun:
     def block(self) -> dict:
         """The `phase` object of models.comphet."""
         res = self.result()
-        counts = res["counts"]
-        return {
-            "mode": self.options.mode.replace("-", "_"),
-            "column_present": self.column_present,
-            "available": res["available"],
-            "hint": self.hint(),
-            "proband_phased_hets": {
-                "read_backed": counts["read_backed"],
-                "statistical": counts["statistical"],
-            },
-            "min_phase_pq": self.options.min_phase_pq,
-            "unphased_listed": self.options.comphet_unphased,
-            "phaser_pedigree_aware": self.options.phaser_pedigree_aware,
-            "stat_min_ac": self.options.stat_min_ac,
-            "close_bp": self.options.close_bp,
-            "max_gene_variants": self.options.max_gene_variants,
-        }
+        return phase_block(
+            self.options, self.column_present, res["counts"], res["available"]
+        )
 
     def notes(self) -> list[str]:
         res = self.result()

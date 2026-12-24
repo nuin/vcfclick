@@ -100,7 +100,28 @@ Stop the server with `Ctrl-C`.
   preset, the response also carries the `preset`, `effective` and (for a gene
   or region list) `scope` objects of `db trio --category MODEL --format json`,
   and its rows are the candidates `db trio` keeps, after its gnomAD filter and
-  scope.
+  scope. Compound het reads the proband's phase as `db trio --phase` does
+  ([PHASE.md](PHASE.md)): `/api/trio` takes `phase` (auto, read-backed, off;
+  the page's *phase* menu), `min_phase_pq`, `comphet_unphased`,
+  `max_gene_variants`, `stat_min_ac`, `close_bp` and
+  `phaser_pedigree_aware`, checked as typed flags are. On the phase path
+  (the proband has phase data, or a phase key is sent) a `comphet` response
+  adds `phase` (the `models.comphet.phase` block), `count_by_confidence` and
+  `pairs`: one entry per listed pair with `gene`, `a`, `b`, `distance`,
+  `relation`, `confidence`, `basis` and `flags` (`conflict`,
+  `conflict_with`, ...). The page shows them in a second table, a conflict
+  as `CONFLICT with ...`. Without phase data, or with `phase=off`, the
+  response has neither key.
+- **Rank** — `POST /api/rank` runs [`db rank`](RANK.md) with a JSON body
+  (`proband`, `hpo`, `hpo_exclude`, `mode`, `preset`, `limit` capped at
+  1000, and the phase keys above) on a read-only session and returns the
+  same JSON as `db rank --format json`. The input checks are the MCP
+  `rank_candidates` tool's: HPO terms inline, never `@FILE`; a preset name,
+  never a path. POST so the HPO terms stay out of the URL. The *Rank* tab
+  lists rank, tier, score, gene, model, variants, best disease and, for a
+  compound-het pair, its `phase` relation / confidence / basis and flags.
+  Research preview, not clinical: the tab shows the `banner` and
+  `attribution`.
 - **Cases** — `/cases` lists the saved cases of the database and
   `/cases/<case>` shows one as its HTML report ([CASE.md](CASE.md));
   `/api/cases` and `/api/cases/<case>` return the JSON. Read-only: the

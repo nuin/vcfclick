@@ -4,7 +4,7 @@ with no static-file packaging or JS build step. Vanilla JS talks to the
 
 import json
 
-from cli.filter_registry import DEFAULTS
+from cli.filter_registry import DEFAULTS, PHASE_MODES
 from cli.preset_schema import SCHEMA, SCHEMA_VERSION
 from cli.trio_analysis import CATEGORIES, OPT_IN_CATEGORIES
 
@@ -16,6 +16,12 @@ _GATE_KEYS = ("min_gq", "min_dp", "max_af", "min_ab", "max_ab")
 # cannot drift. tests/test_trio_categories.py ties them together.
 _TRIO_CATEGORY_OPTIONS = "".join(
     f"<option>{c}</option>" for c in CATEGORIES + OPT_IN_CATEGORIES
+)
+
+# The phase menus (Trio, Rank): blank sends nothing (the preset's value, else
+# the default `auto`), the modes are the registry's (cli/filter_registry.py).
+_PHASE_OPTIONS = '<option value="">(default)</option>' + "".join(
+    f"<option>{m}</option>" for m in PHASE_MODES
 )
 
 _PAGE = r"""<!doctype html>
@@ -80,6 +86,7 @@ _PAGE = r"""<!doctype html>
       <button data-tab="query" class="active">SQL</button>
       <button data-tab="ask">Ask</button>
       <button data-tab="trio">Trio</button>
+      <button data-tab="rank">Rank</button>
       <button data-tab="combine">Combine</button>
       <a href="/cases" target="_blank" rel="noopener">Cases</a>
     </nav>
@@ -118,12 +125,29 @@ _PAGE = r"""<!doctype html>
         <div style="max-width:90px"><label>max AB</label><input id="t-maxab" type="number" step="0.05" value="__MAX_AB__" /></div>
         <div style="max-width:170px"><label>every gate must bind</label>
           <input id="t-rb" type="checkbox" title="off runs a preset such as strict-denovo where a gate cannot bind (--no-require-bound-gates)" /></div>
+        <div style="max-width:140px"><label>phase (comphet)</label>
+          <select id="t-phase" title="--phase: the proband's read-backed phase for compound het">__PHASE_OPTIONS__</select></div>
       </div>
       <div style="margin:8px 0"><button class="run" onclick="runTrio()">Run</button>
         <button onclick="downloadPreset()">Download current gates as preset</button>
         <span class="hint">read-only: save it with <code>vcfclick preset import FILE --as NAME</code></span></div>
       <div id="t-preset-info" class="hint"></div>
       <div id="t-out"></div>
+    </section>
+
+    <section class="panel" id="panel-rank">
+      <p class="hint">Research preview, not clinical: one ranked list per proband (<code>vcfclick db rank</code>). Read-only.</p>
+      <div class="row">
+        <div style="max-width:220px"><label>proband</label><select id="r-proband"></select></div>
+        <div><label>HPO terms (comma separated)</label><input id="r-hpo" placeholder="HP:0001250, HP:0001263" /></div>
+        <div style="max-width:130px"><label>mode</label>
+          <select id="r-mode"><option>focused</option><option>discovery</option></select></div>
+        <div style="max-width:140px"><label>phase</label>
+          <select id="r-phase">__PHASE_OPTIONS__</select></div>
+        <div style="max-width:90px"><label>limit</label><input id="r-limit" type="number" value="50" min="1" max="1000" /></div>
+      </div>
+      <div style="margin:8px 0"><button class="run" onclick="runRank()">Rank</button></div>
+      <div id="r-out"></div>
     </section>
 
     <section class="panel" id="panel-combine">
@@ -159,12 +183,33 @@ function renderTable(cols, rows){
   for(const r of rows){ h += '<tr>' + r.map(v=>'<td>'+esc(v===null?'∅':v)+'</td>').join('') + '</tr>'; }
   return h + '</tbody></table></div><div class="meta">'+rows.length+' rows</div>';
 }
+// relation / confidence / basis of a compound-het pair, and its flags
+function phaseCell(ph){
+  if(!ph) return '';
+  return ph.relation+' / '+ph.confidence+' / '+ph.basis;
+}
+function phaseFlags(ph){
+  if(!ph) return '';
+  const f = ph.flags, out = [];
+  if(f.conflict) out.push('CONFLICT'+(f.conflict_with?' with '+f.conflict_with:''));
+  if(f.phase_discordant) out.push('phase_discordant');
+  if(f.parent_carries_pair && f.parent_carries_pair.length) out.push('parent_carries_pair: '+f.parent_carries_pair.join(','));
+  if(f.segregation_conflict) out.push('segregation_conflict');
+  if(f.close_pair) out.push('close_pair');
+  if(f.note) out.push(f.note);
+  return out.join('; ');
+}
 function showResult(el, d){
   let h = '';
   if(d.sql) h += '<pre class="sql">'+esc(d.sql)+'</pre>';
   if(d.error){ h += '<div class="err">'+esc(d.error)+'</div>'; }
   if(d.note){ h += '<div class="note">'+esc(d.note)+'</div>'; }
   if(d.columns) h += renderTable(d.columns, d.rows);
+  if(d.pairs){
+    h += '<div class="meta">compound-het pairs with the proband\'s phase ('+esc(d.phase.mode)+', hint '+esc(d.phase.hint)+')</div>';
+    h += renderTable(['gene','a','b','relation / confidence / basis','flags'],
+      d.pairs.map(p => [p.gene, p.a, p.b, phaseCell(p), phaseFlags(p)]));
+  }
   el.innerHTML = h || '<div class="meta">no result</div>';
 }
 async function postJson(url, body){
@@ -179,6 +224,7 @@ async function loadMeta(){
     '<div class="tbl"><div class="name" onclick="this.parentNode.classList.toggle(\'open\')">'+esc(t.name)+
     '</div><div class="cols">'+t.columns.map(esc).join('<br>')+'</div></div>').join('') || '<div class="hint">empty database</div>';
   $('t-proband').innerHTML = (m.probands.length?m.probands:m.samples).map(s=>'<option>'+esc(s)+'</option>').join('');
+  $('r-proband').innerHTML = (m.probands.length?m.probands:m.samples).map(s=>'<option>'+esc(s)+'</option>').join('');
 }
 
 async function runQuery(){
@@ -268,8 +314,26 @@ async function runTrio(){
     if(touched.has(id) && $(id).value !== '') q[key] = $(id).value;
   }
   if(touched.has('t-rb')) q.require_bound = $('t-rb').checked;
+  if($('t-phase').value) q.phase = $('t-phase').value;
   const p = new URLSearchParams(q);
   showResult($('t-out'), await (await fetch('/api/trio?'+p)).json());
+}
+async function runRank(){
+  const body = {proband:$('r-proband').value, mode:$('r-mode').value, limit:Number($('r-limit').value) || 50,
+    hpo:$('r-hpo').value.split(/[\s,]+/).filter(Boolean)};
+  if($('r-phase').value) body.phase = $('r-phase').value;
+  $('r-out').innerHTML = '<div class="meta">ranking…</div>';
+  const d = await postJson('/api/rank', body);
+  if(d.error){ $('r-out').innerHTML = '<div class="err">'+esc(d.error)+'</div>'; return; }
+  let h = '<div class="note">'+esc(d.banner)+'</div>';
+  if(d.notes && d.notes.length) h += '<div class="meta">'+d.notes.map(esc).join('<br>')+'</div>';
+  if(d.phase) h += '<div class="meta">phase: '+esc(d.phase.mode)+' (hint '+esc(d.phase.hint)+'; proband phased hets: '+d.phase.proband_phased_hets.read_backed+' read-backed, '+d.phase.proband_phased_hets.statistical+' statistical)</div>';
+  const rows = d.candidates.map(c => [c.rank, c.tier, c.score, c.gene, c.model,
+    c.variants.map(v => v.chrom+':'+v.pos+':'+v.ref+':'+v.alt+(v.side?' ('+v.side+')':'')).join(', '),
+    (c.best_disease||{}).id || '', phaseCell(c.phase), phaseFlags(c.phase)]);
+  h += renderTable(['rank','tier','score','gene','model','variants','best disease','phase','flags'], rows);
+  h += '<div class="meta">'+d.attribution.map(esc).join('<br>')+'</div>';
+  $('r-out').innerHTML = h;
 }
 async function runCombine(){
   const d = await postJson('/api/combine', {first:$('c-a').value, second:$('c-b').value, min_callsets:Number($('c-min').value)});
@@ -296,6 +360,7 @@ loadPresets();
 INDEX_HTML = _PAGE
 for _token, _value in {
     "__TRIO_CATEGORY_OPTIONS__": _TRIO_CATEGORY_OPTIONS,
+    "__PHASE_OPTIONS__": _PHASE_OPTIONS,
     # max AF left blank: the default, which the cohort-derived-AF probe may skip
     "__GATE_DEFAULTS__": json.dumps(
         {**{k: DEFAULTS[k] for k in _GATE_KEYS}, "max_af": None}

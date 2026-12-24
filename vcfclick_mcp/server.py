@@ -726,17 +726,11 @@ def variant_evidence(
 def _rank_input_problem(
     hpo: list[str] | None, hpo_exclude: list[str] | None, preset: str | None
 ) -> str | None:
-    """Why the MCP caller's input would read a local file, or None. The CLI
-    takes `@FILE` term lists and a preset path; a tool caller may not, so
-    no file content can come back in a tool result."""
-    for term in (*(hpo or ()), *(hpo_exclude or ())):
-        if str(term).lstrip().startswith("@"):
-            return "hpo terms are given inline; @FILE is not read through MCP"
-    from cli.presets import looks_like_path
+    """Why the MCP caller's input would read a local file, or None
+    (cli/rank_analysis.remote_input_problem, shared with /api/rank)."""
+    from cli.rank_analysis import remote_input_problem
 
-    if preset is not None and looks_like_path(preset):
-        return "preset must be a preset name, not a path"
-    return None
+    return remote_input_problem(hpo, hpo_exclude, preset, "MCP")
 
 
 @mcp.tool()
@@ -747,6 +741,13 @@ def rank_candidates(
     mode: str = "focused",
     preset: str | None = None,
     limit: int = 50,
+    phase: str | None = None,
+    min_phase_pq: int | None = None,
+    comphet_unphased: bool | None = None,
+    max_gene_variants: int | None = None,
+    stat_min_ac: int | None = None,
+    close_bp: int | None = None,
+    phaser_pedigree_aware: bool | None = None,
 ) -> dict:
     """One ranked list of a proband's candidate variants (trio, duo, or a
     singleton with no declared parents): per (gene, transcript, model) a
@@ -760,7 +761,28 @@ def rank_candidates(
     an evidence graph with source and release per edge; show `banner` and
     `attribution` with any result. Research preview, not a diagnosis. Reads
     only. Same JSON as `vcfclick db rank --format json`. `preset` is a preset
-    name, never a path; HPO terms are given inline, never as @FILE."""
+    name, never a path; HPO terms are given inline, never as @FILE.
+
+    Compound het reads the proband's phase (`db ingest --phasing`; docs/
+    PHASE.md) as `db trio` does: `phase` is auto (default), read-backed or
+    off; `min_phase_pq`, `comphet_unphased`, `max_gene_variants`,
+    `stat_min_ac`, `close_bp` and `phaser_pedigree_aware` are the `db trio`
+    phase options, checked as the CLI checks them (an unknown value is an
+    `error`). A parameter left out takes the preset's value, else the
+    default. When the phase path runs (the proband has phase data, or a
+    phase parameter was given), the document gains a top-level `phase`
+    object (mode, hint, the proband's phased het counts, the options) and
+    every pair candidate (models comphet, comphet_phased,
+    comphet_unphased, xlinked_comphet) a `phase` object: `relation` (trans,
+    cis, unknown), `confidence` (confirmed, probable, possible), `basis`
+    (transmission, transmission+phase, phase_read_backed,
+    phase_statistical, ...) and `flags` (`conflict` with `conflict_with`,
+    `phase_discordant`, `parent_carries_pair`, `segregation_conflict`,
+    `close_pair`, `note`); it is null for an X-linked pair. A pair the
+    verdict calls cis is never ranked as a pair. A singleton's pair in trans
+    at confirmed or probable is model `comphet_phased`. Without phase data
+    and with no phase parameter, or with `phase="off"`, neither key is
+    present and the document is what it was before phase."""
     import click
 
     from cli.rank_analysis import run_rank
@@ -777,6 +799,15 @@ def rank_candidates(
             preset=preset,
             limit=min(max(limit, 1), 1000),
             readonly=True,
+            phase={
+                "phase": phase,
+                "min_phase_pq": min_phase_pq,
+                "comphet_unphased": comphet_unphased,
+                "max_gene_variants": max_gene_variants,
+                "stat_min_ac": stat_min_ac,
+                "close_bp": close_bp,
+                "phaser_pedigree_aware": phaser_pedigree_aware,
+            },
         )
     except click.ClickException as e:  # includes UsageError
         return {"error": e.format_message()}

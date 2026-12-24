@@ -47,6 +47,75 @@ gives two entries. A compound-het pair is one entry: for a phased pair the
 best paternal and the best maternal variant, for an unphased pair the two
 best, and the pair scores as its weaker variant.
 
+## Phase
+
+Compound het reads the proband's phase (`db ingest --phasing`, see
+[PHASE.md](PHASE.md)) with the same verdict as `db trio --phase`
+(cli/comphet.py). The phase path runs when the proband has phase data or a
+phase option is typed or set by the preset; `--phase off`, or a proband with
+no phase data and no phase option, gives the output `db rank` gave before
+phase, byte for byte.
+
+| Option | Meaning |
+| --- | --- |
+| `--phase auto\|read-backed\|off` | auto (default): transmission, read-backed and statistical phase; read-backed: statistical phase ignored; off: transmission only |
+| `--min-phase-pq`, `--comphet-unphased`, `--max-gene-variants`, `--stat-min-ac`, `--close-bp`, `--phaser-pedigree-aware` | as on `db trio` ([PHASE.md](PHASE.md#options)) |
+
+Each option is a registered `db trio` filter (`RANK_KEYS` in
+cli/filter_registry.py). Not typed, it takes the `--preset`'s value, else
+the registry default.
+
+Trio: the `comphet` entry of a gene reads only a pair that `db trio` lists
+in trans at confirmed or probable (at possible too with
+`--comphet-unphased`), and among those the pair whose weaker variant scores
+highest. A pair the verdict calls cis or unknown is never read as a pair; a
+gene with no such pair has no `comphet` entry, and its variants stay the
+single-variant entries their models list. A pair transmission cannot
+resolve (a variant both parents carry, a de novo partner) is an entry when
+read-backed phase puts it in trans. A conflict between phase and
+transmission keeps the pair, with `flags.conflict` true. A gene the
+transmission-only model lists whose pairs the phase path did not list
+keeps its paternal and maternal sides. A member's `side` is its
+transmission side, else its trio origin (`de_novo`, `either`, `unknown`).
+A duo runs no phase path, as in `db trio`.
+
+Singleton: each pair of the proband's phased hets in a gene gets the
+verdict with no parent (phase alone decides).
+
+| Verdict | Entry |
+| --- | --- |
+| trans, confirmed or probable | model `comphet_phased`, sides `hap1` / `hap2` |
+| cis | none |
+| unknown, or trans at possible | model `comphet_unphased` (with every other pair of the gene) |
+
+`comphet_phased` reads the `seg_comphet_unphased` weight (the
+`SEG_FEATURE` map in cli/rank_analysis.py). rank_weights_v1 was fit with no
+phased singleton pair, and `seg_comphet` (-0.84, fit on trio pairs) would
+rank a pair proven in trans below an unphased one (+2.53). The weights and
+their version are unchanged; a fitted phased-pair weight would be a new
+weights version.
+
+Output on the phase path: a top-level `phase` object (as
+`models.comphet.phase` of `db trio`: mode, hint, the proband's phased het
+counts, the options) and, on every pair entry (`comphet`, `comphet_phased`,
+`comphet_unphased`, `xlinked_comphet`), a `phase` object for the two
+variants it reads: `relation` (trans, cis, unknown), `confidence`
+(confirmed, probable, possible), `basis` (the vocabulary of
+[PHASE.md](PHASE.md#json)) and `flags` (`conflict`, `conflict_with`,
+`phase_discordant`, `note`, `parent_carries_pair`, `segregation_conflict`,
+`close_pair`). It is null for `xlinked_comphet`, which the phase path does
+not judge. The TSV gains a last column, `phase`:
+`relation/confidence/basis`, `;conflict` when flagged, `.` for an entry that
+is no pair. Neither key nor column is present when the phase path did not
+run.
+
+PM3: the ACMG feature of `db rank` leaves PM3 out (see below). `db
+evidence --acmg` and `db case` read PM3 from the same `models.comphet`
+verdicts: a pair the phase path calls cis or a conflict is no in-trans
+partner. A PM3 partner pair of `db trio` is a ranked pair, and a ranked
+pair's verdict is the one `db trio` lists
+(tests/test_rank_phase.py::test_pm3_partners_and_ranked_pairs_read_the_same_verdicts).
+
 ## Score
 
 Each entry adds seven components, each a sum of weighted features:

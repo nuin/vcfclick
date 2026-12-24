@@ -2404,7 +2404,24 @@ keys are not applied). `--weights FILE` replaces the
 shipped `rank_weights_v1.json`. JSON carries a research-preview banner, the
 attribution lines (HPO, AlphaMissense CC BY 4.0, Orphanet, MONDO) and an
 evidence graph per candidate; the TSV prints them as `#` lines. The MCP
-tool `rank_candidates` returns the same JSON.
+tool `rank_candidates` and the web route `POST /api/rank` return the same
+JSON.
+
+Compound het reads the proband's phase (`db ingest --phasing`) as `db trio
+--phase` does, with the same options; a key not typed takes the preset's
+value, else the default. A trio's pair the verdict calls cis is never
+ranked as a pair, a pair only phase resolves is, and a conflict keeps its
+flag; a singleton's pair in trans at confirmed or probable is model
+`comphet_phased`, a cis pair is dropped. On the phase path the JSON adds a
+`phase` block and a `phase` object (relation, confidence, basis, flags) on
+every pair entry, and the TSV a last `phase` column. `--phase off`, or a
+proband with no phase data and no phase option, prints what `db rank`
+printed before phase. See [RANK.md](RANK.md#phase).
+
+```bash
+vcfclick db rank fam1 --proband CHILD --hpo HP:0001250 --phase read-backed
+vcfclick db rank solo --proband S1 --hpo HP:0001250 --phase off
+```
 
 <details>
 <summary>All options</summary>
@@ -2422,6 +2439,17 @@ tool `rank_candidates` returns the same JSON.
 --fasta FILE                Indexed FASTA for the ACMG feature (PVS1, PS1, PM5).
 --format [json|tsv]         [default: json]
 --limit INTEGER RANGE       [default: 50; x>=1]
+--phase [auto|read-backed|off]
+                            Compound het with the proband's phase. Default:
+                            the preset's value, else auto.
+--min-phase-pq INTEGER      Split a phase block at a PQ below this.
+--comphet-unphased / --no-comphet-unphased
+                            Also rank a trio pair in trans at `possible`.
+--max-gene-variants INTEGER Per gene, the variants whose pairs are judged.
+--stat-min-ac INTEGER       Statistical phase may be `probable` at this AC.
+--close-bp INTEGER          Flag pairs closer than this (`close_pair`).
+--phaser-pedigree-aware / --no-phaser-pedigree-aware
+                            The statistical phaser used the pedigree.
 ```
 
 </details>

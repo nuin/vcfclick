@@ -843,8 +843,9 @@ register(
 )
 
 # ───────────────────────────── the keys of Ph ─────────────────────────────
-# Read-backed phase for compound het (cli/comphet.py). Only `db trio` reads
-# them; every default leaves a run without phase data as it was.
+# Read-backed phase for compound het (cli/comphet.py). `db trio` reads them,
+# and `db rank` takes the same keys (RANK_KEYS); every default leaves a run
+# without phase data as it was.
 
 PHASE_MODES: tuple[str, ...] = ("auto", "read-backed", "off")
 
@@ -958,6 +959,20 @@ register(
         "statistically phased pair may be `probable`, and agreement with "
         "transmission is not reported as independent evidence.",
     )
+)
+
+# The registered `db trio` keys `db rank` also takes (cli/db_rank.py, step
+# Ph-rank): the phase keys of Ph. A rank option is one of these or in
+# NEVER_PRESET (tests/test_filter_registry_drift.py). Typed, it wins over the
+# value `db rank --preset` resolves for it, as on `db trio`.
+RANK_KEYS: tuple[str, ...] = (
+    "phase",
+    "min_phase_pq",
+    "comphet_unphased",
+    "max_gene_variants",
+    "stat_min_ac",
+    "close_bp",
+    "phaser_pedigree_aware",
 )
 
 # ───────────────────────────── the keys of S ─────────────────────────────
