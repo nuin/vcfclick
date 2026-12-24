@@ -998,7 +998,9 @@ def parentless_records(
     `skip_family` leaves out the criteria in ACMG_FAMILY (the rank feature);
     `db case` keeps them for a singleton, where they are not_evaluable.
     `run` (an AcmgRun) replaces the parentless run the criteria read: PM3
-    on the phase path reads its parents and phase_pairs (pm3_records)."""
+    on the phase path reads its parents and phase_pairs (pm3_records). A
+    `run` with a trio document also gives the inheritance items its models'
+    state and listings, as `db evidence` reads them (PM3 reads INH_COMPHET)."""
     import dataclasses
 
     from cli.acmg_analysis import classify
@@ -1039,7 +1041,14 @@ def parentless_records(
     settings = dataclasses.replace(
         settings, inputs={**settings.inputs, "skip_criteria": skip}
     )
-    variants = [Variant(k) for k in keys]
+    models = {m: {"present": False} for m in TRIO_MODELS}
+    listed: dict = {}
+    if run is not None and run.trio is not None:
+        from cli.evidence_analysis import run_context, variants_from_trio
+
+        models = run_context(run.trio).models
+        listed = {k: v.models for k, v in variants_from_trio(run.trio).items()}
+    variants = [Variant(k, models=list(listed.get(k, ()))) for k in keys]
     store = load_store(keys, {v.key: _genes(v, None, entries) for v in variants})
     prov = Provenance(store.sources, cohort_release(sess, family.ingest_id))
     b = Builder(prov)
@@ -1054,7 +1063,7 @@ def parentless_records(
         siblings=[],
         gates={"min_gq": 0, "min_dp": 0, "min_ab": 0.0, "max_ab": 1.0, "max_af": 1.0}
         | {"af_gate": "applied"},
-        models={m: {"present": False} for m in TRIO_MODELS},
+        models=models,
         parentage=None,
     )
     records = []
@@ -2110,7 +2119,7 @@ def run_rank(
     holds the phase keys the caller typed or sent ({file key: value},
     fr.RANK_KEYS; None values are not sent). `keep`, when given, gets
     `phase_pairs` (Collected.phase_pairs: `db case` reads PM3 from the same
-    verdicts). Raises click.ClickException for a refusal."""
+    verdicts) and `phase` (the run's non-default or sent phase keys). Raises click.ClickException for a refusal."""
     from cli.rank_weights import WeightsError, load_weights
     from cli.trio_analysis import _sole_ingest_id
     from storage import get_readonly_session, get_session
@@ -2169,7 +2178,16 @@ def run_rank(
         }
         col.pm3 = pm3_records(sess, col, sorted(pm3_keys), settings)
     if keep is not None:
+        from cli import filter_registry as fr
+
         keep["phase_pairs"] = col.phase_pairs
+        # the phase keys the run read that differ from the registry defaults
+        # (or were sent): `db case` runs its evidence trio document on them
+        keep["phase"] = {
+            k: gates.values[k]
+            for k in fr.RANK_KEYS
+            if k in phase_sent or gates.values[k] != fr.DEFAULTS[k]
+        }
     return rank_document(
         col,
         ordered,

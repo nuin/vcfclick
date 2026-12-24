@@ -400,15 +400,36 @@ def test_a_cis_pair_is_listed_with_no_point(world):
 
 
 def test_a_conflict_scores_no_confirmed_point_and_is_flagged(world):
-    """T08: transmission trans, read-backed cis. T16 too."""
+    """T08 and T16: transmission trans, read-backed cis. T17: transmission
+    cis (both paternal), read-backed trans."""
     ev = evidence(world, "ph")
-    for case in ("T08", "T16"):
+    for case, against in (
+        ("T08", "read_backed_phase"),
+        ("T16", "read_backed_phase"),
+        ("T17", "transmission"),
+    ):
         rec = ev[key(case, 0)]
         r = reading(rec)
         assert (r["phase"], r["svi_points"], r["class"]) == ("conflict", 0.0, "P")
         assert r["phase_flags"]["conflict"] is True
-        assert r["phase_flags"]["conflict_with"] == "read_backed_phase"
+        assert r["phase_flags"]["conflict_with"] == against, case
         assert rec["met"] == "not_met" and "conflict" in rec["reason"]
+
+
+def test_a_pair_with_a_failed_parental_call_is_confirmed_by_phase(world):
+    """T14: the father's call fails GQ, so transmission cannot place A and
+    no `db trio` model lists it; the proband's reads put the pair in trans.
+    `db rank` lists A with its P partner B: PM3 Moderate. `db evidence`
+    lists B, whose partner A has no class (0 points), confirmed in trans."""
+    rec = rank_pm3(world, "ph")[key("T14", 0)]
+    assert (rec["met"], rec["strength"], rec["inputs"]["svi_points"]) == (
+        "met", "Moderate", 1.0)  # fmt: skip
+    r = reading(rec)
+    assert (r["phase"], r["basis"], r["confidence"], r["class"]) == (
+        "trans_confirmed", "phase_read_backed", "confirmed", "P")  # fmt: skip
+    r = reading(evidence(world, "ph")[key("T14", 1)])
+    assert (r["phase"], r["basis"], r["class"], r["svi_points"]) == (
+        "trans_confirmed", "phase_read_backed", None, 0.0)  # fmt: skip
 
 
 def test_a_daughters_x_pair_in_trans_by_read_backed_phase(world):
@@ -442,13 +463,21 @@ def _same(rec: dict) -> tuple:
 
 def test_pm3_is_the_same_in_evidence_rank_and_case(world):
     """One store: the PM3 record of each ranked pair variant is the one
-    `db evidence --acmg` and `db case` give it."""
+    `db evidence --acmg` and `db case` give it, its reason included, for
+    every key `db rank` prints a `pm3` for and `db evidence` lists."""
     ev = evidence(world, "ph")
     rk = rank_pm3(world, "ph")
     cs = case_pm3(world, "ph")
     for case in ("T01", "T02", "T04", "T06", "T12", "T18", "SNRPN"):
-        k = key(case, 0)
-        assert _same(ev[k]) == _same(rk[k]) == _same(cs[k]), case
+        assert key(case, 0) in rk, case
+    shared = [k for k in rk if k in ev]
+    assert len(shared) >= 7
+    for k in shared:
+        assert _same(ev[k]) + (ev[k]["reason"],) == _same(rk[k]) + (rk[k]["reason"],), k
+        if k in cs:
+            assert _same(cs[k]) + (cs[k]["reason"],) == _same(rk[k]) + (
+                rk[k]["reason"],
+            ), k
     assert rk[key("T04", 0)]["met"] == "met"
 
 
@@ -469,7 +498,15 @@ def test_phase_off_and_no_phase_data_keep_the_transmission_only_pm3(world):
     assert rank_pm3(world, "noph") == {}
 
 
-def test_evidence_refuses_a_bad_phase_value(world):
+def test_evidence_refuses_a_bad_phase_choice(world):
+    home, b, ann = world
+    r = _cli(home, b, ann, "db", "evidence", "ph", "--proband", "P1",
+             "--phase", "bogus", ok=False)  # fmt: skip
+    assert r.returncode != 0
+    assert "--phase" in r.stderr and "bogus" in r.stderr
+
+
+def test_evidence_refuses_a_phase_value_out_of_range(world):
     home, b, ann = world
     r = _cli(home, b, ann, "db", "evidence", "ph", "--proband", "P1",
              "--max-gene-variants", "1", ok=False)  # fmt: skip

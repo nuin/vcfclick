@@ -229,6 +229,7 @@ def build_run(
             cache_path=db_path(db) / CACHE_FILE,
             acmg=settings,
             variants=keys,
+            phase=kept.get("phase") or None,
             phase_pairs=phase_pairs,
         )
         evidence["kind"] = "family"

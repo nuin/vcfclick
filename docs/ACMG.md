@@ -285,8 +285,19 @@ On the phase path:
   `not_evaluable` when their PM2 cannot be judged.
 - A daughter's non-PAR chrX pairs are read too (the X-linked model's
   verdicts, `models.xlinked.genes` in `db trio`).
+- A partner's `phase` takes four values: `trans_confirmed` and `unknown`
+  (as off the phase path), `cis` and `conflict`. A reader that expects two
+  values must handle the other two.
 - The record's `rule` adds the phase-path sentence; `source`, the point
   table and the caps (`pm3_total`) do not change.
+- The gates differ by command. `db evidence` and `db acmg` run the trio
+  document under the registry defaults (GQ 20, DP 10, allele balance
+  0.25-0.75). `db rank` runs `broad-first-pass` (GQ 15, DP 8, 0.20-0.80) or
+  its `--preset`, and `db case` reads the pairs its rank judged. A call
+  between the two gate sets can make a pair's `basis` and `confidence`, and
+  so its PM3, differ between `db evidence` and `db rank` / `db case` on the
+  same store. `db case` runs its evidence trio document with the phase
+  keys of its rank's preset.
 
 `db evidence --acmg`, `db case` and `db rank` read the same verdicts: `db
 evidence` takes the `db trio` phase options (`--phase`, `--min-phase-pq`,

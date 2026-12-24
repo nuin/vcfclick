@@ -2457,9 +2457,11 @@ ranked as a pair, a pair only phase resolves is, and a conflict keeps its
 flag; a singleton's pair in trans at confirmed or probable is model
 `comphet_phased`, a cis pair is dropped. On the phase path the JSON adds a
 `phase` block and a `phase` object (relation, confidence, basis, flags) on
-every pair entry, and the TSV a last `phase` column. `--phase off`, or a
-proband with no phase data and no phase option, prints what `db rank`
-printed before phase. See [RANK.md](RANK.md#phase).
+every pair entry, and the TSV a last `phase` column. Each variant of a
+listed pair entry also carries `pm3`, its PM3 record read from the same
+verdicts ([ACMG.md](ACMG.md#pm3-and-phase)); `pm3` is outside the score.
+`--phase off`, or a proband with no phase data and no phase option, prints
+what `db rank` printed before phase. See [RANK.md](RANK.md#phase).
 
 ```bash
 vcfclick db rank fam1 --proband CHILD --hpo HP:0001250 --phase read-backed
@@ -2503,7 +2505,9 @@ vcfclick db rank solo --proband S1 --hpo HP:0001250 --phase off
 
 A saved case for one proband: `create` runs `db rank` and collects the
 evidence and ACMG criteria of every ranked variant (the rank reads the
-proband's phase at the default `--phase auto`, see [RANK.md](RANK.md#phase)), and stores them with
+proband's phase at the default `--phase auto`, see [RANK.md](RANK.md#phase); PM3 scores
+the pairs that rank judged, a singleton's included, see
+[ACMG.md](ACMG.md#pm3-and-phase)), and stores them with
 the HPO terms, preset fingerprint and annotation releases under
 `$VCFCLICK_HOME/cases/<db>/<case>/`. `tag` appends to a hash-chained
 classification log (tag, class, criterion overrides that recompute points
