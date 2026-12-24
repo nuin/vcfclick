@@ -1,0 +1,325 @@
+{
+  "trio": {
+    "ingest_id": "i1",
+    "proband": "SON",
+    "father": "DAD",
+    "mother": "MOM",
+    "family_id": "FAM1",
+    "kind": "trio",
+    "siblings": [
+      {
+        "sample": "CON",
+        "kind": "full"
+      },
+      {
+        "sample": "DAU",
+        "kind": "full"
+      },
+      {
+        "sample": "UNK",
+        "kind": "full"
+      }
+    ]
+  },
+  "keep_reference": true,
+  "gates": {
+    "min_gq": 20,
+    "min_dp": 10,
+    "max_af": 0.01,
+    "min_ab": 0.25,
+    "max_ab": 0.75,
+    "gnomad_max_af": null,
+    "af_gate": "applied",
+    "min_male_x_dp": 5,
+    "max_af_x": 0.001,
+    "min_hemi_ab": 0.75,
+    "max_parent_alt_reads": 1,
+    "af_gate_x": "applied"
+  },
+  "annotations": {
+    "genes": false,
+    "clinvar": false,
+    "gnomad": false
+  },
+  "models": {
+    "denovo": {
+      "count": 2,
+      "blocked": false,
+      "blocked_reason": null,
+      "truncated": false,
+      "candidates": [
+        {
+          "chrom": "chrX",
+          "pos": 40000000,
+          "ref": "C",
+          "alt": "T",
+          "proband_gt": 2,
+          "father_gt": 0,
+          "mother_gt": 0,
+          "af": 0.0001,
+          "genes": [],
+          "gnomad_popmax": null,
+          "clinvar": null,
+          "ab": 1.0,
+          "alt_reads": 50,
+          "depth": 50,
+          "p_het": 1.0,
+          "siblings": [],
+          "warnings": []
+        },
+        {
+          "chrom": "chrX",
+          "pos": 70000000,
+          "ref": "C",
+          "alt": "T",
+          "proband_gt": 2,
+          "father_gt": 0,
+          "mother_gt": 0,
+          "af": 0.0001,
+          "genes": [],
+          "gnomad_popmax": null,
+          "clinvar": null,
+          "ab": 0.4,
+          "alt_reads": 40,
+          "depth": 100,
+          "p_het": 0.1831,
+          "siblings": [],
+          "warnings": []
+        }
+      ],
+      "x_guard_excluded": 3
+    },
+    "recessive": {
+      "count": 0,
+      "blocked": false,
+      "blocked_reason": null,
+      "truncated": false,
+      "candidates": [],
+      "x_guard_excluded": 0
+    },
+    "dominant": {
+      "count": 0,
+      "blocked": false,
+      "blocked_reason": null,
+      "truncated": false,
+      "candidates": [],
+      "x_guard_excluded": 2
+    },
+    "comphet": {
+      "count": 0,
+      "blocked": false,
+      "blocked_reason": "needs_genes",
+      "needs_genes": true,
+      "truncated": false,
+      "genes": [],
+      "x_guard_excluded": 0
+    },
+    "xlinked": {
+      "count": 1,
+      "blocked": false,
+      "blocked_reason": null,
+      "truncated": false,
+      "needs_genes": false,
+      "context": {
+        "build": "unknown",
+        "build_source": "unknown",
+        "proband_sex": "male",
+        "proband_sex_source": "pedigree",
+        "father_sex": "male",
+        "father_sex_source": "pedigree",
+        "mother_sex": "female",
+        "mother_sex_source": "pedigree",
+        "warnings": [
+          {
+            "code": "build_unknown",
+            "level": "warning",
+            "key": null,
+            "message": "1 proband alt calls in 2,699,521-2,781,479 / 154,931,044-155,260,560 left unclassified; pass --build"
+          }
+        ],
+        "excluded": {
+          "male_het_calls": 7,
+          "father_het_calls": 0,
+          "ambiguous_band": 1,
+          "mendel_consistent_unpatterned": 0,
+          "mendel_error_other": 0
+        }
+      },
+      "modes": {
+        "recessive": {
+          "applicable": true,
+          "count": 0,
+          "blocked": false,
+          "blocked_reason": null
+        },
+        "dominant": {
+          "applicable": false,
+          "count": 0,
+          "blocked": false,
+          "blocked_reason": null
+        },
+        "female_het": {
+          "applicable": false,
+          "count": 0,
+          "blocked": false,
+          "blocked_reason": null
+        },
+        "denovo": {
+          "applicable": true,
+          "count": 1,
+          "blocked": false,
+          "blocked_reason": null
+        },
+        "comphet": {
+          "applicable": false,
+          "count": 0,
+          "blocked": false,
+          "blocked_reason": null
+        }
+      },
+      "candidates": [
+        {
+          "chrom": "chrX",
+          "pos": 40000000,
+          "ref": "C",
+          "alt": "T",
+          "proband_gt": 2,
+          "father_gt": 0,
+          "mother_gt": 0,
+          "af": 0.0001,
+          "genes": [],
+          "gnomad_popmax": null,
+          "clinvar": null,
+          "mode": "denovo",
+          "pattern": "x_denovo_son",
+          "hemizygous": [
+            "proband",
+            "father"
+          ],
+          "father_flag": null,
+          "parent_affected": false
+        }
+      ],
+      "genes": []
+    },
+    "mosaic": {
+      "count": 1,
+      "blocked": false,
+      "blocked_reason": null,
+      "truncated": false,
+      "params": {
+        "min_ab": 0.05,
+        "max_ab": 0.25,
+        "max_ab_tracks_min_ab": true,
+        "min_dp": 30,
+        "min_alt": 5,
+        "min_gq": 0,
+        "parent_max_alt": 0,
+        "parent_min_dp": 20,
+        "parent_evidence": "ad",
+        "autosomes_only": true,
+        "het_null_p": 0.45,
+        "strand_p": 0.05,
+        "parent_bound_warn": 0.1
+      },
+      "caveats": [
+        "Strand bias not assessed for 1 of 1 candidates.",
+        "Low-allele-fraction calls from a diploid caller are dominated by false positives; confirm by orthogonal deep sequencing or ddPCR.",
+        "vcfclick has no mappability, segmental-duplication, repeat or homopolymer mask: low-complexity and paralogous regions are not filtered.",
+        "Mosaic allele fraction may differ between tissues.",
+        "A caller that emits 0/0 below about 10% allele fraction never produces a het row there, so this model cannot see those variants.",
+        "Intended for primary-tissue trios (e.g. pediatric blood), not adult blood (clonal hematopoiesis) or cell lines (culture-acquired mutations).",
+        "Parental blood reads do not exclude parental gonadal mosaicism.",
+        "ACMG PS2/PM6 assume a germline de novo event; applying them to a mosaic or somatic variant is a curator's judgement, not implied by this list.",
+        "p_het is an idealized binomial screening score (p0 = 0.45, no overdispersion): a small value is not strong evidence."
+      ],
+      "qc": {
+        "candidate_count": 1,
+        "ab_mode": 0.1,
+        "contamination_suspected": false,
+        "sibling_germline_fraction": 0.0,
+        "ab_histogram": [
+          {
+            "lo": 0.05,
+            "hi": 0.1,
+            "n": 0
+          },
+          {
+            "lo": 0.1,
+            "hi": 0.15,
+            "n": 1
+          },
+          {
+            "lo": 0.15,
+            "hi": 0.2,
+            "n": 0
+          },
+          {
+            "lo": 0.2,
+            "hi": 0.25,
+            "n": 0
+          }
+        ],
+        "diagnostics": {
+          "dropped_by_af": 0,
+          "af_cohort_singletons": 0,
+          "dropped_by_parent_evidence": 0
+        }
+      },
+      "candidates": [
+        {
+          "chrom": "chr2",
+          "pos": 1000000,
+          "ref": "C",
+          "alt": "T",
+          "proband_gt": 1,
+          "father_gt": 0,
+          "mother_gt": 0,
+          "af": 0.0001,
+          "genes": [],
+          "gnomad_popmax": null,
+          "clinvar": null,
+          "ab": 0.12,
+          "est_cell_fraction": 0.24,
+          "alt_reads": 12,
+          "depth": 100,
+          "father_alt_reads": 0,
+          "mother_alt_reads": 0,
+          "father_depth": 40,
+          "mother_depth": 40,
+          "parent_ab_max": 0.0722,
+          "p_het": 1.226e-12,
+          "proband_gq": 60,
+          "pl_ref": null,
+          "siblings": [
+            {
+              "sample": "CON",
+              "gt": 1,
+              "alt_reads": 12,
+              "depth": 100,
+              "ab": 0.12
+            },
+            {
+              "sample": "DAU",
+              "gt": 1,
+              "alt_reads": 12,
+              "depth": 100,
+              "ab": 0.12
+            },
+            {
+              "sample": "UNK",
+              "gt": 1,
+              "alt_reads": 12,
+              "depth": 100,
+              "ab": 0.12
+            }
+          ],
+          "warnings": [
+            "sibling_low_af"
+          ]
+        }
+      ]
+    }
+  },
+  "x_guard": true
+}

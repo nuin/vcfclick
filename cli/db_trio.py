@@ -136,6 +136,8 @@ class TrioOptions:
     mosaic_parent_max_alt: int = 0
     mosaic_parent_min_dp: int = 20
     mosaic_parent_evidence: str = "ad"
+    mosaic_chrx: bool = False
+    mosaic_male_max_ab: float = 0.8
     lineage: bool = False
     lineage_min_gq: int = 30
     lineage_min_dp: int = 20

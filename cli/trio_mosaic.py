@@ -4,13 +4,31 @@ A post-zygotic variant sits in a fraction of the proband's cells, so its
 allele balance (alt reads / all reads) is below the germline het band the
 de novo model reads. This model lists the proband's het calls (gt = 1) whose
 allele balance is in [mosaic_min_ab, ceiling), with both parents 0/0 and
-read evidence of that, on the autosomes only. The ceiling is `--min-ab`
+read evidence of that, on the autosomes. The ceiling is `--min-ab`
 (or `--mosaic-max-ab` when that is lower): the de novo model keeps
 `min_ab <= AB <= max_ab` with the same expression and the same literal, so a
 site is in one model or the other, never both, at every `--min-ab`.
 
 Opt in: `--category mosaic`, or `--mosaic` with `--category all`. Without
 either, nothing here runs and no document changes.
+
+`--mosaic-chrx` adds chrX (cli/xchrom.py regions, cli/sex.py sexes). PAR,
+and non-PAR X (NPX) of a female proband, read as the autosomes. NPX of a
+male proband reads a hemizygous call: a proband call stored gt 1 or gt 2
+whose allele balance is in [mosaic_min_ab, mosaic_male_max_ab] (gt 1
+capped below the ceiling under --no-x-guard, see below), the
+mother's 0/0 backed by reads (his X is hers), the father annotated
+(`father_flag`), never a gate on his genotype (the inner join still needs
+a stored row for him: a no-call father drops the site). NPX of a proband
+whose sex is unknown or conflicting is skipped and counted (`sex_unknown`),
+as is an unknown build's ambiguous band (`ambiguous_band`). The partition
+with de novo holds for het calls: the X guard (on by default) drops a male
+proband's gt 1 on NPX from de novo, so the model reads those up to the male
+ceiling; under --no-x-guard de novo keeps them in its band, so the model
+reads them below the ceiling as on the autosomes. A male NPX call stored
+gt 2 with a low AB can be in both lists (de novo reads gt 2 without an AB
+band). Without the option the SQL text, the rows and the document are what
+they were.
 
 NULL semantics are the opposite of the tolerant classic gates: a mosaic call
 is defined on allele depths, so a proband (or, in `ad` mode, a parent)
@@ -28,6 +46,8 @@ from collections.abc import Iterable, Sequence
 from typing import Any, NamedTuple
 
 from cli.filter_registry import REGISTRY
+
+UNKNOWN_BUILD = "unknown"  # cli/xchrom.UNKNOWN
 
 # ─────────────────────────────── the gates ───────────────────────────────
 
@@ -48,6 +68,20 @@ class MosaicGates(NamedTuple):
     parent_max_alt: int = 0
     parent_min_dp: int = 20
     parent_evidence: str = "ad"
+    chrx: bool = False
+    male_max_ab: float = 0.8
+
+
+class XView(NamedTuple):
+    """What `--mosaic-chrx` needs from the X context: the NPX intervals'
+    build (cli/xchrom.py), its source, and the proband sex the model reads
+    (None: unknown or conflicting, NPX skipped). `guard`: the run's X guard
+    (TrioAnalysis.x_guard), which decides the male gt 1 window."""
+
+    build: str
+    sex: str | None
+    build_source: str | None = None
+    guard: bool = True
 
 
 def mosaic_gates(values: dict) -> MosaicGates:
@@ -74,6 +108,12 @@ def ceiling_problem(mosaic: MosaicGates, het_min_ab: float) -> str | None:
     """Why the AB window is empty, naming the options; None when it is not."""
     top = ceiling(mosaic, het_min_ab)
     if mosaic.min_ab < top:
+        if mosaic.chrx and mosaic.min_ab > mosaic.male_max_ab:
+            return (
+                f"--mosaic-min-ab {mosaic.min_ab:g} must not exceed "
+                f"--mosaic-male-max-ab {mosaic.male_max_ab:g}; lower "
+                "--mosaic-min-ab or raise --mosaic-male-max-ab."
+            )
         return None
     if mosaic.max_ab is not None and mosaic.max_ab < het_min_ab:
         source = f"--mosaic-max-ab {mosaic.max_ab:g}"
@@ -88,8 +128,10 @@ def ceiling_problem(mosaic: MosaicGates, het_min_ab: float) -> str | None:
 
 
 def params(mosaic: MosaicGates, het_min_ab: float) -> dict:
-    """`models.mosaic.params`: every value the model applied."""
-    return {
+    """`models.mosaic.params`: every value the model applied. Under
+    --mosaic-chrx, `autosomes_only` is false and `chrx`, `male_max_ab` and
+    `hemizygous_null_p` follow."""
+    out = {
         "min_ab": mosaic.min_ab,
         "max_ab": ceiling(mosaic, het_min_ab),
         "max_ab_tracks_min_ab": mosaic.max_ab is None,
@@ -104,6 +146,12 @@ def params(mosaic: MosaicGates, het_min_ab: float) -> dict:
         "strand_p": STRAND_P,
         "parent_bound_warn": PARENT_BOUND_WARN,
     }
+    if mosaic.chrx:
+        out["autosomes_only"] = False
+        out["chrx"] = True
+        out["male_max_ab"] = mosaic.male_max_ab
+        out["hemizygous_null_p"] = germline_null_p(HEMIZYGOUS)
+    return out
 
 
 # ─────────────────────────────── the SQL ───────────────────────────────
@@ -164,15 +212,49 @@ def _parent_evidence(alias: str, mosaic: MosaicGates) -> str:
     return f"(({reads}) OR ({block}))"
 
 
+def region_sql(x: XView) -> tuple[str, str | None]:
+    """(diploid, hemizygous) SQL booleans on the proband `g` under
+    --mosaic-chrx: the autosomes and PAR (and NPX for a female proband) are
+    diploid; NPX of a male proband is hemizygous (None for any other sex).
+    The ambiguous band of an unknown build is in neither."""
+    from cli.xchrom import band_sql, npx_sql
+    from storage.contigs import AUTOSOME_NAMES, X_NAMES
+    from storage.sql import chrom_in_sql, str_list
+
+    auto = f"g.chrom IN ({str_list(AUTOSOME_NAMES)})"
+    npx = npx_sql(x.build, chrom="g.chrom", pos="g.pos")
+    band = band_sql(x.build, chrom="g.chrom", pos="g.pos")
+    par = f"({chrom_in_sql('g.chrom', X_NAMES)} AND NOT {npx} AND NOT {band})"
+    if x.sex == "female":
+        return f"({auto} OR {par} OR {npx})", None
+    return f"({auto} OR {par})", (npx if x.sex == "male" else None)
+
+
+def _by_region(x: XView, diploid: str, hemi: str) -> str:
+    """`diploid` on the diploid region, `hemi` on the hemizygous one."""
+    dip, hemi_region = region_sql(x)
+    if hemi_region is None:
+        return f"({dip} AND {diploid})"
+    return f"(({dip} AND {diploid}) OR ({hemi_region} AND {hemi}))"
+
+
 def where_parts(
-    trio, gates, mosaic: MosaicGates, *, scope=None
+    trio, gates, mosaic: MosaicGates, *, scope=None, x: XView | None = None
 ) -> list[tuple[str, str]]:
     """The predicates of the mosaic WHERE clause, named, in order: model,
     autosomes, proband_depth, allele_balance, quality_proband,
     quality_parents, parent_evidence, population_af, pass_only, the
     consequence gates and scope. The allele balance is the expression and
     the literal of the de novo model's band (cli/trio_analysis._het_ab_gate),
-    so the two partition the proband's het calls exactly."""
+    so the two partition the proband's het calls exactly.
+
+    Under `mosaic.chrx` (`x`: the build and the proband sex; None reads as
+    an unknown build and sex) `autosomes` becomes `regions`, and model,
+    allele_balance, quality_parents and parent_evidence take a hemizygous
+    branch on a male proband's NPX: a call stored gt 1 or 2, AB in
+    [min_ab, male_max_ab], the mother alone. Under `x.guard` False (de novo
+    then keeps a male NPX gt 1 in its band) a gt 1 call takes the diploid
+    window [min_ab, ceiling) instead, so the partition with de novo holds."""
     from cli.scope import scope_sql
     from cli.trio_analysis import (
         AF_GATE_SKIPPED,
@@ -194,22 +276,35 @@ def where_parts(
             return f"({alias}.gq IS NOT NULL AND {alias}.gq >= {gates.min_gq})"
         return f"({alias}.gq IS NULL OR {alias}.gq >= {gates.min_gq})"
 
+    model = "g.gt = 1 AND f.gt = 0 AND m.gt = 0"
+    ab = f"{frac} >= {mosaic.min_ab} AND {frac} < {top}"
+    quality_parents = f"{parent_gq('f')} AND {parent_gq('m')}"
+    evidence = f"{_parent_evidence('f', mosaic)} AND {_parent_evidence('m', mosaic)}"
+    region = ("autosomes", f"g.chrom IN ({str_list(AUTOSOME_NAMES)})")
+    if mosaic.chrx:
+        x = x or XView(UNKNOWN_BUILD, None)
+        dip, hemi = region_sql(x)
+        region = ("regions", f"({dip} OR {hemi})" if hemi else dip)
+        model = _by_region(x, f"({model})", "(g.gt IN (1, 2) AND m.gt = 0)")
+        hemi_ab = f"({frac} >= {mosaic.min_ab} AND {frac} <= {mosaic.male_max_ab})"
+        if not x.guard:
+            hemi_ab = f"((g.gt = 2 AND {hemi_ab}) OR (g.gt = 1 AND {ab}))"
+        ab = _by_region(x, f"({ab})", hemi_ab)
+        quality_parents = _by_region(x, f"({quality_parents})", parent_gq("m"))
+        evidence = _by_region(x, f"({evidence})", _parent_evidence("m", mosaic))
     parts = [
-        ("model", "g.gt = 1 AND f.gt = 0 AND m.gt = 0"),
-        ("autosomes", f"g.chrom IN ({str_list(AUTOSOME_NAMES)})"),
+        ("model", model),
+        region,
         (
             "proband_depth",
             "g.ad_ref IS NOT NULL AND g.ad_alt IS NOT NULL "
             f"AND g.ad_alt >= {int(mosaic.min_alt)} AND {depth} > 0 "
             f"AND {depth} >= {int(mosaic.min_dp)}",
         ),
-        ("allele_balance", f"{frac} >= {mosaic.min_ab} AND {frac} < {top}"),
+        ("allele_balance", ab),
         ("quality_proband", f"(g.gq IS NULL OR g.gq >= {int(mosaic.min_gq)})"),
-        ("quality_parents", f"{parent_gq('f')} AND {parent_gq('m')}"),
-        (
-            "parent_evidence",
-            f"{_parent_evidence('f', mosaic)} AND {_parent_evidence('m', mosaic)}",
-        ),
+        ("quality_parents", quality_parents),
+        ("parent_evidence", evidence),
     ]
     if gates.af_gate != AF_GATE_SKIPPED:
         parts.append(("population_af", af_gate_sql("v.info_AF", gates.max_af)))
@@ -241,13 +336,15 @@ def mosaic_sql(
     *,
     count_only: bool = False,
     scope=None,
+    x: XView | None = None,
 ) -> str:
-    """The mosaic candidates: the 8 columns of every trio row, then TAIL."""
+    """The mosaic candidates: the 8 columns of every trio row, then TAIL.
+    `x` is read only under `mosaic.chrx` (see `where_parts`)."""
     from storage import count_expr
     from storage.sql import allele_fraction_sql, to_int64
 
     mosaic = mosaic or MosaicGates()
-    body = _from_where(trio, where_parts(trio, gates, mosaic, scope=scope))
+    body = _from_where(trio, where_parts(trio, gates, mosaic, scope=scope, x=x))
     if count_only:
         return f"SELECT {count_expr()} {body}"
     cols = [
@@ -302,9 +399,10 @@ def blocked_reason(
     needs_ad (no allele depths on any proband call), no_autosomes (no
     proband call on chr1-22), needs_parent_ad (`ad` mode: a parent with no
     autosomal 0/0 row that carries allele depths, such as reference blocks
-    `0/0:.:.`). One LIMIT 1 probe each."""
+    `0/0:.:.`). Under --mosaic-chrx a chrX row counts as an autosomal one in
+    both probes. One LIMIT 1 probe each."""
     from storage import sql_quote_str
-    from storage.contigs import AUTOSOME_NAMES
+    from storage.contigs import AUTOSOME_NAMES, X_NAMES
     from storage.sql import str_list
 
     if trio.father is None or trio.mother is None:
@@ -321,6 +419,9 @@ def blocked_reason(
     if not _exists(session, sample(trio.proband) + " AND ad_alt IS NOT NULL"):
         return "needs_ad"
     autosomes = f" AND chrom IN ({str_list(AUTOSOME_NAMES)})"
+    if mosaic.chrx:
+        # under --mosaic-chrx chrX is read too: a chrX-only store runs
+        autosomes = f" AND chrom IN ({str_list(AUTOSOME_NAMES + X_NAMES)})"
     if not _exists(session, sample(trio.proband) + autosomes):
         return "no_autosomes"
     if mosaic.parent_evidence == "ad":
@@ -333,7 +434,9 @@ def blocked_reason(
     return None
 
 
-def diagnostics(session, trio, gates, mosaic: MosaicGates, scope=None) -> dict:
+def diagnostics(
+    session, trio, gates, mosaic: MosaicGates, scope=None, x: XView | None = None
+) -> dict:
     """`qc.diagnostics`, from SQL counts before the gnomAD filter:
 
     dropped_by_af               candidates the INFO/AF gate alone removed
@@ -345,7 +448,7 @@ def diagnostics(session, trio, gates, mosaic: MosaicGates, scope=None) -> dict:
     """
     from storage import count_expr, query_rows, sql_quote_str
 
-    parts = where_parts(trio, gates, mosaic, scope=scope)
+    parts = where_parts(trio, gates, mosaic, scope=scope, x=x)
     named = dict(parts)
     out = {"dropped_by_af": 0, "af_cohort_singletons": 0}
     if "population_af" in named:
@@ -456,6 +559,8 @@ def sibling_entries(found: Sequence[tuple]) -> list[dict]:
 # ─────────────────────────── one candidate ───────────────────────────
 
 HET_NULL_P = 0.45  # a germline het with mild reference-mapping skew
+# The expected germline alt fraction of a call (the statistics below).
+DIPLOID, HEMIZYGOUS = 0.5, 1.0
 CONSISTENT_WITH_HET = 0.05
 SKEWED_HET = 0.01
 STRAND_P = 0.05
@@ -484,10 +589,15 @@ def _int(v):
     return None if v is None else int(v)
 
 
-def candidate(row: Sequence, evidence: dict, het_min_ab: float) -> dict:
+def candidate(
+    row: Sequence, evidence: dict, het_min_ab: float, *, hemizygous: bool = False
+) -> dict:
     """The mosaic keys of one candidate row (COLUMNS), after the base keys:
     the read counts, the estimates, the siblings and the warnings (all but
-    chip_gene, which needs the genes: `add_chip_gene`)."""
+    chip_gene, which needs the genes: `add_chip_gene`). `hemizygous` (a male
+    proband's NPX call): the expected germline fraction is 1.0, and the
+    parent evidence (parent_ab_max, weak_parent_evidence,
+    parent_alt_unchecked) is the mother's alone."""
     (
         chrom, pos, ref, alt, _pgt, _fgt, _mgt, _af,
         _ab, alt_reads, depth, f_alt, m_alt, f_depth, m_depth,
@@ -495,13 +605,17 @@ def candidate(row: Sequence, evidence: dict, het_min_ab: float) -> dict:
     ) = row  # fmt: skip
     alt_reads, depth = int(alt_reads), int(depth)
     ab = alt_reads / depth
+    expected = HEMIZYGOUS if hemizygous else DIPLOID
+    parents = (
+        ((m_alt, m_depth),) if hemizygous else ((f_alt, f_depth), (m_alt, m_depth))
+    )
     bounds = [
         vaf_upper(int(a), int(d))
-        for a, d in ((f_alt, f_depth), (m_alt, m_depth))
+        for a, d in parents
         if a is not None and d is not None and int(d) > 0
     ]
     parent_ab_max = round(max(bounds), 4) if bounds else None
-    p = p_het(alt_reads, depth)
+    p = p_het(alt_reads, depth, expected=expected)
     strand = strand_p(adf_ref, adf_alt, adr_ref, adr_alt)
     found = evidence.get((chrom, int(pos), ref, alt), {})
     sibs = sibling_entries(found.get("siblings", ()))
@@ -516,7 +630,7 @@ def candidate(row: Sequence, evidence: dict, het_min_ab: float) -> dict:
         warnings.append("indel")
     if parent_ab_max is not None and parent_ab_max > PARENT_BOUND_WARN:
         warnings.append("weak_parent_evidence")
-    if f_alt is None or m_alt is None:
+    if m_alt is None or (f_alt is None and not hemizygous):
         warnings.append("parent_alt_unchecked")
     if p >= CONSISTENT_WITH_HET:
         warnings.append("consistent_with_het")
@@ -528,7 +642,7 @@ def candidate(row: Sequence, evidence: dict, het_min_ab: float) -> dict:
         warnings.append("multiallelic_locus")
     return {
         "ab": round(ab, 4),
-        "est_cell_fraction": round(min(1.0, 2 * ab), 4),
+        "est_cell_fraction": round(cell_fraction(ab, expected), 4),
         "alt_reads": alt_reads,
         "depth": depth,
         "father_alt_reads": _int(f_alt),
@@ -635,12 +749,15 @@ def contamination(abs_: Sequence[float]) -> tuple[bool, str | None]:
 
 
 def qc(candidates: Sequence[dict], mosaic: MosaicGates, het_min_ab: float,
-       diag: dict) -> tuple[dict, list[str]]:  # fmt: skip
+       diag: dict, *, top: float | None = None) -> tuple[dict, list[str]]:  # fmt: skip
     """`models.mosaic.qc` over the whole (pre-limit) list, and the caveats it
-    adds in front of the static ones."""
+    adds in front of the static ones. `top`: the histogram's upper edge,
+    default the ceiling (a male proband under --mosaic-chrx: up to
+    --mosaic-male-max-ab)."""
     abs_ = [c["ab"] for c in candidates]
     n = len(abs_)
-    lo, top = mosaic.min_ab, ceiling(mosaic, het_min_ab)
+    lo = mosaic.min_ab
+    top = ceiling(mosaic, het_min_ab) if top is None else top
     bins = []
     k = 0
     while lo + k * BIN < top - 1e-12:
@@ -745,10 +862,25 @@ def binom_cdf(k: int, n: int, p: float) -> float:
     return min(1.0, math.exp(top) * sum(math.exp(x - top) for x in logs))
 
 
-def p_het(alt: int, depth: int, p0: float = HET_NULL_P) -> float:
-    """P(X <= alt | depth, p0): the chance a germline het with mild
-    reference skew shows this few alt reads. An idealized score."""
-    return binom_cdf(alt, depth, p0)
+def germline_null_p(expected: float) -> float:
+    """The binomial p of a germline call whose expected alt fraction is
+    `expected` (0.5 diploid het, 1.0 hemizygous), with the mild reference
+    skew of HET_NULL_P: 0.45 for a het, 0.9 for a hemizygous call. Never 1.0,
+    so a single reference read does not make the score 0."""
+    return expected * (HET_NULL_P / DIPLOID)
+
+
+def p_het(alt: int, depth: int, *, expected: float = 0.5) -> float:
+    """P(X <= alt | depth, germline_null_p(expected)): the chance a germline
+    call (a het at 0.5, a hemizygous call at 1.0) shows this few alt reads.
+    An idealized score."""
+    return binom_cdf(alt, depth, germline_null_p(expected))
+
+
+def cell_fraction(ab: float, expected: float) -> float:
+    """The estimated fraction of cells carrying the variant: AB over the
+    germline fraction (2·AB for a het, AB for a hemizygous call), at most 1."""
+    return min(1.0, ab / expected)
 
 
 def vaf_upper(alt: int, depth: int, alpha: float = 0.05) -> float:
@@ -812,6 +944,109 @@ def blocked(analysis) -> str | None:
     return cache["mosaic_blocked"]
 
 
+def x_view(analysis) -> XView | None:
+    """The X context the model reads under --mosaic-chrx (None without it):
+    the NPX intervals' build of cli/xlinked.build_context and the proband's
+    resolved sex, None when cli/sex.py leaves it unknown or its evidence
+    conflicts (TrioSexes.proband_conflict), and the run's X guard."""
+    if not gates_of(analysis).chrx:
+        return None
+    ctx = analysis.x_context()
+    guard = bool(getattr(analysis, "x_guard", True))
+    if not ctx.has_x:
+        return XView(UNKNOWN_BUILD, None, None, guard)
+    sexes = ctx.sexes
+    sex = None if sexes.proband_conflict else sexes.proband_sex
+    return XView(ctx.region_build, sex, ctx.build_source, guard)
+
+
+def analysis_sql(analysis) -> str:
+    """The candidate SQL of this analysis (its gates, scope and X view)."""
+    return mosaic_sql(
+        analysis.trio,
+        analysis.gates,
+        gates_of(analysis),
+        scope=analysis.scope,
+        x=x_view(analysis),
+    )
+
+
+REGION_LABEL = {"other": "autosome", "par": "PAR", "npx": "NPX"}
+REGIONS: tuple[str, ...] = ("autosome", "PAR", "NPX")
+SKIPPED: tuple[str, ...] = ("sex_unknown", "ambiguous_band")
+
+
+def region_of(x: XView, chrom: str, pos: int) -> str:
+    """`autosome`, `PAR` or `NPX` of a candidate row (the SQL keeps no
+    other)."""
+    from cli.xchrom import region
+
+    return REGION_LABEL[region(chrom, int(pos), x.build)]
+
+
+def chrx_keys(x: XView, row: Sequence) -> dict:
+    """The keys --mosaic-chrx adds to a candidate: region, ploidy_model and,
+    for a male proband's NPX call, father_flag (cli/xlinked.father_flag's
+    words: hemizygous_alt, anomalous_het), null otherwise."""
+    reg = region_of(x, row[0], row[1])
+    hemi = reg == "NPX" and x.sex == "male"
+    father = row[5]
+    flag = None
+    if hemi and father is not None:
+        flag = {2: "hemizygous_alt", 1: "anomalous_het"}.get(int(father))
+    return {
+        "region": reg,
+        "ploidy_model": "hemizygous" if hemi else "diploid",
+        "father_flag": flag,
+    }
+
+
+def _proband_calls(analysis, where: str) -> int:
+    """The proband's non-reference calls where `where` holds, in scope."""
+    from cli.scope import scope_sql
+    from storage import count_expr, query_rows, sql_quote_str
+
+    trio = analysis.trio
+    scoped = scope_sql("g", analysis.scope)
+    sql = (
+        f"SELECT {count_expr()} FROM genotypes g "
+        f"WHERE g.ingest_id = {sql_quote_str(trio.ingest_id)} "
+        f"AND g.sample_id = {sql_quote_str(trio.proband)} AND g.gt > 0 AND {where}"
+        + (f" AND {scoped}" if scoped else "")
+    )
+    return int(query_rows(analysis.session, sql)[0][0])
+
+
+def chrx_block(analysis, extra: Sequence[dict]) -> dict:
+    """`models.mosaic.chrx`: the build and the proband sex the model read,
+    the candidates per region (before any --limit) and the proband's
+    non-reference calls it skipped, by reason: `sex_unknown` (NPX, the sex
+    unknown or conflicting), `ambiguous_band` (an unknown build's bands)."""
+    from cli.xchrom import band_sql, npx_sql
+
+    x = x_view(analysis)
+    regions = dict.fromkeys(REGIONS, 0)
+    for e in extra:
+        regions[e["region"]] += 1
+    skipped = dict.fromkeys(SKIPPED, 0)
+    if x.build_source is not None:
+        if x.sex is None:
+            skipped["sex_unknown"] = _proband_calls(
+                analysis, npx_sql(x.build, chrom="g.chrom", pos="g.pos")
+            )
+        if x.build == UNKNOWN_BUILD:
+            skipped["ambiguous_band"] = _proband_calls(
+                analysis, band_sql(x.build, chrom="g.chrom", pos="g.pos")
+            )
+    return {
+        "build": x.build if x.build_source is not None else None,
+        "build_source": x.build_source,
+        "proband_sex": x.sex,
+        "regions": regions,
+        "skipped": skipped,
+    }
+
+
 def rows(analysis) -> list:
     """The mosaic candidate rows (COLUMNS), scope- and gnomAD-filtered, in
     chrom, pos order; empty when the model is blocked."""
@@ -822,9 +1057,7 @@ def rows(analysis) -> list:
     if key not in cache:
         out: list = []
         if blocked(analysis) is None:
-            sql = mosaic_sql(
-                analysis.trio, analysis.gates, gates_of(analysis), scope=analysis.scope
-            )
+            sql = analysis_sql(analysis)
             out = analysis._gnomad(analysis._scoped(query_rows(analysis.session, sql)))
         cache[key] = out
     return list(cache[key])
@@ -840,30 +1073,47 @@ def candidates(analysis, rows_: Sequence) -> list[dict]:
     evidence = evidence_lookup(
         analysis.session, analysis.trio.ingest_id, keys, full_siblings(analysis)
     )
+    x = x_view(analysis)
     out = []
     for r in rows_:
-        c = candidate(r, evidence, analysis.gates.min_ab)
+        if x is None:
+            c = candidate(r, evidence, analysis.gates.min_ab)
+        else:
+            keys = chrx_keys(x, r)
+            hemi = keys["ploidy_model"] == "hemizygous"
+            c = candidate(r, evidence, analysis.gates.min_ab, hemizygous=hemi)
+            c.update(keys)
         c["_strand_unknown"] = strand_p(*r[17:21]) is None
         out.append(c)
     return out
 
 
 def summary(analysis) -> dict[str, Any]:
-    """{rows, extra (one mosaic-keys dict per row), qc, caveats}, computed once."""
+    """{rows, extra (one mosaic-keys dict per row), qc, caveats, and chrx
+    under --mosaic-chrx}, computed once."""
     cache = analysis._cache
     key = ("mosaic_summary", analysis.gates, gates_of(analysis))
     if key not in cache:
         mosaic = gates_of(analysis)
         found = rows(analysis)
         extra = candidates(analysis, found) if found else []
+        x = x_view(analysis)
         diag = (
             diagnostics(
-                analysis.session, analysis.trio, analysis.gates, mosaic, analysis.scope
+                analysis.session,
+                analysis.trio,
+                analysis.gates,
+                mosaic,
+                analysis.scope,
+                x=x,
             )
             if blocked(analysis) is None
             else {}
         )
-        block, dynamic = qc(extra, mosaic, analysis.gates.min_ab, diag)
+        top = None
+        if x is not None and x.sex == "male":
+            top = max(ceiling(mosaic, analysis.gates.min_ab), mosaic.male_max_ab)
+        block, dynamic = qc(extra, mosaic, analysis.gates.min_ab, diag, top=top)
         for e in extra:
             e.pop("_strand_unknown", None)
         cache[key] = {
@@ -872,4 +1122,6 @@ def summary(analysis) -> dict[str, Any]:
             "qc": block,
             "caveats": [*dynamic, *CAVEATS],
         }
+        if x is not None:
+            cache[key]["chrx"] = chrx_block(analysis, extra)
     return cache[key]

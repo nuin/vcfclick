@@ -30,6 +30,12 @@ _BLOCKED_TEXT = {
 }
 
 
+def _blocked_text(analysis, reason: str) -> str:
+    if reason == "no_autosomes" and tm.gates_of(analysis).chrx:
+        return "no autosomal or chrX contigs recognised"
+    return _BLOCKED_TEXT[reason]
+
+
 def _requested(analysis) -> bool:
     return getattr(analysis, "mosaic", None) is not None
 
@@ -51,6 +57,9 @@ def _build(render: Render) -> dict:
         "qc": None,
         "candidates": [],
     }
+    chrx = tm.gates_of(analysis).chrx
+    if chrx:
+        out["chrx"] = None
     if reason is not None:
         return out
     s = tm.summary(analysis)
@@ -67,6 +76,8 @@ def _build(render: Render) -> dict:
         qc=s["qc"],
         candidates=cands,
     )
+    if chrx:
+        out["chrx"] = s["chrx"]
     return out
 
 
@@ -76,7 +87,7 @@ def _notes(analysis) -> None:
     if reason is not None:
         click.echo(
             f"note: the mosaic model cannot run for {analysis.trio.proband}: "
-            f"{_BLOCKED_TEXT[reason]}",
+            f"{_blocked_text(analysis, reason)}",
             err=True,
         )
         return
@@ -92,7 +103,7 @@ def _summary(analysis) -> str:
     reason = _blocked(analysis)
     _notes(analysis)
     if reason is not None:
-        return f"  {'mosaic':10s} {0:>6}  ({_BLOCKED_TEXT[reason]})"
+        return f"  {'mosaic':10s} {0:>6}  ({_blocked_text(analysis, reason)})"
     n = len(tm.rows(analysis))
     return f"  {'mosaic':10s} {n:>6}  (low-AF, expect false positives)"
 
@@ -105,7 +116,7 @@ def _detail(analysis) -> None:
     reason = _blocked(analysis)
     _notes(analysis)
     if reason is not None:
-        click.echo(f"\nmosaic: blocked ({_BLOCKED_TEXT[reason]})")
+        click.echo(f"\nmosaic: blocked ({_blocked_text(analysis, reason)})")
         return
     s = tm.summary(analysis)
     click.echo(f"\nmosaic candidates: {len(s['rows'])}")
@@ -116,6 +127,9 @@ def _detail(analysis) -> None:
             for k in ("father_alt_reads", "mother_alt_reads")
         )
         flags = f"  [{','.join(e['warnings'])}]" if e["warnings"] else ""
+        if "region" in e:
+            father = f" father={e['father_flag']}" if e["father_flag"] else ""
+            flags = f"  region={e['region']}/{e['ploidy_model']}{father}{flags}"
         click.echo(
             f"  {chrom}:{pos} {ref}>{alt}  proband_gt={pgt} father_gt={fgt} "
             f"mother_gt={mgt}  AF={'NA' if af is None else af}  "
@@ -128,6 +142,11 @@ def _detail(analysis) -> None:
     if qc["contamination_suspected"]:
         line += f"; {s['caveats'][0]}"
     click.echo(line)
+    if "chrx" in s:
+        x = s["chrx"]
+        regions = ", ".join(f"{k} {v}" for k, v in x["regions"].items())
+        skipped = ", ".join(f"{k} {v}" for k, v in x["skipped"].items())
+        click.echo(f"chrx: {regions}; skipped {skipped}")
 
 
 MOSAIC_MODEL = ModelSpec(

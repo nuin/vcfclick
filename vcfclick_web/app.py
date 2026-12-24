@@ -577,11 +577,9 @@ def _mosaic_result(analysis) -> tuple[dict, list[str]]:
     if reason is not None:
         notes.insert(0, f"The mosaic model cannot run here: {reason}.")
     else:
-        from cli.trio_mosaic import gates_of, mosaic_sql
+        from cli.trio_mosaic import analysis_sql
 
-        result["sql"] = mosaic_sql(
-            analysis.trio, analysis.gates, gates_of(analysis), scope=analysis.scope
-        )
+        result["sql"] = analysis_sql(analysis)
     return result, notes
 
 

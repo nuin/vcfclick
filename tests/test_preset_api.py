@@ -370,10 +370,12 @@ def test_every_mosaic_key_reaches_the_mosaic_gates():
     from cli.trio_mosaic import mosaic_gates
 
     keys = [k for k in fr.keys_for("trio") if k.file_key.startswith("mosaic_")]
-    assert len(keys) == 8
+    assert len(keys) == 10  # mosaic_chrx and mosaic_male_max_ab since M-X
     base = mosaic_gates({})
     for key in keys:
         value = "any" if key.type == "text" else 0.2 if key.type == "float" else 3
+        if key.type == "bool":
+            value = not key.default
         assert mosaic_gates({key.file_key: value}) != base, key.file_key
 
 

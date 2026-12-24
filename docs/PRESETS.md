@@ -44,7 +44,7 @@ a low allele-balance proband het with two parents whose 0/0 calls show no alt
 read in at least 20 reads. It sets the mosaic keys to their defaults
 (`mosaic_min_ab` 0.05, `mosaic_min_dp` 30, `mosaic_min_alt` 5,
 `mosaic_parent_max_alt` 0, `mosaic_parent_min_dp` 20, `mosaic_parent_evidence`
-`ad`) and leaves `mosaic_max_ab` out, so the ceiling follows `min_ab` and the
+`ad`), leaves `mosaic_chrx` off (autosomes only) and leaves `mosaic_max_ab` out, so the ceiling follows `min_ab` and the
 list never overlaps the de novo list of the same `min_ab`. The model reads
 neither `min_dp` nor `max_ab`, so each run's gate report marks the default
 values of both `gate_not_applicable`. Its **does not

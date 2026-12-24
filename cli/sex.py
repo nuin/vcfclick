@@ -154,6 +154,10 @@ class TrioSexes:
     blocked_reason: str | None = None
     # one line for the text output when a parent's sex blocks the model
     conflict: str | None = None
+    # the proband's evidence disagrees: the pedigree against a confident chrX
+    # call, or the het fraction against X transmission (cli/trio_mosaic.py
+    # skips NPX then; the X-linked model keeps the pedigree sex)
+    proband_conflict: bool = False
 
 
 def _frac(f: float | None) -> str:
@@ -225,6 +229,7 @@ def resolve_trio_sexes(
     if ev.declared in SEXES:
         out.proband_sex, out.proband_sex_source = ev.declared, "pedigree"
         if confident and confident != ev.declared:
+            out.proband_conflict = True
             out.warnings.append(
                 warning(
                     "sex_conflict",
@@ -234,6 +239,7 @@ def resolve_trio_sexes(
                 )
             )
     elif confident and ev.transmitted not in (None, confident):
+        out.proband_conflict = True
         out.warnings.append(
             warning(
                 "sex_ambiguous",

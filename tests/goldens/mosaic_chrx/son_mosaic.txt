@@ -1,0 +1,5 @@
+trio: proband=SON father=DAD mother=MOM
+
+mosaic candidates: 1
+  chr2:1000000 C>T  proband_gt=1 father_gt=0 mother_gt=0  AF=0.0001  ab=0.12 cf=0.24 alt=12/100 parents_alt=0/0 parent_ab_max=0.0722  [sibling_low_af]
+qc: 1 candidates, AB mode 0.1

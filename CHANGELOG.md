@@ -8,6 +8,22 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `db trio --mosaic-chrx` extends the mosaic model to chrX
+  (docs/TRIO.md#chrx---mosaic-chrx). PAR, and a female proband's non-PAR X,
+  read as the autosomes. A male proband's non-PAR X reads a hemizygous
+  call: stored gt 1 or 2, AB from `--mosaic-min-ab` to the new
+  `--mosaic-male-max-ab` (0.8), the mother's 0/0 as the only parent
+  evidence, the father annotated (`father_flag`; his stored row is still
+  required, so a no-call father drops the site). Under `--no-x-guard` a
+  male gt 1 call is read below the ceiling, so it is listed by de novo or
+  mosaic, never both. Non-PAR X of a proband of
+  unknown or conflicting sex is skipped and counted (`sex_unknown`). Each
+  candidate gains `region`, `ploidy_model` and `father_flag`; the model
+  block gains `chrx` (build, proband sex, per-region counts, skipped
+  counts). Off by default: a run without it and without a preset prints
+  what it printed before, byte for byte. New preset keys `mosaic_chrx` and
+  `mosaic_male_max_ab`, which a preset run's `preset.resolved` now lists.
+  `mosaic-screen` is unchanged (revision 1, autosomes only).
 - Read-backed phase on chrX (docs/PHASE.md#chromosome-x). On the phase
   path of `db trio` a daughter's non-PAR X compound-het pairs get the
   autosomal verdict under the X model's gates (the father's hemizygous X

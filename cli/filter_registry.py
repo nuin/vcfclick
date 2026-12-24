@@ -724,6 +724,37 @@ register(
         "0/0 without them (a gVCF reference block), tagged parent_alt_unchecked.",
     )
 )
+# The mosaic model on chrX: off by default, so a run without it is unchanged.
+register(
+    FilterKey(
+        "mosaic_chrx",
+        "mosaic_chrx",
+        "--mosaic-chrx/--no-mosaic-chrx",
+        "bool",
+        False,
+        "M-X",
+        ("trio",),
+        widening=False,
+        help=_MOSAIC + "also read chrX: PAR, and non-PAR X of a female proband, "
+        "as on the autosomes; non-PAR X of a male proband as a hemizygous call "
+        "(--mosaic-male-max-ab). Non-PAR X of a proband of unknown sex is skipped.",
+    )
+)
+register(
+    FilterKey(
+        "mosaic_male_max_ab",
+        "mosaic_male_max_ab",
+        "--mosaic-male-max-ab",
+        "float",
+        0.8,
+        "M-X",
+        ("trio",),
+        lo=0.0,
+        hi=1.0,
+        help=_MOSAIC + f"under --mosaic-chrx, highest {_AB} of a male proband's "
+        "call on non-PAR X (inclusive); a germline hemizygous call is near 1.0.",
+    )
+)
 
 # ───────────────────────────── the keys of Pr-b ─────────────────────────────
 # The scope: which genes and regions a run looks at (cli/scope.py).
