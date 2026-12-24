@@ -59,7 +59,8 @@ phase, byte for byte.
 | Option | Meaning |
 | --- | --- |
 | `--phase auto\|read-backed\|off` | auto (default): transmission, read-backed and statistical phase; read-backed: statistical phase ignored; off: transmission only |
-| `--min-phase-pq`, `--comphet-unphased`, `--max-gene-variants`, `--stat-min-ac`, `--close-bp`, `--phaser-pedigree-aware` | as on `db trio` ([PHASE.md](PHASE.md#options)) |
+| `--min-phase-pq`, `--stat-min-ac`, `--close-bp`, `--phaser-pedigree-aware` | as on `db trio` ([PHASE.md](PHASE.md#options)), trio and singleton |
+| `--comphet-unphased`, `--max-gene-variants` | as on `db trio`, trio only: a singleton's pairs do not read them (a trans pair at possible stays `comphet_unphased`; every het of a gene is judged), though the `phase` block echoes their values |
 
 Each option is a registered `db trio` filter (`RANK_KEYS` in
 cli/filter_registry.py). Not typed, it takes the `--preset`'s value, else
@@ -73,7 +74,12 @@ gene with no such pair has no `comphet` entry, and its variants stay the
 single-variant entries their models list. A pair transmission cannot
 resolve (a variant both parents carry, a de novo partner) is an entry when
 read-backed phase puts it in trans. A conflict between phase and
-transmission keeps the pair, with `flags.conflict` true. A gene the
+transmission keeps the pair at confirmed or probable, with `flags.conflict`
+true. A conflict at possible (transmission says cis, read-backed phase
+says trans) is an entry only with `--comphet-unphased`, though `db trio`
+lists it either way. A gene whose pair list `db trio` cut at
+`--max-gene-variants` (`pairs_truncated`) gets a note: a pair beyond the cap
+is not ranked. A gene the
 transmission-only model lists whose pairs the phase path did not list
 keeps its paternal and maternal sides. A member's `side` is its
 transmission side, else its trio origin (`de_novo`, `either`, `unknown`).
@@ -86,7 +92,11 @@ verdict with no parent (phase alone decides).
 | --- | --- |
 | trans, confirmed or probable | model `comphet_phased`, sides `hap1` / `hap2` |
 | cis | none |
-| unknown, or trans at possible | model `comphet_unphased` (with every other pair of the gene) |
+| unknown, or trans at possible | model `comphet_unphased` (with every other pair of the gene), only for a gene with no `comphet_phased` entry |
+
+A gene is at most one pair entry: with a pair proven in trans, its other
+hets (unphased, or in another phase block) are not paired again as
+`comphet_unphased`.
 
 `comphet_phased` reads the `seg_comphet_unphased` weight (the
 `SEG_FEATURE` map in cli/rank_analysis.py). rank_weights_v1 was fit with no
@@ -104,7 +114,8 @@ variants it reads: `relation` (trans, cis, unknown), `confidence`
 [PHASE.md](PHASE.md#json)) and `flags` (`conflict`, `conflict_with`,
 `phase_discordant`, `note`, `parent_carries_pair`, `segregation_conflict`,
 `close_pair`). It is null for `xlinked_comphet`, which the phase path does
-not judge. The TSV gains a last column, `phase`:
+not judge: an X-linked pair is not phase-filtered, so a female proband's
+X pair in cis still ranks as `xlinked_comphet`. The TSV gains a last column, `phase`:
 `relation/confidence/basis`, `;conflict` when flagged, `.` for an entry that
 is no pair. Neither key nor column is present when the phase path did not
 run.

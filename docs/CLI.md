@@ -2444,8 +2444,10 @@ vcfclick db rank solo --proband S1 --hpo HP:0001250 --phase off
                             the preset's value, else auto.
 --min-phase-pq INTEGER      Split a phase block at a PQ below this.
 --comphet-unphased / --no-comphet-unphased
-                            Also rank a trio pair in trans at `possible`.
---max-gene-variants INTEGER Per gene, the variants whose pairs are judged.
+                            Also rank a trio pair in trans at `possible`
+                            (trio only).
+--max-gene-variants INTEGER Per gene, the variants whose pairs are judged
+                            (trio only).
 --stat-min-ac INTEGER       Statistical phase may be `probable` at this AC.
 --close-bp INTEGER          Flag pairs closer than this (`close_pair`).
 --phaser-pedigree-aware / --no-phaser-pedigree-aware
@@ -2457,7 +2459,8 @@ vcfclick db rank solo --proband S1 --hpo HP:0001250 --phase off
 ### db case
 
 A saved case for one proband: `create` runs `db rank` and collects the
-evidence and ACMG criteria of every ranked variant, and stores them with
+evidence and ACMG criteria of every ranked variant (the rank reads the
+proband's phase at the default `--phase auto`, see [RANK.md](RANK.md#phase)), and stores them with
 the HPO terms, preset fingerprint and annotation releases under
 `$VCFCLICK_HOME/cases/<db>/<case>/`. `tag` appends to a hash-chained
 classification log (tag, class, criterion overrides that recompute points

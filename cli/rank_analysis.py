@@ -524,9 +524,9 @@ def collect(
         rows, comphet, af_of, posterior = trio_candidates(doc)
         phase = ((doc.get("models") or {}).get("comphet") or {}).get("phase")
         if phase is not None:  # the phase path ran (cli/comphet.py)
-            comphet, pair_rules = trio_phase_pairs(
-                doc, comphet, gate_set_.phase_options()
-            )
+            popts = gate_set_.phase_options()
+            comphet, pair_rules = trio_phase_pairs(doc, comphet, popts)
+            notes.extend(_truncated_notes(doc, popts.max_gene_variants))
         if parentage and (run_family.father or run_family.mother):
             parent_block = _parentage(sess, run_family, parentage, cache_path)
     keys = sorted({k for ks in rows.values() for k in ks} | _comphet_keys(comphet))
@@ -703,6 +703,18 @@ def trio_phase_pairs(doc: Mapping, pairs: dict, options) -> tuple[dict, dict]:
     return out, rules
 
 
+def _truncated_notes(doc: Mapping, cap: int) -> list[str]:
+    """A note per gene whose pair list `db trio` cut at --max-gene-variants
+    (`pairs_truncated`): a trans pair beyond the cap is not ranked."""
+    genes = ((doc.get("models") or {}).get("comphet") or {}).get("genes") or []
+    return [
+        f"compound het {e['gene']}: the pairs were cut at --max-gene-variants "
+        f"{cap}; a pair beyond the cap is not ranked"
+        for e in genes
+        if e.get("pairs_truncated")
+    ]
+
+
 def singleton_phase_pairs(
     sess, family: Family, gates, gate_set_: GateSet, hets: Sequence[Key], facts
 ) -> tuple[dict, dict, dict] | None:
@@ -714,8 +726,9 @@ def singleton_phase_pairs(
     cli/comphet verdict (shape singleton: phase alone decides). A pair in
     trans at confirmed or probable is read by the gene's `comphet_phased`
     unit; a cis pair by no unit; every other pair (unknown, or trans at
-    possible) by the gene's `comphet_unphased` unit. Returns (pairs, rules,
-    the `phase` block)."""
+    possible) by the gene's `comphet_unphased` unit, built only for a gene
+    with no `comphet_phased` unit (a gene is one pair unit, as in a trio).
+    Returns (pairs, rules, the `phase` block)."""
     from itertools import combinations
 
     from cli import comphet as ch
@@ -775,7 +788,7 @@ def singleton_phase_pairs(
             rules[(PHASED_SINGLETON_MODEL, gene)] = PairRule(
                 allowed=strong, close_bp=popts.close_bp
             )
-        if len(ks) * (len(ks) - 1) // 2 > len(excluded):
+        elif len(ks) * (len(ks) - 1) // 2 > len(excluded):
             out[("comphet_unphased", gene)] = {"unphased": ks}
             rules[("comphet_unphased", gene)] = PairRule(
                 excluded=frozenset(excluded),
@@ -1926,16 +1939,45 @@ def rarity_note(col: Collected) -> str | None:
     )
 
 
+# A remote caller (the MCP tools, the web routes) judges at most this many
+# variants per gene: --max-gene-variants N judges N*(N-1)/2 pairs per gene,
+# and the CLI's ceiling (1000) is half a million. The CLI keeps 1000.
+REMOTE_MAX_GENE_VARIANTS = 200
+# the most HPO terms a remote caller sends in one list
+REMOTE_MAX_TERMS = 500
+
+
+def remote_max_gene_variants_problem(value: int | None) -> str | None:
+    """Why a remote caller's `max_gene_variants` is refused, or None."""
+    if (
+        isinstance(value, int)
+        and not isinstance(value, bool)
+        and value > REMOTE_MAX_GENE_VARIANTS
+    ):
+        return (
+            f"max_gene_variants must be at most {REMOTE_MAX_GENE_VARIANTS} "
+            "through a remote call (the CLI takes up to 1000)"
+        )
+    return None
+
+
 def remote_input_problem(
     hpo: Sequence[str] | None,
     hpo_exclude: Sequence[str] | None,
     preset: str | None,
     surface: str = "MCP",
+    max_gene_variants: int | None = None,
 ) -> str | None:
     """Why a remote caller's rank input (the MCP tool, the web route) would
-    read a local file, or None. The CLI takes `@FILE` term lists and a
-    preset path; a remote caller may not, so no file content can come back
-    in its result."""
+    read a local file or cost more than a remote call may, or None. The CLI
+    takes `@FILE` term lists and a preset path; a remote caller may not, so
+    no file content can come back in its result."""
+    for terms in (hpo, hpo_exclude):
+        if len(terms or ()) > REMOTE_MAX_TERMS:
+            return f"at most {REMOTE_MAX_TERMS} hpo terms per list"
+    problem = remote_max_gene_variants_problem(max_gene_variants)
+    if problem:
+        return problem
     for term in (*(hpo or ()), *(hpo_exclude or ())):
         if str(term).lstrip().startswith("@"):
             return f"hpo terms are given inline; @FILE is not read through {surface}"

@@ -23,7 +23,15 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   adds a top-level `phase` block and a `phase` object (relation,
   confidence, basis, flags) on every pair entry, and the TSV a last `phase`
   column. A store without phase data, or `--phase off`, prints what `db
-  rank` printed before, byte for byte.
+  rank` printed before, byte for byte. `db case create` and `db case
+  reanalyze` run that rank, so a case on a phased store stores the
+  `phase` block and the phased pairs; the first reanalysis of an older
+  case over a phased store lists those pairs as changes (docs/CASE.md).
+  A singleton gene with a pair proven in trans is one `comphet_phased`
+  entry, with no second `comphet_unphased` entry for its other hets. A
+  trio gene whose pair list `db trio` cut at `--max-gene-variants` gets a
+  note. Through the web and MCP, `max_gene_variants` is capped at 200 and
+  an HPO list at 500 terms.
 - Web: `/api/trio?category=comphet` takes the phase keys and, on the phase
   path, returns the `phase` block, `count_by_confidence` and one `pairs`
   row per listed pair; the Trio tab has a *phase* menu and a pair table.

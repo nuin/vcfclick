@@ -45,6 +45,14 @@ of every ranked variant:
 - singleton (no declared parent): the parentless evidence items of the
   rank feature, with the family criteria not_evaluable.
 
+The rank runs at the default `--phase auto` ([RANK.md](RANK.md#phase)):
+on a store whose proband has phase data the stored rank carries the
+`phase` block and per-pair `phase` objects, a cis pair is no pair entry, and
+a singleton's pair proven in trans is model `comphet_phased`. A case made
+before vcfclick read phase in `db rank` therefore shows those pairs as
+`new_top10`, `move` or `dropped` on its first `reanalyze` over a phased
+store. A store without phase data gives the rank it gave before.
+
 On an existing case `create` adds a run. Earlier runs stay as written. A
 different proband or ingestion is refused.
 

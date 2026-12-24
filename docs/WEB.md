@@ -104,7 +104,8 @@ Stop the server with `Ctrl-C`.
   ([PHASE.md](PHASE.md)): `/api/trio` takes `phase` (auto, read-backed, off;
   the page's *phase* menu), `min_phase_pq`, `comphet_unphased`,
   `max_gene_variants`, `stat_min_ac`, `close_bp` and
-  `phaser_pedigree_aware`, checked as typed flags are. On the phase path
+  `phaser_pedigree_aware`, checked as typed flags are (`max_gene_variants`
+  at most 200 through the web; the CLI takes 1000). On the phase path
   (the proband has phase data, or a phase key is sent) a `comphet` response
   adds `phase` (the `models.comphet.phase` block), `count_by_confidence` and
   `pairs`: one entry per listed pair with `gene`, `a`, `b`, `distance`,
@@ -117,7 +118,8 @@ Stop the server with `Ctrl-C`.
   1000, and the phase keys above) on a read-only session and returns the
   same JSON as `db rank --format json`. The input checks are the MCP
   `rank_candidates` tool's: HPO terms inline, never `@FILE`; a preset name,
-  never a path. POST so the HPO terms stay out of the URL. The *Rank* tab
+  never a path; at most 500 terms per HPO list and `max_gene_variants` at
+  most 200. POST so the HPO terms stay out of the URL. The *Rank* tab
   lists rank, tier, score, gene, model, variants, best disease and, for a
   compound-het pair, its `phase` relation / confidence / basis and flags.
   Research preview, not clinical: the tab shows the `banner` and

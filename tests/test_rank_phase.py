@@ -53,19 +53,24 @@ def world(request, tmp_path_factory):
     home = base / "home"
     home.mkdir()
     b = request.param
-    for db, extra, ped in (
-        ("ph", (), True),
-        ("noph", ("--phasing", "off"), True),
-        ("solo", (), False),
-        ("nosolo", ("--phasing", "off"), False),
+    duo_ped = base / "duo.ped"
+    duo_ped.write_text("fam1\tF1\t0\t0\t1\t1\nfam1\tP1\tF1\t0\t1\t2\n")
+    trio_ped = FIXTURES / "phase_family.ped"
+    for db, vcf, extra, ped in (
+        ("ph", "phase_family.vcf", (), trio_ped),
+        ("noph", "phase_family.vcf", ("--phasing", "off"), trio_ped),
+        ("solo", "phase_family.vcf", (), None),
+        ("nosolo", "phase_family.vcf", ("--phasing", "off"), None),
+        ("stat", "phase_family_stat.vcf", ("--phasing", "statistical"), None),
+        ("duo", "phase_family.vcf", (), duo_ped),
     ):
         _cli(home, b, ann, "db", "create", db)
         _cli(
-            home, b, ann, "db", "ingest", db, str(FIXTURES / "phase_family.vcf"),
+            home, b, ann, "db", "ingest", db, str(FIXTURES / vcf),
             "--ingest-id", "g1", "--serial", "--keep-reference", *extra,
         )  # fmt: skip
         if ped:
-            _cli(home, b, ann, "db", "ped", db, str(FIXTURES / "phase_family.ped"))
+            _cli(home, b, ann, "db", "ped", db, str(ped))
     return home, b, ann
 
 
@@ -263,6 +268,166 @@ def test_singleton_pairs_follow_the_proband_phase(world):
     assert d["phase"]["available"] is True
 
 
+def test_a_singleton_gene_is_at_most_one_pair_entry(world):
+    """T25: 55 unphased hets and one read-backed trans pair: one
+    comphet_phased entry with the pair's two variants, no comphet_unphased
+    entry for the other hets. T24: three phased hets (A hap1, B and C hap2):
+    one comphet_phased entry over the trans pairs. T10: a phased and an
+    unphased het: one comphet_unphased entry."""
+    got = pairs(doc(world, "solo"))
+    per_gene: dict[str, list[str]] = {}
+    for gene, model in got:
+        per_gene.setdefault(gene, []).append(model)
+    assert all(len(ms) == 1 for ms in per_gene.values()), per_gene
+    t25 = got[("T25", ra.PHASED_SINGLETON_MODEL)]
+    assert [v["pos"] % 1_000_000 for v in t25["variants"]] == [80_000, 85_000]
+    assert t25["unit_variants"] == 2
+    t24 = got[("T24", ra.PHASED_SINGLETON_MODEL)]
+    assert t24["phase"]["relation"] == "trans"
+    assert t24["unit_variants"] == 3
+    assert per_gene["T10"] == ["comphet_unphased"]
+    assert got[("T10", "comphet_unphased")]["phase"]["relation"] == "unknown"
+
+
+def test_singleton_statistical_trans_at_possible_stays_unphased(world):
+    """phase_family_stat.vcf: phased GT, no PS (population-phased). A trans
+    pair is `possible` (phase_statistical_unreliable) and stays
+    comphet_unphased; with --phaser-pedigree-aware it is `probable` and
+    becomes comphet_phased."""
+    got = pairs(doc(world, "stat"))
+    c = got[("T01", "comphet_unphased")]
+    assert [c["phase"][k] for k in ("relation", "confidence", "basis")] == [
+        "trans",
+        "possible",
+        "phase_statistical_unreliable",
+    ]
+    assert not [k for k in got if k[1] == ra.PHASED_SINGLETON_MODEL]
+    assert not [k for k in got if k[0] == "T03"]  # cis, statistical
+    aware = pairs(doc(world, "stat", "--phaser-pedigree-aware"))
+    c = aware[("T01", ra.PHASED_SINGLETON_MODEL)]
+    assert [c["phase"][k] for k in ("relation", "confidence", "basis")] == [
+        "trans",
+        "probable",
+        "phase_statistical_pedigree",
+    ]
+    assert ("T01", "comphet_unphased") not in aware
+
+
+def test_trio_only_options_leave_a_singleton_s_entries_unchanged(world):
+    plain = doc(world, "stat")
+    typed = doc(world, "stat", "--comphet-unphased", "--max-gene-variants", "2")
+    assert typed["candidates"] == plain["candidates"]
+    assert typed["phase"]["unphased_listed"] is True
+
+
+def test_singleton_pairs_read_cis_exclusions_and_unphased_partners():
+    """In process, no database: a gene with a cis pair (A, B in one block,
+    both hap1) and an unphased het C is one comphet_unphased entry that may
+    read A-C and B-C, never A-B; a gene with only a cis pair has no entry; a
+    gene with a trans pair and an unphased het is one comphet_phased entry."""
+    from types import SimpleNamespace
+
+    from cli import comphet as ch
+
+    def call(pos, hap=None, ps=None):
+        return ch.Call("chr1", pos, "A", "G", alt_hap=hap, ps=ps)
+
+    calls = {
+        "CIS3": [call(100, 1, 7), call(200, 1, 7), call(300)],
+        "CIS2": [call(1100, 1, 7), call(1200, 1, 7)],
+        "MIX": [call(2100, 1, 7), call(2200, 2, 7), call(2300)],
+    }
+    keys = {g: [(c.chrom, c.pos, c.ref, c.alt) for c in cs] for g, cs in calls.items()}
+    facts = {k: SimpleNamespace(genes=(g,)) for g, ks in keys.items() for k in ks}
+    every = [c for cs in calls.values() for c in cs]
+    gs = SimpleNamespace(
+        phase_options=lambda: ch.PhaseOptions(),
+        phase_asked=lambda: False,
+        gnomad_max_af=None,
+    )
+    with (
+        mock.patch.object(ch, "has_alt_hap", return_value=True),
+        mock.patch.object(ch, "proband_has_phase", return_value=True),
+        mock.patch.object(ch, "proband_calls", return_value=(every, [])),
+        mock.patch.object(ch, "phase_counts", return_value={}),
+        mock.patch.object(ch, "phase_block", return_value={"block": 1}),
+        mock.patch.object(ch, "available_of", return_value=True),
+    ):
+        family = ra.Family("g1", "P1")
+        hets = [k for ks in keys.values() for k in ks]
+        out, rules, block = ra.singleton_phase_pairs(
+            None, family, None, gs, hets, facts
+        )
+    assert block == {"block": 1}
+    assert set(out) == {
+        ("comphet_unphased", "CIS3"),
+        (ra.PHASED_SINGLETON_MODEL, "MIX"),
+    }
+    a, b, c = keys["CIS3"]
+    rule = rules[("comphet_unphased", "CIS3")]
+    assert rule.excluded == frozenset({ra._pair_id(a, b)})
+    assert rule.verdict(a, b) is None
+    assert rule.verdict(a, c)["relation"] == "unknown"
+    assert rule.verdict(b, c)["relation"] == "unknown"
+    ma, mb, _mc = keys["MIX"]
+    assert out[(ra.PHASED_SINGLETON_MODEL, "MIX")] == {"hap1": [ma], "hap2": [mb]}
+    assert set(rules[(ra.PHASED_SINGLETON_MODEL, "MIX")].allowed) == {
+        ra._pair_id(ma, mb)
+    }
+
+
+def test_a_duo_runs_no_phase_path(world):
+    d = doc(world, "duo")
+    assert d["family"]["kind"] == "duo"
+    assert "phase" not in d
+    assert not any("phase" in c for c in d["candidates"])
+
+
+def test_a_trio_gene_cut_at_the_gene_cap_gets_a_note(world):
+    """T25 has 57 hets: `db trio` judges 50 and sets pairs_truncated."""
+    home, backend, ann = world
+    r = rank(world, "ph")
+    assert "compound het T25: the pairs were cut at --max-gene-variants 50" in (
+        r.stderr
+    )
+    assert any("T25" in n for n in json.loads(r.stdout)["notes"])
+    assert "max-gene-variants" not in rank(world, "noph").stderr
+
+
+def test_case_create_and_reanalyze_read_phase(world):
+    """`db case` runs `db rank` at --phase auto: the stored rank of a case on
+    a phased trio and singleton carries the phase block and the phased
+    pairs, and a reanalysis over the same store finds no change."""
+    home, backend, ann = world
+    for db, model in (("ph", "comphet"), ("solo", ra.PHASED_SINGLETON_MODEL)):
+        _cli(home, backend, ann, "db", "case", "create", db, "cph", "--proband",
+             "P1", "--mode", "discovery")  # fmt: skip
+        case = json.loads((home / "cases" / db / "cph" / "case.json").read_text())
+        stored = case["runs"][-1]["rank"]
+        assert stored["phase"]["available"] is True, db
+        got = pairs(stored)
+        assert got[("T01", model)]["phase"]["relation"] == "trans", db
+        assert not [k for k in got if k[0] == "T03"], db  # cis: no pair
+        again = json.loads(
+            _cli(
+                home,
+                backend,
+                ann,
+                "db",
+                "case",
+                "reanalyze",
+                db,
+                "cph",
+                "--store",
+                str(ann),
+                "--format",
+                "json",
+            ).stdout  # fmt: skip
+        )
+        assert again["changes"] == [] and again["inputs_changed"] == [], db
+        assert set(again["counts"].values()) == {0}, db
+
+
 def test_singleton_without_phase_is_the_unphased_model(world):
     d = doc(world, "nosolo")
     assert "phase" not in d
@@ -309,6 +474,8 @@ def test_cli_refuses_an_unknown_phase_mode(world):
         ({"phase": "on"}, "phase"),
         ({"min_phase_pq": -1}, "between"),
         ({"max_gene_variants": 1}, "between"),
+        ({"max_gene_variants": 201}, "at most 200"),
+        ({"hpo": ["HP:0001250"] * 501}, "at most 500"),
         ({"close_bp": "5"}, "integer"),
         ({"comphet_unphased": "yes"}, "true or false"),
     ],

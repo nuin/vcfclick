@@ -724,13 +724,19 @@ def variant_evidence(
 
 
 def _rank_input_problem(
-    hpo: list[str] | None, hpo_exclude: list[str] | None, preset: str | None
+    hpo: list[str] | None,
+    hpo_exclude: list[str] | None,
+    preset: str | None,
+    max_gene_variants: int | None = None,
 ) -> str | None:
-    """Why the MCP caller's input would read a local file, or None
-    (cli/rank_analysis.remote_input_problem, shared with /api/rank)."""
+    """Why the MCP caller's input would read a local file or cost more than
+    a remote call may, or None (cli/rank_analysis.remote_input_problem,
+    shared with /api/rank)."""
     from cli.rank_analysis import remote_input_problem
 
-    return remote_input_problem(hpo, hpo_exclude, preset, "MCP")
+    return remote_input_problem(
+        hpo, hpo_exclude, preset, "MCP", max_gene_variants=max_gene_variants
+    )
 
 
 @mcp.tool()
@@ -768,7 +774,7 @@ def rank_candidates(
     off; `min_phase_pq`, `comphet_unphased`, `max_gene_variants`,
     `stat_min_ac`, `close_bp` and `phaser_pedigree_aware` are the `db trio`
     phase options, checked as the CLI checks them (an unknown value is an
-    `error`). A parameter left out takes the preset's value, else the
+    `error`; `max_gene_variants` above 200 is an `error` through MCP). A parameter left out takes the preset's value, else the
     default. When the phase path runs (the proband has phase data, or a
     phase parameter was given), the document gains a top-level `phase`
     object (mode, hint, the proband's phased het counts, the options) and
@@ -787,7 +793,7 @@ def rank_candidates(
 
     from cli.rank_analysis import run_rank
 
-    problem = _rank_input_problem(hpo, hpo_exclude, preset)
+    problem = _rank_input_problem(hpo, hpo_exclude, preset, max_gene_variants)
     if problem:
         return {"error": problem}
     try:

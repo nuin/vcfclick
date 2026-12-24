@@ -287,6 +287,25 @@ def test_an_x_compound_het_is_one_x_linked_unit(xfam):
     assert {50_000_001, 50_100_001} <= singles
 
 
+def test_an_x_compound_het_on_the_phase_path_has_a_null_phase(xfam):
+    """A typed phase option runs the phase path on a store without phase
+    data; the X-linked pair is not judged (docs/RANK.md#phase): `phase` is
+    null and its TSV cell `.`."""
+    doc = _doc(xfam, "x", "XDAU", "--mode", "discovery", "--close-bp", "50")
+    assert doc["phase"]["available"] is False
+    (pair,) = [c for c in doc["candidates"] if c["model"] == ra.X_PAIR_MODEL]
+    assert pair["gene"] == "XCH1" and pair["phase"] is None
+    lines = _rank(
+        xfam, "x", "XDAU", "--mode", "discovery", "--close-bp", "50",
+        "--format", "tsv",
+    ).stdout.splitlines()  # fmt: skip
+    head = next(i for i, x in enumerate(lines) if x.startswith("rank\t"))
+    assert lines[head].split("\t")[-1] == "phase"
+    rows = [x.split("\t") for x in lines[head + 1 :]]
+    x_rows = [r for r in rows if r[6] == ra.X_PAIR_MODEL]
+    assert x_rows and all(r[-1] == "." for r in x_rows)
+
+
 # ───────────────────────────── the singleton ─────────────────────────────
 
 

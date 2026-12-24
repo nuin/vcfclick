@@ -824,11 +824,20 @@ def test_rank_endpoint_is_the_cli_json_with_the_phase_column(
         ({"preset": "/tmp/p.json"}, "preset"),
         ({"phase": "on"}, "phase"),
         ({"close_bp": -5}, "between"),
+        ({"max_gene_variants": 201}, "at most 200"),
+        ({"hpo": ["HP:0001250"] * 501}, "at most 500"),
+        ({"hpo_exclude": ["HP:0001250"] * 501}, "at most 500"),
     ],
 )
 def test_rank_endpoint_checks_its_input_before_reading(body, word):
     d = client.post("/api/rank", json={"proband": "P1", **body}).json()
     assert set(d) == {"error"} and word in d["error"], d
+
+
+def test_trio_endpoint_caps_the_gene_variants_of_a_remote_call():
+    q = {"proband": "P1", "category": "comphet", "max_gene_variants": 1000}
+    d = client.get("/api/trio", params=q).json()
+    assert set(d) == {"error"} and "at most 200" in d["error"], d
 
 
 def test_index_has_the_rank_view_and_the_phase_menus():

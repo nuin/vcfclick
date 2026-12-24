@@ -670,6 +670,11 @@ def trio(
     # needs every gate to bind still runs where one cannot.
     if category is not None and category not in _TRIO_MODELS:
         return {"error": f"unknown category {category!r}"}
+    from cli.rank_analysis import remote_max_gene_variants_problem
+
+    problem = remote_max_gene_variants_problem(max_gene_variants)
+    if problem:
+        return {"error": problem}
     try:
         from cli.db_trio import Trio, _resolve_parents, _sole_ingest_id
         from cli.preset_api import lineage_note, resolve_request
@@ -783,7 +788,13 @@ def rank(body: RankBody) -> dict:
     with the result."""
     from cli.rank_analysis import remote_input_problem, run_rank
 
-    problem = remote_input_problem(body.hpo, body.hpo_exclude, body.preset, "the web")
+    problem = remote_input_problem(
+        body.hpo,
+        body.hpo_exclude,
+        body.preset,
+        "the web",
+        max_gene_variants=body.max_gene_variants,
+    )
     if problem:
         return {"error": problem}
     try:
