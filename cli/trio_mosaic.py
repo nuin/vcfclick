@@ -17,10 +17,13 @@ and non-PAR X (NPX) of a female proband, read as the autosomes. NPX of a
 male proband reads a hemizygous call: a proband call stored gt 1 or gt 2
 whose allele balance is in [mosaic_min_ab, mosaic_male_max_ab], the
 mother's 0/0 backed by reads (his X is hers), the father annotated
-(`father_flag`), never a filter. NPX of a proband whose sex is unknown or
-conflicting is skipped and counted (`sex_unknown`), as is an unknown
-build's ambiguous band (`ambiguous_band`). Without the option the SQL text,
-the rows and the document are what they were.
+(`father_flag`), never a gate on his genotype (the inner join still needs
+a stored row for him: a no-call father drops the site). NPX of a proband
+whose sex is unknown or conflicting is skipped and counted (`sex_unknown`),
+as is an unknown build's ambiguous band (`ambiguous_band`). The partition
+with de novo holds for het calls; a male NPX call stored gt 2 with a low AB
+can be in both lists. Without the option the SQL text, the rows and the
+document are what they were.
 
 NULL semantics are the opposite of the tolerant classic gates: a mosaic call
 is defined on allele depths, so a proband (or, in `ad` mode, a parent)

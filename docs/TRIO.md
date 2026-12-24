@@ -750,7 +750,8 @@ it. A son's X is his mother's: her 0/0 is the evidence, and `--min-gq`,
 `--mosaic-parent-max-alt` and `--mosaic-parent-min-dp` apply to her alone.
 The father is annotated (`father_flag`), never a filter. The site still
 needs a stored row for him, as every model joined on both parents does: a
-no-call father (`.`) drops the site.
+no-call father (`.`) drops the site. The effective-gate report still judges
+`--min-gq` on both parents' 0/0 rows, as for the autosomes.
 
 The sex is unknown when the pedigree gives none and chrX does not decide it.
 It is conflicting when the pedigree and a confident chrX call disagree, or
