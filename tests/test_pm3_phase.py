@@ -66,6 +66,8 @@ def verdict(a, b, relation="trans", basis="phase_read_backed", confidence="confi
         ({"confidence": "probable", "carriers": ["father"]}, "trans_confirmed"),
         ({"confidence": "probable", "carriers": ["father"], "seg": True},
          "segregation_conflict"),
+        ({"basis": "phase_statistical_unreliable", "confidence": "possible",
+          "carriers": ["father"], "seg": True}, "segregation_conflict"),
         ({"confidence": "probable"}, "unknown"),
         ({"basis": "phase_statistical", "confidence": "probable"}, "unknown"),
         ({"basis": "phase_statistical_pedigree", "confidence": "probable"}, "unknown"),
@@ -407,6 +409,10 @@ def test_an_unaffected_parent_carrying_the_pair_scores_nothing(world):
     assert r["phase_flags"]["parent_carries_pair"] == ["father"]
     assert r["phase_flags"]["segregation_conflict"] is True
     assert SEG_WHY in rec["reason"]
+    # stat: the same pair by statistical phase carries the flag too
+    r = reading(evidence(world, "stat")[key("T04", 0)])
+    assert (r["phase"], r["basis"], r["why"]) == (
+        "segregation_conflict", "phase_statistical_unreliable", SEG_WHY)  # fmt: skip
 
 
 def test_a_vus_partner_scores_a_quarter_point(world):
@@ -511,8 +517,8 @@ def test_a_read_backed_singleton_pair_is_confirmed(world):
 
 
 def _same(rec: dict) -> tuple:
-    return (rec["met"], rec["strength"], rec["inputs"]["svi_points"],
-            json.dumps(rec["inputs"]["partners"], sort_keys=True))  # fmt: skip
+    return (rec["met"], rec["strength"], rec["inputs"].get("svi_points"),
+            json.dumps(rec["inputs"].get("partners"), sort_keys=True))  # fmt: skip
 
 
 def test_pm3_is_the_same_in_evidence_rank_and_case(world):
@@ -545,6 +551,15 @@ def test_pm3_is_the_same_in_evidence_rank_and_case(world):
     assert key("T07", 0) not in rank_pm3(world, "stat")
     assert _same(ev[k]) + (ev[k]["reason"],) == _same(cs[k]) + (cs[k]["reason"],)
     assert reading(ev[k])["why"] == "in cis (statistical phase)"
+    # solostat: T24's second variant has a statistical cis partner that
+    # `db rank` and `db case` both list
+    rk, cs = rank_pm3(world, "solostat"), case_pm3(world, "solostat")
+    k = key("T24", 1)
+    assert ("cis", "in cis (statistical phase)") in [
+        (r["phase"], r["why"]) for r in rk[k]["inputs"]["partners"]
+    ]
+    for k in [k for k in rk if k in cs]:
+        assert _same(rk[k]) + (rk[k]["reason"],) == _same(cs[k]) + (cs[k]["reason"],), k
 
 
 def test_phase_off_and_no_phase_data_keep_the_transmission_only_pm3(world):

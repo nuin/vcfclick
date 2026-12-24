@@ -121,9 +121,9 @@ PM3_TRANS_CONFIRMED = "trans_confirmed"
 PM3_PHASE_UNKNOWN = "unknown"
 PM3_CIS = "cis"
 PM3_CONFLICT = "conflict"
-# read-backed trans whose pair an unaffected parent carries whole
-# (cli/comphet.judge_pair's segregation_conflict): a fully penetrant
-# recessive would affect that parent, so the pair scores 0
+# a pair an unaffected parent carries whole (cli/comphet.judge_pair's
+# segregation_conflict), whatever its basis: a fully penetrant recessive
+# would affect that parent, so the pair scores 0
 PM3_SEGREGATION_CONFLICT = "segregation_conflict"
 # the phases that score 0 whatever the partner (the partner's PM2 is moot)
 PM3_ZERO_PHASES = (PM3_CIS, PM3_CONFLICT, PM3_SEGREGATION_CONFLICT)
@@ -188,12 +188,15 @@ def pm3_phase(pair) -> str:
     """trans_confirmed, unknown, cis, conflict or segregation_conflict: the
     PM3 phase of one cli/comphet.judge_pair verdict. A conflict is tested
     first (one conflict verdict reads trans / probable / transmission). A
-    cis relation is cis whatever its basis; statistical trans is phase
-    unknown."""
+    cis relation is cis whatever its basis. A pair an unaffected parent
+    carries whole is a segregation conflict whatever its basis; statistical
+    trans is phase unknown."""
     if pair["conflict"]:
         return PM3_CONFLICT
     if pair["relation"] == "cis":
         return PM3_CIS
+    if pair.get("segregation_conflict"):
+        return PM3_SEGREGATION_CONFLICT
     if pair["basis"].startswith("phase_statistical"):
         # statistical phase never confirms trans
         return PM3_PHASE_UNKNOWN
@@ -205,8 +208,6 @@ def pm3_phase(pair) -> str:
     if basis == PM3_READ_BACKED and (
         conf == "confirmed" or (conf == "probable" and pair["parent_carries_pair"])
     ):
-        if pair.get("segregation_conflict"):
-            return PM3_SEGREGATION_CONFLICT
         return PM3_TRANS_CONFIRMED
     return PM3_PHASE_UNKNOWN
 

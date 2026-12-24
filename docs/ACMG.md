@@ -250,7 +250,7 @@ through `cli/acmg_family.pm3_phase`:
 | `cis`, `phase_statistical`, `phase_statistical_pedigree` or `phase_statistical_unreliable` | `cis`: 0 points, reason "in cis (statistical phase)" | none |
 | `trans`, `transmission` or `transmission+phase`, `confirmed` | `trans_confirmed` | Confirmed in trans (parental testing) |
 | `trans`, `phase_read_backed`, `confirmed` | `trans_confirmed` | Confirmed in trans (vcfclick's reading, see below) |
-| `trans`, `phase_read_backed`, `probable` with `parent_carries_pair` and `segregation_conflict` | `segregation_conflict`: 0 points, reason "unaffected parent carries both variants (segregation conflict)" | none |
+| `trans`, any basis, with `segregation_conflict` (an unaffected parent carries the pair) | `segregation_conflict`: 0 points, reason "unaffected parent carries both variants (segregation conflict)" | none |
 | `trans`, `phase_read_backed`, `probable` with `parent_carries_pair`, no `segregation_conflict` | `trans_confirmed` | Confirmed in trans (vcfclick's reading) |
 | `trans`, `phase_statistical`, `phase_statistical_pedigree` or `phase_statistical_unreliable` | `unknown` | Phase unknown (scores in a singleton only) |
 | `trans`, any other basis and confidence | `unknown` | Phase unknown |
