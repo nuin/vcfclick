@@ -426,6 +426,11 @@ def test_case_create_and_reanalyze_read_phase(world):
         )
         assert again["changes"] == [] and again["inputs_changed"] == [], db
         assert set(again["counts"].values()) == {0}, db
+        _cli(home, backend, ann, "db", "case", "show", db, "cph")
+        for fmt in ("md", "html", "json"):
+            out = _cli(home, backend, ann, "db", "case", "report", db, "cph",
+                       "--format", fmt).stdout  # fmt: skip
+            assert model in out, (db, fmt)
 
 
 def test_singleton_without_phase_is_the_unphased_model(world):
