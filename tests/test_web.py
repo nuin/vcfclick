@@ -707,6 +707,31 @@ def test_a_preset_s_mosaic_gate_reaches_the_web_mosaic_model(trio_web_store):
     assert n04 in [r[1] for r in d["rows"]] and d["row_count"] == 14
 
 
+def test_a_preset_s_mosaic_chrx_reaches_the_web_mosaic_model(trio_web_store, tmp_path):
+    """mosaic_chrx in a user preset makes /api/trio read chrX: the female
+    proband's NPX mosaic (tests/test_trio_mosaic_chrx.py, N1) is listed."""
+    from tests.test_trio_mosaic_chrx import PED, vcf_text
+
+    vcf, ped = tmp_path / "chrx.vcf", tmp_path / "chrx.ped"
+    vcf.write_text(vcf_text())
+    ped.write_text(PED)
+    trio_web_store(vcf, ped=ped)
+    subprocess.run(
+        [VCFCLICK_BIN, "preset", "save", "mx", "--from-preset", "mosaic-screen",
+         "--mosaic-chrx"],
+        env=dict(os.environ), capture_output=True, text=True, check=True,
+    )  # fmt: skip
+    base = client.get("/api/trio", params={"proband": "DAU", "preset": "mosaic-screen"})
+    assert [r[0] for r in base.json()["rows"]] == ["chr2"]
+    d = client.get("/api/trio", params={"proband": "DAU", "preset": "mx"}).json()
+    assert "error" not in d, d
+    assert [(r[0], r[1]) for r in d["rows"]] == [
+        ("chr2", 1_000_000),
+        ("chrX", 30_000_000),
+    ]
+    assert "chrX" in d["sql"]
+
+
 def test_segregate_refuses_the_mosaic_screen_preset(trio_web_store):
     """db segregate has no mosaic model: its route says so, no traceback."""
     trio_web_store(FIX / "mosaic.vcf", ped=FIX / "mosaic.ped")
