@@ -5,6 +5,9 @@ solved cases (same VCF, same HPO terms).
     vcfclick benchmark-emedgene inspect export.csv --column-map map.toml
     vcfclick benchmark-emedgene run --manifest cases.tsv --column-map map.toml \\
         -o ~/bench/emedgene-benchmark.json --per-case ~/bench/per-case.tsv
+    # GRCh37 cases or exports: lifted to GRCh38 first
+    vcfclick benchmark-emedgene run ... --chain hg19ToHg38.over.chain.gz \\
+        --fasta GRCh38.fa
 
 Stdout, stderr and the report carry totals only; case ids, genes and
 variants go only to --per-case. No network call. See
@@ -19,6 +22,7 @@ import json
 import shutil
 import signal
 import tempfile
+from collections import Counter
 from pathlib import Path
 
 import click
@@ -68,7 +72,8 @@ def inspect_cmd(
     cmap = None
     if column_map is not None:
         try:
-            cmap = ex.load_column_map(column_map)
+            # inspect compares nothing: a GRCh37 map is checked as well
+            cmap = ex.load_column_map(column_map, lift=True)
         except ex.MapError as e:
             raise click.ClickException(str(e)) from None
     hr = header_row or (cmap.header_row if cmap else 1)
@@ -210,6 +215,79 @@ def _version() -> str:
         return "unknown"
 
 
+def _case_builds(cases: list, lift: bool) -> list:
+    """Every case with its build: the manifest's, else the one its VCF's
+    ##contig lengths name, else GRCh38. A manifest build the VCF header
+    contradicts, or a GRCh37 case without --chain, stops the run."""
+    from dataclasses import replace
+
+    from ingest.liftover_vcf import detect_file_build
+
+    out = []
+    for c in cases:
+        detected = None
+        if c.vcf is not None and c.vcf.is_file():
+            detected = detect_file_build(c.vcf)
+        if c.build and detected and c.build != detected:
+            raise click.UsageError(
+                f"manifest row {c.row}: build {c.build}, but the VCF header "
+                f"declares {detected} contig lengths"
+            )
+        build = c.build or detected or "GRCh38"
+        if build == "GRCh37" and not lift:
+            source = "its manifest build" if c.build else "its VCF header"
+            raise click.UsageError(
+                f"manifest row {c.row} is GRCh37 ({source}): pass --chain "
+                "hg19ToHg38.over.chain.gz and --fasta GRCh38.fa to lift it to "
+                "GRCh38 (docs/LIFTOVER.md)"
+            )
+        out.append(replace(c, build=build))
+    return out
+
+
+def _liftover_meta(ctx, maps: dict, cases: list) -> dict | None:
+    """The report's liftover block: the chain digest and the totals per
+    side (export rows, truth variants, VCF records), or None without
+    --chain."""
+    if ctx.lifter is None:
+        return None
+    from ingest.liftover import REASONS
+
+    def by_reason(counter, prefix: str) -> dict:
+        return {r: counter.get(f"{prefix}{r}", 0) for r in REASONS}
+
+    lx, lt, lv = ctx.lift["export"], ctx.lift["truth"], ctx.lift["vcf"]
+    return {
+        "chain_sha256": ctx.lifter.chain.sha256,
+        "source_build": "GRCh37",
+        "target_build": "GRCh38",
+        "export": {
+            "column_maps_grch37": sum(m.build == "GRCh37" for m in maps.values()),
+            "rows": lx.get("rows", 0),
+            "rows_unlifted": lx.get("rows_unlifted", 0),
+            "unlifted": by_reason(lx, "unlifted_"),
+            "cases_unlifted_share": lx.get("cases_unlifted_share", 0),
+        },
+        "truth": {
+            "cases_grch37": sum(
+                1 for c in cases if c.build == "GRCh37" and c.truth_variants
+            ),
+            "lifted": lt.get("lifted", 0),
+            "unlifted": lt.get("unlifted", 0),
+            "cases_unlifted": lt.get("cases_unlifted", 0),
+            "unlifted_by_reason": by_reason(lt, "unlifted_"),
+            "vcf_rejected": lt.get("vcf_rejected", 0),
+        },
+        "vcf": {
+            "cases": lv.get("cases", 0),
+            "records": lv.get("records", 0),
+            "lifted": lv.get("lifted", 0),
+            "rejected": by_reason(lv, "rejected_"),
+            "cases_unlifted_share": lv.get("cases_unlifted_share", 0),
+        },
+    }
+
+
 @benchmark_emedgene.command(name="run")
 @click.option("--manifest", type=_FILE, required=True, help="Cases, TSV or JSON.")
 @click.option(
@@ -267,6 +345,14 @@ def _version() -> str:
     "(trim only without it); also `db rank --fasta`.",
 )
 @click.option(
+    "--chain",
+    type=_FILE,
+    default=None,
+    help="UCSC chain file GRCh37 to GRCh38 (hg19ToHg38.over.chain.gz): lift "
+    "GRCh37 exports, truths and VCF cases to GRCh38 (needs --fasta). "
+    "docs/LIFTOVER.md.",
+)
+@click.option(
     "--store",
     type=_FILE,
     default=None,
@@ -309,6 +395,7 @@ def run_cmd(
     mode: str,
     rank_limit: int,
     fasta: Path | None,
+    chain: Path | None,
     store: Path | None,
     home: Path | None,
     scratch: Path | None,
@@ -335,18 +422,24 @@ def run_cmd(
     _guard(out, force, "--out")
     _guard(per_case, force, "--per-case")
     _guard(scratch, force, "--scratch")
+    if chain is not None and fasta is None:
+        raise click.UsageError("--chain needs --fasta (the indexed GRCh38 FASTA)")
     try:
         cases = read_manifest(manifest)
     except ManifestError as e:
         raise click.ClickException(str(e)) from None
+    cases = _case_builds(cases, chain is not None)
+    lift = chain is not None
     maps: dict[Path, ex.ColumnMap] = {}
     try:
         if column_map is not None:
-            maps[column_map.resolve()] = ex.load_column_map(column_map)
+            maps[column_map.resolve()] = ex.load_column_map(column_map, lift=lift)
         for c in cases:
             if c.column_map is not None and c.column_map.resolve() not in maps:
                 maps[c.column_map.resolve()] = ex.load_column_map(
-                    c.column_map, label=f"the column map of manifest row {c.row}"
+                    c.column_map,
+                    label=f"the column map of manifest row {c.row}",
+                    lift=lift,
                 )
             if c.column_map is None and column_map is None:
                 raise click.UsageError(
@@ -373,16 +466,18 @@ def run_cmd(
     else:
         rank_preset = f"{preset_id['name']}@{preset_id['hash']}"
     sources, aliases = _sources(store)
-    fetch = None
+    fetch = lifter = None
     if fasta is not None:
-        from benchmark.reference import Reference
+        from cli.liftover import load_reference
 
-        try:
-            fetch = Reference(fasta).fetch
-        except ImportError:
-            raise click.ClickException(
-                "--fasta needs pyfaidx (pip install 'vcfclick[benchmark]')"
-            ) from None
+        fetch, target = load_reference(fasta)
+        if chain is not None:
+            from ingest.liftover import ChainError, Lifter, LiftError, load_chain
+
+            try:
+                lifter = Lifter(load_chain(chain), fetch, target)
+            except (ChainError, LiftError) as e:
+                raise click.ClickException(f"--chain: {e}") from None
     try:
         exe = vcfclick_exe()
     except CliError as e:
@@ -417,6 +512,12 @@ def run_cmd(
         aliases=aliases,
         fetch=fetch,
         progress=lambda m: click.echo(f"benchmark-emedgene:{m}", err=True),
+        lifter=lifter,
+        liftover_args=(
+            ("--chain", str(chain.resolve()), "--fasta", str(fasta.resolve()))
+            if chain is not None
+            else ()
+        ),
     )
     outcomes, rows = [], []
     try:
@@ -460,6 +561,7 @@ def run_cmd(
             "gene_aliases": bool(aliases),
             "build": "GRCh38",
         },
+        "liftover": _liftover_meta(ctx, maps, cases),
         "inputs": {
             "manifest_sha256": hashlib.sha256(manifest.read_bytes()).hexdigest(),
             "column_map_sha256": sorted({m.sha256 for m in maps.values()}),
@@ -471,6 +573,7 @@ def run_cmd(
         "warnings": {
             k: ctx.warnings[k]
             for k in (
+                "build_mismatch",
                 "no_variant_overlap",
                 "rank_order_disagrees",
                 "variant_miss_not_chosen",
@@ -479,6 +582,7 @@ def run_cmd(
         "cases": {
             "total": len(cases),
             "without_hpo": sum(1 for c in cases if not c.hpo),
+            "builds": dict(sorted(Counter(c.build for c in cases).items())),
             "hpo": {
                 "terms_dropped": ctx.hpo["terms_dropped"],
                 "no_usable_term": ctx.hpo["no_usable_term"],

@@ -334,8 +334,8 @@ def _map(tmp_path: Path, text: str) -> Path:
         ('build = "GRCh38"\n[columns\n', "not valid TOML"),
         ('[columns]\ngene="g"\nvariant="v"\n', "build is required"),
         ('build = "GRCh37"\n[columns]\ngene="g"\nvariant="v"\n', "build GRCh37 is refused"),
-        ('build = "hg19"\n[columns]\ngene="g"\nvariant="v"\n', "no offline liftover"),
-        ('build = "T2T"\n[columns]\ngene="g"\nvariant="v"\n', "must be GRCh38"),
+        ('build = "hg19"\n[columns]\ngene="g"\nvariant="v"\n', "refused without --chain and --fasta"),
+        ('build = "T2T"\n[columns]\ngene="g"\nvariant="v"\n', "must be GRCh38 or GRCh37"),
         ('build = "GRCh38"\ndelimiter = ":"\n[columns]\ngene="g"\nvariant="v"\n', "delimiter must be"),
         ('build = "GRCh38"\nheader_row = 0\n[columns]\ngene="g"\nvariant="v"\n', "header_row"),
         ('build = "GRCh38"\nrank_order = "descending"\n[columns]\ngene="g"\nvariant="v"\n', "has none"),
@@ -716,6 +716,7 @@ def test_run_reports_totals_for_both_tools(ran):
     assert len(doc["inputs"]["case_inputs_sha256"]) == 64
     assert doc["export_rows"]["rank_unparsed"] == 0
     assert doc["warnings"] == {
+        "build_mismatch": 0,
         "no_variant_overlap": 0,
         "rank_order_disagrees": 0,
         "variant_miss_not_chosen": 0,

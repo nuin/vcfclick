@@ -9,7 +9,7 @@ Which JSON outputs are stable for scripts, and the few Python functions usable a
 ## Commands
 
 - **Databases** — [`db create`](#db-create) · [`db list`](#db-list) · [`db info`](#db-info) · [`db path`](#db-path) · [`db rm`](#db-rm) · [`db query`](#db-query) · [`db stats`](#db-stats) · [`db diff`](#db-diff) · [`db gene`](#db-gene) · [`db optimize`](#db-optimize)
-- **Ingesting variants** — [`db ingest`](#db-ingest) · [`db ingest-batch`](#db-ingest-batch) · [`merge`](#merge) · [`combine`](#combine) · [`discover`](#discover)
+- **Ingesting variants** — [`db ingest`](#db-ingest) · [`db ingest-batch`](#db-ingest-batch) · [`merge`](#merge) · [`combine`](#combine) · [`liftover`](#liftover) · [`discover`](#discover)
 - **Population genetics** — [`db panel`](#db-panel) · [`db popgen`](#db-popgen) ([`summary`](#db-popgen-summary) · [`sfs`](#db-popgen-sfs) · [`fst`](#db-popgen-fst) · [`windows`](#db-popgen-windows) · [`pca`](#db-popgen-pca))
 - **Family / trio analysis** — [`db ped`](#db-ped) · [`db families`](#db-families) · [`db trio`](#db-trio) · [`db segregate`](#db-segregate) · [`db compare`](#db-compare) · [`db rank`](#db-rank) · [`db case`](#db-case) · [`db phase`](#db-phase) · [`db qc`](#db-qc) · [`db relatedness`](#db-relatedness)
 - **Filter presets** — [`preset list`](#preset-list) · [`preset show`](#preset-show) · [`preset save`](#preset-save) · [`preset set` / `unset` / `edit` / `rename` / `rm`](#preset-set-unset-edit-rename-rm) · [`preset export` / `import`](#preset-export-import) · [`preset validate`](#preset-validate) · [`preset diff`](#preset-diff) · [`preset path`](#preset-path)
@@ -646,6 +646,46 @@ Options:
                                   reference allele (this includes records
                                   without genotype columns).
   --help                          Show this message and exit.
+```
+
+</details>
+
+### liftover
+
+Lift a GRCh37 (hg19, b37) VCF to GRCh38 offline, through a UCSC chain file you supply and an indexed GRCh38 FASTA. The output is sorted, bgzipped and tabix-indexed, with GRCh38 `##contig` lines from the FASTA index and a `##vcfclick_liftover` line (chain sha256, counts). Stdout prints totals per reason only; rejected records go only to `--reject`. A GRCh38 header is refused; a header whose contig lengths name no build needs `--assume-grch37`. Multi-allelic input is refused (`bcftools norm -m -` first). `-o` or `--reject` inside a git checkout is refused without `--force`. `--format json` prints a byte-stable summary (`vcfclick-liftover/1`). SIGTERM and SIGHUP remove the work directory beside `-o`; a SIGKILLed run's directory is removed by the next run into it. See [LIFTOVER.md](LIFTOVER.md).
+
+```bash
+vcfclick liftover case.vcf.gz --chain hg19ToHg38.over.chain.gz --fasta GRCh38.fa \
+    -o ~/lifted/case.grch38.vcf.gz --reject ~/lifted/case.rejects.vcf.gz
+```
+
+<details><summary>options</summary>
+
+```
+Usage: vcfclick liftover [OPTIONS] VCF
+
+  Lift a GRCh37 VCF to GRCh38. A record lifts when every base it needs lies in
+  one ungapped block of one chain and its REF equals the GRCh38 FASTA there;
+  minus-strand records are reverse-complemented and re-anchored. INFO and
+  FORMAT are not edited (bcftools sort re-prints numbers: 0.10 as 0.1). Multi-
+  allelic input is refused (bcftools norm -m - first). Prints totals per
+  reason only.
+
+Options:
+  --chain FILE          UCSC chain file, GRCh37 to GRCh38
+                        (hg19ToHg38.over.chain[.gz]).  [required]
+  --fasta FILE          Indexed GRCh38 FASTA: the REF check and the minus-
+                        strand anchors.  [required]
+  -o, --out FILE        The lifted VCF (.vcf.gz: bgzipped, sorted, tabix-
+                        indexed).  [required]
+  --reject FILE         Also write the records that did not lift (.vcf.gz,
+                        GRCh37, INFO LIFTOVER_REJECT names the reason). Holds
+                        case data.
+  --assume-grch37       Lift an input whose ##contig lengths name no build.
+  --force               Write inside a git checkout.
+  --format [text|json]  Stdout: totals as text, or the JSON summary.
+                        [default: text]
+  --help                Show this message and exit.
 ```
 
 </details>
@@ -3579,7 +3619,7 @@ Options:
 
 #### benchmark-emedgene run
 
-Rank every manifest case with `db rank` and read its export; write the byte-stable JSON report and print a summary. Refuses to write inside a git checkout (symlinks resolved) without `--force`. A case whose export has more than 5% unparsed ranks or variants fails with a reason; stdout prints the unparsed counts and warns on a rank against the row order or no export variant among the `db rank` candidates. The temporary scratch home's path goes to stderr; it is removed on exit, Ctrl-C, SIGTERM and SIGHUP.
+Rank every manifest case with `db rank` and read its export; write the byte-stable JSON report and print a summary. Refuses to write inside a git checkout (symlinks resolved) without `--force`. A case whose export has more than 5% unparsed ranks or variants fails with a reason; stdout prints the unparsed counts and warns on a rank against the row order or no export variant among the `db rank` candidates. The temporary scratch home's path goes to stderr; it is removed on exit, Ctrl-C, SIGTERM and SIGHUP. GRCh37 cases, exports and truths are lifted to GRCh38 with `--chain` and `--fasta` ([BENCHMARK.md](BENCHMARK.md#grch37-hg19-cases)); a case with more than 10% of its VCF records or export rows not lifted, or a truth whose VCF record is rejected, is scored for neither tool (`vcf_unlifted_share`, `export_unlifted_share`, `truth_unlifted`).
 
 ```bash
 vcfclick benchmark-emedgene run --manifest cases.tsv --column-map map.toml \
@@ -3616,6 +3656,10 @@ Options:
   --fasta FILE                Indexed GRCh38 FASTA: left-align indels on every
                               side before matching (trim only without it);
                               also `db rank --fasta`.
+  --chain FILE                UCSC chain file GRCh37 to GRCh38
+                              (hg19ToHg38.over.chain.gz): lift GRCh37 exports,
+                              truths and VCF cases to GRCh38 (needs --fasta).
+                              docs/LIFTOVER.md.
   --store FILE                The annotation store (default:
                               $VCFCLICK_ANNOTATIONS_DB, else the package
                               store).

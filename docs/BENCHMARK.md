@@ -1009,6 +1009,7 @@ The synthetic test cases are built by `tests/fixtures/make_emedgene_cases.py`.
    | `truth_genes` | causal genes, `;` or `,` separated; one of the two truths is required |
    | `export` | that case's Emedgene export, CSV or TSV |
    | `column_map` | optional: this case's map instead of `--column-map` (an export layout that changed between Emedgene versions) |
+   | `build` | optional: `GRCh38` (default) or `GRCh37` (`hg19`, `b37`, `hs37d5`), the build of the VCF and the truth variants. Without it a VCF case takes the build its `##contig` lengths name, else GRCh38. A `db` case must be GRCh38 |
 
    Relative paths resolve against the manifest's directory. Errors name the
    manifest row, never the case id.
@@ -1050,13 +1051,81 @@ The synthetic test cases are built by `tests/fixtures/make_emedgene_cases.py`.
    (`cases.hpo`); stdout repeats both. A trio whose de novo model is
    blocked is not ranked on the same evidence as in Emedgene.
 
+### GRCh37 (hg19) cases
+
+The annotation store and `db rank` are GRCh38. A GRCh37 case, export or
+truth is lifted to GRCh38 offline with a UCSC chain file you supply, by
+the code of `vcfclick liftover` ([LIFTOVER.md](LIFTOVER.md)). Nothing is
+downloaded.
+
+How to run it on hg19 cases:
+
+1. Get `hg19ToHg38.over.chain.gz` (UCSC, `goldenPath/hg19/liftOver/`) and
+   an indexed GRCh38 FASTA (`samtools faidx GRCh38.fa`). Split
+   multi-allelic VCFs: `bcftools norm -m - in.vcf.gz -Oz -o split.vcf.gz`.
+2. Set `build = "GRCh37"` in the column map of the GRCh37 exports.
+3. In the manifest, give each GRCh37 VCF case `"build": "GRCh37"`, or
+   leave it out when the VCF's `##contig` lengths are GRCh37's (chr1
+   249,250,621). Write the truth variants on GRCh37, as the case was
+   solved. A `db` case must be GRCh38: give a GRCh37 case as its VCF.
+4. Run with `--chain` and `--fasta`:
+
+   ```bash
+   VCFCLICK_ANNOTATIONS_DB=~/stores/grch38.duckdb vcfclick benchmark-emedgene run \
+       --manifest ~/bench/cases.tsv --column-map ~/bench/map37.toml \
+       --chain ~/ref/hg19ToHg38.over.chain.gz --fasta ~/ref/GRCh38.fa \
+       -o ~/bench/emedgene-benchmark.json --per-case ~/bench/emedgene-per-case.tsv
+   ```
+
+What happens to each side:
+
+- A VCF case is lifted with `vcfclick liftover` into the scratch home
+  before `db ingest`; the PED is unchanged. The input hashes are of the
+  original VCF. When more than 10% of its records are rejected (a wrong
+  chain, a wrong `--fasta` or a wrong build), neither tool is scored on
+  the case: reason `vcf_unlifted_share`.
+- An export row keeps its Emedgene rank. A row whose variant does not lift
+  keeps its place with a placeholder, so a dropped row never moves a truth
+  up; its gene still counts. `export_rows.variant_unlifted` counts those
+  rows (they are not part of the 5% unparsed rule). When more than 10% of
+  an export's rows do not lift, neither tool is scored on the case:
+  reason `export_unlifted_share`.
+- Every truth variant of a GRCh37 case is lifted and counted. One that
+  does not lift makes the case could-not-run for both tools, reason
+  `truth_unlifted`. So does a truth that lifts while its own VCF record
+  is rejected by `vcfclick liftover` (a REF that runs past a block edge, a
+  b37 `MT` on an hg19 `chrM` chain): vcfclick could never list it. To
+  find those, the case's liftover writes its rejected records to a reject
+  file (mode 0600) beside the lifted VCF in the scratch home; it is read
+  and deleted before the next step.
+- A GRCh37 case whose column map is not GRCh37 is counted in
+  `warnings.build_mismatch`: its export rows are not lifted and will not
+  match.
+- Lifted variants carry chr-style names (`chr1`). With `chrom_style =
+  "exact"` the database side must use them too; `auto` drops the prefix.
+- Without `--chain`, a GRCh37 map, manifest build or VCF header stops the
+  run with a message naming `--chain`. A manifest build that the VCF
+  header contradicts stops the run too.
+
+The report's `liftover` block (null without `--chain`) records the chain's
+sha256 and the totals per side: `export` (rows, rows not lifted, by
+reason, cases over the reject share), `truth` (lifted, not lifted, cases
+`truth_unlifted`, by reason, `vcf_rejected`) and `vcf` (cases, records,
+lifted, rejected by reason, cases over the reject share). `truth.lifted`
+counts the truths of the cases kept; `truth.unlifted` counts every truth
+that did not lift, `vcf_rejected` those of them whose VCF record was
+rejected.
+`cases.builds` counts the cases per build, and the per-case file adds
+`case_build`, `export_build` and `emedgene_rows_unlifted`. Stdout prints
+one line of lift totals.
+
 ### The column map
 
 A TOML file (`examples/emedgene-column-map.example.toml`):
 
 | key | values |
 |---|---|
-| `build` | `GRCh38` (or `hg38`). `GRCh37`, `hg19`, `b37`, `hs37d5` are refused: the annotation store and `db rank` work on GRCh38 and there is no offline liftover. Export on GRCh38, or lift the export over first. |
+| `build` | `GRCh38` (or `hg38`), or `GRCh37` (`hg19`, `b37`, `hs37d5`): lifted to GRCh38 with `run --chain` and `--fasta` ([GRCh37 cases](#grch37-hg19-cases)); refused without them |
 | `delimiter` | `auto` (`.tsv` tab, `.csv` comma, else sniffed from the header line), `,`, `\t` or `tab`, `;`, `\|` |
 | `header_row` | 1-based line of the column names (exports with a preamble) |
 | `chrom_style` | `auto`: `chr` dropped and `M` read as `MT` on every side; `exact`: compared as written |

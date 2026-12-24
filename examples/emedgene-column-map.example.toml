@@ -4,7 +4,7 @@
 # column names and the row count, never a row.
 # docs/BENCHMARK.md#head-to-head-with-emedgene describes every key.
 
-build = "GRCh38"          # GRCh37 / hg19 is refused: no offline liftover
+build = "GRCh38"          # or GRCh37 / hg19 / b37: needs run --chain and --fasta
 delimiter = "auto"        # auto (by extension, else sniffed), ",", "\t", ";", "|"
 header_row = 1            # 1-based line that holds the column names
 chrom_style = "auto"      # auto: drop the chr prefix on both sides; exact
