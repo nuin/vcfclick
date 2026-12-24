@@ -247,10 +247,12 @@ through `cli/acmg_family.pm3_phase`:
 |---|---|---|
 | any verdict with `conflict` | `conflict`: 0 points, reason "conflict between phase and transmission" | none |
 | `cis`, `transmission`, `transmission+phase` or `phase_read_backed` | `cis`: 0 points, reason "in cis (phase)" | none |
+| `cis`, `phase_statistical`, `phase_statistical_pedigree` or `phase_statistical_unreliable` | `cis`: 0 points, reason "in cis (statistical phase)" | none |
 | `trans`, `transmission` or `transmission+phase`, `confirmed` | `trans_confirmed` | Confirmed in trans (parental testing) |
 | `trans`, `phase_read_backed`, `confirmed` | `trans_confirmed` | Confirmed in trans (vcfclick's reading, see below) |
-| `trans`, `phase_read_backed`, `probable` with `parent_carries_pair` | `trans_confirmed` | Confirmed in trans (vcfclick's reading) |
-| `trans` or `cis`, `phase_statistical`, `phase_statistical_pedigree` or `phase_statistical_unreliable` | `unknown` | Phase unknown (scores in a singleton only) |
+| `trans`, `phase_read_backed`, `probable` with `parent_carries_pair` and `segregation_conflict` | `segregation_conflict`: 0 points, reason "unaffected parent carries both variants (segregation conflict)" | none |
+| `trans`, `phase_read_backed`, `probable` with `parent_carries_pair`, no `segregation_conflict` | `trans_confirmed` | Confirmed in trans (vcfclick's reading) |
+| `trans`, `phase_statistical`, `phase_statistical_pedigree` or `phase_statistical_unreliable` | `unknown` | Phase unknown (scores in a singleton only) |
 | `trans`, any other basis and confidence | `unknown` | Phase unknown |
 | `unknown` relation, no conflict | no partner | none |
 
@@ -263,16 +265,18 @@ that parental test. Read-backed phase is two ALT alleles on different
 haplotypes of one phase block of the proband's own reads, so the phase is
 determined without a parent; vcfclick counts it as confirmed. That is
 vcfclick's reading of "confirmed in trans", not a rule the SVI states.
-Statistical (population) phase is never confirmed, and a statistical cis
-call is phase unknown too.
+Statistical (population) phase is never confirmed: statistical trans is
+phase unknown. A statistical cis call scores 0, as read-backed cis does.
 
 `judge_pair` caps a read-backed pair at `probable` when a sequenced parent
 carries both variants (`parent_carries_pair`, the T04 and T18 fixtures: a
 variant both parents carry). The cap comes from the parents' genotypes; the
-proband's reads still put the pair in trans, so PM3 counts it as
-confirmed. `segregation_conflict` (that parent is unaffected: T04) stays
-in `phase_flags` for the reader; no criterion reads it, so T04 reaches PM3
-Moderate with an unaffected father who carries both variants.
+proband's reads still put the pair in trans. When that parent is affected
+or of unknown affection (T18: an affected mother), PM3 counts the pair as
+confirmed. When that parent is unaffected (`segregation_conflict`, T04: an
+unaffected father), a fully penetrant recessive would affect the parent, so
+the pair scores 0 with reason "unaffected parent carries both variants
+(segregation conflict)"; the flag stays in `phase_flags`.
 
 On the phase path:
 
@@ -281,13 +285,13 @@ On the phase path:
   transmission pair the phase path did not judge (outside its candidate
   set or its `--max-gene-variants` cap) keeps the transmission label, with
   `basis` `transmission` and `phase_flags` null.
-- A cis partner and a conflict are listed with 0 points; neither makes PM3
-  `not_evaluable` when their PM2 cannot be judged.
+- A cis partner, a conflict and a segregation conflict are listed with 0
+  points; none makes PM3 `not_evaluable` when their PM2 cannot be judged.
 - A daughter's non-PAR chrX pairs are read too (the X-linked model's
   verdicts, `models.xlinked.genes` in `db trio`).
-- A partner's `phase` takes four values: `trans_confirmed` and `unknown`
-  (as off the phase path), `cis` and `conflict`. A reader that expects two
-  values must handle the other two.
+- A partner's `phase` takes five values: `trans_confirmed` and `unknown`
+  (as off the phase path), `cis`, `conflict` and `segregation_conflict`. A
+  reader that expects two values must handle the other three.
 - The record's `rule` adds the phase-path sentence; `source`, the point
   table and the caps (`pm3_total`) do not change.
 - The gates differ by command. `db evidence` and `db acmg` run the trio

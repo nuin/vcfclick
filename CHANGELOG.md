@@ -12,14 +12,17 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   compound-het phase path PM3's partners are the `cli/comphet.py` pair
   verdicts `db trio --phase` prints, cis pairs included: trans by
   transmission or by read-backed phase is confirmed in trans (a read-backed
-  pair a parent carries whole, capped at `probable`, too), statistical
-  phase is phase unknown (points in a singleton only), and a cis pair or a
-  conflict is listed with 0 points. Pairs only phase proves (T04 and T18:
-  a variant both parents carry; T06: a de novo partner; T14: a parental
-  call that fails GQ) now earn PM3; a daughter's non-PAR chrX pairs count
-  too. Partner readings gain `basis`, `confidence` and `phase_flags`, and
-  their `phase` takes four values on the phase path (`trans_confirmed`,
-  `unknown`, `cis`, `conflict`; two before); the PM3 `rule` gains a
+  pair an affected or unknown-affection parent carries whole, capped at
+  `probable`, too), statistical trans is phase unknown (points in a
+  singleton only), and a cis pair (read-backed or statistical), a conflict
+  and a pair an unaffected parent carries whole (`segregation_conflict`,
+  T04) are listed with 0 points. Pairs only phase proves (T18: a variant
+  both parents carry, an affected mother; T06: a de novo partner; T14: a
+  parental call that fails GQ) now earn PM3; a daughter's non-PAR chrX
+  pairs count too. Partner readings gain `basis`, `confidence` and
+  `phase_flags`, and their `phase` takes five values on the phase path
+  (`trans_confirmed`, `unknown`, `cis`, `conflict`,
+  `segregation_conflict`; two before); the PM3 `rule` gains a
   phase-path sentence. SVI points, caps and the PM2 condition do
   not change. `db evidence` takes the `db trio` phase options (`--phase`,
   `--min-phase-pq`, ...); `db rank` prints each pair candidate's PM3

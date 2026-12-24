@@ -121,12 +121,20 @@ PM3_TRANS_CONFIRMED = "trans_confirmed"
 PM3_PHASE_UNKNOWN = "unknown"
 PM3_CIS = "cis"
 PM3_CONFLICT = "conflict"
+# read-backed trans whose pair an unaffected parent carries whole
+# (cli/comphet.judge_pair's segregation_conflict): a fully penetrant
+# recessive would affect that parent, so the pair scores 0
+PM3_SEGREGATION_CONFLICT = "segregation_conflict"
+# the phases that score 0 whatever the partner (the partner's PM2 is moot)
+PM3_ZERO_PHASES = (PM3_CIS, PM3_CONFLICT, PM3_SEGREGATION_CONFLICT)
 # the bases that confirm trans at confidence `confirmed`: parental testing
 PM3_PARENTAL_BASES = ("transmission", "transmission+phase")
 # read-backed phase confirms trans at `confirmed`, and at `probable` when the
 # only cap is cli/comphet.judge_pair's parent_carries_pair (a parent carries
-# both variants; the proband's reads still put them in trans). Any other
-# `probable`, and every statistical basis (phase_statistical*), is unknown.
+# both variants; the proband's reads still put them in trans) and that
+# parent is affected or of unknown affection; an unaffected carrier is a
+# segregation conflict (PM3_SEGREGATION_CONFLICT). Any other `probable`, and
+# statistical trans (phase_statistical*), is unknown; statistical cis is cis.
 PM3_READ_BACKED = "phase_read_backed"
 
 # Jarvik and Browning 2016 Table 1: the largest N = 1/BF for a strength.
@@ -177,17 +185,18 @@ def partner_class(sig: str | None) -> str | None:
 
 
 def pm3_phase(pair) -> str:
-    """trans_confirmed, unknown, cis or conflict: the PM3 phase of one
-    cli/comphet.judge_pair verdict. A conflict is tested first (one conflict
-    verdict reads trans / probable / transmission), then a statistical
-    basis, which is phase unknown whatever its relation."""
+    """trans_confirmed, unknown, cis, conflict or segregation_conflict: the
+    PM3 phase of one cli/comphet.judge_pair verdict. A conflict is tested
+    first (one conflict verdict reads trans / probable / transmission). A
+    cis relation is cis whatever its basis; statistical trans is phase
+    unknown."""
     if pair["conflict"]:
         return PM3_CONFLICT
-    if pair["basis"].startswith("phase_statistical"):
-        # statistical phase never confirms trans and never proves cis
-        return PM3_PHASE_UNKNOWN
     if pair["relation"] == "cis":
         return PM3_CIS
+    if pair["basis"].startswith("phase_statistical"):
+        # statistical phase never confirms trans
+        return PM3_PHASE_UNKNOWN
     if pair["relation"] != "trans":
         return PM3_PHASE_UNKNOWN
     basis, conf = pair["basis"], pair["confidence"]
@@ -196,20 +205,27 @@ def pm3_phase(pair) -> str:
     if basis == PM3_READ_BACKED and (
         conf == "confirmed" or (conf == "probable" and pair["parent_carries_pair"])
     ):
+        if pair.get("segregation_conflict"):
+            return PM3_SEGREGATION_CONFLICT
         return PM3_TRANS_CONFIRMED
     return PM3_PHASE_UNKNOWN
 
 
 def pm3_observation_points(
-    partner: str | None, phase: str, singleton: bool
+    partner: str | None, phase: str, singleton: bool, basis: str | None = None
 ) -> tuple[float, str]:
     """(points, why) for one in-trans observation per SVI PM3 v1.0 Table 1.
-    `phase` is trans_confirmed or unknown; cis and conflict (pm3_phase) score
-    nothing."""
+    `phase` is trans_confirmed or unknown; cis, conflict and
+    segregation_conflict (pm3_phase) score nothing. `basis` (the verdict's)
+    names a statistical cis in `why`."""
     if phase == PM3_CIS:
+        if basis and basis.startswith("phase_statistical"):
+            return 0.0, "in cis (statistical phase)"
         return 0.0, "in cis (phase)"
     if phase == PM3_CONFLICT:
         return 0.0, "conflict between phase and transmission: no confirmed trans"
+    if phase == PM3_SEGREGATION_CONFLICT:
+        return 0.0, "unaffected parent carries both variants (segregation conflict)"
     if partner in ("P", "LP"):
         if phase == "trans_confirmed":
             return PM3_TRANS_PLP, f"{partner} partner confirmed in trans"
@@ -989,8 +1005,9 @@ PM3_RULE = (
 PM3_RULE_PHASE = (
     PM3_RULE + "; phase path: the partners are the `db trio` phase verdicts "
     "(trans by transmission or by read-backed phase is confirmed; "
-    "statistical phase is phase unknown; a cis pair, or a conflict between "
-    "phase and transmission, scores 0)"
+    "statistical trans is phase unknown; a cis pair (read-backed or "
+    "statistical), a conflict between phase and transmission, or a pair an "
+    "unaffected parent carries whole (segregation conflict) scores 0)"
 )
 
 
@@ -1013,8 +1030,8 @@ def _partner_reading(ctx: AcmgContext, p: dict, singleton: bool) -> dict:
         run=ctx.run,
     )
     pm2 = CRITERIA["PM2"].fn(pctx)
-    pts, why = pm3_observation_points(cls, p["phase"], singleton)
-    if pm2.met != MET and p["phase"] not in (PM3_CIS, PM3_CONFLICT):
+    pts, why = pm3_observation_points(cls, p["phase"], singleton, p.get("basis"))
+    if pm2.met != MET and p["phase"] not in PM3_ZERO_PHASES:
         pts, why = (
             0.0,
             f"partner PM2 {pm2.met}"
@@ -1168,7 +1185,7 @@ def pm3(ctx: AcmgContext):
             rule=rule,
             reason="the comphet model could not run",
         )
-    scoring = [r for r in readings if r["phase"] not in (PM3_CIS, PM3_CONFLICT)]
+    scoring = [r for r in readings if r["phase"] not in PM3_ZERO_PHASES]
     if scoring and all(r["partner_pm2"] == NOT_EVALUABLE for r in scoring):
         return record(
             ctx,

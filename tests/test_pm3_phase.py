@@ -38,7 +38,7 @@ EXP_X = world_mod.EXPECTED_X
 
 
 def verdict(a, b, relation="trans", basis="phase_read_backed", confidence="confirmed",
-            conflict=False, carriers=()):  # fmt: skip
+            conflict=False, carriers=(), seg=False):  # fmt: skip
     return {
         "a": a,
         "b": b,
@@ -50,7 +50,7 @@ def verdict(a, b, relation="trans", basis="phase_read_backed", confidence="confi
         "conflict_with": "transmission" if conflict else None,
         "note": None,
         "parent_carries_pair": list(carriers),
-        "segregation_conflict": False,
+        "segregation_conflict": seg,
         "close_pair": False,
     }
 
@@ -61,18 +61,22 @@ def verdict(a, b, relation="trans", basis="phase_read_backed", confidence="confi
         ({"basis": "transmission"}, "trans_confirmed"),
         ({"basis": "transmission+phase"}, "trans_confirmed"),
         ({}, "trans_confirmed"),
+        # a parent carries the pair: affected or unknown-affection confirms,
+        # unaffected (segregation_conflict) is a conflict that scores 0
         ({"confidence": "probable", "carriers": ["father"]}, "trans_confirmed"),
+        ({"confidence": "probable", "carriers": ["father"], "seg": True},
+         "segregation_conflict"),
         ({"confidence": "probable"}, "unknown"),
         ({"basis": "phase_statistical", "confidence": "probable"}, "unknown"),
         ({"basis": "phase_statistical_pedigree", "confidence": "probable"}, "unknown"),
         ({"basis": "phase_statistical_unreliable", "confidence": "possible"}, "unknown"),
         ({"basis": "transmission", "confidence": "possible"}, "unknown"),
         ({"relation": "cis"}, "cis"),
-        # statistical phase proves neither trans nor cis
+        # statistical trans is phase unknown; statistical cis is cis
         ({"relation": "cis", "basis": "phase_statistical_unreliable",
-          "confidence": "possible"}, "unknown"),
+          "confidence": "possible"}, "cis"),
         ({"relation": "cis", "basis": "phase_statistical", "confidence": "probable"},
-         "unknown"),
+         "cis"),
         ({"relation": "cis", "basis": "transmission+phase"}, "cis"),
         # a conflict is read before its basis: trans / probable / transmission
         ({"basis": "transmission", "confidence": "probable", "conflict": True}, "conflict"),
@@ -90,6 +94,13 @@ def test_cis_and_conflict_score_nothing_whatever_the_partner():
             assert pm3_observation_points(cls, "cis", single) == (0.0, "in cis (phase)")
             pts, why = pm3_observation_points(cls, "conflict", single)
             assert pts == 0.0 and why.startswith("conflict between phase")
+            assert pm3_observation_points(
+                cls, "cis", single, "phase_statistical_unreliable"
+            ) == (0.0, "in cis (statistical phase)")
+            assert pm3_observation_points(cls, "segregation_conflict", single) == (
+                0.0,
+                "unaffected parent carries both variants (segregation conflict)",
+            )
 
 
 A, B, C, D = ("chr1", 1, "A", "G"), ("chr1", 2, "A", "G"), ("chr1", 3, "A", "G"), (
@@ -238,6 +249,20 @@ SOLO = AcmgRun(ingest_id="i", proband="PR", phase_pairs={})
         ),  # fmt: skip
         (TRIO, _partner("cis"), "not_met", 0),
         (
+            SOLO,
+            _partner(
+                "cis", basis="phase_statistical_unreliable", confidence="possible"
+            ),
+            "not_met",
+            0,
+        ),  # fmt: skip
+        (
+            TRIO,
+            _partner("segregation_conflict", confidence="probable"),
+            "not_met",
+            0,
+        ),  # fmt: skip
+        (
             TRIO,
             _partner(
                 "conflict", basis="transmission", confidence="probable", conflict=True
@@ -351,34 +376,48 @@ def reading(rec: dict) -> dict:
     return r
 
 
+SEG_WHY = "unaffected parent carries both variants (segregation conflict)"
+
+
 def test_a_pair_only_read_backed_phase_proves_reaches_moderate(world):
-    """T04 (a variant both parents carry; the father carries both, so the
-    verdict is read-backed at probable) and T06 (a de novo partner): a P
-    partner in trans by read-backed phase is 1.0 SVI point, PM3 Moderate.
-    Without phase data (noph) the transmission-only model has no partner."""
-    ev = evidence(world, "ph")
-    for case, conf in (("T04", "probable"), ("T06", "confirmed")):
-        rec = ev[key(case, 0)]
-        assert (rec["met"], rec["strength"]) == ("met", "Moderate"), case
-        assert rec["inputs"]["svi_points"] == 1.0
-        r = reading(rec)
-        assert (r["phase"], r["class"], r["basis"], r["confidence"]) == (
-            "trans_confirmed", "P", "phase_read_backed", conf)  # fmt: skip
-        assert rec["rule"] == PM3_RULE_PHASE
-    assert reading(ev[key("T04", 0)])["phase_flags"]["parent_carries_pair"] == [
-        "father"
-    ]
+    """T06 (a de novo partner): a P partner in trans by read-backed phase is
+    1.0 SVI point, PM3 Moderate. Without phase data (noph) the
+    transmission-only model has no partner for T04."""
+    rec = evidence(world, "ph")[key("T06", 0)]
+    assert (rec["met"], rec["strength"]) == ("met", "Moderate")
+    assert rec["inputs"]["svi_points"] == 1.0
+    r = reading(rec)
+    assert (r["phase"], r["class"], r["basis"], r["confidence"]) == (
+        "trans_confirmed", "P", "phase_read_backed", "confirmed")  # fmt: skip
+    assert rec["rule"] == PM3_RULE_PHASE
     rec = one(world, "noph", key("T04", 0))
     assert rec["met"] == "not_met" and rec["inputs"]["partners"] == []
     assert rec["rule"] == PM3_RULE
 
 
+def test_an_unaffected_parent_carrying_the_pair_scores_nothing(world):
+    """T04: read-backed trans at probable, the father carries both variants
+    and is unaffected (segregation_conflict): 0 points, the flag kept."""
+    rec = evidence(world, "ph")[key("T04", 0)]
+    assert (rec["met"], rec["inputs"]["svi_points"]) == ("not_met", 0)
+    r = reading(rec)
+    assert (r["phase"], r["class"], r["basis"], r["confidence"]) == (
+        "segregation_conflict", "P", "phase_read_backed", "probable")  # fmt: skip
+    assert (r["svi_points"], r["why"]) == (0.0, SEG_WHY)
+    assert r["phase_flags"]["parent_carries_pair"] == ["father"]
+    assert r["phase_flags"]["segregation_conflict"] is True
+    assert SEG_WHY in rec["reason"]
+
+
 def test_a_vus_partner_scores_a_quarter_point(world):
+    """T18: the mother carries both variants and is affected (no
+    segregation_conflict), so read-backed trans at probable is confirmed."""
     rec = evidence(world, "ph")[key("T18", 0)]
     assert (rec["met"], rec["inputs"]["svi_points"]) == ("not_met", 0.25)
     r = reading(rec)
     assert (r["class"], r["svi_points"], r["phase"]) == ("VUS", 0.25, "trans_confirmed")
     assert r["phase_flags"]["parent_carries_pair"] == ["mother"]
+    assert r["phase_flags"]["segregation_conflict"] is False
 
 
 def test_a_statistical_trans_pair_in_a_trio_scores_nothing(world):
@@ -389,6 +428,21 @@ def test_a_statistical_trans_pair_in_a_trio_scores_nothing(world):
     r = reading(rec)
     assert (r["phase"], r["basis"], r["svi_points"]) == (
         "unknown", "phase_statistical_unreliable", 0.0)  # fmt: skip
+
+
+def test_a_statistical_cis_pair_scores_nothing(world):
+    """phase_family_stat.vcf: T07 (paternal + de novo, cis) is cis by
+    statistical phase only. In a singleton (solostat) its P partner scored
+    0.5 as phase unknown; statistical cis now scores 0."""
+    for db, rec in (
+        ("stat", evidence(world, "stat")[key("T07", 0)]),
+        ("solostat", case_pm3(world, "solostat")[key("T07", 0)]),
+    ):
+        assert (rec["met"], rec["inputs"]["svi_points"]) == ("not_met", 0), db
+        r = reading(rec)
+        assert (r["phase"], r["basis"], r["class"], r["svi_points"], r["why"]) == (
+            "cis", "phase_statistical_unreliable", "P", 0.0,
+            "in cis (statistical phase)")  # fmt: skip
 
 
 def test_a_cis_pair_is_listed_with_no_point(world):
@@ -478,7 +532,19 @@ def test_pm3_is_the_same_in_evidence_rank_and_case(world):
             assert _same(cs[k]) + (cs[k]["reason"],) == _same(rk[k]) + (
                 rk[k]["reason"],
             ), k
-    assert rk[key("T04", 0)]["met"] == "met"
+    t04, t18 = rk[key("T04", 0)], rk[key("T18", 0)]
+    assert (t04["met"], t04["inputs"]["svi_points"]) == ("not_met", 0)
+    assert reading(t04)["phase"] == "segregation_conflict"
+    assert key("T04", 0) in cs and key("T18", 0) in cs
+    assert (t18["met"], t18["inputs"]["svi_points"]) == ("not_met", 0.25)
+    assert reading(t18)["phase"] == "trans_confirmed"
+    # a statistical cis pair (stat: T07) is no `db rank` pair candidate;
+    # `db evidence` and `db case` give it the same record
+    ev, cs = evidence(world, "stat"), case_pm3(world, "stat")
+    k = key("T07", 0)
+    assert key("T07", 0) not in rank_pm3(world, "stat")
+    assert _same(ev[k]) + (ev[k]["reason"],) == _same(cs[k]) + (cs[k]["reason"],)
+    assert reading(ev[k])["why"] == "in cis (statistical phase)"
 
 
 def test_phase_off_and_no_phase_data_keep_the_transmission_only_pm3(world):
