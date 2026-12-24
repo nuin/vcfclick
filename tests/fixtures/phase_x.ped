@@ -1,0 +1,4 @@
+fam1	F1	0	0	1	1
+fam1	M1	0	0	2	1
+fam1	D1	F1	M1	2	2
+fam1	S1	F1	M1	1	2

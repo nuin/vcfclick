@@ -113,9 +113,35 @@ with `--min-phase-pq N` only when no call with PQ below N lies between them.
 - `pairs_truncated`: the gene had more than `--max-gene-variants`
   candidates; the best-evidence ones were judged.
 
-Only autosomes: chrX belongs to the X-linked model
-([TRIO.md](TRIO.md#chromosome-x)); chrX, chrY and chrM pairs are skipped
-with the note `non_autosomal_skipped`.
+### Chromosome X
+
+chrX pairs get the same verdict, split by region
+([TRIO.md](TRIO.md#regions-and-the-build)):
+
+- PAR is diploid in everyone. A PAR pair is judged with the autosomes and
+  listed under `models.comphet`, for a son or a daughter. On a store with
+  phase data this changes `models.comphet` of a trio with chrX calls: PAR
+  pairs are listed, and the note `non_autosomal_skipped` is dropped when
+  every non-autosomal candidate is a PAR call.
+- On non-PAR X (NPX) a daughter's pairs are judged under the X-linked
+  model's gates (the father at the male DP floor, the X rarity cap) and
+  listed under `models.xlinked.genes`. Each gene gains the keys a
+  `models.comphet` gene gains (`relation`, `confidence`, `basis`,
+  `phase_discordant`, `conflict`, `imprinted`, `pairs_truncated`,
+  `variants`, `pairs`), and the text listing prints a `pair` or
+  `CONFLICT` line under the gene. The transmission witness reads the
+  father's hemizygous X: a stored ALT (gt 2) is paternal whatever is known
+  of the mother, a stored REF (gt 0) is not; a het father call there is an
+  artefact and reads unknown.
+  The listing rules are the autosomal ones, and every gene the
+  transmission-only X model lists stays, with its halves. Read-backed phase
+  needs no stored 0/0, so on the phase path a sparse store's X compound het
+  is not blocked when the proband has phase.
+- A son has no pair on NPX (hemizygous): his X model prints what it
+  printed before.
+- chrY, chrM, and the ambiguous bands of an unknown build are skipped with
+  the note `non_autosomal_skipped`; so are a daughter's NPX rows on the
+  `models.comphet` path, which the X model judges.
 
 ### Options
 
@@ -220,5 +246,11 @@ This reads read-backed phase only and ignores PQ and transmission.
 - `db trio`: trio only. The verdict handles duos and singletons; `db rank`
   uses it for a singleton (below), and a duo runs no phase path.
 - `db segregate` reads transmission only (no phase option).
-- No chrX phase (the X-linked model handles X), no structural variants.
+- No chrY or chrM phase, no structural variants. `models.comphet` still
+  lists a daughter's NPX gene that the transmission-only model pairs, with
+  `pairs: []` and the transmission verdict; its phase verdict is the one
+  under `models.xlinked.genes`, which `db rank` reads.
+- The web route `/api/trio --category xlinked` lists the X candidates
+  only; its X compound-het verdicts are in `db trio --format json` and
+  `/api/rank`.
 - Phase sets are per sample; two samples' `ps` values are not comparable.

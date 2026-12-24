@@ -18,6 +18,13 @@ without phase reported.
 
 The path runs only for a trio whose proband has phase data or when a phase
 option is given (`attach`); otherwise `db trio` prints what it always did.
+
+chrX: PAR is diploid in everyone, so a PAR pair is judged here with the
+autosomes (`XScope`, `models.comphet`). On sure non-PAR X (NPX) a son is
+hemizygous and has no pair; a daughter's NPX pairs are judged by
+`XPhaseRun` with the same verdict and listed under `models.xlinked.genes`,
+the father's witness being his hemizygous X (a het father there is an
+artefact and reads unknown).
 """
 
 from __future__ import annotations
@@ -504,7 +511,11 @@ def attach_runs(analyses: list, options, *, asked: bool = False) -> None:
     if options.phase == "off":
         return
     wanted = selected_categories(options.category)
-    if "all" not in wanted and "comphet" not in wanted:
+    runs = {
+        "comphet_phase": "all" in wanted or "comphet" in wanted,
+        "xlinked_phase": "all" in wanted or "comphet" in wanted or "xlinked" in wanted,
+    }
+    if not any(runs.values()):
         return
     asked = phase_asked(options, asked)
     popts = phase_options(options)
@@ -519,7 +530,17 @@ def attach_runs(analyses: list, options, *, asked: bool = False) -> None:
             analysis.session, trio.ingest_id, trio.proband, popts.mode
         )
         if have or asked:
-            analysis.stats["comphet_phase"] = PhaseRun(analysis, popts, column)
+            _attach_both(analysis, popts, column, runs)
+
+
+def _attach_both(analysis, popts: PhaseOptions, column: bool, runs: dict) -> None:
+    """The phase runs of one trio analysis: `comphet_phase` (the autosomes
+    and PAR, models.comphet) and `xlinked_phase` (a daughter's NPX pairs,
+    models.xlinked)."""
+    if runs.get("comphet_phase"):
+        analysis.stats["comphet_phase"] = PhaseRun(analysis, popts, column)
+    if runs.get("xlinked_phase"):
+        analysis.stats["xlinked_phase"] = XPhaseRun(analysis, popts, column)
 
 
 def attach_default(analysis) -> None:
@@ -538,7 +559,9 @@ def attach_default(analysis) -> None:
     if has_alt_hap(sess) and proband_has_phase(
         sess, trio.ingest_id, trio.proband, popts.mode
     ):
-        analysis.stats["comphet_phase"] = PhaseRun(analysis, popts, True)
+        # models.comphet only (the autosomes and PAR): `db evidence` and `db
+        # acmg` read no X compound-het verdict
+        _attach_both(analysis, popts, True, {"comphet_phase": True})
 
 
 def candidate_sql(trio, gates, *, x_guard: str | None, scope, column: bool) -> str:
@@ -548,8 +571,9 @@ def candidate_sql(trio, gates, *, x_guard: str | None, scope, column: bool) -> s
     on it (quality, allele balance, rarity, FILTER, consequence, the scope's
     exclusions: `_where_parts` of a family without parents). The callers pass
     no X guard: it reads the parents' columns, which an unmatched LEFT JOIN
-    fills with 0 on chDB and NULL on DuckDB, and decode() skips every
-    non-autosome row anyway. The
+    fills with 0 on chDB and NULL on DuckDB, and decode() keeps only the
+    autosomes and the chrX calls its XScope allows (PAR; a daughter's NPX).
+    The
     parents are LEFT JOINed, so a parent with no row (or a failed gate, or a
     0/0 with alt reads) is unknown rather than a dropped site; an unmatched
     LEFT JOIN reads gt = 0 on chDB, so the parent's sample_id is selected and
@@ -631,10 +655,18 @@ def _scope_sql(trio, gates, scope) -> list[tuple[str, str, str]]:
     ]
 
 
+def _x_scope_sql(trio, gates, scope) -> list[tuple[str, str, str]]:
+    from cli.xchrom import GRCH38
+    from cli.xlinked import phase_candidate_sql
+
+    return [(phase_candidate_sql(trio, gates, GRCH38, scope=scope), "exclude", "t")]
+
+
 def _register() -> None:
     from cli.scope import register_scope_builder
 
     register_scope_builder("comphet_phase", _scope_sql)
+    register_scope_builder("xlinked_phase", _x_scope_sql)
 
 
 _register()
@@ -658,18 +690,85 @@ def _int(v) -> int | None:
     return None if v is None else int(v)
 
 
-def decode(rows: list, trio) -> tuple[list[Call], int]:
-    """Calls from candidate_sql rows, and how many lay off the autosomes
-    (skipped: the X-linked model owns chrX, and chrY / chrM are haploid)."""
+@dataclass(frozen=True)
+class XScope:
+    """The chrX calls a phase run judges: `build` classifies a position
+    (cli/xchrom.region); PAR is always kept, sure non-PAR X (NPX) only with
+    `npx` (a female proband). The ambiguous bands of an unknown build are
+    never kept."""
+
+    build: str
+    npx: bool = False
+
+
+def singleton_x(sess, ingest_id: str, proband: str) -> XScope | None:
+    """The XScope of a proband judged alone (`db rank` of a singleton): the
+    build from the chrX extent (cli/xchrom.resolve_build, `auto`) and NPX
+    kept for a female, the sex declared in the pedigree, else inferred from
+    the chrX het fraction (cli/sex.infer_sex). None without chrX data; an
+    unknown or ambiguous sex keeps PAR only."""
+    from cli.sex import chrx_counts, infer_sex
+    from cli.xchrom import resolve_build
+    from cli.xlinked import _max_x_pos
+    from storage import query_rows, sql_quote_str, table_exists
+
+    max_pos = _max_x_pos(sess, ingest_id)
+    if max_pos is None:
+        return None
+    build, _source, _conflict = resolve_build("auto", max_pos)
+    sex = None
+    if table_exists("pedigree"):
+        rows = query_rows(
+            sess,
+            "SELECT sex FROM pedigree WHERE ingest_id = "
+            f"{sql_quote_str(ingest_id)} AND sample_id = {sql_quote_str(proband)}",
+        )
+        sex = rows[0][0] if rows else None
+    if sex not in ("male", "female"):
+        counts = chrx_counts(sess, ingest_id, [proband], build)
+        sex, _frac = infer_sex(*counts.get(proband, (0, 0)))
+    return XScope(build, npx=sex == "female")
+
+
+def _x_kept(chrom: str, pos: int, x: XScope | None) -> str | None:
+    """`par` or `npx` when a chrX call is judged under `x`, else None."""
+    from cli.xchrom import X_NAMES, region
+
+    if x is None or chrom not in X_NAMES:
+        return None
+    r = region(chrom, pos, x.build)
+    if r == "par" or (r == "npx" and x.npx):
+        return r
+    return None
+
+
+def _x_origin(father: int | None, mother: int | None) -> str:
+    """`origin` of a daughter's het on NPX: her father has one X, so his
+    stored ALT (gt 2) is her ALT whatever is known of her mother (a
+    hom-alt mother is impossible for a het daughter)."""
+    if father == 2 and (mother is None or mother <= 1):
+        return "paternal"
+    return origin(father, mother)
+
+
+def decode(rows: list, trio, x: XScope | None = None) -> tuple[list[Call], int]:
+    """Calls from candidate_sql rows, and how many were skipped: every
+    non-autosome without `x`; with it, the chrX calls `x` keeps are judged
+    (on NPX a father's het call is an artefact and reads unknown, and his
+    stored ALT makes the het paternal: `_x_origin`), and chrY,
+    chrM and the rest of chrX are skipped."""
     from storage.contigs import is_autosome
 
     out, skipped = [], 0
     for row in rows:
         (chrom, pos, ref, alt, af, alt_hap, ps, pq,
          f_sid, f_gt, f_ok, f_ref, m_sid, m_gt, m_ok, m_ref, ac_called, info_ac) = row  # fmt: skip
-        if not is_autosome(chrom):
+        kept = None if is_autosome(chrom) else _x_kept(chrom, int(pos), x)
+        if kept is None and not is_autosome(chrom):
             skipped += 1
             continue
+        if kept == "npx" and f_gt is not None and int(f_gt) == 1:
+            f_ok = 0  # a hemizygous father cannot be het
         father = _parent_gt(f_sid, f_gt, f_ok, f_ref, trio.father, screened=True)
         mother = _parent_gt(m_sid, m_gt, m_ok, m_ref, trio.mother, screened=True)
         lf = _parent_gt(f_sid, f_gt, f_ok, f_ref, trio.father, screened=False)
@@ -685,7 +784,7 @@ def decode(rows: list, trio) -> tuple[list[Call], int]:
                 _int(alt_hap),
                 _int(ps),
                 _int(pq),
-                origin(father, mother),
+                _x_origin(father, mother) if kept == "npx" else origin(father, mother),
                 legacy_origin(lf, lm),
                 # the raw carrier state for parent_carries_pair
                 lf,
@@ -700,29 +799,39 @@ def decode(rows: list, trio) -> tuple[list[Call], int]:
 
 
 def proband_calls(
-    sess, trio, gates, *, scope, gnomad_max_af, options: PhaseOptions, column: bool
+    sess,
+    trio,
+    gates,
+    *,
+    scope,
+    gnomad_max_af,
+    options: PhaseOptions,
+    column: bool,
+    x: XScope | None = None,
+    sql: str | None = None,
 ) -> tuple[list[Call], int]:
-    """The proband's eligible hets as Calls (candidate_sql through the scope
-    and the gnomAD filter, decoded; statistical phase dropped in read-backed
-    mode; PQ sub-blocks with --min-phase-pq), and how many rows lay off the
-    autosomes. A trio whose father and mother are None is a singleton:
-    every origin is unknown."""
+    """The proband's eligible hets as Calls (candidate_sql, or `sql` in its
+    layout, through the scope and the gnomAD filter, decoded under `x`;
+    statistical phase dropped in read-backed mode; PQ sub-blocks with
+    --min-phase-pq), and how many rows decode skipped. A trio whose father
+    and mother are None is a singleton: every origin is unknown."""
     from cli.scope import drop_excluded
     from storage import query_rows
 
-    sql = candidate_sql(
-        trio,
-        gates,
-        x_guard=None,  # decode() skips every non-autosome row
-        scope=scope,
-        column=column,
-    )
+    if sql is None:
+        sql = candidate_sql(
+            trio,
+            gates,
+            x_guard=None,  # decode() skips the chrX calls `x` does not keep
+            scope=scope,
+            column=column,
+        )
     rows = drop_excluded(query_rows(sess, sql), scope)
     if gnomad_max_af is not None:
         from cli.trio_analysis import _gnomad_filter
 
         rows = _gnomad_filter(rows, gnomad_max_af)
-    calls, skipped = decode(rows, trio)
+    calls, skipped = decode(rows, trio, x)
     if options.mode == "read-backed":
         from dataclasses import replace
 
@@ -855,7 +964,10 @@ class PhaseRun:
     # ── inputs ──
 
     def _rows(self) -> tuple[list[Call], int]:
+        """The proband's calls: the autosomes and, when the trio has chrX
+        data, PAR (diploid in everyone)."""
         a = self.analysis
+        ctx = a.x_context()
         return proband_calls(
             a.session,
             a.trio,
@@ -864,7 +976,12 @@ class PhaseRun:
             gnomad_max_af=a.gnomad_max_af,
             options=self.options,
             column=self.column_present,
+            x=XScope(ctx.region_build) if ctx.has_x else None,
         )
+
+    def _legacy(self) -> dict:
+        """The genes the transmission-only model lists: never lost."""
+        return self.analysis.comphet_genes()
 
     def _parent_affected(self) -> dict:
         from storage import query_rows, sql_quote_str, table_exists
@@ -909,7 +1026,7 @@ class PhaseRun:
                 index = GeneIndex()
             for gr in index.at(c.chrom, c.pos):
                 by_gene.setdefault(gr.gene_symbol, []).append(c)
-        legacy = a.comphet_genes()
+        legacy = self._legacy()
         genes: dict[str, dict] = {}
         for sym, gcalls in by_gene.items():
             judged = judge_gene(gcalls, ctx)
@@ -1009,6 +1126,43 @@ class PhaseRun:
             f"hets: {counts['read_backed']} read-backed, "
             f"{counts['statistical']} statistical)"
         )
+
+
+class XPhaseRun(PhaseRun):
+    """The phase path of the X-linked model's compound het: a daughter's
+    pairs on sure non-PAR X (`xlinked.phase_candidate_sql`, the X model's
+    gates), judged with the same verdict, listed under
+    `models.xlinked.genes`. The genes the transmission-only X model lists
+    (`x_genes`) are never lost. Nothing runs for a son (hemizygous: no pair)
+    or when the X model is blocked."""
+
+    def active(self) -> bool:
+        ctx = self.analysis.x_context()
+        return ctx.has_x and ctx.blocked_reason is None and ctx.proband_sex == "female"
+
+    def _rows(self) -> tuple[list[Call], int]:
+        from cli.xlinked import phase_candidate_sql
+
+        if not self.active():
+            return [], 0
+        a = self.analysis
+        build = a.x_context().region_build
+        return proband_calls(
+            a.session,
+            a.trio,
+            a.gates,
+            scope=a.scope,
+            gnomad_max_af=a.gnomad_max_af,
+            options=self.options,
+            column=self.column_present,
+            x=XScope(build, npx=True),
+            sql=phase_candidate_sql(
+                a.trio, a.gates, build, scope=a.scope, column=self.column_present
+            ),
+        )
+
+    def _legacy(self) -> dict:
+        return self.analysis.x_genes() if self.active() else {}
 
 
 def _variant_json(c: Call) -> dict:

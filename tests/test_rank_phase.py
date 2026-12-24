@@ -349,6 +349,7 @@ def test_singleton_pairs_read_cis_exclusions_and_unphased_partners():
         mock.patch.object(ch, "has_alt_hap", return_value=True),
         mock.patch.object(ch, "proband_has_phase", return_value=True),
         mock.patch.object(ch, "proband_calls", return_value=(every, [])),
+        mock.patch.object(ch, "singleton_x", return_value=None),
         mock.patch.object(ch, "phase_counts", return_value={}),
         mock.patch.object(ch, "phase_block", return_value={"block": 1}),
         mock.patch.object(ch, "available_of", return_value=True),

@@ -784,8 +784,9 @@ def rank_candidates(
     (transmission, transmission+phase, phase_read_backed,
     phase_statistical, ...) and `flags` (`conflict` with `conflict_with`,
     `phase_discordant`, `parent_carries_pair`, `segregation_conflict`,
-    `close_pair`, `note`); it is null for an X-linked pair. A pair the
-    verdict calls cis is never ranked as a pair. A singleton's pair in trans
+    `close_pair`, `note`); an X-linked pair reads the verdict of
+    `db trio`'s models.xlinked genes. A pair the verdict calls cis is never
+    ranked as a pair. A singleton's pair in trans
     at confirmed or probable is model `comphet_phased`. Without phase data
     and with no phase parameter, or with `phase="off"`, neither key is
     present and the document is what it was before phase."""

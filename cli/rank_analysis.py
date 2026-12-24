@@ -655,9 +655,18 @@ def _key_of_id(text: str) -> Key:
     return (chrom, int(pos), ref, alt)
 
 
+# The `db trio` models whose genes carry phase verdicts, and the pair model
+# each one's genes rank under.
+_PHASE_DOC_MODELS: tuple[tuple[str, str], ...] = (
+    ("comphet", "comphet"),
+    ("xlinked", X_PAIR_MODEL),
+)
+
+
 def trio_phase_pairs(doc: Mapping, pairs: dict, options) -> tuple[dict, dict]:
     """The compound-het pair units of a trio on the phase path, from the
-    verdicts `db trio` lists (`models.comphet.genes[].pairs`, cli/comphet.py).
+    verdicts `db trio` lists (`models.comphet.genes[].pairs` and, for a
+    daughter's non-PAR X, `models.xlinked.genes[].pairs`; cli/comphet.py).
 
     A gene's unit reads only a listed pair whose relation is trans, at
     confirmed or probable (at possible too with --comphet-unphased): a pair
@@ -669,48 +678,57 @@ def trio_phase_pairs(doc: Mapping, pairs: dict, options) -> tuple[dict, dict]:
     the gene's verdict. Returns (pairs, {(model, gene): PairRule}); a member
     is on its transmission side, else on its trio origin (de_novo, either,
     unknown)."""
-    from cli.comphet import pair_phase
-
     out = dict(pairs)
     rules: dict = {}
-    for entry in ((doc.get("models") or {}).get("comphet") or {}).get("genes") or []:
-        pk = ("comphet", entry["gene"])
-        if pk not in pairs or "pairs" not in entry:
-            continue  # the X model's gene
-        if not entry["pairs"]:
-            rules[pk] = PairRule(fixed=entry, close_bp=options.close_bp, select=False)
-            continue
-        allowed: dict = {}
-        for p in entry["pairs"]:
-            if p["relation"] != "trans":
-                continue
-            if p["confidence"] == "possible" and not options.comphet_unphased:
-                continue
-            allowed[_pair_id(_key_of_id(p["a"]), _key_of_id(p["b"]))] = pair_phase(p)
-        if not allowed:
-            del out[pk]
-            continue
-        side_of = {k: side for side, ks in pairs[pk].items() for k in ks}
-        origin = {_k(v): v["origin"] for v in entry.get("variants") or []}
-        sides: dict[str, list[Key]] = {}
-        for pid in allowed:
-            for k in sorted(pid):
-                side = side_of.get(k) or origin.get(k, "unknown")
-                if k not in sides.setdefault(side, []):
-                    sides[side].append(k)
-        out[pk] = sides
-        rules[pk] = PairRule(allowed=allowed, close_bp=options.close_bp)
+    models = doc.get("models") or {}
+    for name, pair_model in _PHASE_DOC_MODELS:
+        for entry in (models.get(name) or {}).get("genes") or []:
+            pk = (pair_model, entry["gene"])
+            if pk not in pairs or "pairs" not in entry:
+                continue  # the X model's gene, or no phase verdicts
+            _phase_unit(entry, pk, pairs, out, rules, options)
     return out, rules
+
+
+def _phase_unit(entry: Mapping, pk, pairs: dict, out: dict, rules: dict, options):
+    """One gene of trio_phase_pairs: its unit in `out` (removed when no
+    pair may be read) and its rule in `rules`."""
+    from cli.comphet import pair_phase
+
+    if not entry["pairs"]:
+        rules[pk] = PairRule(fixed=entry, close_bp=options.close_bp, select=False)
+        return
+    allowed: dict = {}
+    for p in entry["pairs"]:
+        if p["relation"] != "trans":
+            continue
+        if p["confidence"] == "possible" and not options.comphet_unphased:
+            continue
+        allowed[_pair_id(_key_of_id(p["a"]), _key_of_id(p["b"]))] = pair_phase(p)
+    if not allowed:
+        del out[pk]
+        return
+    side_of = {k: side for side, ks in pairs[pk].items() for k in ks}
+    origin = {_k(v): v["origin"] for v in entry.get("variants") or []}
+    sides: dict[str, list[Key]] = {}
+    for pid in allowed:
+        for k in sorted(pid):
+            side = side_of.get(k) or origin.get(k, "unknown")
+            if k not in sides.setdefault(side, []):
+                sides[side].append(k)
+    out[pk] = sides
+    rules[pk] = PairRule(allowed=allowed, close_bp=options.close_bp)
 
 
 def _truncated_notes(doc: Mapping, cap: int) -> list[str]:
     """A note per gene whose pair list `db trio` cut at --max-gene-variants
     (`pairs_truncated`): a trans pair beyond the cap is not ranked."""
-    genes = ((doc.get("models") or {}).get("comphet") or {}).get("genes") or []
+    models = doc.get("models") or {}
     return [
         f"compound het {e['gene']}: the pairs were cut at --max-gene-variants "
         f"{cap}; a pair beyond the cap is not ranked"
-        for e in genes
+        for name, _ in _PHASE_DOC_MODELS
+        for e in (models.get(name) or {}).get("genes") or []
         if e.get("pairs_truncated")
     ]
 
@@ -723,7 +741,9 @@ def singleton_phase_pairs(
     no phase key given: the unphased pairs of `_unphased_pairs`, as before).
 
     Per gene with two or more hets, each pair of phased hets gets the
-    cli/comphet verdict (shape singleton: phase alone decides). A pair in
+    cli/comphet verdict (shape singleton: phase alone decides). On chrX the
+    PAR hets are judged for anyone and the non-PAR hets for a female
+    (cli/comphet.singleton_x); a male's non-PAR hets stay unphased. A pair in
     trans at confirmed or probable is read by the gene's `comphet_phased`
     unit; a cis pair by no unit; every other pair (unknown, or trans at
     possible) by the gene's `comphet_unphased` unit, built only for a gene
@@ -752,6 +772,7 @@ def singleton_phase_pairs(
         gnomad_max_af=gate_set_.gnomad_max_af,
         options=popts,
         column=column,
+        x=ch.singleton_x(sess, family.ingest_id, family.proband),
     )
     by_key = {(c.chrom, c.pos, c.ref, c.alt): c for c in calls}
     ctx = ch.Context("singleton", popts)
@@ -1747,7 +1768,7 @@ def rank_document(
 def pair_verdict(u: Unit) -> dict | None:
     """The `phase` object of a ranked pair on the phase path: the verdict
     of the two members it reads (relation, confidence, basis, flags), None
-    for a pair the phase path did not judge (the X-linked pairs)."""
+    for a pair the phase path did not judge (a pair unit without a rule)."""
     if u.pair_rule is None or len(u.chosen) != 2:
         return None
     return u.pair_rule.verdict(*u.chosen)

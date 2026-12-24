@@ -1197,7 +1197,7 @@ Options:
 
 Candidate variants under Mendelian models (de-novo/recessive/dominant/comp-het) and the sex-aware X-linked model. See [TRIO.md](TRIO.md).
 
-`--category xlinked` lists the X-linked candidates (hemizygous sons, het and hom-alt daughters, X de novo, female compound het on non-PAR chrX); `--build auto|GRCh37|GRCh38` decides where non-PAR X is; `--min-male-x-dp`, `--max-af-x`, `--min-hemi-ab` and `--max-parent-alt-reads` are its gates. The X guard (on by default, `--no-x-guard` off) drops a het father and a het male proband on non-PAR X from the four classic models. See [TRIO.md](TRIO.md#chromosome-x).
+`--category xlinked` lists the X-linked candidates (hemizygous sons, het and hom-alt daughters, X de novo, female compound het on non-PAR chrX); `--build auto|GRCh37|GRCh38` decides where non-PAR X is; `--min-male-x-dp`, `--max-af-x`, `--min-hemi-ab` and `--max-parent-alt-reads` are its gates. The X guard (on by default, `--no-x-guard` off) drops a het father and a het male proband on non-PAR X from the four classic models. On the phase path a daughter's non-PAR X compound-het genes carry the per-pair phase verdicts, and a PAR pair is judged under `comphet` ([PHASE.md](PHASE.md#chromosome-x)). See [TRIO.md](TRIO.md#chromosome-x).
 
 `--category mosaic` lists low allele-balance de novo candidates (a proband het with `--mosaic-min-ab` ≤ AB < `--min-ab`, parents 0/0 with no alt read); expect false positives. It is opt-in: `--category all` runs it only with `--mosaic`, which also adds `ab`, `p_het`, `siblings` and `warnings` to the de novo candidates. Its gates are `--mosaic-min-ab`, `--mosaic-max-ab`, `--mosaic-min-dp`, `--mosaic-min-alt`, `--mosaic-min-gq`, `--mosaic-parent-max-alt`, `--mosaic-parent-min-dp` and `--mosaic-parent-evidence ad|any`; the built-in preset `mosaic-screen` runs it alone. `--mosaic-chrx` (off by default) also reads chrX: PAR and a female proband's non-PAR X as the autosomes, a male proband's non-PAR X as a hemizygous call with AB from `--mosaic-min-ab` up to `--mosaic-male-max-ab` (0.8) and the mother's 0/0 as the only parent evidence; non-PAR X of a proband of unknown sex is skipped and counted. See [TRIO.md](TRIO.md#mosaic-de-novo).
 
@@ -2384,7 +2384,7 @@ adds seven components with fitted weights: phenotype likelihood ratio
 (disease-level, as `db trio --hpo-method disease`), mode-of-inheritance fit,
 variant prior (consequence, gnomAD faf95, AlphaMissense), segregation,
 parentage, call quality and ACMG points. Ranks 1-10 are `most_likely`, 11-50
-`candidates`. Read-only. See [RANK.md](RANK.md).
+`candidates`. On the phase path an `xlinked_comphet` pair reads its phase verdict under the rule of a `comphet` pair, and a female singleton's non-PAR X pairs are judged ([RANK.md](RANK.md#phase)). Read-only. See [RANK.md](RANK.md).
 
 ```bash
 vcfclick db rank fam1 --proband CHILD --hpo HP:0001250,HP:0001263

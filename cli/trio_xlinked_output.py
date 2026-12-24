@@ -9,6 +9,11 @@ hemizygous, father_flag, parent_affected).
 `models.xlinked` is present for every trio. With no chrX data it is
 `blocked: true, blocked_reason: no_x_data`, and the `all` text summary has
 no xlinked line.
+
+On the phase path (cli/comphet.XPhaseRun, a daughter with chrX data) each
+compound-het gene gains the keys a `models.comphet` gene gains (the best
+pair's relation, confidence, basis, flags, and its `pairs`), and the text
+listing a `pair` / `CONFLICT` line per listed pair.
 """
 
 from __future__ import annotations
@@ -26,6 +31,7 @@ from cli.trio_output import (
     phenotype_gene_keys,
     phenotype_gene_text,
 )
+from cli.comphet import pair_text
 from cli.xlinked import (
     APPLICABLE,
     MODES,
@@ -60,21 +66,43 @@ def _context_json(analysis) -> dict:
     }
 
 
+def phase_run(analysis):
+    """The X model's compound-het phase run (cli/comphet.XPhaseRun) when it
+    judges this trio's pairs, else None."""
+    run = analysis.stats.get("xlinked_phase")
+    return run if run is not None and run.active() else None
+
+
+def comphet_genes(analysis) -> dict:
+    """The X compound-het genes: the phase path's, else the
+    transmission-only X model's."""
+    run = phase_run(analysis)
+    return analysis.x_genes() if run is None else run.result()["genes"]
+
+
 def mode_table(analysis, genes_loaded: bool) -> dict:
-    """{mode: {applicable, count, blocked, blocked_reason}} for every mode."""
+    """{mode: {applicable, count, blocked, blocked_reason}} for every mode.
+    On the phase path a read-backed pair needs no stored 0/0, so compound
+    het is not blocked for a sparse store whose proband has phase."""
     ctx = analysis.x_context()
     applicable = APPLICABLE.get(ctx.proband_sex or "", ())
     rows = analysis.x_rows()
+    run = phase_run(analysis)
+    phased = run is not None and run.result()["available"]
     out = {}
     for mode in MODES:
         reason = None
         if mode in applicable:
-            if mode in NEEDS_REFERENCE and not analysis.has_reference:
+            if (
+                mode in NEEDS_REFERENCE
+                and not analysis.has_reference
+                and not (mode == "comphet" and phased)
+            ):
                 reason = "needs_keep_reference"
             elif mode == "comphet" and not genes_loaded:
                 reason = "needs_genes"
         if mode == "comphet":
-            count = len(analysis.x_genes()) if mode in applicable else 0
+            count = len(comphet_genes(analysis)) if mode in applicable else 0
         else:
             count = sum(1 for r in rows if r.mode == mode)
         out[mode] = {
@@ -141,7 +169,8 @@ def _build_xlinked(render: Render) -> dict:
             c.update(
                 analysis.phenotype.keys(analysis.phenotype.site(c["chrom"], c["pos"]))
             )
-    genes = analysis.x_genes() if not modes["comphet"]["blocked"] else {}
+    genes = comphet_genes(analysis) if not modes["comphet"]["blocked"] else {}
+    run = phase_run(analysis)
     runnable = [m for m, v in modes.items() if v["applicable"] and m != "comphet"]
     blocked = all(modes[m]["blocked"] for m in runnable)
     return {
@@ -154,12 +183,26 @@ def _build_xlinked(render: Render) -> dict:
         "modes": modes,
         "candidates": candidates,
         "genes": [
-            phenotype_gene_keys(
-                _comphet_entry(sym, genes[sym], analysis.scope), sym, analysis
-            )
+            _gene_entry(analysis, run, sym, genes)
             for sym in analysis.gene_order(genes)[:limit]
         ],
     }
+
+
+def _gene_entry(analysis, run, sym: str, genes: dict) -> dict:
+    """A compound-het gene of `models.xlinked.genes`: its transmission
+    halves (empty for a gene only phase found) and, on the phase path, the
+    verdict keys of cli/comphet.PhaseRun.gene_keys."""
+    if run is None:
+        sides = genes[sym]
+    else:
+        sides = run.result()["legacy"].get(sym) or {"paternal": [], "maternal": []}
+    entry = phenotype_gene_keys(
+        _comphet_entry(sym, sides, analysis.scope), sym, analysis
+    )
+    if run is not None:
+        entry.update(run.gene_keys(sym))
+    return entry
 
 
 def _blocked_text(ctx) -> str:
@@ -247,10 +290,14 @@ def _detail_xlinked(analysis) -> None:
             + (f" father={flag}" if flag else "")
             + _phenotype_text(analysis, r.chrom, r.pos)
         )
-    if ctx.proband_sex == "female" and analysis.has_reference:
+    if ctx.proband_sex == "female" and (
+        analysis.has_reference or phase_run(analysis) is not None
+    ):
         from cli.trio_output import _annotation_status
 
-        genes = analysis.x_genes()
+        genes = comphet_genes(analysis)
+        run = phase_run(analysis)
+        legacy = genes if run is None else run.result()["legacy"]
         loaded = _annotation_status()["genes"]
         click.echo(
             f"X compound-het genes: {len(genes)}"
@@ -260,15 +307,19 @@ def _detail_xlinked(analysis) -> None:
                 else "  (needs gene annotations: vcfclick annotations load)"
             )
         )
+        if run is not None:
+            click.echo(run.text_line())
         for sym in analysis.gene_order(genes):
             click.echo(f"  {sym}" + phenotype_gene_text(analysis, sym))
             for origin in ("paternal", "maternal"):
-                for chrom, pos, ref, alt, af in genes[sym][origin]:
+                for chrom, pos, ref, alt, af in (legacy.get(sym) or {}).get(origin, ()):
                     af_s = "NA" if af is None else f"{af}"
                     click.echo(
                         f"    {origin:8s} {chrom}:{pos} {ref}>{alt}  AF={af_s}"
                         + outside_note(analysis, chrom, pos)
                     )
+            for pair in genes[sym]["pairs"] if run is not None else ():
+                click.echo(pair_text(pair))
     excluded = {k: v for k, v in analysis.x_excluded().items() if v}
     if excluded:
         click.echo("  excluded: " + ", ".join(f"{k}={v}" for k, v in excluded.items()))

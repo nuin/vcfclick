@@ -329,7 +329,8 @@ needs two new alleles, or who lost one, is `mendel_error_other`.
   `mendel_error_other`.
 - Female compound het: genes with a het from a hemizygous-ALT father (mother
   0/0) and a het from a carrier mother (father 0/0), on NPX, grouped by gene as
-  `comphet` is (`models.xlinked.genes`).
+  `comphet` is (`models.xlinked.genes`). On the phase path each gene gains
+  its pairs' read-backed phase verdicts ([PHASE.md](PHASE.md#chromosome-x)).
 
 ### Gates and rarity
 
