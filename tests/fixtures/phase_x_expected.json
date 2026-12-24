@@ -1,0 +1,116 @@
+{
+ "XTRANS1": {
+  "gene": "XTRANS1",
+  "chrom": "chrX",
+  "start": 50000000,
+  "end": 50100000,
+  "region": "npx",
+  "child": "D1",
+  "truth": "trans",
+  "expect": [
+   "trans",
+   "confirmed",
+   "transmission+phase"
+  ],
+  "positions": [
+   50001000,
+   50005000
+  ]
+ },
+ "XTRANS2": {
+  "gene": "XTRANS2",
+  "chrom": "chrX",
+  "start": 51000000,
+  "end": 51100000,
+  "region": "npx",
+  "child": "D1",
+  "truth": "trans",
+  "expect": [
+   "trans",
+   "confirmed",
+   "phase_read_backed"
+  ],
+  "positions": [
+   51001000,
+   51005000
+  ]
+ },
+ "XCIS": {
+  "gene": "XCIS",
+  "chrom": "chrX",
+  "start": 52000000,
+  "end": 52100000,
+  "region": "npx",
+  "child": "D1",
+  "truth": "cis",
+  "expect": null,
+  "positions": [
+   52001000,
+   52005000
+  ]
+ },
+ "XMALE": {
+  "gene": "XMALE",
+  "chrom": "chrX",
+  "start": 53000000,
+  "end": 53100000,
+  "region": "npx",
+  "child": "S1",
+  "truth": "trans",
+  "expect": null,
+  "positions": [
+   53001000,
+   53005000
+  ]
+ },
+ "XPAR1": {
+  "gene": "XPAR1",
+  "chrom": "chrX",
+  "start": 1000000,
+  "end": 1100000,
+  "region": "par",
+  "child": "S1",
+  "truth": "trans",
+  "expect": [
+   "trans",
+   "confirmed",
+   "transmission+phase"
+  ],
+  "positions": [
+   1001000,
+   1005000
+  ]
+ },
+ "XPAR2": {
+  "gene": "XPAR2",
+  "chrom": "chrX",
+  "start": 1200000,
+  "end": 1300000,
+  "region": "par",
+  "child": "S1",
+  "truth": "trans",
+  "expect": [
+   "trans",
+   "confirmed",
+   "phase_read_backed"
+  ],
+  "positions": [
+   1201000,
+   1205000
+  ]
+ },
+ "XPARCIS": {
+  "gene": "XPARCIS",
+  "chrom": "chrX",
+  "start": 1400000,
+  "end": 1500000,
+  "region": "par",
+  "child": "D1",
+  "truth": "cis",
+  "expect": null,
+  "positions": [
+   1401000,
+   1405000
+  ]
+ }
+}

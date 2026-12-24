@@ -419,6 +419,77 @@ def comphet_x_sql(trio, gates, build: str, *, scope=None) -> str:
     )
 
 
+def phase_candidate_sql(
+    trio, gates, build: str, *, scope=None, column: bool = True
+) -> str:
+    """A daughter's NPX hets for the phase path (cli/comphet.XPhaseRun), in
+    the column layout of cli/comphet.candidate_sql: (chrom, pos, ref, alt,
+    af, alt_hap, ps, pq, then per parent sid, gt, ok, refok, then ac_called,
+    info_AC).
+
+    The proband carries the gates `comphet_x_sql` puts on her (quality,
+    het-AB band, the X rarity cap, FILTER, consequence, the scope's
+    exclusions); a parent's gates are its `ok` column, so a parent who fails
+    one is unknown and the site stays: the father at the male DP floor, the
+    mother with the het-AB band. A stored 0/0 is trusted (`refok`) under the
+    X model's cap, at most --max-parent-alt-reads alt reads. `sid` is the
+    parent's id where the pivot found a row, NULL where it did not. With
+    `column` False (a store without alt_hap) alt_hap reads NULL."""
+    from cli.scope import scope_sql
+    from storage.sql import genotype_pivot_sql, sql_quote_str
+
+    fields = _FIELDS + (("alt_hap",) if column else ()) + ("ps", "pq")
+    pivot = genotype_pivot_sql(
+        trio.ingest_id,
+        {"p": trio.proband, "f": trio.father, "m": trio.mother},
+        fields,
+        where=npx_sql(build),
+    )
+    hemi_dp = male_x_dp(gates)
+    strict_ad = gates.ab_requested and gates.strict_for("min_ab")
+    proband = [
+        _quality("p", gates.min_gq, gates.min_dp, gates),
+        _het_ab("p", gates.min_ab, gates.max_ab),
+        *([_ad_present("p")] if strict_ad else []),
+    ]
+    ok = {
+        "f": [_quality("f", gates.min_gq, hemi_dp, gates)],
+        "m": [
+            _quality("m", gates.min_gq, gates.min_dp, gates),
+            _het_ab("m", gates.min_ab, gates.max_ab),
+        ],
+    }
+    cap = int(gates.max_parent_alt_reads)
+    cols = []
+    for role, who in (("f", trio.father), ("m", trio.mother)):
+        parts = ok[role] + ([_ad_present(role)] if strict_ad else [])
+        cols.append(
+            f"CASE WHEN t.{role}_gt IS NULL THEN NULL ELSE {sql_quote_str(who)} END "
+            f"AS {role}_sid, t.{role}_gt AS {role}_gt, "
+            f"CASE WHEN {' AND '.join(parts)} THEN 1 ELSE 0 END AS {role}_ok, "
+            f"CASE WHEN t.{role}_ad_alt IS NULL OR t.{role}_ad_alt <= {cap} "
+            f"THEN 1 ELSE 0 END AS {role}_refok"
+        )
+    scoped = scope_sql("t", scope, part="exclude")
+    where = " AND ".join(
+        [
+            "t.p_gt = 1",
+            *proband,
+            *site_gate_sql(gates),
+            *([scoped] if scoped else []),
+        ]
+    )
+    alt_hap = "t.p_alt_hap" if column else "NULL"
+    return (
+        "SELECT t.chrom, t.pos, t.ref, t.alt, v.info_AF AS af, "
+        f"{alt_hap} AS alt_hap, t.p_ps AS ps, t.p_pq AS pq, {', '.join(cols)}, "
+        f"v.ac_called, v.info_AC FROM ({pivot}) t "
+        "LEFT JOIN variants v ON v.ingest_id = t.ingest_id AND v.chrom = t.chrom "
+        "AND v.pos = t.pos AND v.ref = t.ref AND v.alt = t.alt "
+        f"WHERE {where} ORDER BY t.chrom, t.pos, t.ref, t.alt"
+    )
+
+
 # ───────────────────────────── context ─────────────────────────────
 
 
