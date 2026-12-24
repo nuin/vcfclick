@@ -113,9 +113,16 @@ variants it reads: `relation` (trans, cis, unknown), `confidence`
 (confirmed, probable, possible), `basis` (the vocabulary of
 [PHASE.md](PHASE.md#json)) and `flags` (`conflict`, `conflict_with`,
 `phase_discordant`, `note`, `parent_carries_pair`, `segregation_conflict`,
-`close_pair`). It is null for `xlinked_comphet`, which the phase path does
-not judge: an X-linked pair is not phase-filtered, so a female proband's
-X pair in cis still ranks as `xlinked_comphet`. The TSV gains a last column, `phase`:
+`close_pair`). An `xlinked_comphet` entry reads the verdicts of
+`models.xlinked.genes` under the same rule as a `comphet` trio pair: only a
+listed trans pair at confirmed or probable is a pair, so a daughter's
+non-PAR X pair in cis or unknown is no `xlinked_comphet` entry and its
+variants stay the single-variant candidates their models list. A PAR pair
+is a `comphet` entry for a son or a daughter
+([PHASE.md](PHASE.md#chromosome-x)). A singleton's chrX hets are judged
+in PAR for anyone and on non-PAR X for a female (the sex declared in the
+PED, else inferred from the chrX het fraction); a male singleton's non-PAR
+hets stay `comphet_unphased`, as before. The TSV gains a last column, `phase`:
 `relation/confidence/basis`, `;conflict` when flagged, `.` for an entry that
 is no pair. Neither key nor column is present when the phase path did not
 run.

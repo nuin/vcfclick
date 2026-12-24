@@ -8,6 +8,18 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Read-backed phase on chrX (docs/PHASE.md#chromosome-x). On the phase
+  path of `db trio` a daughter's non-PAR X compound-het pairs get the
+  autosomal verdict under the X model's gates (the father's hemizygous X
+  as the transmission witness): `models.xlinked.genes` entries gain the
+  keys of a `models.comphet` gene (`relation`, `confidence`, `basis`,
+  `pairs`, ...), and a gene only phase finds is listed with empty halves.
+  PAR pairs, son or daughter, are judged with the autosomes under
+  `models.comphet`. `db rank` reads `xlinked_comphet` pairs under the
+  `comphet` rule (a cis or unknown pair is no pair; the `phase` object is
+  filled in place of null) and judges a female singleton's non-PAR X hets
+  (`comphet_phased`). A son's non-PAR X, `--phase off`, and a store
+  without phase print what they printed before.
 - `db rank` reads the proband's read-backed phase for compound het
   (docs/RANK.md#phase), with the verdict of `db trio --phase`
   (cli/comphet.py) and its options (`--phase auto|read-backed|off`,
