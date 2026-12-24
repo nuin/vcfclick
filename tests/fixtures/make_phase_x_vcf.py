@@ -64,6 +64,24 @@ CASES: dict[str, dict] = {
         "expect": None,
         "vars": [(1000, "0", "0/1", "0/0", "1|0"), (5000, "0", "0/1", "0/0", "0|1")],
     },
+    # daughter, non-PAR: a het father call (an artefact: origin unknown) +
+    # maternal, phase trans (phase alone)
+    "XHETF": {
+        "region": "npx",
+        "child": "D1",
+        "truth": "trans",
+        "expect": ("trans", "confirmed", "phase_read_backed"),
+        "vars": [(1000, "0/1", "0/0", "1|0", "0"), (5000, "0", "0/1", "0|1", "0")],
+    },
+    # daughter, non-PAR: paternal + maternal by transmission, phase cis: a
+    # conflict, listed, never confirmed
+    "XCONF": {
+        "region": "npx",
+        "child": "D1",
+        "truth": "cis",
+        "expect": ("trans", "probable", "transmission"),
+        "vars": [(1000, "1", "0/0", "1|0", "0"), (5000, "0", "0/1", "1|0", "0")],
+    },
     # son, PAR: paternal + maternal, phase trans
     "XPAR1": {
         "region": "par",

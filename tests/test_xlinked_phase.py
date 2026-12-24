@@ -60,15 +60,17 @@ def world(request, tmp_path_factory):
     b = request.param
     vcf = str(FIXTURES / "phase_x.vcf")
     with mock.patch.dict(os.environ, {"VCFCLICK_ANNOTATIONS_DB": str(ann)}):
+        keep = ("--keep-reference",)
         for db, extra, ped in (
-            ("x", (), FIXTURES / "phase_x.ped"),
-            ("xoff", ("--phasing", "off"), FIXTURES / "phase_x.ped"),
-            ("solo", (), solo),
+            ("x", keep, FIXTURES / "phase_x.ped"),
+            ("xoff", (*keep, "--phasing", "off"), FIXTURES / "phase_x.ped"),
+            ("solo", keep, solo),
+            ("sparse", (), FIXTURES / "phase_x.ped"),  # no stored 0/0
         ):
             run_cli(home, b, "db", "create", db)
             run_cli(
                 home, b, "db", "ingest", db, vcf, "--ingest-id", "g1",
-                "--serial", "--keep-reference", *extra,
+                "--serial", *extra,
             )  # fmt: skip
             run_cli(home, b, "db", "ped", db, str(ped))
     return home, b, ann
@@ -120,13 +122,52 @@ def test_daughter_non_par_pairs_get_verdicts_under_the_x_model(world):
         assert [pair["a"].split(":")[1], pair["b"].split(":")[1]] == [
             str(p) for p in case["positions"]
         ]
-        assert pair["relation"] == case["truth"]
+        if pair["conflict"]:
+            assert pair["confidence"] != "confirmed"
+        else:
+            assert pair["relation"] == case["truth"]
         for key in (*PAIR_KEYS, "parent_carries_pair", "close_pair", "phase_set"):
             assert key in pair, key
     # the transmission-only gene keeps its halves; the phase-only gene has none
     assert [len(genes["XTRANS1"][s]) for s in ("paternal", "maternal")] == [1, 1]
     assert genes["XTRANS2"]["paternal"] == genes["XTRANS2"]["maternal"] == []
-    assert trio(world, "x", "D1")["xlinked"]["modes"]["comphet"]["count"] == 2
+    listed = [n for n, c in _cases("D1", "npx").items() if c["expect"]]
+    assert trio(world, "x", "D1")["xlinked"]["modes"]["comphet"]["count"] == len(listed)
+
+
+def test_a_het_father_on_non_par_x_is_no_witness(world):
+    """XHETF: the father's het call is an artefact on non-PAR X, so the
+    variant's origin is unknown (never paternal) and phase alone decides."""
+    g = _genes(trio(world, "x", "D1")["xlinked"])["XHETF"]
+    assert g["basis"] == "phase_read_backed"
+    origins = {v["pos"]: v["origin"] for v in g["variants"]}
+    assert origins[EXPECTED["XHETF"]["positions"][0]] == "unknown"
+    assert g["paternal"] == []
+
+
+def test_a_conflict_on_non_par_x_is_listed_and_flagged(world):
+    """XCONF: transmission says trans, read-backed phase says cis."""
+    g = _genes(trio(world, "x", "D1")["xlinked"])["XCONF"]
+    (pair,) = g["pairs"]
+    assert pair["conflict"] is True
+    assert pair["conflict_with"] == "read_backed_phase"
+    assert [len(g[s]) for s in ("paternal", "maternal")] == [1, 1]
+    c = _pairs(rank(world, "x", "D1"))[("XCONF", ra.X_PAIR_MODEL)]
+    assert c["phase"]["flags"]["conflict"] is True
+    assert c["phase"]["confidence"] == "probable"
+
+
+def test_a_sparse_store_lists_the_phase_pairs(world):
+    """No stored 0/0: the transmission-only X model is blocked, a read-backed
+    pair is not, and phase alone decides."""
+    x = trio(world, "sparse", "D1")["xlinked"]
+    assert x["modes"]["comphet"]["blocked"] is False
+    genes = _genes(x)
+    for name in ("XTRANS1", "XTRANS2", "XHETF"):
+        assert genes[name]["basis"] == "phase_read_backed", name
+    assert "XCIS" not in genes
+    plain = trio(world, "sparse", "D1", "--phase", "off")["xlinked"]
+    assert plain["modes"]["comphet"]["blocked"] is True
 
 
 def test_par_pairs_are_judged_with_the_autosomes(world):

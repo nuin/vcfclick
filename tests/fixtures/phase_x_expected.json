@@ -63,6 +63,42 @@
    53005000
   ]
  },
+ "XHETF": {
+  "gene": "XHETF",
+  "chrom": "chrX",
+  "start": 54000000,
+  "end": 54100000,
+  "region": "npx",
+  "child": "D1",
+  "truth": "trans",
+  "expect": [
+   "trans",
+   "confirmed",
+   "phase_read_backed"
+  ],
+  "positions": [
+   54001000,
+   54005000
+  ]
+ },
+ "XCONF": {
+  "gene": "XCONF",
+  "chrom": "chrX",
+  "start": 55000000,
+  "end": 55100000,
+  "region": "npx",
+  "child": "D1",
+  "truth": "cis",
+  "expect": [
+   "trans",
+   "probable",
+   "transmission"
+  ],
+  "positions": [
+   55001000,
+   55005000
+  ]
+ },
  "XPAR1": {
   "gene": "XPAR1",
   "chrom": "chrX",

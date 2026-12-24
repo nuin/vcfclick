@@ -559,9 +559,9 @@ def attach_default(analysis) -> None:
     if has_alt_hap(sess) and proband_has_phase(
         sess, trio.ingest_id, trio.proband, popts.mode
     ):
-        _attach_both(
-            analysis, popts, True, {"comphet_phase": True, "xlinked_phase": True}
-        )
+        # models.comphet only (the autosomes and PAR): `db evidence` and `db
+        # acmg` read no X compound-het verdict
+        _attach_both(analysis, popts, True, {"comphet_phase": True})
 
 
 def candidate_sql(trio, gates, *, x_guard: str | None, scope, column: bool) -> str:
