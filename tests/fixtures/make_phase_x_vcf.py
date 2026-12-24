@@ -15,7 +15,7 @@ Writes, next to this file:
 No chrX POS exceeds the GRCh37 chrX length (155,270,560), so `--build
 auto` reads `unknown` (cli/xchrom.resolve_build reads POS; the declared
 contig length is not read): PAR cases sit at 1.0-1.5 Mb (PAR1 on every
-build) and non-PAR cases at 50-62 Mb (NPX on every build). Two son cases
+build) and non-PAR cases at 50-63 Mb (NPX on every build). Two son cases
 sit in the bands where the builds disagree (XPARB at 2.72 Mb: PAR1 on
 GRCh38, NPX on GRCh37; XPAR2B at 155.0 Mb: PAR2 on GRCh37, NPX on GRCh38)
 and are judged only under the `build` they name. On non-PAR X the father and the son
@@ -190,6 +190,18 @@ CASES: dict[str, dict] = {
         "vars": [
             (1000, "1", "0/0", "1|0", "0"),
             (5000, "0", "0/1", "0|1", "0", {"af": 0.005}),
+        ],
+    },
+    # daughter, non-PAR: her second het at AB 0.07, outside the het-AB
+    # band: no pair
+    "XPAB": {
+        "region": "npx",
+        "child": "D1",
+        "truth": "trans",
+        "expect": None,
+        "vars": [
+            (1000, "1", "0/0", "1|0", "0"),
+            (5000, "0", "0/1", "0|1", "0", {"D1": {"ad": "28,2"}}),
         ],
     },
     # son, PAR1 on GRCh38 and NPX on GRCh37: paternal + maternal, trans

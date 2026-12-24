@@ -321,7 +321,7 @@ def test_a_male_singleton_keeps_his_non_par_hets_unphased(world):
 
 
 def test_a_singleton_with_no_declared_sex_is_judged_by_the_inferred_sex(world):
-    """No PED sex: D1 (22 non-PAR het calls) reads female and her non-PAR
+    """No PED sex: D1 (24 non-PAR het calls) reads female and her non-PAR
     pairs are judged; S1 (2 non-PAR calls, under the 20 infer_sex needs)
     reads unknown, so only his PAR pairs are judged."""
     d1 = _pairs(rank(world, "nosex", "D1"))

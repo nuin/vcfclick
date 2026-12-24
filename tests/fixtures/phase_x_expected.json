@@ -264,6 +264,21 @@
    61005000
   ]
  },
+ "XPAB": {
+  "gene": "XPAB",
+  "chrom": "chrX",
+  "start": 62000000,
+  "end": 62100000,
+  "region": "npx",
+  "child": "D1",
+  "truth": "trans",
+  "expect": null,
+  "build": null,
+  "positions": [
+   62001000,
+   62005000
+  ]
+ },
  "XPARB": {
   "gene": "XPARB",
   "chrom": "chrX",
