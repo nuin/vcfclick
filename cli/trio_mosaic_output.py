@@ -146,7 +146,9 @@ def _detail(analysis) -> None:
         x = s["chrx"]
         regions = ", ".join(f"{k} {v}" for k, v in x["regions"].items())
         skipped = ", ".join(f"{k} {v}" for k, v in x["skipped"].items())
-        click.echo(f"chrx: {regions}; skipped {skipped}")
+        click.echo(
+            f"chrx: {regions}; skipped {skipped}; father no_call {x['father_no_call']}"
+        )
 
 
 MOSAIC_MODEL = ModelSpec(

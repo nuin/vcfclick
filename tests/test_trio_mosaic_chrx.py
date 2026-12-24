@@ -182,10 +182,10 @@ def test_mosaic_chrx_alone_changes_nothing(world):
 def test_male_proband_on_npx(world):
     m = model(world, "SON")
     got = by_name(m)
-    # N2 (AF 1.0), N3 (mother het), N4 (mother alt reads), N7 (father no
-    # call), N9 (AB 0.85) and B1 (ambiguous band) are not listed
-    assert set(got) == {"A1", "P1", "N1", "N5", "N6", "N8"}
-    assert m["count"] == 6
+    # N2 (AF 1.0), N3 (mother het), N4 (mother alt reads), N9 (AB 0.85)
+    # and B1 (ambiguous band) are not listed; N7 (father no call) is
+    assert set(got) == {"A1", "P1", "N1", "N5", "N6", "N7", "N8"}
+    assert m["count"] == 7
     n1 = got["N1"]
     assert (n1["region"], n1["ploidy_model"]) == ("NPX", "hemizygous")
     assert (n1["ab"], n1["est_cell_fraction"]) == (0.3, 0.3)
@@ -195,8 +195,9 @@ def test_male_proband_on_npx(world):
     assert n1["parent_ab_max"] == pytest.approx(tm.vaf_upper(0, 40), abs=1e-4)
     assert got["N6"]["proband_gt"] == 2 and got["N6"]["ab"] == 0.4
     assert got["N8"]["ab"] == 0.7
-    assert m["chrx"]["regions"] == {"autosome": 1, "PAR": 1, "NPX": 4}
+    assert m["chrx"]["regions"] == {"autosome": 1, "PAR": 1, "NPX": 5}
     assert m["chrx"]["skipped"] == {"sex_unknown": 0, "ambiguous_band": 1}
+    assert m["chrx"]["father_no_call"] == 1
     assert m["chrx"]["proband_sex"] == "male"
     assert m["chrx"]["build"] == "unknown"
     assert m["params"]["chrx"] is True and m["params"]["autosomes_only"] is False
@@ -214,8 +215,19 @@ def test_a_father_carrying_the_alt_is_annotated_never_a_filter(world):
 def test_a_mother_carrying_the_alt_blocks_it(world):
     m = model(world, "SON")
     assert {"N3", "N4"}.isdisjoint(by_name(m))
-    # N4: the mother's 0/0 with 3 alt reads; N7 is not a parent-evidence drop
+    # N4: the mother's 0/0 with 3 alt reads
     assert m["qc"]["diagnostics"]["dropped_by_parent_evidence"] == 1
+
+
+def test_a_son_s_npx_call_with_a_no_call_father_is_listed(world):
+    # N7: the father's `.` is stored in missing_genotypes, not in genotypes
+    n7 = by_name(model(world, "SON"))["N7"]
+    assert n7["father_flag"] == "no_call"
+    assert n7["father_gt"] == -1
+    assert (n7["father_alt_reads"], n7["father_depth"]) == (None, None)
+    assert n7["ploidy_model"] == "hemizygous"
+    assert n7["parent_ab_max"] == pytest.approx(tm.vaf_upper(0, 40), abs=1e-4)
+    assert "parent_alt_unchecked" not in n7["warnings"]
 
 
 def test_par_call_of_a_male_is_read_diploid(world):
@@ -293,8 +305,11 @@ def test_text_listing_names_the_region(world):
     line = next(ln for ln in out.splitlines() if "chrX:60000000" in ln)
     assert "region=NPX/hemizygous" in line and "father=hemizygous_alt" in line
     assert (
-        "chrx: autosome 1, PAR 1, NPX 4; skipped sex_unknown 0, ambiguous_band 1" in out
+        "chrx: autosome 1, PAR 1, NPX 5; skipped sex_unknown 0, ambiguous_band 1; "
+        "father no_call 1" in out
     )
+    line = next(ln for ln in out.splitlines() if "chrX:80000000" in ln)
+    assert "father_gt=-1" in line and "father=no_call" in line
 
 
 def test_an_empty_male_window_is_a_usage_error(world):
@@ -418,6 +433,8 @@ PED2 = (
     "FAM2\tIF\tDAD\tMOM\t0\t2\n"
 )
 DAU15 = call("0/1", 85, 15, 60)  # AB 0.15
+# a partial reference call: stored in neither genotypes nor missing_genotypes
+ABSENT = "./0:.:.:.,."
 EDGES: dict[str, tuple[int, str, str]] = {
     # name: (pos, GRCh37 region, GRCh38 region)
     "E1": (2_699_520, "PAR", "PAR"),
@@ -446,6 +463,11 @@ SITES2: tuple[tuple[str, str, int, dict], ...] = (
         {"SON2": HET30, "DAU2": DAU15, "DAD": call("0", 3, 0)},
     ),  # fmt: skip
     ("M5", "chrX", 35_000_000, {"SON2": call("0/1", 15, 15, 60)}),  # AB 0.50
+    # the father with no row anywhere: on NPX (son listed, daughter not),
+    # on PAR1 and on the autosome (dropped for both)
+    ("M7", "chrX", 36_000_000, {"SON2": HET30, "DAU2": DAU15, "DAD": ABSENT}),
+    ("M8", "chrX", 1_500_000, {"SON2": HET12, "DAU2": HET12, "DAD": ABSENT}),
+    ("M9", "chr2", 2_000_000, {"SON2": HET12, "DAU2": HET12, "DAD": ABSENT}),
     *(
         (n, "chrX", pos, {"SON2": HET12, "DAU2": HET12})
         for n, (pos, *_) in EDGES.items()
@@ -462,8 +484,8 @@ SITES2: tuple[tuple[str, str, int, dict], ...] = (
 )
 
 
-def background2(sample: str, pos: int) -> str:
-    npx = 2_781_480 <= pos <= 154_931_043  # NPX on both builds
+def background2(sample: str, pos: int, chrom: str = "chrX") -> str:
+    npx = chrom == "chrX" and 2_781_480 <= pos <= 154_931_043  # both builds
     if sample in ("DAD", "SON2", "IM") and npx:
         return HAPLOID_REF
     return PARENT_REF
@@ -475,7 +497,7 @@ def vcf_text2() -> str:
         "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\t" + "\t".join(SAMPLES2)
     )
     for name, chrom, pos, calls in SITES2:
-        cells = [calls.get(s) or background2(s, pos) for s in SAMPLES2]
+        cells = [calls.get(s) or background2(s, pos, chrom) for s in SAMPLES2]
         lines.append(
             "\t".join([chrom, str(pos), name, "C", "T", "50", "PASS", "AF=0.0001",
                        FORMAT, *cells])
@@ -570,3 +592,32 @@ def test_par_and_npx_edges_per_build(world2, build, proband):
             "hemizygous" if hemi else "diploid",
         ), name
         assert got[name]["est_cell_fraction"] == (0.12 if hemi else 0.24), name
+
+
+def test_the_absent_father_has_no_row_in_either_table(world2):
+    home, backend = world2
+    for table in ("genotypes", "missing_genotypes"):
+        sql = (f"SELECT count(*) AS n FROM {table} WHERE sample_id = 'DAD' "
+               "AND pos IN (36000000, 1500000, 2000000)")  # fmt: skip
+        out = run_cli(home, backend, "db", "query", "x", sql, "--format", "JSON")
+        assert int(json.loads(out.stdout)["data"][0]["n"]) == 0, table
+
+
+@pytest.mark.parametrize("evidence", ["ad", "any"])
+def test_a_son_s_npx_call_with_an_absent_father_is_listed(world2, evidence):
+    m = model(world2, "SON2", "--mosaic-parent-evidence", evidence)
+    got = by_name2(m)
+    m7 = got["M7"]
+    assert (m7["father_flag"], m7["father_gt"]) == ("no_call", -1)
+    assert m7["father_depth"] is None and m7["ploidy_model"] == "hemizygous"
+    # the father's row is still required off NPX: an unmatched chDB row
+    # must not read as his 0/0
+    assert {"M8", "M9"}.isdisjoint(got)
+    assert m["chrx"]["father_no_call"] == 1
+
+
+@pytest.mark.parametrize("evidence", ["ad", "any"])
+def test_a_daughter_s_site_with_an_absent_father_is_dropped(world2, evidence):
+    m = model(world2, "DAU2", "--mosaic-parent-evidence", evidence)
+    assert {"M7", "M8", "M9"}.isdisjoint(by_name2(m))
+    assert m["chrx"]["father_no_call"] == 0
