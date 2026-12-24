@@ -293,8 +293,9 @@ On the phase path:
 - The gates differ by command. `db evidence` and `db acmg` run the trio
   document under the registry defaults (GQ 20, DP 10, allele balance
   0.25-0.75). `db rank` runs `broad-first-pass` (GQ 15, DP 8, 0.20-0.80) or
-  its `--preset`, and `db case` reads the pairs its rank judged. A call
-  between the two gate sets can make a pair's `basis` and `confidence`, and
+  its `--preset`, and `db case` reads the pairs its rank judged. A male's
+  hemizygous chrX floor is half of the DP gate (5 and 4). A call between
+  the two gate sets (the XFDP fixture: a father's X call at DP 4) can make a pair's `basis` and `confidence`, and
   so its PM3, differ between `db evidence` and `db rank` / `db case` on the
   same store. `db case` runs its evidence trio document with the phase
   keys of its rank's preset.
