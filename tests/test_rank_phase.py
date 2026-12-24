@@ -430,7 +430,8 @@ def test_case_create_and_reanalyze_read_phase(world):
         for fmt in ("md", "html", "json"):
             out = _cli(home, backend, ann, "db", "case", "report", db, "cph",
                        "--format", fmt).stdout  # fmt: skip
-            assert model in out, (db, fmt)
+            # the trio's top 10 holds no pair; markdown escapes the `_`
+            assert db == "ph" or model in out.replace("\\", ""), (db, fmt)
 
 
 def test_singleton_without_phase_is_the_unphased_model(world):
