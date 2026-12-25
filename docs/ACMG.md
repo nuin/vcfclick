@@ -805,9 +805,10 @@ anyway, the stale entries as `auto`.
    reads that value (`inputs.pathogenic_statistic_from`). A FAF cut-off
    reads a missing FAF as 0 at any AC: gnomAD v4's group-max FAF leaves
    out the founder groups and gives none for an allele seen once or twice
-   or found only in those groups. A store with no FAF at all (gnomAD
-   v2 / v3, which leave the column NULL) reads a FAF cut-off on the rule's
-   own statistic instead. A missing `af_grpmax` falls back to `af`. PM2 on
+   or found only in those groups. A record of a gnomAD dataset (exomes,
+   genomes) with no FAF in the store at all (v2 / v3, which leave the
+   column NULL) reads a FAF cut-off on the rule's own statistic instead;
+   a v3 file loaded over a v4 file of the same dataset is not told apart. A missing `af_grpmax` falls back to `af`. PM2 on
    a named statistic is `not_met` when BS1 could be met beside it: BS1's
    statistic (a spec BS1 cut-off naming none reads the FAF) past BS1's
    cut-off on a PASS record with AN >= 2,000. PM1 residues and PP2 / BP1 go to the

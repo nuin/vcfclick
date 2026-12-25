@@ -137,9 +137,10 @@ class Index:
             for g in s.genes:
                 self.by_gene.setdefault(g.upper(), []).append(sid)
         self.meta = meta
-        # the store's gnomAD gives a FAF (v4): a FAF cut-off reads a missing
-        # FAF as 0 only then (a pre-v4 store leaves every FAF NULL)
-        self.has_faf = True
+        # the gnomAD datasets (exomes, genomes) of the store with a FAF (v4);
+        # a FAF cut-off reads a missing FAF as 0 only on a record of one (a
+        # pre-v4 release leaves every FAF NULL). None: every dataset
+        self.faf_datasets: frozenset | None = None
 
     def select(
         self, genes: Sequence[str], mondo: str | None, moi: str | None
@@ -239,10 +240,15 @@ def load_index() -> Index | None:
             f"SELECT {', '.join(cols)} FROM cspec_rules "
             "WHERE curation_status IN ('structured', 'reviewed', 'auto')"
         ).fetchall()
-        has_faf = conn.execute(
-            "SELECT count(*) FROM (SELECT 1 FROM gnomad_af "
-            "WHERE faf95_grpmax IS NOT NULL LIMIT 1)"
-        ).fetchone()[0]
+        # a probe per dataset the loader writes (exomes, genomes, unknown)
+        faf = {
+            d for d in ("exomes", "genomes", None)
+            if conn.execute(
+                "SELECT count(*) FROM (SELECT 1 FROM gnomad_af WHERE "
+                "faf95_grpmax IS NOT NULL AND dataset IS NOT DISTINCT FROM ? "
+                "LIMIT 1)", [d],
+            ).fetchone()[0]
+        }  # fmt: skip
     finally:
         conn.close()
     specs = {
@@ -275,7 +281,7 @@ def load_index() -> Index | None:
         "accessed_on": max((r[8] for r in specs_rows if r[8]), default=None),
     }
     index = Index(specs, grouped, meta)
-    index.has_faf = bool(has_faf)
+    index.faf_datasets = frozenset(faf)
     return index
 
 
@@ -292,8 +298,9 @@ def _af(entries: list[dict], strength: str | None = None) -> dict | None:
 
 
 def _stat(entry: dict | None, has_faf: bool = True) -> str | None:
-    """The gnomAD value a curated AF cut-off names, else None. A FAF on a
-    store with no FAF (pre-v4 gnomAD) is None: the rule's own statistic."""
+    """The gnomAD value a curated AF cut-off names, else None. A FAF for a
+    record of a dataset with no FAF (pre-v4 gnomAD) is None: the rule's
+    own statistic."""
     stat = (entry or {}).get("population_scope")
     return None if stat == FAF and not has_faf else stat
 
@@ -316,7 +323,10 @@ def specialise(ctx: AcmgContext) -> tuple[AcmgContext, View | None, str | None]:
     gene = view.gene
     extra: dict = {"cspec_view": view}
     params = dict(ctx.settings.gene_params)
-    has_faf = getattr(index, "has_faf", True)
+    fds = getattr(index, "faf_datasets", None)
+    rec = (ctx.items.get("POP_GNOMAD") or {}).get("value")
+    dataset = rec.get("dataset") if isinstance(rec, dict) else None
+    has_faf = fds is None or dataset in fds
     if gene not in params:
         ba1 = _af(view.entries("BA1", ctx.moi))
         bs1 = next(

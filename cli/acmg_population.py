@@ -560,8 +560,10 @@ def pm2(ctx: AcmgContext):
             max_ac is not None
             and f.ac is not None
             and f.ac <= max_ac
-            # never beside BS1: a filtering AF above BS1's threshold wins
-            and ((f.rec or {}).get("faf95_grpmax") or 0) <= bs1_thr
+            # never beside BS1: a filtering AF meeting BS1's threshold wins
+            and not _CMP[(params.bs1_op if params else None) or ">"](
+                (f.rec or {}).get("faf95_grpmax") or 0, bs1_thr
+            )
         ):
             return record(
                 ctx,

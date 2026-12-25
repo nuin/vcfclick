@@ -855,7 +855,7 @@ def test_curated_statistic_and_upper_bound_are_loaded(tmp_path, isolated_annotat
     assert (bs1["population_scope"], bs1["threshold_hi"]) == ("af_grpmax", 0.001)
     assert (bs1["threshold_hi_op"], sup["threshold_hi_op"]) == ("<", "<=")
     assert (ba1["population_scope"], ba1["threshold_hi"]) == (None, None)
-    assert load_index().has_faf is False  # the store holds no gnomAD rows
+    assert load_index().faf_datasets == frozenset()  # no gnomAD rows
 
 
 @pytest.mark.parametrize(
@@ -994,17 +994,38 @@ def test_a_missing_faf_reads_0_for_a_faf_cutoff_at_any_ac(ac):
     assert r["PM2"].inputs["pathogenic_statistic"] == 0
 
 
-def test_a_store_without_faf_reads_faf_cutoffs_as_before():
-    """A pre-v4 store has no FAF at all: a FAF cut-off is read on the
-    rule's own statistic (PM2: the largest of the three)."""
+@pytest.mark.parametrize(
+    "faf_datasets,met",
+    [
+        (frozenset(), NOT_MET),  # a pre-v4 store: no FAF at all
+        (frozenset({"exomes"}), NOT_MET),  # v4 exomes, pre-v4 genomes
+        (frozenset({"exomes", "genomes"}), MET),
+    ],
+)
+def test_a_dataset_without_faf_reads_faf_cutoffs_as_before(faf_datasets, met):
+    """A record of a gnomAD dataset with no FAF (a pre-v4 release) reads a
+    FAF cut-off on the rule's own statistic (PM2: the largest of three)."""
     rows = [_row("PM2", "Supporting", "pathogenic_af", "<=", 0.00004,
                  population_scope="faf95_grpmax")]  # fmt: skip
     pop = gnomad(af=0.00008, grpmax=0.0001, faf=None, ac=80, an=1_000_000)
+    assert pop["value"]["dataset"] == "genomes"
     index = _OneSpec(_view(curated=rows))
-    index.has_faf = False
+    index.faf_datasets = faf_datasets
     r, _ = _run(_ctx(index, pop), ("PM2",))
-    assert r["PM2"].met == NOT_MET
-    assert "pathogenic_statistic_from" not in r["PM2"].inputs
+    assert r["PM2"].met == met
+    assert ("pathogenic_statistic_from" in r["PM2"].inputs) == (met == MET)
+
+
+def test_pm2_allele_count_route_never_beside_bs1_at_its_cutoff():
+    """BS1 ">= 0.0002" is met at a FAF of exactly 0.0002: PM2's "one allele
+    allowed" route does not fire beside it."""
+    rows = [
+        _row("PM2", "Supporting", "pathogenic_af", "<=", 0.0, max_allele_count=1),
+        _row("BS1", "Strong", "benign_af", ">=", 0.0002),
+    ]
+    pop = gnomad(af=0.0000007, grpmax=0.0002, faf=0.0002, ac=1, an=1_400_000)
+    r, _ = _run(_spec_ctx(rows, pop), ("PM2", "BS1"))
+    assert r["BS1"].met == MET and r["PM2"].met == NOT_MET
 
 
 def test_a_faf_chain_reads_the_group_max_af_without_a_faf():
