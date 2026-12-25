@@ -839,14 +839,23 @@ def _spec_ctx(rows, pop):
 def test_curated_statistic_and_upper_bound_are_loaded(tmp_path, isolated_annotation_db):
     from cli.acmg_cspec import load_index
 
-    rows = [CURATED[0], dict(CURATED[1], statistic="af_grpmax", threshold_hi=0.001)]
+    rows = [
+        CURATED[0],
+        dict(CURATED[1], statistic="af_grpmax", threshold_hi=0.001,
+             threshold_hi_op="<"),
+        dict(CURATED[2], threshold_hi=0.0001),
+    ]  # fmt: skip
     snap, cur = snapshot(tmp_path, rows)
     cs.load(snap, cur)
     view = load_index().select(["GENEA"], None, "AD")
-    bs1 = next(e for e in view.curated if e["criterion"] == "BS1")
+    bs1 = next(e for e in view.curated if e["criterion"] == "BS1"
+               and e["strength"] == "Strong")  # fmt: skip
+    sup = next(e for e in view.curated if e["strength"] == "Supporting")
     ba1 = next(e for e in view.curated if e["criterion"] == "BA1")
     assert (bs1["population_scope"], bs1["threshold_hi"]) == ("af_grpmax", 0.001)
+    assert (bs1["threshold_hi_op"], sup["threshold_hi_op"]) == ("<", "<=")
     assert (ba1["population_scope"], ba1["threshold_hi"]) == (None, None)
+    assert load_index().has_faf is False  # the store holds no gnomAD rows
 
 
 @pytest.mark.parametrize(
@@ -854,6 +863,9 @@ def test_curated_statistic_and_upper_bound_are_loaded(tmp_path, isolated_annotat
     [
         ({"statistic": "popmax"}, "statistic"),
         ({"threshold_hi": 0.00005}, "upper bound"),  # below the cut-off
+        ({"op": "<"}, "op"),  # BS1 reads upward
+        ({"threshold_hi_op": "<"}, "threshold_hi_op"),  # no threshold_hi
+        ({"threshold_hi": 0.001, "threshold_hi_op": ">"}, "threshold_hi_op"),
     ],
 )
 def test_bad_statistic_or_upper_bound_is_refused(bad, match):
@@ -969,15 +981,75 @@ def test_pm2_reads_the_statistic_the_spec_names(stat, met, value):
         assert "pathogenic_statistic_from" not in r["PM2"].inputs
 
 
-def test_a_missing_faf_is_0_only_for_an_allele_seen_twice_or_less():
-    """A record of AC 80 with no FAF (a release without FAF) falls back to
-    the group-max AF, not to 0."""
+@pytest.mark.parametrize("ac", [1, 80, None])
+def test_a_missing_faf_reads_0_for_a_faf_cutoff_at_any_ac(ac):
+    """gnomAD's group-max FAF leaves out the founder groups: a v4 record of
+    AC 80 with no FAF has the allele in none of the other groups."""
+    rows = [_row("PM2", "Supporting", "pathogenic_af", "<=", 0.00004,
+                 population_scope="faf95_grpmax")]  # fmt: skip
+    pop = gnomad(af=0.00008, grpmax=0.0001, faf=None, ac=ac, an=1_000_000)
+    r, _ = _run(_spec_ctx(rows, pop), ("PM2",))
+    assert r["PM2"].met == MET
+    assert r["PM2"].inputs["pathogenic_statistic_from"] == "faf95_grpmax"
+    assert r["PM2"].inputs["pathogenic_statistic"] == 0
+
+
+def test_a_store_without_faf_reads_faf_cutoffs_as_before():
+    """A pre-v4 store has no FAF at all: a FAF cut-off is read on the
+    rule's own statistic (PM2: the largest of the three)."""
     rows = [_row("PM2", "Supporting", "pathogenic_af", "<=", 0.00004,
                  population_scope="faf95_grpmax")]  # fmt: skip
     pop = gnomad(af=0.00008, grpmax=0.0001, faf=None, ac=80, an=1_000_000)
-    r, _ = _run(_spec_ctx(rows, pop), ("PM2",))
+    index = _OneSpec(_view(curated=rows))
+    index.has_faf = False
+    r, _ = _run(_ctx(index, pop), ("PM2",))
+    assert r["PM2"].met == NOT_MET
+    assert "pathogenic_statistic_from" not in r["PM2"].inputs
+
+
+def test_a_faf_chain_reads_the_group_max_af_without_a_faf():
+    """GN008's text: the group-max FAF, else every group under the cut-off."""
+    rows = [_row("PM2", "Supporting", "pathogenic_af", "<=", 0.00005,
+                 population_scope="faf95_grpmax/af_grpmax")]  # fmt: skip
+    no_faf = gnomad(af=0.00001, grpmax=0.0001, faf=None, ac=5, an=1_000_000)
+    r, _ = _run(_spec_ctx(rows, no_faf), ("PM2",))
     assert r["PM2"].met == NOT_MET
     assert r["PM2"].inputs["pathogenic_statistic_from"] == "af_grpmax"
+    faf = gnomad(af=0.00001, grpmax=0.0001, faf=0.00004, ac=5, an=1_000_000)
+    r, _ = _run(_spec_ctx(rows, faf), ("PM2",))
+    assert r["PM2"].met == MET
+    assert r["PM2"].inputs["pathogenic_statistic_from"] == "faf95_grpmax"
+
+
+def test_ba1_on_group_max_af_falls_back_to_af():
+    rows = [_row("BA1", "Stand Alone", "benign_af", ">", 0.001,
+                 population_scope="af_grpmax")]  # fmt: skip
+    pop = gnomad(af=0.002, grpmax=None, faf=None, an=1_400_000)
+    r, _ = _run(_spec_ctx(rows, pop), ("BA1",))
+    assert r["BA1"].met == MET
+    assert r["BA1"].inputs["benign_statistic_from"] == "af"
+
+
+@pytest.mark.parametrize(
+    "code,op,thr,met",
+    [
+        ("BA1", ">=", 0.005, MET),
+        ("BA1", ">", 0.005, NOT_MET),
+        ("BS1", ">=", 0.005, MET),
+        ("BS1", ">", 0.005, NOT_MET),
+        ("PM2", "<=", 0.005, MET),
+        ("PM2", "<", 0.005, NOT_MET),
+    ],
+)
+def test_a_cutoff_keeps_the_comparison_of_its_text(code, op, thr, met):
+    """A value exactly at the cut-off: >= and <= meet it, > and < do not."""
+    strength = {"BA1": "Stand Alone", "BS1": "Strong", "PM2": "Supporting"}[code]
+    metric = "pathogenic_af" if code == "PM2" else "benign_af"
+    rows = [_row(code, strength, metric, op, thr, population_scope="af_grpmax")]
+    pop = gnomad(af=0.001, grpmax=0.005, faf=0.004, an=1_400_000)
+    r, _ = _run(_spec_ctx(rows, pop), (code,))
+    assert r[code].met == met
+    assert f" {op} {thr:g}" in r[code].rule
 
 
 def test_pm2_on_total_af_never_beside_bs1_on_faf():
@@ -990,6 +1062,42 @@ def test_pm2_on_total_af_never_beside_bs1_on_faf():
     r, _ = _run(_spec_ctx(rows, pop), ("PM2", "BS1"))
     assert r["BS1"].met == MET and r["PM2"].met == NOT_MET
     assert "faf95_grpmax 0.0005 > BS1" in r["PM2"].reason
+    # BS1 cannot be met on a record failing a gnomAD filter: PM2 stands
+    failed = gnomad(af=0.00005, grpmax=0.001, faf=0.0005, an=1_400_000,
+                    filters="AS_VQSR")  # fmt: skip
+    r, _ = _run(_spec_ctx(rows, failed), ("PM2", "BS1"))
+    assert r["BS1"].met == NOT_MET and r["PM2"].met == MET
+
+
+def test_pm2_on_faf_reads_bs1_on_faf_when_bs1_names_none():
+    """A CSpec BS1 cut-off naming no statistic reads the FAF (met on the
+    group-max AF it is withdrawn): with no FAF neither BS1 nor the PM2
+    guard reads the group-max AF."""
+    rows = [
+        _row("PM2", "Supporting", "pathogenic_af", "<=", 0.000003,
+             population_scope="faf95_grpmax"),
+        _row("BS1", "Strong", "benign_af", ">", 0.00002),
+    ]  # fmt: skip
+    pop = gnomad(af=0.000001, grpmax=0.00005, faf=None, ac=1, an=1_400_000)
+    r, _ = _run(_spec_ctx(rows, pop), ("PM2", "BS1"))
+    assert r["BS1"].met == NOT_MET
+    assert r["PM2"].met == MET
+
+
+def test_pm2_upper_bound_spec_reads_the_largest_statistic():
+    """The cardiomyopathy PM2 cut-off is the upper bound of the 95% CI: the
+    shipped entries name no statistic, so PM2 reads the largest of af,
+    af_grpmax and FAF, never the FAF (a lower bound) alone."""
+    shipped = {e["spec_id"]: e for e in cs.read_curated()["entries"]
+               if e["criterion"] == "PM2"}  # fmt: skip
+    for sid in ("GN002", "GN095", "GN098", "GN099", "GN100", "GN101", "GN102",
+                "GN103"):  # fmt: skip
+        assert shipped[sid].get("statistic") is None
+        assert "upper bound" in shipped[sid]["note"]
+    rows = [_row("PM2", "Supporting", "pathogenic_af", "<=", 0.00004)]
+    pop = gnomad(af=0.00005, grpmax=0.00005, faf=0.0000197, an=1_400_000)
+    r, _ = _run(_spec_ctx(rows, pop), ("PM2",))
+    assert r["PM2"].met == NOT_MET
 
 
 def test_ba1_met_keeps_bs1_not_met():
@@ -1008,11 +1116,18 @@ def test_ba1_met_keeps_bs1_not_met():
 
 
 @pytest.mark.parametrize(
-    "faf,met",
-    [(0.0005, MET), (0.001, MET), (0.0011, NOT_MET)],  # the bound is in the band
+    "faf,hi_op,met",
+    [
+        (0.0005, "<=", MET),
+        (0.001, "<=", MET),  # "0.0001 - 0.001": the bound is in the band
+        (0.0011, "<=", NOT_MET),
+        (0.0005, "<", MET),
+        (0.001, "<", NOT_MET),  # "< 0.001": the bound is out
+    ],
 )
-def test_bs1_upper_bound_of_the_spec(faf, met):
-    rows = [_row("BS1", "Strong", "benign_af", ">=", 0.0001, threshold_hi=0.001)]
+def test_bs1_upper_bound_of_the_spec(faf, hi_op, met):
+    rows = [_row("BS1", "Strong", "benign_af", ">=", 0.0001, threshold_hi=0.001,
+                 threshold_hi_op=hi_op)]  # fmt: skip
     pop = gnomad(af=faf, grpmax=faf, faf=faf, an=1_400_000)
     r, _ = _run(_spec_ctx(rows, pop), ("BS1",))
     assert r["BS1"].met == met
@@ -1020,10 +1135,18 @@ def test_bs1_upper_bound_of_the_spec(faf, met):
         assert r["BS1"].inputs["cspec"]["action"] == "above_upper_bound"
 
 
-@pytest.mark.parametrize("stat,met", [(0.00005, MET), (0.0002, NOT_MET)])
-def test_bs1_supporting_upper_bound(stat, met):
+@pytest.mark.parametrize(
+    "stat,hi_op,met",
+    [
+        (0.00005, "<=", MET),
+        (0.0001, "<=", MET),
+        (0.0002, "<=", NOT_MET),
+        (0.0001, "<", NOT_MET),
+    ],
+)
+def test_bs1_supporting_upper_bound(stat, hi_op, met):
     view = _view(curated=[_row("BS1", "Supporting", "benign_af", ">", 0.00002,
-                               threshold_hi=0.0001)])  # fmt: skip
+                               threshold_hi=0.0001, threshold_hi_op=hi_op)])  # fmt: skip
     bs1 = _recm("BS1", NOT_MET, benign_statistic=stat,
                 benign_statistic_from="faf95_grpmax",
                 gnomad={"an": 1_400_000, "filters": "PASS"})  # fmt: skip
@@ -1040,3 +1163,64 @@ def test_shipped_af_entries_name_known_statistics():
     ids = {e["spec_id"] for e in entries if e["metric"] == "benign_af"}
     assert {"GN013", "GN014", "GN024", "GN081", "GN090", "GN125", "GN134",
             "GN163"} <= ids  # fmt: skip
+    cs.check_curated(entries)
+
+
+# (rule_id, op, threshold, statistic, threshold_hi, threshold_hi_op, moi_scope)
+# of one or more hand-read entries per spec read from free text
+SHIPPED_AF = [
+    ("GN013:BA1:Stand Alone:0", ">=", 0.005, "faf95_grpmax", None, None, None),
+    ("GN013:PM2:Moderate:0", "<=", 0.0002, "af_grpmax", None, None, None),
+    ("GN024:BS1:Strong:0", ">", 0.0003, "af_grpmax", None, None, None),
+    ("GN024:PM2:Supporting:0", "<", 5e-06, "af", None, None, None),
+    ("GN134:BS1:Strong:0", ">=", 0.0006, "faf95_grpmax", None, None, None),
+    ("GN134:PM2:Supporting:0", "<", 6e-05, "af", None, None, None),
+    ("GN125:BS1:Strong:0", ">=", 0.001, "af_grpmax", None, None, None),
+    ("GN163:BA1:Stand Alone:0", ">=", 0.004, "af_grpmax", None, None, None),
+    ("GN081:PM2:Supporting:0", "<", 0.0001, "af_grpmax", None, None, None),
+    ("GN090:PM2:Supporting:0", "<", 0.005, "af_grpmax", None, None, None),
+    ("GN011:PM2:Supporting:0", "<", 0.0001, None, None, None, None),
+    ("GN014:PM2:Moderate:0", "<", 2e-05, None, None, None, None),
+    ("GN014:BS1:Strong:1", ">", 0.005, None, None, None, "AR"),
+    ("GN008:PM2:Supporting:0", "<=", 5e-05, "faf95_grpmax/af_grpmax", None, None,
+     None),
+    ("GN098:PM2:Supporting:0", "<=", 4e-05, None, None, None, None),
+    ("GN113:PM2:Supporting:0", "<=", 2.412e-05, "faf95_grpmax", None, None, None),
+    ("GN115:BS1:Strong:0", ">=", 0.0001, None, 0.001, "<", None),
+    ("GN092:BS1:Supporting:0", ">=", 2e-05, None, 0.0001, None, None),
+    ("GN135:BS1:Supporting:0", ">", 0.0008, None, 0.002, None, None),
+]  # fmt: skip
+
+
+@pytest.mark.parametrize("want", SHIPPED_AF, ids=lambda w: w[0])
+def test_shipped_af_entry_values(want):
+    entries = {e["rule_id"]: e for e in cs.read_curated()["entries"]}
+    e = entries[want[0]]
+    keys = ("op", "threshold", "statistic", "threshold_hi", "threshold_hi_op",
+            "moi_scope")  # fmt: skip
+    assert tuple(e.get(k) for k in keys) == want[1:]
+
+
+def _two_moi_view(rows):
+    from cli.acmg_cspec import Spec, View
+
+    spec = Spec(spec_id="GN991", vcep="Test VCEP", version="1.0",
+                approved_on="2025-01-01", url="u", genes=("GENEA",),
+                moi=("AD", "AR"), mondo_ids=())  # fmt: skip
+    return View(spec=spec, gene="GENEA", selected_by="gene", curated=rows)
+
+
+@pytest.mark.parametrize("moi,met", [("AR", MET), ("AD", NOT_MET), (None, NOT_MET)])
+def test_a_recessive_bs1_cutoff_applies_to_recessive_inheritance_only(moi, met):
+    """GN014 POLG: BS1 > 0.005 for AR. Under AD, or an unknown MOI of a spec
+    with both, no spec BS1 applies and the flat 1% default does."""
+    rows = [
+        _row("BA1", "Stand Alone", "benign_af", ">", 0.01),
+        _row("BS1", "Strong", "benign_af", ">", 0.005, moi_scope="AR"),
+    ]
+    pop = gnomad(af=0.006, grpmax=0.006, faf=0.006, an=1_400_000)
+    c = dataclasses.replace(_ctx(_OneSpec(_two_moi_view(rows)), pop), moi=moi)
+    r, _ = _run(c, ("BS1",))
+    assert r["BS1"].met == met
+    if met == NOT_MET:
+        assert r["BS1"].inputs["threshold"] == 0.01

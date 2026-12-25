@@ -24,7 +24,9 @@ Two kinds of row:
               as `auto` and drives nothing until it is read again. An AF
               cut-off may name the gnomAD value it reads ("statistic":
               faf95_grpmax, af_grpmax or af; column population_scope) and
-              a BS1 band its upper bound ("threshold_hi").
+              a BS1 band its upper bound ("threshold_hi"; "threshold_hi_op"
+              < when the text excludes the bound, else <=, kept in the
+              combine_with JSON).
 
 Only Released specifications (the registry list status) are loaded.
 """
@@ -68,8 +70,9 @@ RULE_COLUMNS = (
 )  # fmt: skip
 
 # the gnomAD value an AF cut-off reads (an entry's "statistic", stored in
-# cspec_rules.population_scope); none named: the rule's own choice
-STATISTICS = ("faf95_grpmax", "af_grpmax", "af")
+# cspec_rules.population_scope); none named: the rule's own choice; "a/b"
+# reads b where a is missing
+STATISTICS = ("faf95_grpmax", "af_grpmax", "af", "faf95_grpmax/af_grpmax")
 
 _MOI_CODES = (
     ("autosomal dominant", "AD"),
@@ -332,12 +335,16 @@ def read_curated(path: Path | None = None) -> dict:
 def check_curated(entries: Iterable[dict]) -> None:
     """Raise CSpecError when a spec's thresholds cross: per spec, gene list
     and MOI scope, BA1 >= BS1 Strong > BS1 Supporting, and PM2 < BS1 Strong
-    (so PM2 and BS1 Strong never both hold); when a statistic is not one of
-    STATISTICS; or when an upper bound (BS1 only) is not above its cut-off."""
+    (so PM2 and BS1 Strong never both hold); when an AF op points the wrong
+    way; when a statistic is not one of STATISTICS; or when an upper bound
+    (BS1 only, operator < or <=) is not above its cut-off."""
     groups: dict[tuple, dict] = {}
     for e in entries:
         if e.get("metric") not in ("benign_af", "pathogenic_af"):
             continue
+        ops = (">", ">=") if e["metric"] == "benign_af" else ("<", "<=")
+        if e.get("op") not in ops:
+            raise CSpecError(f"{e['rule_id']}: op {e.get('op')!r} is not one of {ops}")
         if e.get("statistic") not in (None, *STATISTICS):
             raise CSpecError(f"{e['rule_id']}: statistic {e['statistic']!r} unknown")
         hi = e.get("threshold_hi")
@@ -347,6 +354,13 @@ def check_curated(entries: Iterable[dict]) -> None:
             raise CSpecError(
                 f"{e['rule_id']}: threshold_hi {hi:g} is not a BS1 upper bound "
                 f"above {e['threshold']:g}"
+            )
+        if e.get("threshold_hi_op") not in (None, "<", "<=") or (
+            e.get("threshold_hi_op") and hi is None
+        ):
+            raise CSpecError(
+                f"{e['rule_id']}: threshold_hi_op {e['threshold_hi_op']!r} is not "
+                "< or <= of a threshold_hi"
             )
         key = (e["spec_id"], tuple(e.get("genes") or ()), e.get("moi_scope"))
         g = groups.setdefault(key, {})
@@ -436,9 +450,7 @@ def curated_rows(
                     population_scope=e.get("statistic"),
                     max_allele_count=e.get("max_ac"),
                     region_spec=region,
-                    combine_with=json.dumps({"note": e["note"]})
-                    if e.get("note")
-                    else None,
+                    combine_with=_combine_with(e),
                     source_text=text,
                     source_url=e.get("source_url") or spec["url"],
                     curation_status="reviewed" if fresh else "auto",
@@ -447,6 +459,13 @@ def curated_rows(
                 )
             )
     return rows, counts
+
+
+def _combine_with(e: dict) -> str | None:
+    """cspec_rules.combine_with of a curated entry: JSON of its note and the
+    operator of its upper bound (threshold_hi_op, < or <=; absent: <=)."""
+    extra = {k: e[k] for k in ("note", "threshold_hi_op") if e.get(k)}
+    return json.dumps(extra) if extra else None
 
 
 def build(snapshot: Path, curated_path: Path | None = None) -> dict:

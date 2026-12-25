@@ -101,6 +101,11 @@ class GeneParams:
     ba1_stat: str | None = None
     bs1_stat: str | None = None
     pm2_stat: str | None = None
+    # the comparison a CSpec cut-off states (> >= for BA1 / BS1, < <= for
+    # PM2); None: the rule's own (BA1 / BS1 >, PM2 <=)
+    ba1_op: str | None = None
+    bs1_op: str | None = None
+    pm2_op: str | None = None
 
 
 @dataclass(frozen=True)

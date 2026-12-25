@@ -11,7 +11,9 @@
 2. `specialise` puts the spec's hand-read values (curation_status
    'reviewed') where the rules read them, before they run:
      BA1 / BS1 / PM2 AF thresholds  -> settings.gene_params[GENE]
-       and the statistic each names    (ba1_stat, bs1_stat, pm2_stat)
+       the statistic each names        (ba1_stat, bs1_stat, pm2_stat; a FAF
+                                       is dropped on a store with no FAF)
+       and the comparison it states    (ba1_op, bs1_op, pm2_op)
                                        (a gene of the user's --acmg-gene-file
                                        keeps the user's values, all of them)
      PM1 residues, PP2 / BP1 switch -> settings.inputs["cspec_protein"]
@@ -21,8 +23,8 @@
        calibrated band, only when it is for the run's primary predictor;
        a spec that switches the missense route off makes it not_met;
      - BS1 Supporting from a spec's Supporting band; a spec's BS1 strength;
-       BS1 not_met beside a met BA1 and above a band's upper bound
-       (threshold_hi); a BA1 / BS1 cut-off that names a statistic other
+       BS1 not_met beside a met BA1 and past a band's upper bound
+       (threshold_hi, threshold_hi_op < or <=); a BA1 / BS1 cut-off that names a statistic other
        than the FAF is read on it and not withdrawn for want of a FAF;
      - the registry's structured fields (curation_status 'structured'): a
        criterion the spec does not use is not_met; a met strength the spec
@@ -135,6 +137,9 @@ class Index:
             for g in s.genes:
                 self.by_gene.setdefault(g.upper(), []).append(sid)
         self.meta = meta
+        # the store's gnomAD gives a FAF (v4): a FAF cut-off reads a missing
+        # FAF as 0 only then (a pre-v4 store leaves every FAF NULL)
+        self.has_faf = True
 
     def select(
         self, genes: Sequence[str], mondo: str | None, moi: str | None
@@ -228,12 +233,16 @@ def load_index() -> Index | None:
             "spec_id", "gene", "criterion", "applicability", "strength",
             "source_text", "curation_status", "metric", "op", "threshold_lo",
             "moi_scope", "max_allele_count", "region_spec", "source_url",
-            "spec_version", "threshold_hi", "population_scope",
+            "spec_version", "threshold_hi", "population_scope", "combine_with",
         )  # fmt: skip
         rules = conn.execute(
             f"SELECT {', '.join(cols)} FROM cspec_rules "
             "WHERE curation_status IN ('structured', 'reviewed', 'auto')"
         ).fetchall()
+        has_faf = conn.execute(
+            "SELECT count(*) FROM (SELECT 1 FROM gnomad_af "
+            "WHERE faf95_grpmax IS NOT NULL LIMIT 1)"
+        ).fetchone()[0]
     finally:
         conn.close()
     specs = {
@@ -253,6 +262,8 @@ def load_index() -> Index | None:
     counts = {"structured": 0, "reviewed": 0, "auto": 0}
     for row in rules:
         d = dict(zip(cols, row, strict=True))
+        extra = json.loads(d.pop("combine_with") or "{}")
+        d["threshold_hi_op"] = extra.get("threshold_hi_op") or "<="
         counts[d["curation_status"]] += 1
         grouped.setdefault((d["spec_id"], str(d["gene"]).upper()), []).append(d)
     meta = {
@@ -263,7 +274,9 @@ def load_index() -> Index | None:
         "stale_rules": counts["auto"],
         "accessed_on": max((r[8] for r in specs_rows if r[8]), default=None),
     }
-    return Index(specs, grouped, meta)
+    index = Index(specs, grouped, meta)
+    index.has_faf = bool(has_faf)
+    return index
 
 
 # ───────────────────────────── before the rules ─────────────────────────────
@@ -278,9 +291,16 @@ def _af(entries: list[dict], strength: str | None = None) -> dict | None:
     return None
 
 
-def _stat(entry: dict | None) -> str | None:
-    """The gnomAD value a curated AF cut-off names, else None."""
-    return (entry or {}).get("population_scope")
+def _stat(entry: dict | None, has_faf: bool = True) -> str | None:
+    """The gnomAD value a curated AF cut-off names, else None. A FAF on a
+    store with no FAF (pre-v4 gnomAD) is None: the rule's own statistic."""
+    stat = (entry or {}).get("population_scope")
+    return None if stat == FAF and not has_faf else stat
+
+
+def _op(entry: dict | None) -> str | None:
+    """The comparison a curated AF cut-off states (> >= < <=), else None."""
+    return (entry or {}).get("op")
 
 
 def specialise(ctx: AcmgContext) -> tuple[AcmgContext, View | None, str | None]:
@@ -296,6 +316,7 @@ def specialise(ctx: AcmgContext) -> tuple[AcmgContext, View | None, str | None]:
     gene = view.gene
     extra: dict = {"cspec_view": view}
     params = dict(ctx.settings.gene_params)
+    has_faf = getattr(index, "has_faf", True)
     if gene not in params:
         ba1 = _af(view.entries("BA1", ctx.moi))
         bs1 = next(
@@ -311,9 +332,12 @@ def specialise(ctx: AcmgContext) -> tuple[AcmgContext, View | None, str | None]:
                 pm2_af=pm2["threshold_lo"] if pm2 else None,
                 pm2_max_ac=pm2["max_allele_count"] if pm2 else None,
                 source=view.label,
-                ba1_stat=_stat(ba1),
-                bs1_stat=_stat(bs1),
-                pm2_stat=_stat(pm2),
+                ba1_stat=_stat(ba1, has_faf),
+                bs1_stat=_stat(bs1, has_faf),
+                pm2_stat=_stat(pm2, has_faf),
+                ba1_op=_op(ba1),
+                bs1_op=_op(bs1),
+                pm2_op=_op(pm2),
             )
     protein: dict = {}
     for code in ("PP2", "BP1"):
@@ -450,15 +474,22 @@ def _strong(view: View, ctx: AcmgContext) -> dict | None:
     )
 
 
+def _inside_hi(stat: float, band: dict) -> bool:
+    """`stat` within the band's upper bound (none: no bound). The bound
+    itself is inside unless the text excludes it (threshold_hi_op <)."""
+    hi = band.get("threshold_hi")
+    return hi is None or _OPS[band.get("threshold_hi_op") or "<="](stat, float(hi))
+
+
 def _above_hi(r, view: View, band: dict | None):
-    """BS1 met at a statistic above the band's upper bound is withdrawn."""
-    hi = (band or {}).get("threshold_hi")
+    """BS1 met at a statistic at or above the band's upper bound is withdrawn."""
     stat = (r.inputs or {}).get("benign_statistic")
-    if r.met != MET or hi is None or stat is None or float(stat) <= float(hi):
+    if r.met != MET or band is None or stat is None or _inside_hi(float(stat), band):
         return r
+    op = ">=" if band.get("threshold_hi_op") == "<" else ">"
     return _change(r, view, NOT_MET, None, "above_upper_bound",
-                   f"benign statistic {stat:g} > {hi:g}, the upper bound of "
-                   f"the spec's BS1_{r.strength}")  # fmt: skip
+                   f"benign statistic {stat:g} {op} {band['threshold_hi']:g}, "
+                   f"the upper bound of the spec's BS1_{r.strength}")  # fmt: skip
 
 
 def _bs1(r, view: View, ctx: AcmgContext, allow_supporting: bool = True):
@@ -484,9 +515,8 @@ def _bs1(r, view: View, ctx: AcmgContext, allow_supporting: bool = True):
         return r
     if gnomad.get("filters") not in (None, "PASS"):
         return r
-    hi = sup.get("threshold_hi")
-    if _OPS[sup["op"]](float(stat), float(sup["threshold_lo"])) and (
-        hi is None or float(stat) <= float(hi)
+    if _OPS[sup["op"]](float(stat), float(sup["threshold_lo"])) and _inside_hi(
+        float(stat), sup
     ):
         return _change(r, view, MET, SUPPORTING, "bs1_supporting",
                        f"benign statistic {stat:g} {sup['op']} "

@@ -11,9 +11,13 @@ an, nhomalt, faf95_grpmax, filters, dataset) and POP_COVERAGE
 
 A CSpec cut-off that names its statistic (GeneParams ba1_stat, bs1_stat,
 pm2_stat: faf95_grpmax, af_grpmax or af) is read on that value instead
-(Freq.named): a missing FAF is 0 at AC <= 2, else the next of af_grpmax
-and af. PM2 on a named
-statistic is not_met when BS1's statistic is above BS1's threshold.
+(Freq.named): a missing FAF is 0 (gnomAD's group-max FAF leaves out the
+founder groups and gives none when no other group has the allele); a
+missing af_grpmax falls back to af. A cut-off's own comparison (ba1_op,
+bs1_op, pm2_op: > >= < <=) replaces the rule's > (BA1, BS1) or <= (PM2).
+PM2 on a named statistic is not_met when BS1 can be met: BS1's statistic
+(a CSpec BS1 cut-off naming none reads the FAF) past BS1's threshold, on
+a PASS record with AN >= BA1_MIN_AN.
 
 The benign statistic is one of the three values the pathogenic statistic
 takes the maximum of, so it is never larger. PM2's threshold is BS1's
@@ -32,6 +36,7 @@ from __future__ import annotations
 
 import csv
 import math
+import operator
 from pathlib import Path
 
 from cli.acmg_criteria import (
@@ -48,7 +53,11 @@ BA1_MIN_AN = 2000
 BS1_AF = 0.01
 PM2_FOLD = 10.0  # PM2 threshold = BS1 threshold / PM2_FOLD
 BS2_MIN_HOM = 2
-FAF_MAX_AC = 2  # gnomAD gives no FAF95 for an allele seen once or twice
+FAF = "faf95_grpmax"
+# a CSpec cut-off's comparison (GeneParams ba1_op, bs1_op, pm2_op) and its
+# negation, for the not_met reason
+_CMP = {">": operator.gt, ">=": operator.ge, "<": operator.lt, "<=": operator.le}
+_NOT = {">": "<=", ">=": "<", "<": ">=", "<=": ">"}
 
 SRC_BA1 = (
     "Ghosh 2018 Hum Mutat 39:1525 (ClinGen SVI BA1 recommendation, 2018; "
@@ -246,19 +255,22 @@ class Freq:
         self.filters = r.get("filters")
 
     def named(self, stat: str) -> tuple[float | None, str | None]:
-        """(value, its name) of the statistic a CSpec cut-off names. gnomAD
-        gives no FAF for an allele seen once or twice: a FAF cut-off reads
-        it as 0 at AC <= 2. Any other missing value falls back down the
-        chain faf95_grpmax, af_grpmax, af."""
+        """(value, its name) of the statistic a CSpec cut-off names. A FAF
+        cut-off reads a missing FAF as 0: gnomAD's group-max FAF leaves out
+        the founder groups and gives none when no other group has the
+        allele (or the allele is seen once or twice). A missing af_grpmax
+        falls back to af. A chain "a/b" reads b where a is missing
+        (faf95_grpmax/af_grpmax: a spec that asks for the group-max AF when
+        gnomAD gives no FAF)."""
         r = self.rec or {}
-        if r.get(stat) is not None:
-            return float(r[stat]), stat
-        if stat == "faf95_grpmax" and self.ac is not None and self.ac <= FAF_MAX_AC:
-            return 0.0, stat
-        chain = ("faf95_grpmax", "af_grpmax", "af")
-        for k in chain[chain.index(stat) + 1 :]:
+        chain = stat.split("/")
+        for k in chain:
             if r.get(k) is not None:
                 return float(r[k]), k
+        if chain == [FAF]:
+            return 0.0, FAF
+        if chain[-1] == "af_grpmax" and r.get("af") is not None:
+            return float(r["af"]), "af"
         return None, None
 
     def use_benign(self, stat: str | None) -> None:
@@ -332,8 +344,9 @@ def ba1(ctx: AcmgContext):
     params, listed = gene_params(ctx)
     f.use_benign(params.ba1_stat if params else None)
     thr, thr_from = ba1_threshold(params)
+    op = (params.ba1_op if params else None) or ">"
     rule = (
-        f"benign statistic > {thr:g} ({thr_from}) with AN >= {BA1_MIN_AN:,}, "
+        f"benign statistic {op} {thr:g} ({thr_from}) with AN >= {BA1_MIN_AN:,}, "
         "PASS, not on the BA1 exception list"
     )
     inputs = {
@@ -407,7 +420,7 @@ def ba1(ctx: AcmgContext):
             rule=rule,
             reason="the gnomAD record has no AF",
         )
-    if f.benign_stat > thr:
+    if _CMP[op](f.benign_stat, thr):
         return record(
             ctx,
             "BA1",
@@ -415,7 +428,7 @@ def ba1(ctx: AcmgContext):
             STAND_ALONE,
             inputs=inputs,
             rule=rule,
-            reason=f"{f.benign_from} {f.benign_stat:g} > {thr:g}, AN {f.an}",
+            reason=f"{f.benign_from} {f.benign_stat:g} {op} {thr:g}, AN {f.an}",
         )
     return record(
         ctx,
@@ -423,7 +436,7 @@ def ba1(ctx: AcmgContext):
         NOT_MET,
         inputs=inputs,
         rule=rule,
-        reason=f"{f.benign_from} {f.benign_stat:g} <= {thr:g}",
+        reason=f"{f.benign_from} {f.benign_stat:g} {_NOT[op]} {thr:g}",
     )
 
 
@@ -433,7 +446,8 @@ def bs1(ctx: AcmgContext):
     params, listed = gene_params(ctx)
     f.use_benign(params.bs1_stat if params else None)
     thr, thr_from = bs1_threshold(params)
-    rule = f"benign statistic > {thr:g} ({thr_from}) with AN >= {BA1_MIN_AN:,}, PASS"
+    op = (params.bs1_op if params else None) or ">"
+    rule = f"benign statistic {op} {thr:g} ({thr_from}) with AN >= {BA1_MIN_AN:,}, PASS"
     inputs = {
         **f.inputs(),
         "threshold": thr,
@@ -484,7 +498,7 @@ def bs1(ctx: AcmgContext):
             rule=rule,
             reason=f"AN {f.an} is below {BA1_MIN_AN:,} alleles",
         )
-    if f.benign_stat > thr:
+    if _CMP[op](f.benign_stat, thr):
         return record(
             ctx,
             "BS1",
@@ -492,7 +506,7 @@ def bs1(ctx: AcmgContext):
             STRONG,
             inputs=inputs,
             rule=rule,
-            reason=f"{f.benign_from} {f.benign_stat:g} > {thr:g}",
+            reason=f"{f.benign_from} {f.benign_stat:g} {op} {thr:g}",
         )
     return record(
         ctx,
@@ -500,7 +514,7 @@ def bs1(ctx: AcmgContext):
         NOT_MET,
         inputs=inputs,
         rule=rule,
-        reason=f"{f.benign_from} {f.benign_stat:g} <= {thr:g}",
+        reason=f"{f.benign_from} {f.benign_stat:g} {_NOT[op]} {thr:g}",
     )
 
 
@@ -510,6 +524,7 @@ def pm2(ctx: AcmgContext):
     params, listed = gene_params(ctx)
     bs1_thr, thr_from = bs1_threshold(params)
     thr = pm2_threshold(params)
+    op = (params.pm2_op if params is not None else None) or "<="
     max_ac = params.pm2_max_ac if params is not None else None
     cov_state, depth, cov_missing = _coverage(ctx)
     own = params is not None and params.pm2_af is not None
@@ -520,7 +535,7 @@ def pm2(ctx: AcmgContext):
     )
     rule = (
         f"absent from gnomAD at a site of median depth >= {COVERAGE_MIN_DEPTH}, or "
-        f"pathogenic statistic <= {thr:g} ({how})"
+        f"pathogenic statistic {op} {thr:g} ({how})"
         + (f", or gnomAD AC <= {max_ac}" if max_ac is not None else "")
         + "; applied at Supporting"
     )
@@ -568,24 +583,34 @@ def pm2(ctx: AcmgContext):
                 reason="the gnomAD record has no AF",
             )
         if stat is not None:
-            # PM2 and BS1 read different statistics: never beside BS1
-            bs1_stat = params.bs1_stat
-            benign = f.named(bs1_stat)[0] if bs1_stat else f.benign_stat
-            if benign is not None and benign > bs1_thr:
+            # PM2 and BS1 read different statistics: never beside a BS1
+            # that can be met (a CSpec BS1 cut-off reads the FAF unless it
+            # names another statistic, cli/acmg_cspec.py _faf_only)
+            bs1_stat = params.bs1_stat or (FAF if params.bs1_af is not None else None)
+            benign, benign_from = (
+                f.named(bs1_stat) if bs1_stat else (f.benign_stat, f.benign_from)
+            )
+            bs1_op = params.bs1_op or ">"
+            if (
+                benign is not None
+                and _CMP[bs1_op](benign, bs1_thr)
+                and f.passed
+                and (f.an or 0) >= BA1_MIN_AN
+            ):
                 return record(
                     ctx,
                     "PM2",
                     NOT_MET,
                     inputs=inputs,
                     rule=rule,
-                    reason=f"{bs1_stat or f.benign_from} {benign:g} > BS1 {bs1_thr:g}",
+                    reason=f"{benign_from} {benign:g} {bs1_op} BS1 {bs1_thr:g}",
                 )
         what = (
             f"gnomAD {inputs['pathogenic_statistic_from']}"
             if stat is not None
             else "gnomAD AF"
         )
-        if value <= thr:
+        if _CMP[op](value, thr):
             return record(
                 ctx,
                 "PM2",
@@ -593,7 +618,7 @@ def pm2(ctx: AcmgContext):
                 SUPPORTING,
                 inputs=inputs,
                 rule=rule,
-                reason=f"{what} {value:g} <= {thr:g}",
+                reason=f"{what} {value:g} {op} {thr:g}",
             )
         return record(
             ctx,
@@ -601,7 +626,7 @@ def pm2(ctx: AcmgContext):
             NOT_MET,
             inputs=inputs,
             rule=rule,
-            reason=f"{what} {value:g} > {thr:g}",
+            reason=f"{what} {value:g} {_NOT[op]} {thr:g}",
         )
     if f.state == NOT_EVALUABLE:
         # no record, and nothing shows gnomAD sequenced the site (or no
