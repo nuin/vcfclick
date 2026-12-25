@@ -553,8 +553,14 @@ variant there but bcftools csq reports a null consequence on another
 transcript, the tree runs on that one with the exon "absent from the
 biologically relevant transcript", an N/A leaf. A gene with no MANE Select
 transcript in the store uses the transcript bcftools csq reported, taken as
-relevant. A transcript whose CDS length is not a multiple of 3, or whose
-first CDS phase is not 0, is `not_evaluable`.
+relevant; with no consequence entry either, the one transcript of the gene
+at the position (`transcript_source: "the only transcript at the
+position ..."`; the mtDNA genes have no MANE Select). A transcript whose
+CDS length is not a multiple of 3, or whose first CDS phase is not 0, is
+`not_evaluable`, except on chrM, where the CDS may end in a stop codon
+that polyadenylation completes (MT-CYB, 1,141 bases). On chrM the stop
+codons are those of NCBI translation table 2 (TAA, TAG, AGA, AGG; TGA
+reads Trp).
 
 Contig names: the transcript lookup matches every spelling of the
 variant's contig (`17` and `chr17`, `MT` and `chrM`), so a cohort and a
@@ -571,6 +577,9 @@ a change to a +1, +2, -1 or -2 intronic base; a change to the start codon;
 an indel in the CDS whose length is not a multiple of 3 (frameshift); a
 premature stop (nonsense: from the FASTA, else from a `stop_gained`
 consequence on the transcript). Anything else is `not_met` (leaf `NULL0`).
+Bases inserted between an exon's edge base and the intron base next to it
+join the exon (the splice site past them is intact), so such an insertion
+is read in the exon (a frameshift when its length is not a multiple of 3).
 Without the FASTA and without a consequence entry on the transcript, an
 SNV in the CDS is `not_evaluable`.
 
@@ -789,7 +798,7 @@ Two kinds of row:
 | `curation_status` | From | Drives |
 |---|---|---|
 | `structured` | the registry's own applicability and strength fields | which criteria the spec uses and at which strengths |
-| `reviewed` | `annotations/cspec_curated.json`, read by hand | AF cut-offs, predictor bands, SpliceAI cut-offs, PM1 residues, PP2 / BP1 |
+| `reviewed` | `annotations/cspec_curated.json`, read by hand | AF cut-offs, predictor bands, SpliceAI cut-offs, PM1 residues, PP2 / BP1, PVS1 strengths by leaf, exon or codon |
 | `auto` | a curated entry whose specification text changed since it was read | nothing |
 
 The registry gives thresholds only as free text, so the curated file holds
@@ -798,9 +807,33 @@ quote that must occur in that row's text, the sha256 of the text, and the
 registry URL. A newer snapshot with a changed text, a quote no longer in
 it, or a new spec version loads the entry as `auto`. Entries were read for
 the specifications of the 42 expert panels with at least 30 held-out ERepo
-variants (BENCHMARK.md); 122 specifications have at least one. The loader
-refuses a file whose thresholds cross (BA1 below BS1, BS1 Supporting not
-below BS1, PM2 not below BS1). It also refuses a snapshot against which
+variants (BENCHMARK.md), then the free-text AF cut-offs of nine
+specifications, eight of them new (GN013, GN014, GN024, GN081, GN090,
+GN125, GN134, GN163; GN011 gained PM2); 130 specifications have at least
+one. An AF entry may name the gnomAD value its text reads, `statistic`:
+`faf95_grpmax` ("Grpmax FAF", "PopMax filtering AF"), `af_grpmax`
+("popmax MAF", "the subpopulation with the highest frequency"), `af`
+("total allele frequency", "across gnomAD") or `faf95_grpmax/af_grpmax`
+(GN008: the FAF, else every group under the cut-off); stored in
+`cspec_rules.population_scope`. An entry that names none keeps the rule's
+own statistic. The cardiomyopathy PM2 entries (GN002, GN095, GN098 to
+GN103) name none: their cut-off is the upper bound of the 95% CI, which
+gnomAD does not give, so PM2 reads the largest of `af`, `af_grpmax` and
+the FAF (the FAF is a lower bound). GN125 (BMPR2) reads "gnomAD controls";
+the store has no controls subset, so its BS1 and PM2 read the whole of
+gnomAD (the entry's note says so). An entry's `op` (`>`, `>=`, `<`, `<=`)
+is the comparison BA1, BS1 and PM2 make, so a value exactly at the cut-off
+meets ">=" and "<=" and fails ">" and "<". A BS1 band whose text gives a
+range ("≥ 0.0001 and < 0.001") carries its upper bound, `threshold_hi` (23
+bands), and `threshold_hi_op` `<` when the text excludes the bound (9
+bands; absent: `<=`, kept in the `combine_with` JSON). An entry may carry
+`moi_scope` (GN014 POLG BS1: AR only). Where a
+spec has one criteria code per gene (GN014), an entry with `genes` is
+checked against the text of each gene it lists. The loader refuses a file
+whose thresholds cross (BA1 below BS1, BS1 Supporting not below BS1, PM2
+not below BS1), an AF `op` pointing the wrong way, a statistic not among
+the four, a `threshold_hi` not on BS1 or not above its cut-off, and a
+`threshold_hi_op` other than `<` or `<=`. It also refuses a snapshot against which
 any curated entry would load as `auto` (it names the first five), and the
 store keeps the specifications loaded before; `--allow-stale` loads them
 anyway, the stale entries as `auto`.
@@ -820,16 +853,32 @@ anyway, the stale entries as `auto`.
    gene's parameters (a gene in `--acmg-gene-file` keeps the user's
    values, all of them). PM2 uses its own cut-off (0 for "absent") and an
    allowed gnomAD allele count ("one allele allowed"), never beside a
-   filtering AF above BS1's cut-off. PM1 residues and PP2 / BP1 go to the
+   filtering AF above BS1's cut-off. A cut-off that names its statistic
+   reads that value (`inputs.pathogenic_statistic_from`). A FAF cut-off
+   reads a missing FAF as 0 at any AC: gnomAD v4's group-max FAF leaves
+   out the founder groups and gives none for an allele seen once or twice
+   or found only in those groups. A record of a gnomAD dataset (exomes,
+   genomes) with no FAF in the store at all (v2 / v3, which leave the
+   column NULL) reads a FAF cut-off on the rule's own statistic instead;
+   a v3 file loaded over a v4 file of the same dataset is not told apart. A missing `af_grpmax` falls back to `af`. PM2 on
+   a named statistic is `not_met` when BS1 could be met beside it: BS1's
+   statistic (a spec BS1 cut-off naming none reads the FAF) past BS1's
+   cut-off on a PASS record with AN >= 2,000. PM1 residues and PP2 / BP1 go to the
    protein rules; per-gene SpliceAI cut-offs replace 0.2 / 0.1 in the
    splice route and in BP7.
 3. **After the rules.**
-   - A spec's BA1 / BS1 cut-off is a filtering allele frequency: met on
-     another statistic (gnomAD gives no FAF95 for a variant seen once or
-     twice) is withdrawn.
+   - A spec's BA1 / BS1 cut-off that names no statistic, or names
+     `faf95_grpmax`, is a filtering allele frequency: met on another
+     statistic (gnomAD gives no FAF95 for a variant seen once or twice) is
+     withdrawn. A cut-off that names `af_grpmax` or `af` is read on that
+     value (`af_grpmax` missing: `af`) and is not withdrawn.
    - BS1 Supporting from the spec's Supporting band (not beside PM2 met
      after the spec's own changes to it), and the spec's BS1 strength (Very Strong for the Hearing Loss
      recessive genes).
+   - BS1 is `not_met` (`action` `ba1_met`) when BA1 is met after the
+     spec's changes, and `not_met` (`above_upper_bound`) at a statistic
+     past the band's `threshold_hi` (above it, or at it for a
+     `threshold_hi_op` `<` band).
    - PP3 / BP4 bands of the spec replace the calibrated band only when the
      band is for the run's primary predictor (`--acmg-predictor`); a spec
      that does not apply PP3 or BP4 to missense variants makes the missense
@@ -838,7 +887,8 @@ anyway, the stale entries as `auto`.
      spec does not list drops to the strongest listed strength below it,
      or to `not_met` when none is below; PM2 takes the spec's one listed
      strength. PVS1's tree is unchanged: its strength is capped to the
-     strengths the spec lists.
+     strengths the spec lists, unless a PVS1 strength rule of the spec
+     (below) gave it.
    - Every changed record gets `inputs.cspec` (`spec_id`, `version`,
      `action`, `from`), the spec in its `source` and the reason. The caps
      run after these changes.
@@ -849,6 +899,49 @@ anyway, the stale entries as `auto`.
    missense route off, it becomes `not_met` and `inputs.cspec.from` says
    `not_evaluable`. No spec's PS4 proband scale is
    curated yet; PS4 keeps Richards 2015.
+
+**PVS1 strengths the spec states.** Many specifications give PVS1 a
+strength by leaf of the Abou Tayoun tree, by exon or by codon range
+("nonsense or frameshift variants that disrupt the critical function of
+glutamylation in ORF15" is full PVS1 for RPGR, where the tree's NF3 leaf
+gives Strong). The curated file holds these as `pvs1_strength` entries,
+each with the quote it was read from and the text's sha256 like every
+curated row. An entry's `pvs1` block names:
+
+| Key | Meaning |
+|---|---|
+| `leaves` | tree leaves it covers (`NF1`..`NF6`, `SS1`..`SS10`, `IC1`..`IC3`, `NULL0`; `SS_START`: a +/-1,2 site of the exon holding the start codon, which the tree leaves `not_evaluable`) |
+| `variant_types` | optional: `nonsense`, `frameshift`, `splice_donor`, `splice_acceptor`, `start_lost` |
+| `exons` | optional, 1-based on the MANE Select transcript: the skipped exon of a splice variant, else the exon of the first changed coding base; `exon_basis` `ptc`: the exon of the new stop codon on the altered transcript ("PTCs in exon 10") |
+| `codons` | optional `[first, last]` (`last` null: to the end); `codon_basis` `variant` (the first changed codon, the default) or `ptc` (the new stop codon the tree translated) |
+| `readthrough` | optional: `true` for a frameshift whose new frame passes the reference stop codon (CDKL5: full PVS1), `false` for a truncation; without the FASTA it is unknown and matches neither |
+| `exon_count`, `protein_length` | the MANE Select transcript the numbers were read against; a store whose transcript differs applies nothing |
+| `outcome` | `Very Strong`, `Strong`, `Moderate`, `Supporting` or `not_met` |
+
+The rule runs on the MANE Select transcript of the spec's own gene only.
+Rules are tried most specific first: the number of variant keys set
+(`exons`, `codons`, `variant_types`, `readthrough`), then of transcript
+guards (`exon_count`, `protein_length`), then the lower `rule_id`. The
+loader refuses two rules of one spec that tie on that rank, can match one
+variant and give different outcomes. Where the tree stops before a leaf
+for a missing table (ClinVar at the critical-region node: any of NF3-NF6
+can follow; gnomAD at the LoF-frequency node: NF4-NF6), each leaf still
+reachable picks its rule as above; when every one gets a rule and all
+give one outcome, that outcome applies and `matched.possible_leaves`
+lists them, else the record stays `not_evaluable`. The record keeps the tree's leaf and path, and
+`inputs.cspec_pvs1` gives `spec_id`, `version`, `rule_id`, `matched` (the
+leaf, exon, codons and read-through read), `outcome`, `tree` (the tree's
+`met` and `strength`) and `quote`; the spec is in its `source` and reason.
+The RPGR rule (GN106) covers NF3 only: an ORF15 truncation the tree puts
+at NF4 (LoF frequent in the exon), NF5 or NF6 keeps the tree's outcome,
+since the spec's text ties full PVS1 to disrupting glutamylation and
+gives no ORF15 boundary. The
+registry's strength fields do not cap it again. 152 rules from 43
+specifications are read (those whose text gives a leaf, exon or codon
+strength in words); a spec that refers only to an attached decision tree
+gives none. MECP2 (GN036) is left out: its codons are on NM_004992.4,
+and the store's MANE Select transcript is a 498-residue isoform. A store
+loaded before these entries needs `annotations load-cspec` again.
 
 When a spec was applied to any variant, the evidence document lists the
 `cspec` source (release: the snapshot's access date) and its attribution

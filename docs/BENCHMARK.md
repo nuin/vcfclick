@@ -1763,7 +1763,14 @@ copy of the M9b store. Leak-free flags on
 131 Released specifications, 655 reviewed thresholds, 0 stale). The
 classifier picks a record's specification from its gene, MONDO id and
 mode of inheritance, never its expert panel. Developed on dev; held-out
-was run once, both arms, after the code was frozen.
+was run once, both arms, after the code was frozen. The figures below are
+of that 655-entry curation file. The file now holds 689 entries (eight
+new specifications, AF statistics and comparisons, BS1 upper bounds;
+docs/ACMG.md): a store loaded from it moves ERepo dev 3-class agreement
+on truth aac5c4c1ddb6 from 0.5376 to 0.5472 (n 3,620). The golden test
+below pins the 655-entry run: against a store rebuilt from the 689-entry
+file it fails until the held-out rerun regenerates it
+(`VCFCLICK_UPDATE_GOLDENS=1`).
 
 Recipe (`scripts/acmg_benchmark_store.sh`): `load-pvs1` and
 `load-repeats` build the M9b store; `open-store M9B_STORE WORK SNAPSHOT`
@@ -1883,3 +1890,20 @@ Pejaver 2022 list PP3 at Supporting only, with REVEL cut-offs; with no
 REVEL in an open-only run their bands never apply, and the cap is all
 that remains. How a met strength below every listed one should be
 treated (`not_met`, or raised to the lowest listed) is open.
+
+PVS1 strengths from the specifications (docs/ACMG.md#clingen-vcep-specifications-cspec),
+dev only, CSpec arm, the same open-only store with the 152 `pvs1_strength`
+rows loaded (`annotations load-cspec --dir SNAPSHOT` again), leak-free
+flags on: ERepo 3-class agreement 0.5376 to 0.5812 (2,104 of 3,620; 159
+records move into agreement, 1 out). RPGR's ORF15 (NF3 and SS3 / SS7 to
+full PVS1) gives 122 of them, HNF1A 17, RPE65 6, IDUA 5, CDKL5 4, FOXN1
+2, CEP290 2, ITGB3 1. Three are the generic fix of an insertion at an
+exon edge, read in the exon (CEP290, IDUA, ITGB3); the chrM genes' only
+transcript changes PVS1 records but no class. The one record lost is an
+HNF1A start-exon splice variant the expert panel left a VUS. Reading the
+RPGR rule as NF3 to NF6 (every ORF15 truncation) gives 0.5840: 10 more
+RPGR records at NF4 (LoF frequent in the exon). The spec's text ties
+full PVS1 to disrupting glutamylation and gives no ORF15 boundary, so
+that reading is left out. The CDKL5 read-through and PIK3R1 exon 1-7
+rules move no dev record. Held-out
+was not run; the pinned figures above predate these rules.

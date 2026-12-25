@@ -20,7 +20,41 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   2015; departs from Tavtigian 2020). ERepo
   3-class agreement, dev, open-only CSpec arm: 0.5376 default, 0.5633
   location route, 0.5431 LB rule, 0.5602 both (docs/BENCHMARK.md).
-
+- CSpec AF cut-offs read from free text for nine specifications, eight
+  new (GN013, GN014, GN024, GN081, GN090, GN125, GN134, GN163; GN011
+  gained PM2; 34 entries in `annotations/cspec_curated.json`), each with
+  its quote and text sha256. A curated AF entry may name its gnomAD
+  `statistic` (`faf95_grpmax`, `af_grpmax`, `af`,
+  `faf95_grpmax/af_grpmax`; `cspec_rules.population_scope`), read by BA1,
+  BS1 and PM2; a FAF cut-off reads a missing FAF as 0 on a store with FAF
+  (gnomAD v4). The PM2 entries of 18 specs whose text names the group-max
+  FAF now name it; the 8 cardiomyopathy PM2 cut-offs (upper bound of the
+  95% CI) keep the largest of the three. BA1, BS1 and PM2 compare with
+  the entry's own `op` (`>=` meets a value at the cut-off, `>` does not).
+  23 BS1 bands carry their range's upper bound (`threshold_hi`, 9 of them
+  exclusive: `threshold_hi_op` `<`), GN014 POLG BS1 is AR only, and BS1
+  is `not_met` beside a met BA1 under a spec (docs/ACMG.md#clingen-vcep-specifications-cspec).
+  Default on: `db acmg`, `db evidence --acmg` and `benchmark-acmg` output
+  changes for variants of those specs once `annotations load-cspec` is
+  rerun. ERepo dev 3-class agreement 0.5376 to 0.5472 (n 3,620).
+- PVS1 strengths from the ClinGen specifications
+  (docs/ACMG.md#clingen-vcep-specifications-cspec). 152 hand-read
+  `pvs1_strength` entries of `annotations/cspec_curated.json`, from 43
+  specifications, give the strength a spec states for a tree leaf, exon,
+  codon range or stop read-through on the MANE Select transcript (RPGR
+  ORF15 NF3: Strong to full PVS1; HNF1A IC2 and its start-codon exon;
+  CDKL5 read-through frameshifts full PVS1; PIK3R1 exons 1-7 no PVS1;
+  RPE65, IDUA, ...); each carries its quote and text sha256 like the other
+  curated rows. Rules are tried most specific first, then by rule id; the
+  loader refuses two equal-rank rules of one spec that can meet with
+  different outcomes. Where the tree stopped for a missing ClinVar or
+  gnomAD table, the spec's outcome applies when every leaf it could still
+  reach gets a rule with that one outcome.
+  The PVS1 record keeps the tree's leaf and adds `inputs.cspec_pvs1`
+  (spec, rule, matched leaf / exon / codons / read-through, outcome, the
+  tree's own met and strength); the registry's strength fields do not cap
+  it again. `annotations load-cspec` again loads them. Dev ERepo 3-class
+  agreement 0.5376 to 0.5812 (BENCHMARK.md).
 - PM3 from read-backed phase (docs/ACMG.md#pm3-and-phase). On the
   compound-het phase path PM3's partners are the `cli/comphet.py` pair
   verdicts `db trio --phase` prints, cis pairs included: trans by
@@ -798,6 +832,12 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- PVS1: an insertion between an exon's edge base and the intron next to
+  it is read in the exon (a frameshift), no longer `not_evaluable` for a
+  REF mismatch. On chrM the stop codons follow translation table 2 (TGA
+  reads Trp, AGA / AGG stop), a CDS that polyadenylation completes is
+  evaluated, and a gene with no MANE Select and no csq entry uses its one
+  transcript at the position.
 - `db trio --mosaic-chrx` lists a male proband's non-PAR X candidate whose
   father has no stored row at the site (a no-call or no row). The father
   was inner-joined, so such a site was dropped. The candidate reads
