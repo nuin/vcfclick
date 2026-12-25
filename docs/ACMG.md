@@ -829,12 +829,12 @@ curated row. An entry's `pvs1` block names:
 |---|---|
 | `leaves` | tree leaves it covers (`NF1`..`NF6`, `SS1`..`SS10`, `IC1`..`IC3`, `NULL0`; `SS_START`: a +/-1,2 site of the exon holding the start codon, which the tree leaves `not_evaluable`) |
 | `variant_types` | optional: `nonsense`, `frameshift`, `splice_donor`, `splice_acceptor`, `start_lost` |
-| `exons` | optional, 1-based on the MANE Select transcript: the skipped exon of a splice variant, else the exon of the first changed coding base |
+| `exons` | optional, 1-based on the MANE Select transcript: the skipped exon of a splice variant, else the exon of the first changed coding base; `exon_basis` `ptc`: the exon of the new stop codon ("PTCs in exon 10") |
 | `codons` | optional `[first, last]` (`last` null: to the end); `codon_basis` `variant` (the first changed codon, the default) or `ptc` (the new stop codon the tree translated) |
 | `exon_count`, `protein_length` | the MANE Select transcript the numbers were read against; a store whose transcript differs applies nothing |
 | `outcome` | `Very Strong`, `Strong`, `Moderate`, `Supporting` or `not_met` |
 
-The rule runs on the MANE Select transcript only. A rule with exons,
+The rule runs on the MANE Select transcript of the spec's own gene only. A rule with exons,
 codons or variant types wins over one with leaves only; the file's order
 breaks a tie. The record keeps the tree's leaf and path, and
 `inputs.cspec_pvs1` gives `spec_id`, `version`, `rule_id`, `matched` (the

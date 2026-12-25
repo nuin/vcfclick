@@ -690,6 +690,13 @@ def test_a_mitochondrial_cds_may_end_in_an_incomplete_stop():
     res = evaluate(short, g.nonsense(15), fetch=g.fetch, term=None, facts=facts(),
                    relevance=RELEVANT)  # fmt: skip
     assert (res.leaf, res.met) == ("NF1", MET), (res.reason, res.path)
+    # the last full codon (546-548) is coding, not the stop codon
+    res = evaluate(short, g.deletion(548), fetch=g.fetch, term=None,
+                   facts=facts(), relevance=RELEVANT)  # fmt: skip
+    assert res.variant_type == "frameshift", (res.reason, res.path)
+    res = evaluate(short, g.deletion(549), fetch=g.fetch, term=None,
+                   facts=facts(), relevance=RELEVANT)  # fmt: skip
+    assert res.variant_type is None and "stop codon" in res.reason
     nuclear = dataclasses.replace(short, chrom="chrS")
     res = evaluate(nuclear, g.nonsense(15), fetch=None, term="stop_gained",
                    facts=facts(), relevance=RELEVANT)  # fmt: skip

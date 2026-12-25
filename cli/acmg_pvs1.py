@@ -350,16 +350,27 @@ def _facts_of(res, tx) -> dict:
     cds_pos = vt.get("cds_pos")
     if cds_pos is not None:
         out["codon"] = (int(cds_pos) - 1) // 3 + 1
-        if exon is None and tx.cds_start_offset is not None:
-            g = tx.genomic(tx.cds_start_offset + int(cds_pos) - 1)
-            i = None if g is None else tx.exon_index(g)
-            exon = None if i is None else i + 1
+        if exon is None:
+            exon = _exon_of_cds(tx, int(cds_pos) - 1)
     if exon is not None:
         out["exon"] = int(exon)
     stop = _node(res, "nmd").get("new_stop_codon")
     if stop is not None:
         out["ptc_codon"] = int(stop)
+        exon = _exon_of_cds(tx, 3 * (int(stop) - 1))
+        if exon is not None:
+            out["ptc_exon"] = exon
     return out
+
+
+def _exon_of_cds(tx, offset: int) -> int | None:
+    """1-based exon of a 0-based coding offset on the reference transcript
+    (for a new stop codon: where it falls, to within the indel's length)."""
+    if tx.cds_start_offset is None:
+        return None
+    g = tx.genomic(tx.cds_start_offset + offset)
+    i = None if g is None else tx.exon_index(g)
+    return None if i is None else i + 1
 
 
 def _matches(p: dict, facts: dict, tx) -> bool:
@@ -373,8 +384,10 @@ def _matches(p: dict, facts: dict, tx) -> bool:
         tx.cds_length // 3 - 1 != p["protein_length"]
     ):
         return False
-    if p.get("exons") is not None and facts.get("exon") not in p["exons"]:
-        return False
+    if p.get("exons") is not None:
+        at = facts.get("ptc_exon" if p.get("exon_basis") == "ptc" else "exon")
+        if at not in p["exons"]:
+            return False
     if p.get("codons") is not None:
         at = facts.get("ptc_codon" if p.get("codon_basis") == "ptc" else "codon")
         lo, hi = p["codons"]
@@ -390,7 +403,9 @@ def spec_rule(ctx: AcmgContext, res, tx):
     import json
 
     view = ctx.settings.inputs.get("cspec_view")
-    if view is None:
+    # the spec is for the variant's gene; a transcript of an overlapping
+    # gene is not what its exons and codons were read against
+    if view is None or tx.gene_symbol.upper() != view.gene.upper():
         return None
     rows = [e for e in view.entries("PVS1", ctx.moi) if e["metric"] == SPEC_METRIC]
     if not rows:

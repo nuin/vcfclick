@@ -279,6 +279,13 @@ def stops_of(tx) -> frozenset:
     return MITO_STOPS if mitochondrial(tx) else STOPS
 
 
+def stop_offset(tx) -> int:
+    """0-based CDS offset of the reference stop codon: the last three
+    bases, or the incomplete last codon of a mitochondrial CDS (MT-CYB's
+    T-- at 1,141), which polyadenylation completes."""
+    return tx.cds_length - (tx.cds_length % 3 or 3)
+
+
 def _codons_to_stop(seq: str, start: int, stops=STOPS) -> int | None:
     """Index (codon count from `start`) of the first stop codon, else None."""
     k = 0
@@ -331,7 +338,7 @@ def _protein_len(tx, ref: _Ref | None) -> int:
     else the CDS length less the stop codon (GENCODE CDS rows include it)."""
     if ref is not None:
         return ref.protein_len
-    return max(tx.cds_length // 3 - 1, 1)
+    return max(stop_offset(tx) // 3, 1)
 
 
 # ───────────────────────────── the variant on the transcript ─────────────────────────────
@@ -446,7 +453,7 @@ def classify(tx, v: Var, ref: _Ref | None, term: str | None) -> dict:
     first = _first_altered_cds(tx, v)
     if first is None:
         return {"type": None, "why": "no coding base changed"}
-    if first >= tx.cds_length - 3:
+    if first >= stop_offset(tx):
         return {"type": None, "why": "changes the stop codon (stop_lost or retained)"}
     if v.delta % 3:
         return {"type": "frameshift", "cds_offset": first}
@@ -867,7 +874,7 @@ def _splice(tx, v, cls, facts, rel, ref, path) -> Result:
         else max(p for a, b in coding for p in (a, b))
     )
     first = tx.cds_offset(first_g)
-    holds_stop = first + L > tx.cds_length - 3
+    holds_stop = first + L > stop_offset(tx)
     inframe = L % 3 == 0 and not holds_stop
     path.add(
         "frame",

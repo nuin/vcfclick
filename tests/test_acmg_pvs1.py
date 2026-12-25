@@ -722,7 +722,7 @@ def test_db_evidence_deep_intronic_low_spliceai_meets_bp7_and_bp4(
 NF_ESC = ["NF3", "NF4", "NF5", "NF6"]
 
 
-def _spec_view(*rules, allowed=None):
+def _spec_view(*rules, allowed=None, gene="SYN1"):
     """A CSpec View of SYN1 whose curated PVS1 rows are `rules` (the pvs1
     blocks of annotations/cspec_curated.json)."""
     from cli.acmg_cspec import Spec, View
@@ -741,7 +741,7 @@ def _spec_view(*rules, allowed=None):
     ]  # fmt: skip
     every = ["Very Strong", "Strong", "Moderate", "Supporting"]
     crit = {"PVS1": {"applicable": True, "allowed": allowed or every}}
-    return View(spec=spec, gene="SYN1", selected_by="gene", criteria=crit, curated=rows)
+    return View(spec=spec, gene=gene, selected_by="gene", criteria=crit, curated=rows)
 
 
 def _spec_run(g, v, view, *, mane=True, tmp_path):
@@ -834,3 +834,28 @@ def test_spec_strength_for_a_splice_site_of_the_start_codon_exon(tmp_path):
     rec = _spec_run(g, v, _spec_view(rule), tmp_path=tmp_path)
     assert (rec.met, rec.strength, rec.missing_input) == (MET, "Very Strong", None)
     assert rec.inputs["cspec_pvs1"]["matched"]["leaf"] == "SS_START"
+
+
+def test_a_spec_rule_reads_the_exon_of_the_new_stop_when_asked(tmp_path):
+    """A 1-bp deletion in exon 6 whose new stop (the marker at 430) falls in
+    exon 7, the last: "PTCs in exon 7" holds; the variant's exon is 6."""
+    g = gene_a("+")
+    v = g.deletion(350)
+    by_ptc = {"leaves": NF_ESC, "exons": [7], "exon_basis": "ptc",
+              "outcome": "Very Strong"}  # fmt: skip
+    by_variant = {"leaves": NF_ESC, "exons": [7], "outcome": "Very Strong"}
+    rec = _spec_run(g, v, _spec_view(by_variant), tmp_path=tmp_path)
+    assert "cspec_pvs1" not in rec.inputs, rec.reason
+    rec = _spec_run(g, v, _spec_view(by_ptc), tmp_path=tmp_path)
+    m = rec.inputs["cspec_pvs1"]["matched"]
+    assert (rec.strength, m["exon"], m["ptc_exon"]) == ("Very Strong", 6, 7)
+
+
+def test_a_spec_rule_is_for_its_own_gene_only(tmp_path):
+    """A spec selected for another gene at the position (overlapping
+    genes) does not apply its exons and codons to this transcript."""
+    g = gene_a("+")
+    rule = {"leaves": NF_ESC, "outcome": "Very Strong"}
+    view = _spec_view(rule, gene="OTHER1")
+    rec = _spec_run(g, g.nonsense(140), view, tmp_path=tmp_path)
+    assert (rec.strength, "cspec_pvs1" in rec.inputs) == ("Strong", False)

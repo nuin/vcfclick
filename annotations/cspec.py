@@ -333,6 +333,7 @@ PVS1_TYPES = (
 )  # fmt: skip
 PVS1_KEYS = {
     "leaves", "variant_types", "exons", "exon_count", "codons", "codon_basis",
+    "exon_basis",
     "protein_length", "outcome",
 }  # fmt: skip
 
@@ -353,8 +354,9 @@ def check_pvs1(e: dict) -> None:
         raise CSpecError(f"{rid}: pvs1 variant_types must be some of {PVS1_TYPES}")
     if p.get("outcome") not in (*STRENGTH_LABELS[1:], "not_met"):
         raise CSpecError(f"{rid}: pvs1 outcome {p.get('outcome')!r}")
-    if p.get("codon_basis") not in (None, "variant", "ptc"):
-        raise CSpecError(f"{rid}: pvs1 codon_basis {p.get('codon_basis')!r}")
+    for k in ("codon_basis", "exon_basis"):
+        if p.get(k) not in (None, "variant", "ptc"):
+            raise CSpecError(f"{rid}: pvs1 {k} {p.get(k)!r}")
     c = p.get("codons")
     if c is not None and not (
         len(c) == 2 and c[0] >= 1 and (c[1] is None or c[1] >= c[0])
