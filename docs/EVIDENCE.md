@@ -256,6 +256,13 @@ PM3 on the phase path adds `basis`, `confidence` and `phase_flags` to each
 `inputs.partners` reading (docs/ACMG.md "PM3 and phase") with no bump: a
 store without phase data, and `--phase off`, keep 1.7's document byte for
 byte.
+The opt-in departures of docs/ACMG.md ("Opt-in departures") add keys
+with no bump, and only when on: `splice_location_only: true` and
+`lb_two_supporting: true` in `acmg.settings`, `inputs.splice_location_only`
+on a BP7 or BP4 record the location route met, `lb_two_supporting`
+`{from, rule}` on a variant's `acmg` the LB rule demoted to VUS, and the
+two-point bounds in `acmg.classes`. Without the flags the document is 1.7's
+byte for byte.
 `db trio --format json` is
 unchanged by this command; `tests/test_evidence_drift.py` maps every trio
 field the collectors read to one code (`cli/evidence.py`

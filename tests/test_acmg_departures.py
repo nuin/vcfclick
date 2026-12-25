@@ -176,15 +176,128 @@ def test_settings_summary_writes_the_keys_only_when_on():
     assert {k: v for k, v in on.items() if k in off} == off
 
 
-@pytest.mark.parametrize("env, value", [("VCFCLICK_ACMG_SPLICE_LOCATION_ONLY", "yes")])
-def test_benchmark_flag_refuses_other_values(monkeypatch, env, value):
+FLAGS = ("VCFCLICK_ACMG_SPLICE_LOCATION_ONLY", "VCFCLICK_ACMG_LB_TWO_SUPPORTING")
+
+
+@pytest.mark.parametrize("env", FLAGS)
+def test_benchmark_flag_reads_0_1_and_unset(monkeypatch, env):
     from cli.acmg_analysis import _flag
 
-    monkeypatch.setenv(env, value)
+    monkeypatch.setenv(env, "yes")
     with pytest.raises(ValueError, match=env):
         _flag(env)
     monkeypatch.setenv(env, "1")
     assert _flag(env) is True
+    monkeypatch.setenv(env, "0")
+    assert _flag(env) is False
+    monkeypatch.delenv(env)
+    assert _flag(env) is False
+
+
+# ───────────────────────────── the wiring ─────────────────────────────
+
+
+def full_ctx(settings, pos, item):
+    """A test_acmg_splice context with the PVS1 extras every rule reads, so
+    classify() runs the whole rule set."""
+    c = ctx(pos=pos, items={"INSILICO_PATHOGENIC": item}, models=[PLUS])
+    pvs1 = {**c.extra["pvs1"], "clinvar": {}, "dosage": {}, "gnomad": (), "loeuf": {}}
+    return dataclasses.replace(c, settings=settings, extra={"pvs1": pvs1})
+
+
+@pytest.mark.parametrize("loc", [False, True])
+@pytest.mark.parametrize("lb2", [False, True])
+def test_load_settings_options_reach_classify(loc, lb2):
+    """load_settings(...) -> classify(): a missense BP4_Supporting alone is
+    -1 (LB, VUS with the LB rule); an intronic +7 variant with no SpliceAI
+    is 0 without the location route and -2 (BP4 + BP7, LB) with it."""
+    from cli.acmg_analysis import classify, load_settings
+
+    s = load_settings(splice_location_only=loc, lb_two_supporting=lb2)
+    assert bool(s.inputs.get("splice_location_only")) is loc
+    assert bool(s.inputs.get("lb_two_supporting")) is lb2
+    lone = classify(full_ctx(s, 2050, insilico("BP4_Supporting", "met", True)))
+    assert lone["points"] == -1
+    assert lone["class"] == ("VUS" if lb2 else "LB")
+    assert ("lb_two_supporting" in lone) is lb2
+    intron = classify(full_ctx(s, 1106, insilico(None, missense=False)))
+    met = sorted(r["code"] for r in intron["criteria"] if r["met"] == "met")
+    assert met == (["BP4", "BP7"] if loc else [])
+    assert (intron["points"], intron["class"]) == ((-2, "LB") if loc else (0, "VUS"))
+
+
+@pytest.mark.parametrize("env", FLAGS)
+def test_benchmark_classifier_reads_the_flags(isolated_annotation_db, monkeypatch, env):
+    """VCFCLICK_ACMG_* -> benchmark_classifier -> load_settings: the flag
+    reaches the context classify() sees and the document's settings, and
+    a lone -1 is VUS in the predictions under the LB rule."""
+    from types import SimpleNamespace
+
+    import cli.acmg_analysis as aa
+    from cli.acmg_criteria import CriterionRecord
+
+    seen = []
+    real = aa.classify
+
+    def spy(c):
+        seen.append(c)
+        return real(c)
+
+    def lone_bp4(c, codes=None):
+        return [CriterionRecord(code="BP4", direction=BENIGN, met="met",
+                                strength=SUPPORTING, points=-1, inputs={},
+                                missing_input=None, rule="r", source="s",
+                                reason="x")]  # fmt: skip
+
+    monkeypatch.setattr(aa, "classify", spy)
+    monkeypatch.setattr(aa, "evaluate", lone_bp4)
+    rec = {"record_id": "r1", "variant": "chr1:1106:A:G", "gene": "GENEA", "moi": "AD"}
+    inp = SimpleNamespace(records=[rec], fasta=None, db=None)
+    key = env.removeprefix("VCFCLICK_ACMG_").lower()
+    for value in ("0", "1"):
+        for other in FLAGS:
+            monkeypatch.delenv(other, raising=False)
+        monkeypatch.setenv(env, value)
+        doc = aa.benchmark_classifier(inp)
+        on = value == "1"
+        assert bool(seen[-1].settings.inputs.get(key)) is on
+        assert doc["settings"].get(key, False) is on
+        (p,) = doc["predictions"]
+        lb2 = on and key == "lb_two_supporting"
+        assert p["classification"] == ("VUS" if lb2 else "LB")
+
+
+def test_db_evidence_flags_reach_the_document(tmp_path, vcfclick_home, monkeypatch):
+    """`db evidence --acmg` with each flag: the settings keys and the
+    advertised class bounds; without them neither key and the Tavtigian
+    bounds."""
+    import json
+
+    from tests.conftest import run_cli
+    from tests.test_evidence import build, seed_store
+
+    store = tmp_path / "ann.duckdb"
+    seed_store(store)
+    monkeypatch.setenv("VCFCLICK_ANNOTATIONS_DB", str(store))
+    build(vcfclick_home, "duckdb", tmp_path, "evidence_sibship.ped")
+
+    def acmg(*extra):
+        r = run_cli(vcfclick_home, "duckdb", "db", "evidence", "t", "--proband",
+                    "CHILD", "--format", "json", "--acmg", *extra)  # fmt: skip
+        return json.loads(r.stdout)["acmg"]
+
+    off = acmg()
+    assert "splice_location_only" not in off["settings"]
+    assert "lb_two_supporting" not in off["settings"]
+    assert "LB -1..-6" in off["classes"]
+    on = acmg("--acmg-splice-location-only", "--acmg-lb-two-supporting")
+    assert on["settings"]["splice_location_only"] is True
+    assert on["settings"]["lb_two_supporting"] is True
+    assert "LB -2..-6" in on["classes"] and "VUS -1..5" in on["classes"]
+    loc = acmg("--acmg-splice-location-only")
+    assert loc["settings"]["splice_location_only"] is True
+    assert "lb_two_supporting" not in loc["settings"]
+    assert loc["classes"] == off["classes"]
 
 
 @pytest.mark.parametrize(

@@ -16,7 +16,8 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   changes no protein; a SpliceAI score still decides when loaded (departs
   from Walker 2023). `--acmg-lb-two-supporting`
   (`VCFCLICK_ACMG_LB_TWO_SUPPORTING=1`) needs a sum of -2 or less for LB,
-  so a lone -1 is VUS (Richards 2015; departs from Tavtigian 2020). ERepo
+  so a lone -1 is VUS and `acmg.classes` shows those bounds (Richards
+  2015; departs from Tavtigian 2020). ERepo
   3-class agreement, dev, open-only CSpec arm: 0.5376 default, 0.5633
   location route, 0.5431 LB rule, 0.5602 both (docs/BENCHMARK.md).
 

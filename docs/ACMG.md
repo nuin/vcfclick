@@ -193,7 +193,12 @@ location, both ways: 0.5 leaves both not met, 0.05 meets both by the
 usual rule. Walker 2023 applies BP7 and the splice BP4 only beside
 SpliceAI <= 0.1. The option is meant for a store with no splice predictor,
 such as the open-only CSpec benchmark store, where every such variant is
-otherwise `not_evaluable`. A missense variant keeps its band.
+otherwise `not_evaluable`. A missense variant keeps its band. One
+positional fact then gives two criteria: a variant at +8 on a store
+without SpliceAI reaches -2 and LB with no predictor behind either point,
+and a splice effect the location test cannot see is scored benign. Read
+the BP4 half as a dev-measured choice (docs/BENCHMARK.md: BP4 precision
+0.711 on dev), not a published rule.
 
 `--acmg-lb-two-supporting` (`cli/acmg_points.combine`): Likely benign
 needs a sum of -2 or less, the two Supporting benign criteria of
@@ -201,8 +206,10 @@ Richards 2015 Table 5 (BP x 2). A sum above -2 and below 0 is VUS: a lone
 BP4_Supporting, or PM2_Supporting beside two Supporting benign criteria.
 Tavtigian 2020 puts -1 in LB. A demoted variant's `acmg` gains
 `lb_two_supporting` `{"from": "LB", "rule": ...}`, `class` is `VUS`, and
-`points` is unchanged. B, P, LP and the BA1 override are unchanged. `db
-case` and `db rank` take neither option.
+`points` is unchanged. B, P, LP and the BA1 override are unchanged. The
+document's `acmg.classes` reads `P >= 10, LP 6..9, VUS -1..5, LB -2..-6,
+B <= -7; BA1 forces B (--acmg-lb-two-supporting)` when the option is on.
+`db case` and `db rank` take neither option.
 
 ### Family criteria
 

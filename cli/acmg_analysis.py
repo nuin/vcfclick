@@ -244,7 +244,12 @@ def add_to_document(
     doc["acmg"] = {
         "banner": BANNER,
         "points_source": TAVTIGIAN_2020,
-        "classes": "P >= 10, LP 6..9, VUS 0..5, LB -1..-6, B <= -7; BA1 forces B",
+        "classes": (
+            "P >= 10, LP 6..9, VUS -1..5, LB -2..-6, B <= -7; BA1 forces B "
+            "(--acmg-lb-two-supporting)"
+            if settings.inputs.get("lb_two_supporting")
+            else "P >= 10, LP 6..9, VUS 0..5, LB -1..-6, B <= -7; BA1 forces B"
+        ),
         "settings": settings_summary(settings),
         "counts": _class_counts(results),
         "disagree_with_2015": sum(1 for x in results if not x["acmg2015"]["agrees"]),
