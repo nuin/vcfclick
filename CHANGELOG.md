@@ -25,7 +25,7 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   (spec, rule, matched leaf / exon / codons / read-through, outcome, the
   tree's own met and strength); the registry's strength fields do not cap
   it again. `annotations load-cspec` again loads them. Dev ERepo 3-class
-  agreement 0.5376 to DEVFIGURE (BENCHMARK.md).
+  agreement 0.5376 to 0.5812 (BENCHMARK.md).
 
 - PM3 from read-backed phase (docs/ACMG.md#pm3-and-phase). On the
   compound-het phase path PM3's partners are the `cli/comphet.py` pair
