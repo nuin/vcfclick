@@ -380,7 +380,7 @@ def test_splice_site_ps1_is_opt_in(strand, tmp_path, isolated_annotation_db):
     assert (on.met, on.strength, on.points) == (MET, SUPPORTING, 1)
     assert on.inputs["splice_site"]["donor"] == 2
     assert [c["clinvar_id"] for c in on.inputs["comparators"]] == ["sp"]
-    assert "precision 0.56" in on.rule
+    assert "low precision (0.56" in on.rule
     # the variant itself is no comparator
     self_only = _store(tmp_path, g, [(query, "Pathogenic", TWO_STARS, "self")])
     r = _records(_key(query), fasta=self_only, inputs={"splice_ps1": True})
