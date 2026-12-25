@@ -96,6 +96,11 @@ class GeneParams:
     # (a CSpec's "one allele allowed")
     pm2_af: float | None = None
     pm2_max_ac: int | None = None
+    # the gnomAD value a CSpec cut-off names (faf95_grpmax, af_grpmax or af);
+    # None: the rule's own statistic (cli/acmg_population.py)
+    ba1_stat: str | None = None
+    bs1_stat: str | None = None
+    pm2_stat: str | None = None
 
 
 @dataclass(frozen=True)

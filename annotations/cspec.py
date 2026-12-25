@@ -21,7 +21,10 @@ Two kinds of row:
               Thresholds in the registry are free text, so each was read by
               hand and carries the quote it was read from and the sha256 of
               that text. When a newer snapshot's text differs, the row loads
-              as `auto` and drives nothing until it is read again.
+              as `auto` and drives nothing until it is read again. An AF
+              cut-off may name the gnomAD value it reads ("statistic":
+              faf95_grpmax, af_grpmax or af; column population_scope) and
+              a BS1 band its upper bound ("threshold_hi").
 
 Only Released specifications (the registry list status) are loaded.
 """
@@ -63,6 +66,10 @@ RULE_COLUMNS = (
     "spec_version", "approved_on", "spec_status", "curation_status",
     "curated_by", "curated_on", "accessed_on", "license", "max_allele_count",
 )  # fmt: skip
+
+# the gnomAD value an AF cut-off reads (an entry's "statistic", stored in
+# cspec_rules.population_scope); none named: the rule's own choice
+STATISTICS = ("faf95_grpmax", "af_grpmax", "af")
 
 _MOI_CODES = (
     ("autosomal dominant", "AD"),
@@ -325,11 +332,22 @@ def read_curated(path: Path | None = None) -> dict:
 def check_curated(entries: Iterable[dict]) -> None:
     """Raise CSpecError when a spec's thresholds cross: per spec, gene list
     and MOI scope, BA1 >= BS1 Strong > BS1 Supporting, and PM2 < BS1 Strong
-    (so PM2 and BS1 Strong never both hold)."""
+    (so PM2 and BS1 Strong never both hold); when a statistic is not one of
+    STATISTICS; or when an upper bound (BS1 only) is not above its cut-off."""
     groups: dict[tuple, dict] = {}
     for e in entries:
         if e.get("metric") not in ("benign_af", "pathogenic_af"):
             continue
+        if e.get("statistic") not in (None, *STATISTICS):
+            raise CSpecError(f"{e['rule_id']}: statistic {e['statistic']!r} unknown")
+        hi = e.get("threshold_hi")
+        if hi is not None and (
+            e["criterion"] != "BS1" or float(hi) <= float(e["threshold"])
+        ):
+            raise CSpecError(
+                f"{e['rule_id']}: threshold_hi {hi:g} is not a BS1 upper bound "
+                f"above {e['threshold']:g}"
+            )
         key = (e["spec_id"], tuple(e.get("genes") or ()), e.get("moi_scope"))
         g = groups.setdefault(key, {})
         name = e["criterion"] + ("_sup" if e["strength"] == "Supporting" and
@@ -356,6 +374,11 @@ def curated_rows(
         (r["spec_id"], r["criterion"], r["strength"]): r["source_text"]
         for r in structured
     }
+    # a spec with one criteria code per gene (GN014) has a text per gene
+    gene_texts = {
+        (r["spec_id"], r["gene"], r["criterion"], r["strength"]): r["source_text"]
+        for r in structured
+    }
     crit_genes: dict[tuple, list[str]] = {}
     for r in structured:
         crit_genes.setdefault((r["spec_id"], r["criterion"]), [])
@@ -370,12 +393,17 @@ def curated_rows(
         if spec is None:
             counts["missing_spec"] += 1
             continue
-        text = texts.get((e["spec_id"], e["criterion"], e["strength"]))
-        fresh = (
-            text is not None
-            and text_sha256(text) == e.get("source_text_sha256")
-            and (not e.get("quote") or _norm_quote(e["quote"]) in _norm_quote(text))
-            and str(spec["version"]) == str(e.get("spec_version"))
+        key = (e["criterion"], e["strength"])
+        if e.get("genes"):
+            read = [gene_texts.get((e["spec_id"], g, *key)) for g in e["genes"]]
+        else:
+            read = [texts.get((e["spec_id"], *key))]
+        text = read[0]
+        fresh = str(spec["version"]) == str(e.get("spec_version")) and all(
+            t is not None
+            and text_sha256(t) == e.get("source_text_sha256")
+            and (not e.get("quote") or _norm_quote(e["quote"]) in _norm_quote(t))
+            for t in read
         )
         counts["reviewed" if fresh else "stale"] += 1
         if not fresh:
@@ -403,7 +431,9 @@ def curated_rows(
                     metric=e["metric"],
                     op=e["op"],
                     threshold_lo=e.get("threshold"),
+                    threshold_hi=e.get("threshold_hi"),
                     moi_scope=e.get("moi_scope"),
+                    population_scope=e.get("statistic"),
                     max_allele_count=e.get("max_ac"),
                     region_spec=region,
                     combine_with=json.dumps({"note": e["note"]})
@@ -516,6 +546,7 @@ def _arrow_schema(table: str, cols):
 
 __all__ = [
     "ATTRIBUTION",
+    "STATISTICS",
     "CSpecError",
     "applicability",
     "build",

@@ -391,9 +391,10 @@ CREATE TABLE IF NOT EXISTS cspec_rules (
                                           -- residues, gene
     op                 VARCHAR,           -- curated: > >= < <= in on off
     threshold_lo       DOUBLE,
-    threshold_hi       DOUBLE,
+    threshold_hi       DOUBLE,            -- curated BS1: met below this bound only
     moi_scope          VARCHAR,           -- AD | AR | NULL (curated)
-    population_scope   VARCHAR,
+    population_scope   VARCHAR,           -- curated AF cut-off: the gnomAD value it
+                                          -- reads (faf95_grpmax | af_grpmax | af)
     min_alleles        INTEGER,
     min_allele_count   INTEGER,
     min_coverage       INTEGER,

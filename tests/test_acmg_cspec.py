@@ -827,3 +827,202 @@ def test_benchmark_classifier_passes_mondo_and_the_generic_switch(index, monkeyp
     ctx = seen[-1]
     assert "cspec_index" not in ctx.settings.inputs
     assert doc["settings"]["acmg_generic"] is True and doc["settings"]["cspec"] is None
+
+
+# ───────────────────────────── statistics and upper bounds ─────────────────────────────
+
+
+def _spec_ctx(rows, pop):
+    return _ctx(_OneSpec(_view(curated=rows)), pop)
+
+
+def test_curated_statistic_and_upper_bound_are_loaded(tmp_path, isolated_annotation_db):
+    from cli.acmg_cspec import load_index
+
+    rows = [CURATED[0], dict(CURATED[1], statistic="af_grpmax", threshold_hi=0.001)]
+    snap, cur = snapshot(tmp_path, rows)
+    cs.load(snap, cur)
+    view = load_index().select(["GENEA"], None, "AD")
+    bs1 = next(e for e in view.curated if e["criterion"] == "BS1")
+    ba1 = next(e for e in view.curated if e["criterion"] == "BA1")
+    assert (bs1["population_scope"], bs1["threshold_hi"]) == ("af_grpmax", 0.001)
+    assert (ba1["population_scope"], ba1["threshold_hi"]) == (None, None)
+
+
+@pytest.mark.parametrize(
+    "bad,match",
+    [
+        ({"statistic": "popmax"}, "statistic"),
+        ({"threshold_hi": 0.00005}, "upper bound"),  # below the cut-off
+    ],
+)
+def test_bad_statistic_or_upper_bound_is_refused(bad, match):
+    with pytest.raises(cs.CSpecError, match=match):
+        cs.check_curated([dict(CURATED[1], **bad)])
+    with pytest.raises(cs.CSpecError, match="upper bound"):
+        cs.check_curated([dict(CURATED[0], threshold_hi=0.1)])  # BA1 has none
+
+
+def _per_gene_snapshot(tmp_path, entries):
+    """GN907: one BA1 criteria code per gene (GENED, GENEE), as GN014 has."""
+    item, doc = _spec("GN907", "GENED", "Eps VCEP", "Autosomal recessive inheritance",
+                      "2024-01-01")  # fmt: skip
+    item["ruleSets"][0]["genes"].append({"label": "GENEE", "diseases": []})
+
+    def code(gene, text):
+        return {"entContent": {
+            "label": "BA1", "defaultStrength": "Benign Stand Alone", "gene": [gene],
+            "strengthDescriptor": [{"strength": "Stand Alone", "text": text,
+                                    "applicability": "Applicable"}]}}  # fmt: skip
+
+    doc["data"]["ld"]["CriteriaCode"] = [
+        code("GENED", ">0.001 (>0.1%)"),
+        code("GENEE", ">0.01 (>1%)"),
+    ]
+    snap = tmp_path / "snap907"
+    (snap / "svi").mkdir(parents=True)
+    (snap / "api_svis.json").write_text(json.dumps({"data": [item]}))
+    (snap / "svi" / "GN907.json").write_text(json.dumps(doc))
+    cur = tmp_path / "curated907.json"
+    cur.write_text(json.dumps({"schema": "vcfclick.cspec-curation/1",
+                               "curated_on": "2026-12-24", "entries": entries}))  # fmt: skip
+    return snap, cur
+
+
+def _gene_entry(n, gene, thr, quote, text):
+    return {
+        "rule_id": f"GN907:BA1:Stand Alone:{n}", "spec_id": "GN907",
+        "spec_version": "1.0", "criterion": "BA1", "strength": "Stand Alone",
+        "metric": "benign_af", "op": ">", "threshold": thr, "genes": [gene],
+        "quote": quote, "source_text_sha256": cs.text_sha256(text),
+        "source_url": "https://cspec.genome.network/cspec/ui/svi/doc/GN907",
+    }  # fmt: skip
+
+
+def test_a_gene_entry_is_checked_against_its_own_gene_text(
+    tmp_path, isolated_annotation_db
+):
+    good = [
+        _gene_entry(0, "GENED", 0.001, ">0.001", ">0.001 (>0.1%)"),
+        _gene_entry(1, "GENEE", 0.01, ">0.01", ">0.01 (>1%)"),
+    ]
+    snap, cur = _per_gene_snapshot(tmp_path, good)
+    data = cs.build(snap, cur)
+    assert (data["counts"]["reviewed"], data["counts"]["stale"]) == (2, 0)
+    rows = {r["gene"]: r for r in data["rules"] if r["curation_status"] == "reviewed"}
+    assert (rows["GENED"]["threshold_lo"], rows["GENEE"]["threshold_lo"]) == (
+        0.001,
+        0.01,
+    )
+    # GENEE's entry read from GENED's text is stale, and a load refuses it
+    stale = [good[0], dict(good[1], source_text_sha256=good[0]["source_text_sha256"])]
+    snap, cur = _per_gene_snapshot(tmp_path / "s", stale)
+    assert cs.build(snap, cur)["counts"]["stale_ids"] == ["GN907:BA1:Stand Alone:1"]
+    with pytest.raises(cs.CSpecError, match="1 curated thresholds"):
+        cs.load(snap, cur)
+
+
+@pytest.mark.parametrize(
+    "stat,met",
+    [("af_grpmax", MET), ("faf95_grpmax", NOT_MET), (None, NOT_MET), ("af", NOT_MET)],
+)
+def test_bs1_reads_the_statistic_the_spec_names(stat, met):
+    rows = [_row("BS1", "Strong", "benign_af", ">", 0.0001, population_scope=stat)]
+    pop = gnomad(af=0.00005, grpmax=0.0003, faf=0.00008, an=1_400_000)
+    r, _ = _run(_spec_ctx(rows, pop), ("BS1",))
+    assert r["BS1"].met == met
+    want = {"af_grpmax": "af_grpmax", "af": "af"}.get(stat, "faf95_grpmax")
+    assert r["BS1"].inputs["benign_statistic_from"] == want
+
+
+def test_a_group_max_af_cutoff_needs_no_faf():
+    """A spec that names the group-max AF is met on it when gnomAD gives no
+    FAF (the FAF-only withdrawal reads FAF cut-offs only)."""
+    pop = gnomad(af=0.0000007, grpmax=0.003, faf=None, ac=1, an=1_400_000)
+    rows = [_row("BA1", "Stand Alone", "benign_af", ">", 0.001,
+                 population_scope="af_grpmax")]  # fmt: skip
+    r, _ = _run(_spec_ctx(rows, pop), ("BA1",))
+    assert r["BA1"].met == MET and "cspec" not in r["BA1"].inputs
+    faf = [_row("BA1", "Stand Alone", "benign_af", ">", 0.001,
+                population_scope="faf95_grpmax")]  # fmt: skip
+    r, _ = _run(_spec_ctx(faf, pop), ("BA1",))
+    assert r["BA1"].met == NOT_MET and r["BA1"].inputs["benign_statistic"] == 0
+
+
+@pytest.mark.parametrize(
+    "stat,met,value",
+    [
+        ("faf95_grpmax", MET, 0.0),  # no FAF (AC 2): counts as 0
+        ("af", MET, 0.000005),
+        ("af_grpmax", NOT_MET, 0.00003),
+        (None, NOT_MET, 0.00003),  # the largest of the three
+    ],
+)
+def test_pm2_reads_the_statistic_the_spec_names(stat, met, value):
+    rows = [_row("PM2", "Supporting", "pathogenic_af", "<=", 0.00001,
+                 population_scope=stat)]  # fmt: skip
+    pop = gnomad(af=0.000005, grpmax=0.00003, faf=None, ac=2, an=1_400_000)
+    r, _ = _run(_spec_ctx(rows, pop), ("PM2",))
+    assert r["PM2"].met == met
+    assert r["PM2"].inputs["pathogenic_statistic"] == value
+    if stat is None:
+        assert "pathogenic_statistic_from" not in r["PM2"].inputs
+
+
+def test_pm2_on_total_af_never_beside_bs1_on_faf():
+    rows = [
+        _row("PM2", "Supporting", "pathogenic_af", "<", 0.0001, population_scope="af"),
+        _row("BS1", "Strong", "benign_af", ">", 0.0002,
+             population_scope="faf95_grpmax"),
+    ]  # fmt: skip
+    pop = gnomad(af=0.00005, grpmax=0.001, faf=0.0005, an=1_400_000)
+    r, _ = _run(_spec_ctx(rows, pop), ("PM2", "BS1"))
+    assert r["BS1"].met == MET and r["PM2"].met == NOT_MET
+    assert "faf95_grpmax 0.0005 > BS1" in r["PM2"].reason
+
+
+def test_ba1_met_keeps_bs1_not_met():
+    rows = [
+        _row("BA1", "Stand Alone", "benign_af", ">", 0.001),
+        _row("BS1", "Strong", "benign_af", ">", 0.0001),
+    ]
+    common = gnomad(af=0.003, grpmax=0.003, faf=0.002, an=1_400_000)
+    r, _ = _run(_spec_ctx(rows, common))
+    assert r["BA1"].met == MET
+    assert r["BS1"].met == NOT_MET and r["BS1"].inputs["cspec"]["action"] == "ba1_met"
+    # BA1 not met: BS1 stands
+    rarer = gnomad(af=0.0008, grpmax=0.0008, faf=0.0005, an=1_400_000)
+    r, _ = _run(_spec_ctx(rows, rarer))
+    assert r["BA1"].met == NOT_MET and r["BS1"].met == MET
+
+
+@pytest.mark.parametrize("faf,met", [(0.0005, MET), (0.001, NOT_MET), (0.002, NOT_MET)])
+def test_bs1_upper_bound_of_the_spec(faf, met):
+    rows = [_row("BS1", "Strong", "benign_af", ">=", 0.0001, threshold_hi=0.001)]
+    pop = gnomad(af=faf, grpmax=faf, faf=faf, an=1_400_000)
+    r, _ = _run(_spec_ctx(rows, pop), ("BS1",))
+    assert r["BS1"].met == met
+    if met == NOT_MET:
+        assert r["BS1"].inputs["cspec"]["action"] == "above_upper_bound"
+
+
+@pytest.mark.parametrize("stat,met", [(0.00005, MET), (0.0002, NOT_MET)])
+def test_bs1_supporting_upper_bound(stat, met):
+    view = _view(curated=[_row("BS1", "Supporting", "benign_af", ">", 0.00002,
+                               threshold_hi=0.0001)])  # fmt: skip
+    bs1 = _recm("BS1", NOT_MET, benign_statistic=stat,
+                benign_statistic_from="faf95_grpmax",
+                gnomad={"an": 1_400_000, "filters": "PASS"})  # fmt: skip
+    assert _adjust([bs1], view)["BS1"].met == met
+
+
+def test_shipped_af_entries_name_known_statistics():
+    """Every shipped statistic and upper bound passes check_curated, and the
+    spec-genes curated from free text are present."""
+    entries = cs.read_curated()["entries"]
+    stats = {e.get("statistic") for e in entries}
+    assert stats <= {None, *cs.STATISTICS}
+    assert all(e["criterion"] == "BS1" for e in entries if "threshold_hi" in e)
+    ids = {e["spec_id"] for e in entries if e["metric"] == "benign_af"}
+    assert {"GN013", "GN014", "GN024", "GN081", "GN090", "GN125", "GN134",
+            "GN163"} <= ids  # fmt: skip

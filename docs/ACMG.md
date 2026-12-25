@@ -755,9 +755,20 @@ quote that must occur in that row's text, the sha256 of the text, and the
 registry URL. A newer snapshot with a changed text, a quote no longer in
 it, or a new spec version loads the entry as `auto`. Entries were read for
 the specifications of the 42 expert panels with at least 30 held-out ERepo
-variants (BENCHMARK.md); 122 specifications have at least one. The loader
-refuses a file whose thresholds cross (BA1 below BS1, BS1 Supporting not
-below BS1, PM2 not below BS1). It also refuses a snapshot against which
+variants (BENCHMARK.md), then the free-text AF cut-offs of nine more
+(GN011, GN013, GN014, GN024, GN081, GN090, GN125, GN134, GN163); 130
+specifications have at least one. An AF entry may name the gnomAD value
+its text reads, `statistic`: `faf95_grpmax` ("Grpmax FAF", "PopMax
+filtering AF"), `af_grpmax` ("popmax MAF", "the subpopulation with the
+highest frequency") or `af` ("total allele frequency", "across gnomAD");
+stored in `cspec_rules.population_scope`. An entry that names none keeps
+the rule's own statistic. A BS1 band whose text gives a range ("≥ 0.0001
+and < 0.001") carries its upper bound, `threshold_hi` (23 bands). Where a
+spec has one criteria code per gene (GN014), an entry with `genes` is
+checked against the text of each gene it lists. The loader refuses a file
+whose thresholds cross (BA1 below BS1, BS1 Supporting not below BS1, PM2
+not below BS1), a statistic not among the three, and a `threshold_hi` not
+on BS1 or not above its cut-off. It also refuses a snapshot against which
 any curated entry would load as `auto` (it names the first five), and the
 store keeps the specifications loaded before; `--allow-stale` loads them
 anyway, the stale entries as `auto`.
@@ -777,16 +788,24 @@ anyway, the stale entries as `auto`.
    gene's parameters (a gene in `--acmg-gene-file` keeps the user's
    values, all of them). PM2 uses its own cut-off (0 for "absent") and an
    allowed gnomAD allele count ("one allele allowed"), never beside a
-   filtering AF above BS1's cut-off. PM1 residues and PP2 / BP1 go to the
+   filtering AF above BS1's cut-off. A cut-off that names its statistic
+   reads that value (`inputs.pathogenic_statistic_from`); a FAF cut-off
+   reads a missing FAF (an allele seen once or twice) as 0, and PM2 is
+   then `not_met` when BS1's own statistic is above BS1's cut-off. PM1 residues and PP2 / BP1 go to the
    protein rules; per-gene SpliceAI cut-offs replace 0.2 / 0.1 in the
    splice route and in BP7.
 3. **After the rules.**
-   - A spec's BA1 / BS1 cut-off is a filtering allele frequency: met on
-     another statistic (gnomAD gives no FAF95 for a variant seen once or
-     twice) is withdrawn.
+   - A spec's BA1 / BS1 cut-off that names no statistic, or names
+     `faf95_grpmax`, is a filtering allele frequency: met on another
+     statistic (gnomAD gives no FAF95 for a variant seen once or twice) is
+     withdrawn. A cut-off that names `af_grpmax` or `af` is read on that
+     value (`af_grpmax` missing: `af`) and is not withdrawn.
    - BS1 Supporting from the spec's Supporting band (not beside PM2 met
      after the spec's own changes to it), and the spec's BS1 strength (Very Strong for the Hearing Loss
      recessive genes).
+   - BS1 is `not_met` (`action` `ba1_met`) when BA1 is met after the
+     spec's changes, and `not_met` (`above_upper_bound`) at a statistic at
+     or above the band's `threshold_hi`.
    - PP3 / BP4 bands of the spec replace the calibrated band only when the
      band is for the run's primary predictor (`--acmg-predictor`); a spec
      that does not apply PP3 or BP4 to missense variants makes the missense
