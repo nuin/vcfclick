@@ -392,10 +392,12 @@ def benchmark_predictions(
             key=key,
             genes=(gene,) if gene else (),
             items=items[key],
+            # under the gate every record carries its own date, None for an
+            # undated one (the plain exclusion)
             settings=dataclasses.replace(
                 settings, inputs={**settings.inputs, "as_of": date}
             )
-            if date
+            if as_of is not None
             else settings,
             moi=rec.get("moi"),
             extra=extra.get(key, {}),

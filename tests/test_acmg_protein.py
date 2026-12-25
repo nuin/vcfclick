@@ -365,6 +365,90 @@ def test_protein_exclusion_env_takes_dated(monkeypatch, isolated_annotation_db):
     assert doc["settings"]["splice_ps1"] is True
 
 
+@pytest.mark.parametrize("protein", ["0", "1"])
+def test_undated_arms_ignore_the_approval_dates(
+    protein, monkeypatch, tmp_path, isolated_annotation_db
+):
+    """=0 and =1 with the dates benchmark-acmg run passes: the predictions
+    equal those of a run with no dates, and no dated setting appears."""
+    from types import SimpleNamespace
+
+    from cli.acmg_analysis import benchmark_classifier
+
+    g = _gene("+")
+    query, other = _at(g, 2, "C"), _at(g, 2, "T")
+    fa = _store(tmp_path, g, [(other, "Pathogenic", EXPERT, "ep")])
+    _evaluated({"ep": "2018-01-01"})
+    variant = ":".join(str(x) for x in _key(query))
+    records = [{"record_id": "r", "variant": variant, "gene": "SYN1"}]
+    monkeypatch.setenv("VCFCLICK_ACMG_PROTEIN_EXCLUDE_EXPERT_PANEL", protein)
+    monkeypatch.delenv("VCFCLICK_ACMG_SPLICE_PS1", raising=False)
+    base = SimpleNamespace(records=records, db=None, fasta=fa)
+    dated = SimpleNamespace(
+        records=records, db=None, fasta=fa, as_of={"r": "2019-05-01"}
+    )
+    a, b = benchmark_classifier(base), benchmark_classifier(dated)
+    assert a == b
+    assert "protein_expert_panel_as_of" not in a["settings"]
+    assert "splice_ps1" not in a["settings"]
+    assert a["predictions"][0]["criteria"]["PS1"] == (
+        MET if protein == "0" else NOT_MET
+    )
+
+
+def test_undated_record_under_the_gate_drops_a_stray_as_of(
+    tmp_path, isolated_annotation_db
+):
+    from cli.acmg_analysis import benchmark_predictions
+    from cli.acmg_criteria import AcmgSettings
+
+    g = _gene("+")
+    query, other = _at(g, 2, "C"), _at(g, 2, "T")
+    fa = _store(tmp_path, g, [(other, "Pathogenic", EXPERT, "ep")])
+    _evaluated({"ep": "2018-01-01"})
+    variant = ":".join(str(x) for x in _key(query))
+    records = [{"record_id": "r", "variant": variant, "gene": "SYN1"}]
+    settings = AcmgSettings(inputs={**LEAK, "fasta": str(fa), "as_of": "2020-01-01"})
+    doc = benchmark_predictions(records, settings, as_of={"r": None})
+    assert doc["predictions"][0]["criteria"]["PS1"] == NOT_MET
+
+
+@pytest.mark.parametrize("strand", STRANDS)
+@pytest.mark.parametrize(
+    ("side", "k", "inside"),
+    [("donor", 6, True), ("donor", 7, False), ("acceptor", 20, True),
+     ("acceptor", 21, False)],
+)  # fmt: skip
+def test_splice_site_ps1_window_edges(
+    strand, side, k, inside, tmp_path, isolated_annotation_db
+):
+    g = _gene(strand)
+    exon = 1 if side == "donor" else 2
+    query, other = g.intronic(exon, side, k, "A"), g.intronic(exon, side, k, "G")
+    fa = _store(tmp_path, g, [(other, "Pathogenic", TWO_STARS, "sp")])
+    r = _records(_key(query), fasta=fa, inputs={"splice_ps1": True})["PS1"]
+    assert r.met == (MET if inside else NOT_EVALUABLE)
+
+
+def test_splice_site_ps1_skips_conflicting_and_practice_guideline(
+    tmp_path, isolated_annotation_db
+):
+    g = _gene("+")
+    query = g.intronic(1, "donor", 2, "A")
+    other = g.intronic(1, "donor", 2, "G")
+    fa = _store(
+        tmp_path,
+        g,
+        [(other, "Pathogenic", "criteria_provided,_conflicting_classifications", "cf")],
+    )
+    on = {"splice_ps1": True}
+    assert _records(_key(query), fasta=fa, inputs=on)["PS1"].met == NOT_EVALUABLE
+    fa = _store(tmp_path, g, [(other, "Pathogenic", "practice_guideline", "pg")])
+    assert _records(_key(query), fasta=fa, inputs=on)["PS1"].met == MET
+    r = _records(_key(query), fasta=fa, inputs={**on, **LEAK})["PS1"]
+    assert r.met == NOT_EVALUABLE
+
+
 @pytest.mark.parametrize("strand", STRANDS)
 def test_splice_site_ps1_is_opt_in(strand, tmp_path, isolated_annotation_db):
     """An intronic +2 SNV with a ClinVar P SNV of another ALT at the same
