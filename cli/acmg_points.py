@@ -284,20 +284,37 @@ def acmg2015_class(records: Iterable[_Record]) -> dict:
     return {"class": cls, "rule": rule, "source": RICHARDS_2015}
 
 
-def combine(records: Iterable[_Record]) -> dict:
+# Opt-in (--acmg-lb-two-supporting): LB needs a sum of -2 or less, the
+# two Supporting benign criteria of Richards 2015 Table 5; a sum above -2
+# and below 0 is VUS. A departure from Tavtigian 2020 (LB -1..-6).
+LB_TWO_SUPPORTING_MAX = -2
+LB_TWO_SUPPORTING_RULE = (
+    "opt-in (--acmg-lb-two-supporting): LB needs a sum of -2 or less (two "
+    "Supporting benign criteria, Richards 2015 Table 5); a lone -1 is VUS. "
+    "A departure from Tavtigian 2020, where -1 is LB"
+)
+
+
+def combine(records: Iterable[_Record], *, lb_two_supporting: bool = False) -> dict:
     """Points, class and the 2015 cross-check of one variant's criteria.
 
     `points` is the raw sum of every met criterion's points. `class` is the
     Tavtigian class of that sum, or B when BA1 is met (`override`).
-    `acmg2015` is the 2015 class; `agrees` is False when it differs."""
+    `acmg2015` is the 2015 class; `agrees` is False when it differs.
+    `lb_two_supporting` (opt-in) makes an LB sum above -2 VUS and adds
+    `lb_two_supporting` {from, rule} to the result when it does."""
     recs = apply_caps(records)
     met = [r for r in recs if r.met == MET]
     total = sum(float(r.points) for r in met)
     total = int(total) if float(total).is_integer() else total
     override = "BA1" if any(r.strength == STAND_ALONE for r in met) else None
     cls = "B" if override else points_class(total)
+    demoted = None
+    if lb_two_supporting and cls == "LB" and total > LB_TWO_SUPPORTING_MAX:
+        demoted = {"from": "LB", "rule": LB_TWO_SUPPORTING_RULE}
+        cls = "VUS"
     view = acmg2015_class(recs)
-    return {
+    out = {
         "points": total,
         "class": cls,
         "override": override,
@@ -305,3 +322,6 @@ def combine(records: Iterable[_Record]) -> dict:
         "source": TAVTIGIAN_2020,
         "acmg2015": {**view, "agrees": view["class"] == cls},
     }
+    if demoted is not None:
+        out["lb_two_supporting"] = demoted
+    return out

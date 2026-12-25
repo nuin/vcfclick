@@ -34,6 +34,14 @@ predictor's calibrated band, missense only) with the splice route:
        is read on the MANE Select transcript of the variant's own gene;
        synonymous means a synonymous term and no protein-changing term.
 
+Opt-in, off by default (settings.inputs["splice_location_only"],
+`--acmg-splice-location-only`): with no SpliceAI score, a variant whose BP7
+location test is met gets BP7_Supporting, and BP4_Supporting from the splice
+route when it is not missense and no term changes the protein. The record
+carries `inputs.spliceai` null and `inputs.splice_location_only` true. A
+loaded SpliceAI score always decides over the location. This departs from
+Walker 2023, which reads the location only beside SpliceAI <= 0.1.
+
 Each record names its route in `inputs.route` (missense or splice) and
 keeps the other route's state in `inputs.missense_route` or
 `inputs.splice_route`. The PVS1 / PP3 rule (no PP3 from splicing when PVS1
@@ -292,6 +300,26 @@ def route_bp4(ctx: AcmgContext, missense: CriterionRecord) -> CriterionRecord:
                 ),
                 source=SRC_SPLICE,
             )
+        if splice.met == NOT_EVALUABLE and location_only(ctx):
+            met, _missing, where = bp7_location(ctx)
+            if met == MET:
+                rec = record(
+                    ctx,
+                    "BP4",
+                    MET,
+                    SUPPORTING,
+                    inputs={
+                        "route": "splice",
+                        "spliceai": None,
+                        "splice_location_only": True,
+                        "location": where.get("location"),
+                        "missense_status": False,
+                        "missense_route": _as_dict(missense),
+                    },
+                    rule=LOCATION_ONLY_RULE,
+                    reason=LOCATION_ONLY_REASON,
+                )
+                return dataclasses.replace(rec, source=SRC_BP7)
         return _with(
             splice, rule, missense_status=False, missense_route=_as_dict(missense)
         )
@@ -407,6 +435,21 @@ def bp7_location(ctx: AcmgContext) -> tuple[str, str | None, dict]:
     return (NOT_MET if edge else MET), None, inputs
 
 
+LOCATION_ONLY_REASON = "location only (no splice predictor)"
+LOCATION_ONLY_RULE = (
+    "opt-in (--acmg-splice-location-only): without a SpliceAI score, the BP7 "
+    "location alone is BP7_Supporting, and BP4_Supporting for a variant that "
+    "is not missense and changes no protein; a SpliceAI score decides when "
+    "there is one. A departure from Walker 2023, which needs SpliceAI <= 0.1"
+)
+
+
+def location_only(ctx: AcmgContext) -> bool:
+    """settings.inputs["splice_location_only"]: the opt-in location-only
+    BP7 / BP4 route (off by default)."""
+    return bool(ctx.settings.inputs.get("splice_location_only"))
+
+
 @criterion("BP7", BENIGN, source=SRC_BP7)
 def bp7(ctx: AcmgContext):
     met, missing, inputs = bp7_location(ctx)
@@ -425,6 +468,16 @@ def bp7(ctx: AcmgContext):
         )  # fmt: skip
     hit = spliceai(ctx)
     inputs["spliceai"] = None if hit is None else hit["score"]
+    if hit is None and met == MET and location_only(ctx):
+        return record(
+            ctx,
+            "BP7",
+            MET,
+            SUPPORTING,
+            inputs={**inputs, "splice_location_only": True},
+            rule=LOCATION_ONLY_RULE,
+            reason=LOCATION_ONLY_REASON,
+        )
     if hit is None:
         return record(
             ctx,

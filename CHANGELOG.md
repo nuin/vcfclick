@@ -8,6 +8,18 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Two opt-in ACMG departures, off by default (docs/ACMG.md#opt-in-departures;
+  output unchanged without them). `db evidence --acmg
+  --acmg-splice-location-only` (benchmark: `VCFCLICK_ACMG_SPLICE_LOCATION_ONLY=1`)
+  applies BP7_Supporting from the BP7 location alone when no SpliceAI score
+  exists, and BP4_Supporting for such a variant that is not missense and
+  changes no protein; a SpliceAI score still decides when loaded (departs
+  from Walker 2023). `--acmg-lb-two-supporting`
+  (`VCFCLICK_ACMG_LB_TWO_SUPPORTING=1`) needs a sum of -2 or less for LB,
+  so a lone -1 is VUS (Richards 2015; departs from Tavtigian 2020). ERepo
+  3-class agreement, dev, open-only CSpec arm: 0.5376 default, 0.5633
+  location route, 0.5431 LB rule, 0.5602 both (docs/BENCHMARK.md).
+
 - PM3 from read-backed phase (docs/ACMG.md#pm3-and-phase). On the
   compound-het phase path PM3's partners are the `cli/comphet.py` pair
   verdicts `db trio --phase` prints, cis pairs included: trans by

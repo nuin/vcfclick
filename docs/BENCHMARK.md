@@ -1798,6 +1798,27 @@ The target was 0.80; it is not met. Expert B/LB records at 6 points or
 more, held-out: 1 with CSpec, 2 generic (target 0). PM2 and BS1 never
 fire together on either split.
 
+The opt-in departures of [ACMG.md](ACMG.md#opt-in-departures), measured
+on dev only (truth aac5c4c1ddb6, ERepo n 3,620, CSpec arm, open-only
+store, leak-free flags), ERepo 3-class agreement. Set the variable in the
+environment of `scripts/acmg_benchmark_store.sh run-cspec`, which passes
+it on to `benchmark-acmg run`:
+
+| Run | Dev 3-class |
+|---|---|
+| defaults | 0.5376 |
+| `VCFCLICK_ACMG_SPLICE_LOCATION_ONLY=1` | 0.5633 |
+| `VCFCLICK_ACMG_LB_TWO_SUPPORTING=1` | 0.5431 |
+| both | 0.5602 |
+
+The run with defaults writes the same `predictions.json` and
+`criteria.tsv` byte for byte as before the options existed. The location
+route moves BP7 from 0 to 197 true positives (37 false, recall 0.864)
+and BP4 from 203 to 413 (precision 0.583 to 0.711). The LB rule alone
+moves 99 records at -1 from LB to VUS: 58 are VUS by the truth, 38 LB
+or B, net +20. On top of the location route it moves 164: 70 VUS, 81 LB
+or B, net -11.
+
 Per expert panel, held-out, every panel with at least 30 held-out
 variants (42). Five drop; each drop blocks a merge until it is resolved:
 

@@ -168,6 +168,42 @@ without change (`db evidence` and `combine` both call it):
    (4). Each lowered record carries `inputs.capped_from`. The cap reads the
    codes only, so it applies to whatever rule registers PM1.
 
+### Opt-in departures
+
+Two options change the published rules. Both are off by default, and a
+run without them writes the same document byte for byte. Each is a
+`db evidence --acmg` flag and a `benchmark-acmg run --classifier
+vcfclick-acmg` environment variable (`1` on, `0` or unset off; any other
+value is refused). When on, `settings` gains the key with value `true`.
+
+| `db evidence` flag | Benchmark variable | `settings` key | Departs from |
+|---|---|---|---|
+| `--acmg-splice-location-only` | `VCFCLICK_ACMG_SPLICE_LOCATION_ONLY` | `splice_location_only` | Walker 2023 |
+| `--acmg-lb-two-supporting` | `VCFCLICK_ACMG_LB_TWO_SUPPORTING` | `lb_two_supporting` | Tavtigian 2020 |
+
+`--acmg-splice-location-only` (`cli/acmg_splice.py`): a variant with no
+SpliceAI score whose BP7 location test is met (synonymous away from the
+exon edges, or intronic at or beyond +7 / -21, on the transcript BP7
+reads) gets BP7_Supporting. If it is also not missense and no
+consequence term changes the protein, it gets BP4_Supporting from the
+splice route too, -2 together. Both records carry `inputs.spliceai` null,
+`inputs.splice_location_only` true and the reason `location only (no
+splice predictor)`. A loaded SpliceAI score always decides over the
+location, both ways: 0.5 leaves both not met, 0.05 meets both by the
+usual rule. Walker 2023 applies BP7 and the splice BP4 only beside
+SpliceAI <= 0.1. The option is meant for a store with no splice predictor,
+such as the open-only CSpec benchmark store, where every such variant is
+otherwise `not_evaluable`. A missense variant keeps its band.
+
+`--acmg-lb-two-supporting` (`cli/acmg_points.combine`): Likely benign
+needs a sum of -2 or less, the two Supporting benign criteria of
+Richards 2015 Table 5 (BP x 2). A sum above -2 and below 0 is VUS: a lone
+BP4_Supporting, or PM2_Supporting beside two Supporting benign criteria.
+Tavtigian 2020 puts -1 in LB. A demoted variant's `acmg` gains
+`lb_two_supporting` `{"from": "LB", "rule": ...}`, `class` is `VUS`, and
+`points` is unchanged. B, P, LP and the BA1 override are unchanged. `db
+case` and `db rank` take neither option.
+
 ### Family criteria
 
 PS2, PM6, PM3, PP1 and BS4 (`cli/acmg_family.py`) read the run's pedigree

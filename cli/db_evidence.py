@@ -145,6 +145,22 @@ from cli.xchrom import BUILD_CHOICES
     "strengths and switched-off criteria (docs/ACMG.md). With --acmg.",
 )
 @click.option(
+    "--acmg-splice-location-only",
+    is_flag=True,
+    help="Opt-in: without a SpliceAI score, apply BP7_Supporting from the "
+    "BP7 location alone (synonymous away from exon edges, or intronic at or "
+    "beyond +7/-21), and BP4_Supporting for such a variant that is not "
+    "missense and changes no protein. A SpliceAI score decides when there is "
+    "one. A departure from Walker 2023 (docs/ACMG.md). With --acmg.",
+)
+@click.option(
+    "--acmg-lb-two-supporting",
+    is_flag=True,
+    help="Opt-in: Likely benign needs a sum of -2 or less (two Supporting "
+    "benign criteria, Richards 2015); a lone -1 is VUS. A departure from "
+    "Tavtigian 2020 (docs/ACMG.md). With --acmg.",
+)
+@click.option(
     "--evidence-file",
     type=click.Path(exists=True, dir_okay=False),
     default=None,
@@ -191,6 +207,8 @@ def db_evidence(
     fasta: str | None,
     acmg_pvs1_exclude_expert_panel: bool,
     acmg_generic: bool,
+    acmg_splice_location_only: bool,
+    acmg_lb_two_supporting: bool,
     evidence_file: str | None,
     acmg_phenotype_assessment: str | None,
     out_format: str,
@@ -218,14 +236,17 @@ def db_evidence(
         or fasta
         or acmg_pvs1_exclude_expert_panel
         or acmg_generic
+        or acmg_splice_location_only
+        or acmg_lb_two_supporting
         or evidence_file
         or acmg_phenotype_assessment
     ) and not acmg:
         raise click.UsageError(
             "--acmg-gene-file, --acmg-allow-pp5-bp6, --acmg-phenotype-fit, "
             "--acmg-segregation-file, --fasta and "
-            "--acmg-pvs1-exclude-expert-panel, --acmg-generic, --evidence-file and "
-            "--acmg-phenotype-assessment need --acmg"
+            "--acmg-pvs1-exclude-expert-panel, --acmg-generic, "
+            "--acmg-splice-location-only, --acmg-lb-two-supporting, "
+            "--evidence-file and --acmg-phenotype-assessment need --acmg"
         )
     if acmg_predictor is not None:
         if not acmg:
@@ -263,6 +284,8 @@ def db_evidence(
                 evidence_file=evidence_file,
                 phenotype_assessment=acmg_phenotype_assessment,
                 acmg_generic=acmg_generic,
+                splice_location_only=acmg_splice_location_only,
+                lb_two_supporting=acmg_lb_two_supporting,
             )
         except FastaError as err:
             raise click.BadParameter(str(err), param_hint="--fasta") from None
