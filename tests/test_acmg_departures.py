@@ -309,3 +309,21 @@ def test_departures_need_acmg(vcfclick_home, flag):
     r = run_cli(vcfclick_home, "duckdb", "db", "evidence", "x", "--proband", "P",
                 flag, ok=False)  # fmt: skip
     assert r.returncode != 0 and flag in r.stderr
+
+
+def test_benchmark_document_unset_equals_0(isolated_annotation_db, monkeypatch):
+    """Both flags unset and both set to 0 write the same benchmark document."""
+    import json
+    from types import SimpleNamespace
+
+    from cli.acmg_analysis import benchmark_classifier
+
+    rec = {"record_id": "r1", "variant": "chr1:1106:A:G", "gene": "GENEA", "moi": "AD"}
+    inp = SimpleNamespace(records=[rec], fasta=None, db=None)
+    for env in FLAGS:
+        monkeypatch.delenv(env, raising=False)
+    unset = json.dumps(benchmark_classifier(inp), sort_keys=True)
+    for env in FLAGS:
+        monkeypatch.setenv(env, "0")
+    assert json.dumps(benchmark_classifier(inp), sort_keys=True) == unset
+    assert "splice_location_only" not in unset and "lb_two_supporting" not in unset
