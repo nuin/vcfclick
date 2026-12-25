@@ -498,6 +498,19 @@ def _not_evaluable(vtype, path: _Path, missing: str, reason: str, leaf=None):
     return Result(NOT_EVALUABLE, None, leaf, vtype, reason, missing, path.nodes)
 
 
+def _with_detail(detail: dict, run) -> Result:
+    """run() with `detail` added to its Result, or to the Result of the
+    _Stop it raises. Result.detail is not printed: it carries the facts a
+    CSpec PVS1 rule reads (cli/acmg_pvs1.py)."""
+    try:
+        res = run()
+    except _Stop as stop:
+        stop.result.detail.update(detail)
+        raise
+    res.detail.update(detail)
+    return res
+
+
 def _lof_hits(facts: GeneFacts, v: Var) -> list[ClinVarHit]:
     return [
         h
@@ -649,11 +662,11 @@ def _escape_subtree(
             "Is the truncated or altered region critical to protein function?",
             "unknown",
         )
-        raise _Stop(
-            _not_evaluable(
-                vtype, path, "clinvar_variants", "critical region: no ClinVar loaded"
-            )
+        res = _not_evaluable(
+            vtype, path, "clinvar_variants", "critical region: no ClinVar loaded"
         )
+        res.detail["leaves"] = leaves  # any of the four can follow
+        raise _Stop(res)
     hits = (
         _critical_inframe(tx, facts, v, exon)
         if inframe
@@ -689,11 +702,11 @@ def _escape_subtree(
     )
     if freq is None and not absent:
         path.add("frequent_or_absent", q, "unknown", relevance=rel.basis, **inputs)
-        raise _Stop(
-            _not_evaluable(
-                vtype, path, "gnomad_af", "LoF frequency in the exon: no gnomAD loaded"
-            )
+        res = _not_evaluable(
+            vtype, path, "gnomad_af", "LoF frequency in the exon: no gnomAD loaded"
         )
+        res.detail["leaves"] = leaves[1:]  # not critical: one of the other three
+        raise _Stop(res)
     yes = bool(freq) or absent
     path.add(
         "frequent_or_absent", q, "yes" if yes else "no", relevance=rel.basis, **inputs
@@ -779,19 +792,23 @@ def _nonsense_frameshift(tx, v, cls, facts, rel, ref, path) -> Result:
                 basis="the frame changes in the last exon or the last "
                 f"{NMD_PENULTIMATE_BP} bp of the penultimate exon",
             )
-            return _escape_subtree(
-                "NF",
-                tx,
-                v,
-                facts,
-                rel,
-                ref,
-                path,
-                vtype,
-                exon=tx.exon_index(tx.genomic(start)),
-                first_cds=first,
-                removed_aa=_protein_len(tx, ref) - first // 3,
-                inframe=False,
+            # no FASTA: whether the new frame reads through the stop is unknown
+            return _with_detail(
+                {"readthrough": None},
+                lambda: _escape_subtree(
+                    "NF",
+                    tx,
+                    v,
+                    facts,
+                    rel,
+                    ref,
+                    path,
+                    vtype,
+                    exon=tx.exon_index(tx.genomic(start)),
+                    first_cds=first,
+                    removed_aa=_protein_len(tx, ref) - first // 3,
+                    inframe=False,
+                ),
             )
         path.add("nmd", q, "unknown", why="the new stop position needs --fasta")
         raise _Stop(
@@ -800,10 +817,19 @@ def _nonsense_frameshift(tx, v, cls, facts, rel, ref, path) -> Result:
             )
         )
     boundary = nmd_boundary(lengths)
+    detail = {}
+    if vtype == "frameshift" and ref is not None:
+        # the reference stop codon on the altered transcript (the variant is
+        # upstream of it): a new frame that passes it reads through the stop
+        ref_stop = ref.cds_start + 3 * ref.protein_len + v.delta
+        detail["readthrough"] = stop_at is None or stop_at > ref_stop
     if stop_at is None:
         nmd, where = False, "no stop codon before the transcript end"
     else:
         i, _ = _exon_of(lengths, stop_at)
+        # an indel inside one exon keeps the exon count: i is the exon of
+        # the new stop on the reference transcript too
+        detail["ptc_exon"] = i + 1
         nmd = boundary is not None and stop_at < boundary
         where = f"new stop codon {k + 1} in exon {i + 1} of {len(lengths)}"
     path.add(
@@ -818,26 +844,31 @@ def _nonsense_frameshift(tx, v, cls, facts, rel, ref, path) -> Result:
     )
     if nmd:
         _relevant_node(path, rel)
-        return _leaf(
+        res = _leaf(
             "NF1" if rel.relevant else "NF2", vtype, path, f"NMD predicted: {where}"
         )
+        res.detail.update(detail)
+        return res
     exon = tx.exon_index(tx.genomic(tx.cds_start_offset + first))
     removed = _protein_len(tx, ref) - (
         cls["stop_codon"] if vtype == "nonsense" else first // 3
     )
-    return _escape_subtree(
-        "NF",
-        tx,
-        v,
-        facts,
-        rel,
-        ref,
-        path,
-        vtype,
-        exon=exon,
-        first_cds=first,
-        removed_aa=max(removed, 0),
-        inframe=False,
+    return _with_detail(
+        detail,
+        lambda: _escape_subtree(
+            "NF",
+            tx,
+            v,
+            facts,
+            rel,
+            ref,
+            path,
+            vtype,
+            exon=exon,
+            first_cds=first,
+            removed_aa=max(removed, 0),
+            inframe=False,
+        ),
     )
 
 
@@ -860,14 +891,14 @@ def _splice(tx, v, cls, facts, rel, ref, path) -> Result:
         path.add(
             "frame", q, "unknown", exon=e + 1, why="the exon holds the start codon"
         )
-        raise _Stop(
-            _not_evaluable(
-                vtype,
-                path,
-                "a model of skipping the start-codon exon",
-                f"exon {e + 1} holds the start codon; skipping it is outside the tree",
-            )
+        res = _not_evaluable(
+            vtype,
+            path,
+            "a model of skipping the start-codon exon",
+            f"exon {e + 1} holds the start codon; skipping it is outside the tree",
         )
+        res.detail.update(start_exon=True, leaves=("SS_START",))
+        raise _Stop(res)
     first_g = (
         min(p for a, b in coding for p in (a, b))
         if tx.plus
@@ -903,6 +934,7 @@ def _splice(tx, v, cls, facts, rel, ref, path) -> Result:
         )
     lengths = [n for i, n in enumerate(tx.exon_lengths) if i != e]
     boundary = nmd_boundary(lengths)
+    splice_detail: dict = {}
     q2 = "Is the skipped-exon transcript predicted to undergo NMD?"
     skip_start = sum(lengths[:e])  # tx offset of the new junction
     if ref is not None:
@@ -911,6 +943,10 @@ def _splice(tx, v, cls, facts, rel, ref, path) -> Result:
         k = _codons_to_stop(seq, ref.cds_start, stops_of(tx))
         stop_at = None if k is None else ref.cds_start + 3 * k
         nmd = stop_at is not None and boundary is not None and stop_at < boundary
+        if stop_at is not None:
+            # exon of the new stop, numbered on the unskipped transcript
+            j = _exon_of(lengths, stop_at)[0]
+            splice_detail["ptc_exon"] = j + 1 if j < e else j + 2
         where = (
             "no stop codon before the transcript end"
             if stop_at is None
@@ -950,22 +986,27 @@ def _splice(tx, v, cls, facts, rel, ref, path) -> Result:
         )
     if nmd:
         _relevant_node(path, rel)
-        return _leaf(
+        res = _leaf(
             "SS1" if rel.relevant else "SS2", vtype, path, f"NMD predicted: {where}"
         )
-    return _escape_subtree(
-        "SSF",
-        tx,
-        v,
-        facts,
-        rel,
-        ref,
-        path,
-        vtype,
-        exon=e,
-        first_cds=first,
-        removed_aa=max(_protein_len(tx, ref) - first // 3, 0),
-        inframe=False,
+        res.detail.update(splice_detail)
+        return res
+    return _with_detail(
+        splice_detail,
+        lambda: _escape_subtree(
+            "SSF",
+            tx,
+            v,
+            facts,
+            rel,
+            ref,
+            path,
+            vtype,
+            exon=e,
+            first_cds=first,
+            removed_aa=max(_protein_len(tx, ref) - first // 3, 0),
+            inframe=False,
+        ),
     )
 
 

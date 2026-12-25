@@ -316,9 +316,6 @@ def _choose(ctx: AcmgContext, models, entries):
 # ───────────────────────────── the spec's own strengths ─────────────────────────────
 
 SPEC_METRIC = "pvs1_strength"
-# the tree stops on a +/-1,2 site of the exon holding the start codon (no
-# model of skipping it); a spec may still give that splice site a strength
-START_EXON = "SS_START"
 STRENGTH_OF = {
     "Very Strong": VERY_STRONG,
     "Strong": STRONG,
@@ -332,19 +329,21 @@ def _node(res, name: str) -> dict:
 
 
 def _facts_of(res, tx) -> dict:
-    """What a curated PVS1 rule can ask of the tree's result: the leaf, the
-    variant type, the exon (1-based on the transcript: the skipped exon of a
-    splice variant, else the exon of the first changed coding base), the
-    codon of the first changed coding base and the codon of the new stop."""
+    """What a curated PVS1 rule can ask of the tree's result: the leaf (or,
+    where the tree stopped for a missing table or on the start-codon exon,
+    the leaves it could still reach: `Result.detail['leaves']`), the variant
+    type, the exon (1-based on the transcript: the skipped exon of a splice
+    variant, else the exon of the first changed coding base), the codon of
+    the first changed coding base, the codon and exon of the new stop (on
+    the altered transcript) and whether a frameshift reads through the
+    reference stop."""
     vt = _node(res, "variant_type")
-    leaf = res.leaf
-    if (
-        leaf is None
-        and (res.variant_type or "").startswith("splice_")
-        and "start-codon exon" in (res.missing or "")
-    ):
-        leaf = START_EXON
-    out = {"leaf": leaf, "variant_type": res.variant_type}
+    detail = res.detail or {}
+    leaves = (res.leaf,) if res.leaf else tuple(detail.get("leaves") or ())
+    out = {"leaf": leaves[0] if len(leaves) == 1 else None}
+    if len(leaves) > 1:
+        out["possible_leaves"] = list(leaves)
+    out["variant_type"] = res.variant_type
     frame = _node(res, "frame")
     exon = vt.get("exon") or frame.get("exon")
     cds_pos = vt.get("cds_pos")
@@ -357,15 +356,15 @@ def _facts_of(res, tx) -> dict:
     stop = _node(res, "nmd").get("new_stop_codon")
     if stop is not None:
         out["ptc_codon"] = int(stop)
-        exon = _exon_of_cds(tx, 3 * (int(stop) - 1))
-        if exon is not None:
-            out["ptc_exon"] = exon
+    if detail.get("ptc_exon") is not None:
+        out["ptc_exon"] = int(detail["ptc_exon"])
+    if detail.get("readthrough", False) is not False:
+        out["readthrough"] = detail["readthrough"]  # True, or None: unknown
     return out
 
 
 def _exon_of_cds(tx, offset: int) -> int | None:
-    """1-based exon of a 0-based coding offset on the reference transcript
-    (for a new stop codon: where it falls, to within the indel's length)."""
+    """1-based exon of a 0-based coding offset on the reference transcript."""
     if tx.cds_start_offset is None:
         return None
     g = tx.genomic(tx.cds_start_offset + offset)
@@ -373,8 +372,13 @@ def _exon_of_cds(tx, offset: int) -> int | None:
     return None if i is None else i + 1
 
 
+def _leaves_of(facts: dict) -> tuple:
+    return tuple(facts.get("possible_leaves") or ()) or (facts["leaf"],)
+
+
 def _matches(p: dict, facts: dict, tx) -> bool:
-    if facts["leaf"] not in p["leaves"]:
+    # every leaf the tree could still reach must be one the rule names
+    if not set(_leaves_of(facts)) <= set(p["leaves"]):
         return False
     if p.get("variant_types") and facts["variant_type"] not in p["variant_types"]:
         return False
@@ -384,6 +388,11 @@ def _matches(p: dict, facts: dict, tx) -> bool:
         tx.cds_length // 3 - 1 != p["protein_length"]
     ):
         return False
+    if p.get("readthrough") is not None:
+        # absent: no read-through (a nonsense or splice variant, or a new
+        # stop before the reference one); None: unknown, matches neither
+        if facts.get("readthrough", False) is not p["readthrough"]:
+            return False
     if p.get("exons") is not None:
         at = facts.get("ptc_exon" if p.get("exon_basis") == "ptc" else "exon")
         if at not in p["exons"]:
@@ -398,9 +407,14 @@ def _matches(p: dict, facts: dict, tx) -> bool:
 
 def spec_rule(ctx: AcmgContext, res, tx):
     """(curated rule, the facts it matched, the View) of the selected spec
-    for this tree result, or None. A rule naming exons or codons wins over
-    one naming leaves only; the curation file's order breaks a tie."""
+    for this tree result, or None. A rule naming more of the variant's
+    facts (exons, codons, variant types, read-through) wins, then one with
+    more transcript guards (exon count, protein length), then the lower
+    rule id; annotations/cspec.py refuses two rules of one spec that tie
+    on rank, can match one variant and differ in outcome."""
     import json
+
+    from annotations.cspec import pvs1_rank
 
     view = ctx.settings.inputs.get("cspec_view")
     # the spec is for the variant's gene; a transcript of an overlapping
@@ -411,14 +425,13 @@ def spec_rule(ctx: AcmgContext, res, tx):
     if not rows:
         return None
     facts = _facts_of(res, tx)
-    if facts["leaf"] is None:
+    if facts["leaf"] is None and not facts.get("possible_leaves"):
         return None
     rules = []
-    for i, e in enumerate(rows):
+    for e in rows:
         p = json.loads(e["region_spec"] or "{}")
-        rank = sum(p.get(k) is not None for k in ("exons", "codons", "variant_types"))
-        rules.append((-rank, i, p, e))
-    for _rank, _i, p, e in sorted(rules, key=lambda x: x[:2]):
+        rules.append((pvs1_rank(p), p.get("rule_id") or e["rule_id"], p, e))
+    for _rank, _rid, p, _e in sorted(rules, key=lambda x: (-x[0][0], -x[0][1], x[1])):
         if _matches(p, facts, tx):
             return p, facts, view
     return None

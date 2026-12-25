@@ -267,6 +267,8 @@ def test_a_pvs1_strength_entry_loads_its_rule_into_region_spec(tmp_path):
         ({"leaves": ["NF3"], "outcome": "Strong", "variant_types": ["missense"]},
          "variant_types"),
         ({"leaves": ["NF3"], "outcome": "Strong", "exon": 3}, "unknown"),
+        ({"leaves": ["NF3"], "outcome": "Strong", "readthrough": "yes"},
+         "readthrough"),
         (None, "pvs1 block"),
     ],
 )  # fmt: skip
@@ -276,6 +278,44 @@ def test_malformed_pvs1_rules_are_refused(bad, match):
         e["pvs1"] = bad
     with pytest.raises(cs.CSpecError, match=match):
         cs.check_curated([e])
+
+
+def _pvs1_entry(n: int, **pvs1) -> dict:
+    e = _entry("GN901", "PVS1", "Very Strong", "pvs1_strength", "leaf", None, "x")
+    return {**e, "rule_id": f"GN901:PVS1:Very Strong:p{n}", "pvs1": pvs1}
+
+
+def test_two_pvs1_rules_of_one_rank_that_can_meet_are_refused():
+    """Same rank, overlapping leaves, different outcomes: which applies
+    would rest on rule-id order alone."""
+    a = _pvs1_entry(0, leaves=["NF3", "NF4"], exons=[5], outcome="Strong")
+    b = _pvs1_entry(1, leaves=["NF4"], exons=[5, 6], outcome="Moderate")
+    with pytest.raises(cs.CSpecError, match="same rank"):
+        cs.check_curated([a, b])
+    # disjoint exons, codon bands, read-through or a higher rank: accepted
+    ok = [
+        (a, _pvs1_entry(1, leaves=["NF4"], exons=[6], outcome="Moderate")),
+        (_pvs1_entry(0, leaves=["NF3"], codons=[1, 10], outcome="Strong"),
+         _pvs1_entry(1, leaves=["NF3"], codons=[11, None], outcome="Moderate")),
+        # a PTC band ending before a variant band starts: the new stop is
+        # never upstream of the variant
+        (_pvs1_entry(0, leaves=["NF3"], codons=[1, 10], codon_basis="ptc",
+                     outcome="Strong"),
+         _pvs1_entry(1, leaves=["NF3"], codons=[11, 20], outcome="Moderate")),
+        (_pvs1_entry(0, leaves=["NF3"], readthrough=True, outcome="Strong"),
+         _pvs1_entry(1, leaves=["NF3"], readthrough=False, outcome="Moderate")),
+        (a, _pvs1_entry(1, leaves=["NF4"], outcome="Moderate")),
+    ]  # fmt: skip
+    for pair in ok:
+        cs.check_curated(list(pair))
+    # a variant band after a PTC band can still meet it
+    late = (
+        _pvs1_entry(0, leaves=["NF3"], codons=[11, 20], codon_basis="ptc",
+                    outcome="Strong"),
+        _pvs1_entry(1, leaves=["NF3"], codons=[1, 10], outcome="Moderate"),
+    )  # fmt: skip
+    with pytest.raises(cs.CSpecError, match="same rank"):
+        cs.check_curated(list(late))
 
 
 @pytest.mark.parametrize(

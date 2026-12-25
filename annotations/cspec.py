@@ -334,8 +334,71 @@ PVS1_TYPES = (
 PVS1_KEYS = {
     "leaves", "variant_types", "exons", "exon_count", "codons", "codon_basis",
     "exon_basis",
-    "protein_length", "outcome",
+    "protein_length", "readthrough", "outcome",
 }  # fmt: skip
+# keys that narrow which variants a rule covers, then the transcript guards
+PVS1_VARIANT_KEYS = ("exons", "codons", "variant_types", "readthrough")
+PVS1_GUARD_KEYS = ("exon_count", "protein_length")
+
+
+def pvs1_rank(p: dict) -> tuple[int, int]:
+    """How specific a PVS1 rule is: (variant keys, transcript guards) it
+    sets. cli/acmg_pvs1.py tries the higher first."""
+    return (
+        sum(p.get(k) is not None for k in PVS1_VARIANT_KEYS),
+        sum(p.get(k) is not None for k in PVS1_GUARD_KEYS),
+    )
+
+
+def _overlap(a: dict, b: dict) -> bool:
+    """Whether one variant on one transcript can match both PVS1 rules."""
+    if not set(a["leaves"]) & set(b["leaves"]):
+        return False
+    if a.get("variant_types") and b.get("variant_types"):
+        if not set(a["variant_types"]) & set(b["variant_types"]):
+            return False
+    same_basis = a.get("exon_basis") == b.get("exon_basis")
+    if a.get("exons") and b.get("exons") and same_basis:
+        if not set(a["exons"]) & set(b["exons"]):
+            return False
+    for k in ("exon_count", "protein_length", "readthrough"):
+        if a.get(k) is not None and b.get(k) is not None and a[k] != b[k]:
+            return False
+    ca, cb = a.get("codons"), b.get("codons")
+    if ca and cb:
+        inf = float("inf")
+        lo_a, hi_a = ca[0], inf if ca[1] is None else ca[1]
+        lo_b, hi_b = cb[0], inf if cb[1] is None else cb[1]
+        pa, pb = a.get("codon_basis") == "ptc", b.get("codon_basis") == "ptc"
+        if pa == pb:
+            return not (lo_a > hi_b or lo_b > hi_a)
+        # the new stop is at or after the variant's own codon
+        return hi_a >= lo_b if pa else hi_b >= lo_a
+    return True
+
+
+def check_pvs1_ties(entries: Iterable[dict]) -> None:
+    """Raise CSpecError for two PVS1 rules of one spec and gene list that
+    tie on rank, can match one variant and give different outcomes: the
+    rule cli/acmg_pvs1.py applies would then rest on rule-id order."""
+    groups: dict[tuple, list[dict]] = {}
+    for e in entries:
+        if e.get("metric") == PVS1_METRIC:
+            key = (e["spec_id"], tuple(e.get("genes") or ()), e.get("moi_scope"))
+            groups.setdefault(key, []).append(e)
+    for rules in groups.values():
+        for i, a in enumerate(rules):
+            for b in rules[i + 1 :]:
+                pa, pb = a["pvs1"], b["pvs1"]
+                if (
+                    pa["outcome"] != pb["outcome"]
+                    and pvs1_rank(pa) == pvs1_rank(pb)
+                    and _overlap(pa, pb)
+                ):
+                    raise CSpecError(
+                        f"{a['rule_id']} and {b['rule_id']}: same rank, can match "
+                        f"one variant, outcomes {pa['outcome']} and {pb['outcome']}"
+                    )
 
 
 def check_pvs1(e: dict) -> None:
@@ -357,6 +420,8 @@ def check_pvs1(e: dict) -> None:
     for k in ("codon_basis", "exon_basis"):
         if p.get(k) not in (None, "variant", "ptc"):
             raise CSpecError(f"{rid}: pvs1 {k} {p.get(k)!r}")
+    if p.get("readthrough") not in (None, True, False):
+        raise CSpecError(f"{rid}: pvs1 readthrough {p.get('readthrough')!r}")
     c = p.get("codons")
     if c is not None and not (
         len(c) == 2 and c[0] >= 1 and (c[1] is None or c[1] >= c[0])
@@ -368,6 +433,8 @@ def check_curated(entries: Iterable[dict]) -> None:
     """Raise CSpecError when a spec's thresholds cross: per spec, gene list
     and MOI scope, BA1 >= BS1 Strong > BS1 Supporting, and PM2 < BS1 Strong
     (so PM2 and BS1 Strong never both hold)."""
+    entries = list(entries)
+    check_pvs1_ties(entries)
     groups: dict[tuple, dict] = {}
     for e in entries:
         if e.get("metric") == PVS1_METRIC:

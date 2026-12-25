@@ -829,18 +829,30 @@ curated row. An entry's `pvs1` block names:
 |---|---|
 | `leaves` | tree leaves it covers (`NF1`..`NF6`, `SS1`..`SS10`, `IC1`..`IC3`, `NULL0`; `SS_START`: a +/-1,2 site of the exon holding the start codon, which the tree leaves `not_evaluable`) |
 | `variant_types` | optional: `nonsense`, `frameshift`, `splice_donor`, `splice_acceptor`, `start_lost` |
-| `exons` | optional, 1-based on the MANE Select transcript: the skipped exon of a splice variant, else the exon of the first changed coding base; `exon_basis` `ptc`: the exon of the new stop codon ("PTCs in exon 10") |
+| `exons` | optional, 1-based on the MANE Select transcript: the skipped exon of a splice variant, else the exon of the first changed coding base; `exon_basis` `ptc`: the exon of the new stop codon on the altered transcript ("PTCs in exon 10") |
 | `codons` | optional `[first, last]` (`last` null: to the end); `codon_basis` `variant` (the first changed codon, the default) or `ptc` (the new stop codon the tree translated) |
+| `readthrough` | optional: `true` for a frameshift whose new frame passes the reference stop codon (CDKL5: full PVS1), `false` for a truncation; without the FASTA it is unknown and matches neither |
 | `exon_count`, `protein_length` | the MANE Select transcript the numbers were read against; a store whose transcript differs applies nothing |
 | `outcome` | `Very Strong`, `Strong`, `Moderate`, `Supporting` or `not_met` |
 
-The rule runs on the MANE Select transcript of the spec's own gene only. A rule with exons,
-codons or variant types wins over one with leaves only; the file's order
-breaks a tie. The record keeps the tree's leaf and path, and
+The rule runs on the MANE Select transcript of the spec's own gene only.
+Rules are tried most specific first: the number of variant keys set
+(`exons`, `codons`, `variant_types`, `readthrough`), then of transcript
+guards (`exon_count`, `protein_length`), then the lower `rule_id`. The
+loader refuses two rules of one spec that tie on that rank, can match one
+variant and give different outcomes. Where the tree stops before a leaf
+for a missing table (ClinVar at the critical-region node: any of NF3-NF6
+can follow; gnomAD at the LoF-frequency node: NF4-NF6), a rule that names
+every leaf still reachable applies, and `matched.possible_leaves` lists
+them. The record keeps the tree's leaf and path, and
 `inputs.cspec_pvs1` gives `spec_id`, `version`, `rule_id`, `matched` (the
-leaf, exon and codons read), `outcome`, `tree` (the tree's `met` and
-`strength`) and `quote`; the spec is in its `source` and reason. The
-registry's strength fields do not cap it again. 150 rules from 43
+leaf, exon, codons and read-through read), `outcome`, `tree` (the tree's
+`met` and `strength`) and `quote`; the spec is in its `source` and reason.
+The RPGR rule (GN106) covers NF3 only: an ORF15 truncation the tree puts
+at NF4 (LoF frequent in the exon), NF5 or NF6 keeps the tree's outcome,
+since the spec's text ties full PVS1 to disrupting glutamylation and
+gives no ORF15 boundary. The
+registry's strength fields do not cap it again. 152 rules from 43
 specifications are read (those whose text gives a leaf, exon or codon
 strength in words); a spec that refers only to an attached decision tree
 gives none. MECP2 (GN036) is left out: its codons are on NM_004992.4,
