@@ -1899,3 +1899,19 @@ ClinVar), all at intron offsets 1 to 5. On the 21 ERepo records ERepo
 writes PS1 met on 10, not met on 3 and no PS1 on 8; 11 move from VUS to
 P/LP (right), 5 were P/LP already, 5 stay VUS. Under `=1` the leak check
 drops most of its comparators (0.5384).
+
+The dated arm is not leak-free at the granularity of one curation batch.
+The gate compares ClinVar's current `last_evaluated` with the approval
+date, so a comparator the same VCEP curated days before the scored
+record, in the same batch, stays a comparator. Read the dated figures
+beside the `=1` arm: 0.5376 against 0.5412, a gain of 0.0036, of which
+part may come from such batches.
+
+The splice-site PS1 and PVS1 meet on the same records. Each of the 11
+ERepo records it moves from VUS to P/LP has PVS1 met, so PS1_Supporting
+adds 1 point to PVS1's evidence of the same splice defect. On those 11
+ERepo writes PS1 met on 7 (each with PVS1 met), not met on 2 and no PS1
+on 2. Skipping the splice-site PS1 where PVS1 is met removes the whole
+gain: 0.5412, scored on the `dated`-plus-splice predictions with the 47
+PVS1-met records that the splice PS1 changes put back to their `dated`
+predictions (substituted predictions, no engine run).

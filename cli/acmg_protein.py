@@ -205,16 +205,23 @@ def _comparator(row) -> Comparator:
 
 def _as_of(ctx: AcmgContext):
     """The per-record date of the benchmark's dated expert-panel gate
-    (settings.inputs["as_of"], an ISO date), else None. None also for a
-    value that is no ISO date: the record keeps the plain exclusion."""
+    (settings.inputs["as_of"]: a date, or a string starting YYYY-MM-DD,
+    the test benchmark/acmg_truth.py date_stratum applies; a time suffix is
+    ignored), else None. None also for any other value: the record keeps
+    the plain exclusion."""
     import datetime
+    import re
 
     value = ctx.settings.inputs.get("as_of")
+    if isinstance(value, datetime.datetime):
+        return value.date()
     if isinstance(value, datetime.date):
         return value
+    if not isinstance(value, str) or not re.match(r"^\d{4}-\d{2}-\d{2}", value):
+        return None
     try:
-        return datetime.date.fromisoformat(value) if value else None
-    except (TypeError, ValueError):
+        return datetime.date.fromisoformat(value[:10])
+    except ValueError:
         return None
 
 

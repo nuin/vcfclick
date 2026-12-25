@@ -254,6 +254,19 @@ EXPERT = "reviewed_by_expert_panel"
 LEAK = {"protein_exclude_expert_panel": True}
 
 
+def _set_conflict(cid: str):
+    """Mark a ClinVar row conflicting, its stars unchanged."""
+    from annotations.db import get_connection
+
+    conn = get_connection()
+    try:
+        conn.execute(
+            "UPDATE clinvar_variants SET conflict = true WHERE clinvar_id = ?", [cid]
+        )
+    finally:
+        conn.close()
+
+
 def _evaluated(dates: dict):
     """Set ClinVar last_evaluated by clinvar_id (variant_summary.txt in a
     real load; the VCF carries none)."""
@@ -283,9 +296,10 @@ def test_dated_gate_keeps_an_expert_comparator_evaluated_before_as_of(
     query, other = _at(g, 2, "C"), _at(g, 2, "T")
     fa = _store(tmp_path, g, [(other, "Pathogenic", EXPERT, "ep")])
     _evaluated({"ep": evaluated})
-    r = _records(_key(query), fasta=fa, inputs={**LEAK, "as_of": "2019-05-01"})
-    assert r["PS1"].met == (MET if kept else NOT_MET)
-    assert r["PS1"].inputs["as_of"] == "2019-05-01"
+    for as_of in ("2019-05-01", "2019-05-01T00:00:00"):
+        r = _records(_key(query), fasta=fa, inputs={**LEAK, "as_of": as_of})
+        assert r["PS1"].met == (MET if kept else NOT_MET)
+        assert r["PS1"].inputs["as_of"] == "2019-05-01"
     if kept:
         assert r["PS1"].inputs["comparators"][0]["last_evaluated"] == evaluated
     else:
@@ -442,6 +456,11 @@ def test_splice_site_ps1_skips_conflicting_and_practice_guideline(
         [(other, "Pathogenic", "criteria_provided,_conflicting_classifications", "cf")],
     )
     on = {"splice_ps1": True}
+    assert _records(_key(query), fasta=fa, inputs=on)["PS1"].met == NOT_EVALUABLE
+    # 2 stars pass the star floor: the conflict flag alone rejects it
+    fa = _store(tmp_path, g, [(other, "Pathogenic", TWO_STARS, "cf2")])
+    assert _records(_key(query), fasta=fa, inputs=on)["PS1"].met == MET
+    _set_conflict("cf2")
     assert _records(_key(query), fasta=fa, inputs=on)["PS1"].met == NOT_EVALUABLE
     fa = _store(tmp_path, g, [(other, "Pathogenic", "practice_guideline", "pg")])
     assert _records(_key(query), fasta=fa, inputs=on)["PS1"].met == MET
