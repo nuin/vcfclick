@@ -18,8 +18,9 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   RPE65, IDUA, ...); each carries its quote and text sha256 like the other
   curated rows. Rules are tried most specific first, then by rule id; the
   loader refuses two equal-rank rules of one spec that can meet with
-  different outcomes. A rule naming every leaf the tree could still reach
-  applies where the tree stopped for a missing ClinVar or gnomAD table.
+  different outcomes. Where the tree stopped for a missing ClinVar or
+  gnomAD table, the spec's outcome applies when every leaf it could still
+  reach gets a rule with that one outcome.
   The PVS1 record keeps the tree's leaf and adds `inputs.cspec_pvs1`
   (spec, rule, matched leaf / exon / codons / read-through, outcome, the
   tree's own met and strength); the registry's strength fields do not cap

@@ -842,9 +842,10 @@ guards (`exon_count`, `protein_length`), then the lower `rule_id`. The
 loader refuses two rules of one spec that tie on that rank, can match one
 variant and give different outcomes. Where the tree stops before a leaf
 for a missing table (ClinVar at the critical-region node: any of NF3-NF6
-can follow; gnomAD at the LoF-frequency node: NF4-NF6), a rule that names
-every leaf still reachable applies, and `matched.possible_leaves` lists
-them. The record keeps the tree's leaf and path, and
+can follow; gnomAD at the LoF-frequency node: NF4-NF6), each leaf still
+reachable picks its rule as above; when every one gets a rule and all
+give one outcome, that outcome applies and `matched.possible_leaves`
+lists them, else the record stays `not_evaluable`. The record keeps the tree's leaf and path, and
 `inputs.cspec_pvs1` gives `spec_id`, `version`, `rule_id`, `matched` (the
 leaf, exon, codons and read-through read), `outcome`, `tree` (the tree's
 `met` and `strength`) and `quote`; the spec is in its `source` and reason.

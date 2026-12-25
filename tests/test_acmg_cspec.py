@@ -316,6 +316,30 @@ def test_two_pvs1_rules_of_one_rank_that_can_meet_are_refused():
     )  # fmt: skip
     with pytest.raises(cs.CSpecError, match="same rank"):
         cs.check_curated(list(late))
+    # an explicit `variant` basis is the default basis: exons 5 and 6 never meet
+    explicit = _pvs1_entry(1, leaves=["NF4"], exons=[6], exon_basis="variant",
+                           outcome="Moderate")  # fmt: skip
+    cs.check_curated([a, explicit])
+    # an entry with no gene list or MOI scope meets one that has them
+    scoped = {**_pvs1_entry(1, leaves=["NF4"], exons=[5], outcome="Moderate"),
+              "genes": ["GENEA"], "moi_scope": "AD"}  # fmt: skip
+    with pytest.raises(cs.CSpecError, match="same rank"):
+        cs.check_curated([a, scoped])
+    cs.check_curated([{**a, "genes": ["GENEB"]}, scoped])
+
+
+@pytest.mark.parametrize("value", [1, 0, "true"])
+def test_a_pvs1_readthrough_must_be_a_boolean(value):
+    e = _pvs1_entry(0, leaves=["NF3"], readthrough=value, outcome="Strong")
+    with pytest.raises(cs.CSpecError, match="readthrough"):
+        cs.check_curated([e])
+
+
+def test_a_malformed_pvs1_rule_is_refused_before_the_tie_check():
+    good = _pvs1_entry(0, leaves=["NF3"], outcome="Strong")
+    bad = _pvs1_entry(1, outcome="Moderate")  # no leaves
+    with pytest.raises(cs.CSpecError, match="leaves"):
+        cs.check_curated([good, bad])
 
 
 @pytest.mark.parametrize(

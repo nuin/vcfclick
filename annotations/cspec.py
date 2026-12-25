@@ -357,7 +357,7 @@ def _overlap(a: dict, b: dict) -> bool:
     if a.get("variant_types") and b.get("variant_types"):
         if not set(a["variant_types"]) & set(b["variant_types"]):
             return False
-    same_basis = a.get("exon_basis") == b.get("exon_basis")
+    same_basis = (a.get("exon_basis") == "ptc") == (b.get("exon_basis") == "ptc")
     if a.get("exons") and b.get("exons") and same_basis:
         if not set(a["exons"]) & set(b["exons"]):
             return False
@@ -377,21 +377,31 @@ def _overlap(a: dict, b: dict) -> bool:
     return True
 
 
+def _same_scope(a: dict, b: dict) -> bool:
+    """Whether two entries of one spec can apply to one gene and MOI: no
+    gene list or MOI scope means every one."""
+    ga, gb = set(a.get("genes") or ()), set(b.get("genes") or ())
+    if ga and gb and not ga & gb:
+        return False
+    ma, mb = a.get("moi_scope"), b.get("moi_scope")
+    return ma is None or mb is None or ma == mb
+
+
 def check_pvs1_ties(entries: Iterable[dict]) -> None:
-    """Raise CSpecError for two PVS1 rules of one spec and gene list that
-    tie on rank, can match one variant and give different outcomes: the
-    rule cli/acmg_pvs1.py applies would then rest on rule-id order."""
-    groups: dict[tuple, list[dict]] = {}
+    """Raise CSpecError for two PVS1 rules of one spec, gene and MOI scope
+    that tie on rank, can match one variant and give different outcomes:
+    the rule cli/acmg_pvs1.py applies would then rest on rule-id order."""
+    groups: dict[str, list[dict]] = {}
     for e in entries:
         if e.get("metric") == PVS1_METRIC:
-            key = (e["spec_id"], tuple(e.get("genes") or ()), e.get("moi_scope"))
-            groups.setdefault(key, []).append(e)
+            groups.setdefault(e["spec_id"], []).append(e)
     for rules in groups.values():
         for i, a in enumerate(rules):
             for b in rules[i + 1 :]:
                 pa, pb = a["pvs1"], b["pvs1"]
                 if (
-                    pa["outcome"] != pb["outcome"]
+                    _same_scope(a, b)
+                    and pa["outcome"] != pb["outcome"]
                     and pvs1_rank(pa) == pvs1_rank(pb)
                     and _overlap(pa, pb)
                 ):
@@ -420,7 +430,7 @@ def check_pvs1(e: dict) -> None:
     for k in ("codon_basis", "exon_basis"):
         if p.get(k) not in (None, "variant", "ptc"):
             raise CSpecError(f"{rid}: pvs1 {k} {p.get(k)!r}")
-    if p.get("readthrough") not in (None, True, False):
+    if p.get("readthrough") is not None and not isinstance(p["readthrough"], bool):
         raise CSpecError(f"{rid}: pvs1 readthrough {p.get('readthrough')!r}")
     c = p.get("codons")
     if c is not None and not (
@@ -434,11 +444,13 @@ def check_curated(entries: Iterable[dict]) -> None:
     and MOI scope, BA1 >= BS1 Strong > BS1 Supporting, and PM2 < BS1 Strong
     (so PM2 and BS1 Strong never both hold)."""
     entries = list(entries)
+    for e in entries:
+        if e.get("metric") == PVS1_METRIC:
+            check_pvs1(e)
     check_pvs1_ties(entries)
     groups: dict[tuple, dict] = {}
     for e in entries:
         if e.get("metric") == PVS1_METRIC:
-            check_pvs1(e)
             continue
         if e.get("metric") not in ("benign_af", "pathogenic_af"):
             continue

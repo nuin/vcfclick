@@ -372,13 +372,8 @@ def _exon_of_cds(tx, offset: int) -> int | None:
     return None if i is None else i + 1
 
 
-def _leaves_of(facts: dict) -> tuple:
-    return tuple(facts.get("possible_leaves") or ()) or (facts["leaf"],)
-
-
-def _matches(p: dict, facts: dict, tx) -> bool:
-    # every leaf the tree could still reach must be one the rule names
-    if not set(_leaves_of(facts)) <= set(p["leaves"]):
+def _matches(p: dict, facts: dict, tx, leaf: str) -> bool:
+    if leaf not in p["leaves"]:
         return False
     if p.get("variant_types") and facts["variant_type"] not in p["variant_types"]:
         return False
@@ -411,7 +406,8 @@ def spec_rule(ctx: AcmgContext, res, tx):
     facts (exons, codons, variant types, read-through) wins, then one with
     more transcript guards (exon count, protein length), then the lower
     rule id; annotations/cspec.py refuses two rules of one spec that tie
-    on rank, can match one variant and differ in outcome."""
+    on rank, can match one variant and differ in outcome. With possible
+    leaves, each leaf picks its rule this way, and all must agree."""
     import json
 
     from annotations.cspec import pvs1_rank
@@ -430,11 +426,18 @@ def spec_rule(ctx: AcmgContext, res, tx):
     rules = []
     for e in rows:
         p = json.loads(e["region_spec"] or "{}")
-        rules.append((pvs1_rank(p), p.get("rule_id") or e["rule_id"], p, e))
-    for _rank, _rid, p, _e in sorted(rules, key=lambda x: (-x[0][0], -x[0][1], x[1])):
-        if _matches(p, facts, tx):
-            return p, facts, view
-    return None
+        rules.append((pvs1_rank(p), p.get("rule_id") or e["rule_id"], p))
+    rules.sort(key=lambda x: (-x[0][0], -x[0][1], x[1]))
+
+    def first(leaf):
+        return next((p for _r, _i, p in rules if _matches(p, facts, tx, leaf)), None)
+
+    # where the tree stopped short of a leaf, the rule applies only when
+    # every leaf it could still reach gets a rule with the same outcome
+    hits = [first(leaf) for leaf in facts.get("possible_leaves") or [facts["leaf"]]]
+    if None in hits or len({p["outcome"] for p in hits}) != 1:
+        return None
+    return hits[0], facts, view
 
 
 @criterion("PVS1", PATHOGENIC, source=SRC_PVS1)

@@ -937,6 +937,36 @@ def test_a_spec_rule_covering_every_reachable_leaf_needs_no_missing_table(tmp_pa
     assert rec.met == NOT_EVALUABLE
 
 
+def test_possible_leaves_need_one_outcome_from_their_rules(tmp_path):
+    """No ClinVar: NF3 would take a narrower Very Strong rule, NF4-NF6 a
+    broad Strong one. The outcome depends on the unknown leaf, so none
+    applies; when the rules agree, it does."""
+    g = gene_a("+")
+    v = g.nonsense(140)
+    nf3 = {"leaves": ["NF3"], "exons": [7], "outcome": "Very Strong"}
+    broad = {"leaves": NF_ESC, "outcome": "Strong"}
+    rec = _spec_run(g, v, _spec_view(nf3, broad), tmp_path=tmp_path, clinvar=False)
+    assert rec.met == NOT_EVALUABLE and "cspec_pvs1" not in rec.inputs
+    same = {"leaves": ["NF3"], "exons": [7], "outcome": "Strong"}
+    rec = _spec_run(g, v, _spec_view(same, broad), tmp_path=tmp_path, clinvar=False)
+    assert (rec.met, rec.strength) == (MET, "Strong")
+
+
+@pytest.mark.parametrize("strand", ["+", "-"])
+def test_the_ptc_exon_of_a_skipped_exon_is_numbered_on_the_full_transcript(
+    strand, tmp_path
+):
+    """Skipping exon 5 (3n+1) shifts the frame to the marker at 430, exon
+    7 of the full transcript and exon 6 of the skipped one."""
+    g = gene_a(strand)
+    v = g.intronic(4, "donor", 1)
+    rule = {"leaves": ["SS3", "SS4", "SS5", "SS6"], "exons": [7],
+            "exon_basis": "ptc", "outcome": "Very Strong"}  # fmt: skip
+    rec = _spec_run(g, v, _spec_view(rule), tmp_path=tmp_path)
+    m = rec.inputs["cspec_pvs1"]["matched"]
+    assert (rec.strength, m["exon"], m["ptc_exon"]) == ("Very Strong", 5, 7)
+
+
 def test_the_start_exon_is_a_structured_tree_flag():
     from tests.test_pvs1_tree import run
 
