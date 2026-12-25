@@ -29,7 +29,9 @@
      - the registry's structured fields (curation_status 'structured'): a
        criterion the spec does not use is not_met; a met strength the spec
        does not list drops to the strongest listed one below it, or to
-       not_met; PM2 takes the spec's one listed strength.
+       not_met; PM2 takes the spec's one listed strength. A PVS1 record
+       whose strength a spec PVS1 rule gave (`inputs.cspec_pvs1`, set by
+       cli/acmg_pvs1.py from the 'pvs1_strength' rows) is left as it is.
    Every changed record names the spec in `inputs.cspec` and its reason.
 4. The PS4 scale and PP4 specifier hooks of cli/acmg_user_evidence.py read
    the selected spec.
@@ -584,7 +586,10 @@ def adjust(records: list, ctx: AcmgContext, view: View | None) -> list:
             if ba1_met and r.met == MET:
                 r = _change(r, view, NOT_MET, None, "ba1_met",
                             "BA1 is met; BS1 is not applied beside it")  # fmt: skip
-        out.append(_structured(r, view))
+        # a PVS1 strength read from the spec's own text (cli/acmg_pvs1.py)
+        # is not capped again by the registry's strength fields
+        spec_pvs1 = r.code == "PVS1" and "cspec_pvs1" in (r.inputs or {})
+        out.append(r if spec_pvs1 else _structured(r, view))
     return out
 
 

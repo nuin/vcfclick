@@ -1869,3 +1869,20 @@ Pejaver 2022 list PP3 at Supporting only, with REVEL cut-offs; with no
 REVEL in an open-only run their bands never apply, and the cap is all
 that remains. How a met strength below every listed one should be
 treated (`not_met`, or raised to the lowest listed) is open.
+
+PVS1 strengths from the specifications (docs/ACMG.md#clingen-vcep-specifications-cspec),
+dev only, CSpec arm, the same open-only store with the 152 `pvs1_strength`
+rows loaded (`annotations load-cspec --dir SNAPSHOT` again), leak-free
+flags on: ERepo 3-class agreement 0.5376 to 0.5812 (2,104 of 3,620; 159
+records move into agreement, 1 out). RPGR's ORF15 (NF3 and SS3 / SS7 to
+full PVS1) gives 122 of them, HNF1A 17, RPE65 6, IDUA 5, CDKL5 4, FOXN1
+2, CEP290 2, ITGB3 1. Three are the generic fix of an insertion at an
+exon edge, read in the exon (CEP290, IDUA, ITGB3); the chrM genes' only
+transcript changes PVS1 records but no class. The one record lost is an
+HNF1A start-exon splice variant the expert panel left a VUS. Reading the
+RPGR rule as NF3 to NF6 (every ORF15 truncation) gives 0.5840: 10 more
+RPGR records at NF4 (LoF frequent in the exon). The spec's text ties
+full PVS1 to disrupting glutamylation and gives no ORF15 boundary, so
+that reading is left out. The CDKL5 read-through and PIK3R1 exon 1-7
+rules move no dev record. Held-out
+was not run; the pinned figures above predate these rules.

@@ -241,6 +241,107 @@ def test_shipped_curation_file_is_consistent():
             assert isinstance(e["threshold"], float | int)
 
 
+def test_a_pvs1_strength_entry_loads_its_rule_into_region_spec(tmp_path):
+    pvs1 = {"leaves": ["NF3"], "exons": [15], "outcome": "Very Strong"}
+    e = _entry("GN901", "PVS1", "Very Strong", "pvs1_strength", "leaf", None,
+               "loss of function", pvs1=pvs1)  # fmt: skip
+    snap, cur = snapshot(tmp_path, [e])
+    data = cs.build(snap, cur)
+    (row,) = [r for r in data["rules"] if r["metric"] == "pvs1_strength"]
+    assert row["curation_status"] == "reviewed" and row["gene"] == "GENEA"
+    got = json.loads(row["region_spec"])
+    assert got["leaves"] == ["NF3"] and got["exons"] == [15]
+    assert (got["outcome"], got["rule_id"], got["quote"]) == (
+        "Very Strong", e["rule_id"], "loss of function",
+    )  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "bad,match",
+    [
+        ({"leaves": ["NF9"], "outcome": "Strong"}, "leaves"),
+        ({"leaves": [], "outcome": "Strong"}, "leaves"),
+        ({"leaves": ["NF3"], "outcome": "Stand Alone"}, "outcome"),
+        ({"leaves": ["NF3"], "outcome": "Strong", "codons": [10, 5]}, "codons"),
+        ({"leaves": ["NF3"], "outcome": "Strong", "codon_basis": "dna"}, "basis"),
+        ({"leaves": ["NF3"], "outcome": "Strong", "variant_types": ["missense"]},
+         "variant_types"),
+        ({"leaves": ["NF3"], "outcome": "Strong", "exon": 3}, "unknown"),
+        ({"leaves": ["NF3"], "outcome": "Strong", "readthrough": "yes"},
+         "readthrough"),
+        (None, "pvs1 block"),
+    ],
+)  # fmt: skip
+def test_malformed_pvs1_rules_are_refused(bad, match):
+    e = _entry("GN901", "PVS1", "Very Strong", "pvs1_strength", "leaf", None, "x")
+    if bad is not None:
+        e["pvs1"] = bad
+    with pytest.raises(cs.CSpecError, match=match):
+        cs.check_curated([e])
+
+
+def _pvs1_entry(n: int, **pvs1) -> dict:
+    e = _entry("GN901", "PVS1", "Very Strong", "pvs1_strength", "leaf", None, "x")
+    return {**e, "rule_id": f"GN901:PVS1:Very Strong:p{n}", "pvs1": pvs1}
+
+
+def test_two_pvs1_rules_of_one_rank_that_can_meet_are_refused():
+    """Same rank, overlapping leaves, different outcomes: which applies
+    would rest on rule-id order alone."""
+    a = _pvs1_entry(0, leaves=["NF3", "NF4"], exons=[5], outcome="Strong")
+    b = _pvs1_entry(1, leaves=["NF4"], exons=[5, 6], outcome="Moderate")
+    with pytest.raises(cs.CSpecError, match="same rank"):
+        cs.check_curated([a, b])
+    # disjoint exons, codon bands, read-through or a higher rank: accepted
+    ok = [
+        (a, _pvs1_entry(1, leaves=["NF4"], exons=[6], outcome="Moderate")),
+        (_pvs1_entry(0, leaves=["NF3"], codons=[1, 10], outcome="Strong"),
+         _pvs1_entry(1, leaves=["NF3"], codons=[11, None], outcome="Moderate")),
+        # a PTC band ending before a variant band starts: the new stop is
+        # never upstream of the variant
+        (_pvs1_entry(0, leaves=["NF3"], codons=[1, 10], codon_basis="ptc",
+                     outcome="Strong"),
+         _pvs1_entry(1, leaves=["NF3"], codons=[11, 20], outcome="Moderate")),
+        (_pvs1_entry(0, leaves=["NF3"], readthrough=True, outcome="Strong"),
+         _pvs1_entry(1, leaves=["NF3"], readthrough=False, outcome="Moderate")),
+        (a, _pvs1_entry(1, leaves=["NF4"], outcome="Moderate")),
+    ]  # fmt: skip
+    for pair in ok:
+        cs.check_curated(list(pair))
+    # a variant band after a PTC band can still meet it
+    late = (
+        _pvs1_entry(0, leaves=["NF3"], codons=[11, 20], codon_basis="ptc",
+                    outcome="Strong"),
+        _pvs1_entry(1, leaves=["NF3"], codons=[1, 10], outcome="Moderate"),
+    )  # fmt: skip
+    with pytest.raises(cs.CSpecError, match="same rank"):
+        cs.check_curated(list(late))
+    # an explicit `variant` basis is the default basis: exons 5 and 6 never meet
+    explicit = _pvs1_entry(1, leaves=["NF4"], exons=[6], exon_basis="variant",
+                           outcome="Moderate")  # fmt: skip
+    cs.check_curated([a, explicit])
+    # an entry with no gene list or MOI scope meets one that has them
+    scoped = {**_pvs1_entry(1, leaves=["NF4"], exons=[5], outcome="Moderate"),
+              "genes": ["GENEA"], "moi_scope": "AD"}  # fmt: skip
+    with pytest.raises(cs.CSpecError, match="same rank"):
+        cs.check_curated([a, scoped])
+    cs.check_curated([{**a, "genes": ["GENEB"]}, scoped])
+
+
+@pytest.mark.parametrize("value", [1, 0, "true"])
+def test_a_pvs1_readthrough_must_be_a_boolean(value):
+    e = _pvs1_entry(0, leaves=["NF3"], readthrough=value, outcome="Strong")
+    with pytest.raises(cs.CSpecError, match="readthrough"):
+        cs.check_curated([e])
+
+
+def test_a_malformed_pvs1_rule_is_refused_before_the_tie_check():
+    good = _pvs1_entry(0, leaves=["NF3"], outcome="Strong")
+    bad = _pvs1_entry(1, outcome="Moderate")  # no leaves
+    with pytest.raises(cs.CSpecError, match="leaves"):
+        cs.check_curated([good, bad])
+
+
 @pytest.mark.parametrize(
     "text,want",
     [
