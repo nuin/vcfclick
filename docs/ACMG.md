@@ -435,7 +435,30 @@ synthetic rows only.
 The benchmark's leak check (`VCFCLICK_ACMG_PROTEIN_EXCLUDE_EXPERT_PANEL=1`,
 `settings.protein_exclude_expert_panel`) leaves ClinVar expert-panel and
 practice-guideline records out of the comparators: the ERepo truth set is
-those curations.
+those curations. `=dated` gates them by date instead: an expert-panel
+comparator stays when its ClinVar `last_evaluated` is before the truth
+record's approval date (`settings.inputs.as_of`, set per record by
+`benchmark-acmg run`), and is left out on that date, after it or with no
+`last_evaluated` (`excluded_comparators[].why` names both dates). The
+record's own ClinVar row is never a comparator. A record without an
+approval date (the ClinVar truth records) keeps the plain exclusion.
+`inputs.as_of` and `comparators[].last_evaluated` appear only under the
+gate. Outside the benchmark no record carries `as_of`, so nothing changes.
+
+Splice-site PS1, opt-in (`VCFCLICK_ACMG_SPLICE_PS1=1`, benchmark only;
+`settings.splice_ps1`): an SNV outside every CDS, intronic at donor
++1..+6 or acceptor -1..-20 of a protein-coding transcript (the region
+BP7's location rule leaves out), is PS1_Supporting when ClinVar has a
+P/LP SNV with 2 stars or more and no conflict at the same position with
+the same REF and another ALT (`inputs.splice_site`,
+`inputs.comparators`). The expert-panel exclusion and the dated gate
+apply to these comparators too. SpliceAI is not compared, so this is a
+proxy for the Walker 2023 splicing PS1, labelled low precision: 0.56 in
+the dev analysis that proposed it; on the 21 dev ERepo records it fires
+on, ERepo writes PS1 met on 10, not met on 3 and no PS1 on 8
+([BENCHMARK.md](BENCHMARK.md#dated-expert-panel-comparators-and-splice-site-ps1)).
+Without a comparator the record stays `not_evaluable`, as with the option
+off.
 
 PM4, BP3, PM1, PP2 and BP1 read the consequence on the canonical (MANE)
 transcript: `CSQ_CANONICAL`, else `CSQ_WORST` only when its feature is the

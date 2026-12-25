@@ -250,6 +250,179 @@ def test_initiation_codon_and_expert_panel_exclusion(tmp_path, isolated_annotati
     assert r["PS1"].inputs["excluded_comparators"][0]["why"].startswith("expert-panel")
 
 
+EXPERT = "reviewed_by_expert_panel"
+LEAK = {"protein_exclude_expert_panel": True}
+
+
+def _evaluated(dates: dict):
+    """Set ClinVar last_evaluated by clinvar_id (variant_summary.txt in a
+    real load; the VCF carries none)."""
+    from annotations.db import get_connection
+
+    conn = get_connection()
+    try:
+        for cid, d in dates.items():
+            conn.execute(
+                "UPDATE clinvar_variants SET last_evaluated = ? WHERE clinvar_id = ?",
+                [d, cid],
+            )
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize(
+    ("evaluated", "kept"),
+    [("2018-01-01", True), ("2019-05-01", False), ("2020-01-01", False), (None, False)],
+)
+def test_dated_gate_keeps_an_expert_comparator_evaluated_before_as_of(
+    evaluated, kept, tmp_path, isolated_annotation_db
+):
+    """as_of 2019-05-01: before it the expert-panel comparator stays; on the
+    date, after it or with no date it is left out."""
+    g = _gene("+")
+    query, other = _at(g, 2, "C"), _at(g, 2, "T")
+    fa = _store(tmp_path, g, [(other, "Pathogenic", EXPERT, "ep")])
+    _evaluated({"ep": evaluated})
+    r = _records(_key(query), fasta=fa, inputs={**LEAK, "as_of": "2019-05-01"})
+    assert r["PS1"].met == (MET if kept else NOT_MET)
+    assert r["PS1"].inputs["as_of"] == "2019-05-01"
+    if kept:
+        assert r["PS1"].inputs["comparators"][0]["last_evaluated"] == evaluated
+    else:
+        why = r["PS1"].inputs["excluded_comparators"][0]["why"]
+        assert why.endswith("not before 2019-05-01")
+        assert (evaluated or "no date") in why
+
+
+def test_dated_gate_never_uses_the_scored_record_and_without_as_of_excludes(
+    tmp_path, isolated_annotation_db
+):
+    g = _gene("+")
+    query, other = _at(g, 2, "C"), _at(g, 2, "T")
+    fa = _store(
+        tmp_path,
+        g,
+        [(query, "Pathogenic", EXPERT, "self"), (other, "Pathogenic", EXPERT, "ep")],
+    )
+    _evaluated({"self": "2010-01-01", "ep": "2010-01-01"})
+    r = _records(_key(query), fasta=fa, inputs={**LEAK, "as_of": "2019-05-01"})
+    assert [c["clinvar_id"] for c in r["PS1"].inputs["comparators"]] == ["ep"]
+    assert r["PS1"].inputs["excluded_comparators"] == []
+    # no as_of (a record without an approval date): the plain exclusion
+    for inputs in (LEAK, {**LEAK, "as_of": None}, {**LEAK, "as_of": "n/a"}):
+        r = _records(_key(query), fasta=fa, inputs=inputs)
+        assert r["PS1"].met == NOT_MET and "as_of" not in r["PS1"].inputs
+        excluded = r["PS1"].inputs["excluded_comparators"]
+        assert [(e["clinvar_id"], e["why"]) for e in excluded] == [
+            ("ep", "expert-panel or practice-guideline record")
+        ]
+    # without the exclusion as_of changes nothing
+    r = _records(_key(query), fasta=fa, inputs={"as_of": "2000-01-01"})
+    assert r["PS1"].met == MET and "as_of" not in r["PS1"].inputs
+
+
+def test_benchmark_predictions_take_as_of_per_record(tmp_path, isolated_annotation_db):
+    """Two records of one variant: the approval date of each gates its own
+    comparators."""
+    from cli.acmg_analysis import benchmark_predictions
+    from cli.acmg_criteria import AcmgSettings
+
+    g = _gene("+")
+    query, other = _at(g, 2, "C"), _at(g, 2, "T")
+    fa = _store(tmp_path, g, [(other, "Pathogenic", EXPERT, "ep")])
+    _evaluated({"ep": "2018-01-01"})
+    variant = ":".join(str(x) for x in _key(query))
+    records = [
+        {"record_id": rid, "variant": variant, "gene": "SYN1"}
+        for rid in ("late", "early", "undated")
+    ]
+    settings = AcmgSettings(inputs={**LEAK, "fasta": str(fa)})
+    as_of = {"late": "2019-05-01", "early": "2017-05-01", "undated": None}
+    doc = benchmark_predictions(records, settings, as_of=as_of)
+    ps1 = {p["record_id"]: p["criteria"]["PS1"] for p in doc["predictions"]}
+    assert ps1 == {"late": MET, "early": NOT_MET, "undated": NOT_MET}
+    assert doc["settings"]["protein_expert_panel_as_of"] == "approval_date"
+    plain = benchmark_predictions(records, settings)
+    assert "protein_expert_panel_as_of" not in plain["settings"]
+    assert {p["criteria"]["PS1"] for p in plain["predictions"]} == {NOT_MET}
+
+
+def test_protein_exclusion_env_takes_dated(monkeypatch, isolated_annotation_db):
+    from types import SimpleNamespace
+
+    from cli.acmg_analysis import benchmark_classifier
+
+    monkeypatch.setenv("VCFCLICK_ACMG_PROTEIN_EXCLUDE_EXPERT_PANEL", "2")
+    with pytest.raises(ValueError, match="0, 1 or dated"):
+        benchmark_classifier(SimpleNamespace(records=[], db=None, fasta=None))
+    monkeypatch.setenv("VCFCLICK_ACMG_PROTEIN_EXCLUDE_EXPERT_PANEL", "dated")
+    monkeypatch.setenv("VCFCLICK_ACMG_SPLICE_PS1", "1")
+    doc = benchmark_classifier(
+        SimpleNamespace(records=[], db=None, fasta=None, as_of={})
+    )
+    assert doc["settings"]["protein_exclude_expert_panel"] is True
+    assert doc["settings"]["protein_expert_panel_as_of"] == "approval_date"
+    assert doc["settings"]["splice_ps1"] is True
+
+
+@pytest.mark.parametrize("strand", STRANDS)
+def test_splice_site_ps1_is_opt_in(strand, tmp_path, isolated_annotation_db):
+    """An intronic +2 SNV with a ClinVar P SNV of another ALT at the same
+    position: PS1_Supporting with splice_ps1, not_evaluable without."""
+    g = _gene(strand)
+    query = g.intronic(1, "donor", 2, "A")
+    other = g.intronic(1, "donor", 2, "G")
+    assert (query.pos, query.ref) == (other.pos, other.ref) and query.alt != other.alt
+    fa = _store(tmp_path, g, [(other, "Pathogenic", TWO_STARS, "sp")])
+    off = _records(_key(query), fasta=fa)["PS1"]
+    assert off.met == NOT_EVALUABLE and "Walker 2023" in off.missing_input
+    on = _records(_key(query), fasta=fa, inputs={"splice_ps1": True})["PS1"]
+    assert (on.met, on.strength, on.points) == (MET, SUPPORTING, 1)
+    assert on.inputs["splice_site"]["donor"] == 2
+    assert [c["clinvar_id"] for c in on.inputs["comparators"]] == ["sp"]
+    assert "precision 0.56" in on.rule
+    # the variant itself is no comparator
+    self_only = _store(tmp_path, g, [(query, "Pathogenic", TWO_STARS, "self")])
+    r = _records(_key(query), fasta=self_only, inputs={"splice_ps1": True})
+    assert r["PS1"].met == NOT_EVALUABLE
+
+
+def test_splice_site_ps1_window_stars_and_expert_gate(tmp_path, isolated_annotation_db):
+    g = _gene("+")
+    deep = g.intronic(1, "donor", 10, "A")
+    deep_other = g.intronic(1, "donor", 10, "G")
+    near = g.intronic(2, "acceptor", 15, "A")
+    near_other = g.intronic(2, "acceptor", 15, "G")
+    low = g.intronic(1, "donor", 4, "A")
+    low_other = g.intronic(1, "donor", 4, "G")
+    fa = _store(
+        tmp_path,
+        g,
+        [
+            (deep_other, "Pathogenic", TWO_STARS, "deep"),
+            (near_other, "Likely_pathogenic", EXPERT, "ep"),
+            (low_other, "Pathogenic", ONE_STAR, "onestar"),
+        ],
+    )
+    on = {"splice_ps1": True}
+    # +10 (-31 from the next exon) is outside donor +1..+6 / acceptor -1..-20
+    assert _records(_key(deep), fasta=fa, inputs=on)["PS1"].met == NOT_EVALUABLE
+    assert _records(_key(low), fasta=fa, inputs=on)["PS1"].met == NOT_EVALUABLE
+    r = _records(_key(near), fasta=fa, inputs=on)["PS1"]
+    assert (r.met, r.strength) == (MET, SUPPORTING)
+    assert r.inputs["splice_site"]["acceptor"] == 15
+    # the leak check drops the expert-panel sibling; the dated gate keeps
+    # it when evaluated before as_of
+    r = _records(_key(near), fasta=fa, inputs={**on, **LEAK})["PS1"]
+    assert r.met == NOT_EVALUABLE
+    _evaluated({"ep": "2015-01-01"})
+    r = _records(_key(near), fasta=fa, inputs={**on, **LEAK, "as_of": "2016-01-01"})
+    assert r["PS1"].met == MET
+    assert r["PS1"].inputs["comparators"][0]["last_evaluated"] == "2015-01-01"
+    r = _records(_key(near), fasta=fa, inputs={**on, **LEAK, "as_of": "2014-01-01"})
+    assert r["PS1"].met == NOT_EVALUABLE
+
+
 def _spliceai(rows: list[tuple]):
     from annotations.db import get_connection
 

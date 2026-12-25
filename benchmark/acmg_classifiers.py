@@ -41,6 +41,9 @@ class ClassifierInput:
     db: str | None
     truth_file: Path  # for the echo stub only
     fasta: Path | None = None  # the run's --fasta (with --csq-gff)
+    # record id -> the truth record's approval date (ISO) or None: metadata
+    # for the dated expert-panel gate, never written to records.json
+    as_of: dict | None = None
 
 
 Classifier = Callable[[ClassifierInput], dict]

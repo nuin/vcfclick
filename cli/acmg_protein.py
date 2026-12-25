@@ -191,6 +191,52 @@ class Comparator:
     review_status: str | None
     clinvar_id: str | None
     mc: str | None
+    last_evaluated: object = None  # a datetime.date, or None
+
+
+def _comparator(row) -> Comparator:
+    """A Comparator from (chrom, pos, ref, alt, clin_sig, stars,
+    review_status, clinvar_id, mc, last_evaluated)."""
+    c, p, r, a, sig, stars, rev, cid, mc, le = row
+    return Comparator(
+        c, int(p), r, a, sig, None if stars is None else int(stars), rev, cid, mc, le
+    )
+
+
+def _as_of(ctx: AcmgContext):
+    """The per-record date of the benchmark's dated expert-panel gate
+    (settings.inputs["as_of"], an ISO date), else None. None also for a
+    value that is no ISO date: the record keeps the plain exclusion."""
+    import datetime
+
+    value = ctx.settings.inputs.get("as_of")
+    if isinstance(value, datetime.date):
+        return value
+    try:
+        return datetime.date.fromisoformat(value) if value else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _expert_dropped(ctx: AcmgContext, h: Comparator) -> str | None:
+    """Why the leak check leaves comparator `h` out, else None. With
+    protein_exclude_expert_panel an expert-panel or practice-guideline
+    record is left out; with an as_of date too (the dated gate) it stays
+    when ClinVar last evaluated it before that date."""
+    if not ctx.settings.inputs.get("protein_exclude_expert_panel"):
+        return None
+    if not _expert(h.review_status):
+        return None
+    as_of = _as_of(ctx)
+    if as_of is None:
+        return "expert-panel or practice-guideline record"
+    if h.last_evaluated is not None and h.last_evaluated < as_of:
+        return None
+    seen = "no date" if h.last_evaluated is None else str(h.last_evaluated)
+    return (
+        f"expert-panel or practice-guideline record last evaluated {seen}, "
+        f"not before {as_of}"
+    )
 
 
 # ───────────────────────────── the preparer ─────────────────────────────
@@ -218,6 +264,51 @@ def _overlaps(conn, table: str, cols: str, spans: dict) -> dict:
     ).fetchall():
         out[keys[int(i)]].append(tuple(row))
     return out
+
+
+def _splice_site(models, pos: int) -> dict | None:
+    """The splice position of an intronic `pos` on the first protein-coding
+    transcript (MANE Select first) that has one: donor +1..+6 or acceptor
+    -1..-20, the region BP7's location rule (Walker 2023) leaves out."""
+    from cli.acmg_splice import BP7_ACCEPTOR_MIN, BP7_DONOR_MIN
+
+    for m in models:
+        hit = m.intron(pos)
+        if hit is not None and (hit[1] < BP7_DONOR_MIN or hit[2] < BP7_ACCEPTOR_MIN):
+            return {"transcript": m.transcript_id, "donor": hit[1], "acceptor": hit[2]}
+    return None
+
+
+def _same_position(conn, sites: dict) -> dict:
+    """{key: [Comparator]}: the >= 2-star, non-conflicting P/LP ClinVar SNVs
+    at each key's position with its REF and another ALT, every contig
+    spelling."""
+    from annotations.db import _spellings
+
+    q = [(k, name) for k in sites for name in _spellings(k[0])]
+    found: dict = {}
+    for i, *row in conn.execute(
+        "SELECT q.i, t.chrom, t.pos, t.ref, t.alt, t.clin_sig, t.stars, "
+        "t.review_status, t.clinvar_id, t.mc, t.last_evaluated FROM (SELECT "
+        "unnest(?::BIGINT[]) AS i, unnest(?::VARCHAR[]) AS name, "
+        "unnest(?::BIGINT[]) AS pos) q JOIN clinvar_variants t "
+        "ON t.chrom = q.name AND t.pos = q.pos "
+        "WHERE length(t.ref) = 1 AND length(t.alt) = 1 "
+        "AND coalesce(t.stars, 0) >= ? AND NOT coalesce(t.conflict, false) "
+        "AND (t.clin_sig LIKE 'Pathogenic%' OR t.clin_sig LIKE 'Likely_pathogenic%') "
+        "ORDER BY q.i, t.alt",
+        [
+            list(range(len(q))),
+            [name for _k, name in q],
+            [int(k[1]) for k, _n in q],
+            CLINVAR_MIN_STARS,
+        ],
+    ).fetchall():
+        k = q[int(i)][0]
+        h = _comparator(row)
+        if h.ref.upper() == k[2].upper() and h.alt.upper() != k[3].upper():
+            found.setdefault(k, []).append(h)
+    return found
 
 
 @preparer("protein")
@@ -259,6 +350,7 @@ def prepare_protein(run, keys) -> dict:
         )
         coding: dict = {}
         genic: dict = {}
+        sites: dict = {}  # SNV key: its splice position (_splice_site)
         codon_keys: set[str] = set()
         for k, (c, lo, hi) in spans.items():
             ms = [
@@ -268,6 +360,10 @@ def prepare_protein(run, keys) -> dict:
             ]
             coding[k] = ms
             genic[k] = bool(models.get((c, lo, hi)))
+            if genic[k] and not ms and len(k[2]) == 1 and len(k[3]) == 1:
+                site = _splice_site(models[(c, lo, hi)], int(k[1]))
+                if site is not None:
+                    sites[k] = site
             if len(k[2]) == 1 and len(k[3]) == 1:
                 for m in ms:
                     if m.is_mane_select:
@@ -278,27 +374,17 @@ def prepare_protein(run, keys) -> dict:
         if codon_keys and loaded["codon_keys"]:
             for ck, *row in conn.execute(
                 "SELECT codon_key, chrom, pos, ref, alt, clin_sig, stars, "
-                "review_status, clinvar_id, mc FROM clinvar_variants "
+                "review_status, clinvar_id, mc, last_evaluated FROM clinvar_variants "
                 "WHERE codon_key IN (SELECT unnest(?::VARCHAR[])) "
                 "AND coalesce(stars, 0) >= ? AND NOT coalesce(conflict, false) "
                 "AND (clin_sig LIKE 'Pathogenic%' OR clin_sig LIKE 'Likely_pathogenic%') "
                 "ORDER BY codon_key, pos, alt",
                 [sorted(codon_keys), CLINVAR_MIN_STARS],
             ).fetchall():
-                c, p, r, a, sig, stars, rev, cid, mc = row
-                clinvar.setdefault(ck, []).append(
-                    Comparator(
-                        c,
-                        int(p),
-                        r,
-                        a,
-                        sig,
-                        None if stars is None else int(stars),
-                        rev,
-                        cid,
-                        mc,
-                    )
-                )
+                clinvar.setdefault(ck, []).append(_comparator(row))
+        same_position = (
+            _same_position(conn, sites) if sites and loaded["clinvar_variants"] else {}
+        )
         splice: dict = {}
         if loaded["spliceai"]:
             want = list(keys) + [
@@ -342,6 +428,10 @@ def prepare_protein(run, keys) -> dict:
             # inside a protein-coding transcript (an intron or a UTR included)
             "genic": genic.get(k, False),
             "clinvar": {ck: tuple(clinvar.get(ck, ())) for ck in cks},
+            # an SNV outside every CDS at a splice position: the position
+            # and the ClinVar P/LP SNVs there (the opt-in splice-site PS1)
+            "splice_site": sites.get(k),
+            "same_position": tuple(same_position.get(k, ())),
             "spliceai": splice,
             "repeats": repeats.get(k, []),
             "domains": domains.get(k, []),
@@ -628,6 +718,9 @@ def codon_view(ctx: AcmgContext) -> CodonView:
     excluded = []
     no_expert = bool(ctx.settings.inputs.get("protein_exclude_expert_panel"))
     inputs["exclude_expert_panel"] = no_expert
+    as_of = _as_of(ctx) if no_expert else None
+    if as_of is not None:
+        inputs["as_of"] = str(as_of)
     for h in ext["clinvar"].get(ck, ()):
         if (h.pos, h.ref.upper(), h.alt.upper()) == (
             int(pos),
@@ -652,10 +745,13 @@ def codon_view(ctx: AcmgContext) -> CodonView:
         if gbases[h.pos] != h.ref.upper():
             excluded.append({**entry, "why": "REF disagrees with the FASTA"})
             continue
-        if no_expert and _expert(h.review_status):
-            excluded.append(
-                {**entry, "why": "expert-panel or practice-guideline record"}
+        if as_of is not None and _expert(h.review_status):
+            entry["last_evaluated"] = (
+                None if h.last_evaluated is None else str(h.last_evaluated)
             )
+        why = _expert_dropped(ctx, h)
+        if why is not None:
+            excluded.append({**entry, "why": why})
             continue
         if h_aa in (None, ref_aa, "*") or _plp(h.clin_sig) is None:
             continue
@@ -684,12 +780,72 @@ RULE_PM5 = (
 )
 
 
+RULE_SPLICE_PS1 = (
+    "opt-in (benchmark VCFCLICK_ACMG_SPLICE_PS1=1): an SNV outside every CDS, "
+    "intronic at donor +1..+6 or acceptor -1..-20 of a protein-coding "
+    "transcript, where ClinVar has a >= 2-star non-conflicting P/LP SNV with "
+    "another ALT; PS1_Supporting; SpliceAI is not compared; low precision (0.56 on "
+    "the benchmark dev split, docs/BENCHMARK.md)"
+)
+
+
+def _splice_ps1(ctx: AcmgContext):
+    """The opt-in splice-site PS1 record, or None when no comparator is
+    left (the record then stays not_evaluable, as without the option)."""
+    ext = ctx.extra.get("protein") or {}
+    site = ext.get("splice_site")
+    if site is None:
+        return None
+    as_of = (
+        _as_of(ctx) if ctx.settings.inputs.get("protein_exclude_expert_panel") else None
+    )
+    kept, excluded = [], []
+    for h in ext.get("same_position") or ():
+        if _plp(h.clin_sig) is None:
+            continue
+        entry = {
+            "variant": f"{h.chrom}:{h.pos}:{h.ref}:{h.alt}",
+            "clinvar_id": h.clinvar_id,
+            "clin_sig": h.clin_sig,
+            "stars": h.stars,
+        }
+        if as_of is not None and _expert(h.review_status):
+            entry["last_evaluated"] = (
+                None if h.last_evaluated is None else str(h.last_evaluated)
+            )
+        why = _expert_dropped(ctx, h)
+        if why is not None:
+            excluded.append({**entry, "why": why})
+        else:
+            kept.append(entry)
+    if not kept:
+        return None
+    inputs = {
+        "splice_site": site,
+        "comparators": kept,
+        "excluded_comparators": excluded,
+        "exclude_expert_panel": bool(
+            ctx.settings.inputs.get("protein_exclude_expert_panel")
+        ),
+    }
+    if as_of is not None:
+        inputs["as_of"] = str(as_of)
+    ids = ", ".join(e["clinvar_id"] or e["variant"] for e in kept)
+    return record(ctx, "PS1", MET, SUPPORTING, inputs=inputs, rule=RULE_SPLICE_PS1,
+                  reason=f"splice position on {site['transcript']}: another ALT "
+                  f"is ClinVar {_best(kept)} {ids}")  # fmt: skip
+
+
 @criterion("PS1", PATHOGENIC, source=SRC_PS1)
 def ps1(ctx: AcmgContext):
     off = cspec_off(ctx, "PS1", RULE_PS1)
     if off is not None:
         return off
     v = codon_view(ctx)
+    if v.missing == SPLICE_PS1 and ctx.settings.inputs.get("splice_ps1"):
+        hit = _splice_ps1(ctx)
+        if hit is not None:
+            return hit
     if v.missing:
         return record(ctx, "PS1", NOT_EVALUABLE, inputs=v.inputs, missing=v.missing,
                       rule=RULE_PS1, reason=v.reason)  # fmt: skip
