@@ -21,7 +21,7 @@
        calibrated band, only when it is for the run's primary predictor;
        a spec that switches the missense route off makes it not_met;
      - BS1 Supporting from a spec's Supporting band; a spec's BS1 strength;
-       BS1 not_met beside a met BA1 and at or above a band's upper bound
+       BS1 not_met beside a met BA1 and above a band's upper bound
        (threshold_hi); a BA1 / BS1 cut-off that names a statistic other
        than the FAF is read on it and not withdrawn for want of a FAF;
      - the registry's structured fields (curation_status 'structured'): a
@@ -451,13 +451,13 @@ def _strong(view: View, ctx: AcmgContext) -> dict | None:
 
 
 def _above_hi(r, view: View, band: dict | None):
-    """BS1 met at a statistic at or above the band's upper bound is withdrawn."""
+    """BS1 met at a statistic above the band's upper bound is withdrawn."""
     hi = (band or {}).get("threshold_hi")
     stat = (r.inputs or {}).get("benign_statistic")
-    if r.met != MET or hi is None or stat is None or float(stat) < float(hi):
+    if r.met != MET or hi is None or stat is None or float(stat) <= float(hi):
         return r
     return _change(r, view, NOT_MET, None, "above_upper_bound",
-                   f"benign statistic {stat:g} >= {hi:g}, the upper bound of "
+                   f"benign statistic {stat:g} > {hi:g}, the upper bound of "
                    f"the spec's BS1_{r.strength}")  # fmt: skip
 
 
@@ -486,7 +486,7 @@ def _bs1(r, view: View, ctx: AcmgContext, allow_supporting: bool = True):
         return r
     hi = sup.get("threshold_hi")
     if _OPS[sup["op"]](float(stat), float(sup["threshold_lo"])) and (
-        hi is None or float(stat) < float(hi)
+        hi is None or float(stat) <= float(hi)
     ):
         return _change(r, view, MET, SUPPORTING, "bs1_supporting",
                        f"benign statistic {stat:g} {sup['op']} "

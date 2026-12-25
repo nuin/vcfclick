@@ -790,7 +790,9 @@ anyway, the stale entries as `auto`.
    allowed gnomAD allele count ("one allele allowed"), never beside a
    filtering AF above BS1's cut-off. A cut-off that names its statistic
    reads that value (`inputs.pathogenic_statistic_from`); a FAF cut-off
-   reads a missing FAF (an allele seen once or twice) as 0, and PM2 is
+   reads a missing FAF as 0 when gnomAD AC is at most 2 (gnomAD computes
+   no FAF for an allele seen once or twice; with more alleles it falls back
+   to `af_grpmax`, then `af`), and PM2 is
    then `not_met` when BS1's own statistic is above BS1's cut-off. PM1 residues and PP2 / BP1 go to the
    protein rules; per-gene SpliceAI cut-offs replace 0.2 / 0.1 in the
    splice route and in BP7.
@@ -804,8 +806,9 @@ anyway, the stale entries as `auto`.
      after the spec's own changes to it), and the spec's BS1 strength (Very Strong for the Hearing Loss
      recessive genes).
    - BS1 is `not_met` (`action` `ba1_met`) when BA1 is met after the
-     spec's changes, and `not_met` (`above_upper_bound`) at a statistic at
-     or above the band's `threshold_hi`.
+     spec's changes, and `not_met` (`above_upper_bound`) at a statistic
+     above the band's `threshold_hi` (the bound itself is inside the band:
+     BA1's rule compares with `>`, so a value at the bound keeps BS1).
    - PP3 / BP4 bands of the spec replace the calibrated band only when the
      band is for the run's primary predictor (`--acmg-predictor`); a spec
      that does not apply PP3 or BP4 to missense variants makes the missense

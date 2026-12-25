@@ -969,6 +969,17 @@ def test_pm2_reads_the_statistic_the_spec_names(stat, met, value):
         assert "pathogenic_statistic_from" not in r["PM2"].inputs
 
 
+def test_a_missing_faf_is_0_only_for_an_allele_seen_twice_or_less():
+    """A record of AC 80 with no FAF (a release without FAF) falls back to
+    the group-max AF, not to 0."""
+    rows = [_row("PM2", "Supporting", "pathogenic_af", "<=", 0.00004,
+                 population_scope="faf95_grpmax")]  # fmt: skip
+    pop = gnomad(af=0.00008, grpmax=0.0001, faf=None, ac=80, an=1_000_000)
+    r, _ = _run(_spec_ctx(rows, pop), ("PM2",))
+    assert r["PM2"].met == NOT_MET
+    assert r["PM2"].inputs["pathogenic_statistic_from"] == "af_grpmax"
+
+
 def test_pm2_on_total_af_never_beside_bs1_on_faf():
     rows = [
         _row("PM2", "Supporting", "pathogenic_af", "<", 0.0001, population_scope="af"),
@@ -996,7 +1007,10 @@ def test_ba1_met_keeps_bs1_not_met():
     assert r["BA1"].met == NOT_MET and r["BS1"].met == MET
 
 
-@pytest.mark.parametrize("faf,met", [(0.0005, MET), (0.001, NOT_MET), (0.002, NOT_MET)])
+@pytest.mark.parametrize(
+    "faf,met",
+    [(0.0005, MET), (0.001, MET), (0.0011, NOT_MET)],  # the bound is in the band
+)
 def test_bs1_upper_bound_of_the_spec(faf, met):
     rows = [_row("BS1", "Strong", "benign_af", ">=", 0.0001, threshold_hi=0.001)]
     pop = gnomad(af=faf, grpmax=faf, faf=faf, an=1_400_000)

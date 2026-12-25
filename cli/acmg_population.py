@@ -11,7 +11,8 @@ an, nhomalt, faf95_grpmax, filters, dataset) and POP_COVERAGE
 
 A CSpec cut-off that names its statistic (GeneParams ba1_stat, bs1_stat,
 pm2_stat: faf95_grpmax, af_grpmax or af) is read on that value instead
-(Freq.named): a missing FAF is 0, a missing af_grpmax is af. PM2 on a named
+(Freq.named): a missing FAF is 0 at AC <= 2, else the next of af_grpmax
+and af. PM2 on a named
 statistic is not_met when BS1's statistic is above BS1's threshold.
 
 The benign statistic is one of the three values the pathogenic statistic
@@ -47,6 +48,7 @@ BA1_MIN_AN = 2000
 BS1_AF = 0.01
 PM2_FOLD = 10.0  # PM2 threshold = BS1 threshold / PM2_FOLD
 BS2_MIN_HOM = 2
+FAF_MAX_AC = 2  # gnomAD gives no FAF95 for an allele seen once or twice
 
 SRC_BA1 = (
     "Ghosh 2018 Hum Mutat 39:1525 (ClinGen SVI BA1 recommendation, 2018; "
@@ -246,14 +248,17 @@ class Freq:
     def named(self, stat: str) -> tuple[float | None, str | None]:
         """(value, its name) of the statistic a CSpec cut-off names. gnomAD
         gives no FAF for an allele seen once or twice: a FAF cut-off reads
-        it as 0. A missing af_grpmax falls back to af."""
+        it as 0 at AC <= 2. Any other missing value falls back down the
+        chain faf95_grpmax, af_grpmax, af."""
         r = self.rec or {}
         if r.get(stat) is not None:
             return float(r[stat]), stat
-        if stat == "faf95_grpmax":
+        if stat == "faf95_grpmax" and self.ac is not None and self.ac <= FAF_MAX_AC:
             return 0.0, stat
-        if stat == "af_grpmax" and r.get("af") is not None:
-            return float(r["af"]), "af"
+        chain = ("faf95_grpmax", "af_grpmax", "af")
+        for k in chain[chain.index(stat) + 1 :]:
+            if r.get(k) is not None:
+                return float(r[k]), k
         return None, None
 
     def use_benign(self, stat: str | None) -> None:

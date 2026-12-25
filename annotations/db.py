@@ -391,7 +391,7 @@ CREATE TABLE IF NOT EXISTS cspec_rules (
                                           -- residues, gene
     op                 VARCHAR,           -- curated: > >= < <= in on off
     threshold_lo       DOUBLE,
-    threshold_hi       DOUBLE,            -- curated BS1: met below this bound only
+    threshold_hi       DOUBLE,            -- curated BS1: met up to this bound
     moi_scope          VARCHAR,           -- AD | AR | NULL (curated)
     population_scope   VARCHAR,           -- curated AF cut-off: the gnomAD value it
                                           -- reads (faf95_grpmax | af_grpmax | af)
