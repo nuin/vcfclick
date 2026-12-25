@@ -11,10 +11,12 @@ import pytest
 
 from cli.acmg_criteria import AcmgSettings, evaluate
 from cli.acmg_points import BENIGN, STAND_ALONE, SUPPORTING, apply_caps, combine
-from cli.acmg_splice import LOCATION_ONLY_REASON
 from tests.test_acmg_points import B, P
 from tests.test_acmg_splice import PLUS, csq, ctx, insilico
 
+# the reason text of cli/acmg_splice.py; importing that module here would
+# register BP7 before load_rules() orders the rule modules
+LOCATION_ONLY_REASON = "location only (no splice predictor)"
 LOC = AcmgSettings(inputs={"splice_location_only": True})
 
 
