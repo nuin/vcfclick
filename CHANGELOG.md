@@ -8,18 +8,23 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- CSpec AF cut-offs read from free text for nine more specifications
-  (GN011, GN013, GN014, GN024, GN081, GN090, GN125, GN134, GN163; 34
-  entries in `annotations/cspec_curated.json`), each with its quote and
-  text sha256. A curated AF entry may name its gnomAD `statistic`
-  (`faf95_grpmax`, `af_grpmax`, `af`; `cspec_rules.population_scope`),
-  read by BA1, BS1 and PM2; a FAF cut-off reads a missing FAF as 0. The
-  PM2 entries of 26 specs whose text names the group-max FAF now name it.
-  23 BS1 bands carry their range's upper bound (`threshold_hi`), and BS1
+- CSpec AF cut-offs read from free text for nine specifications, eight
+  new (GN013, GN014, GN024, GN081, GN090, GN125, GN134, GN163; GN011
+  gained PM2; 34 entries in `annotations/cspec_curated.json`), each with
+  its quote and text sha256. A curated AF entry may name its gnomAD
+  `statistic` (`faf95_grpmax`, `af_grpmax`, `af`,
+  `faf95_grpmax/af_grpmax`; `cspec_rules.population_scope`), read by BA1,
+  BS1 and PM2; a FAF cut-off reads a missing FAF as 0 on a store with FAF
+  (gnomAD v4). The PM2 entries of 18 specs whose text names the group-max
+  FAF now name it; the 8 cardiomyopathy PM2 cut-offs (upper bound of the
+  95% CI) keep the largest of the three. BA1, BS1 and PM2 compare with
+  the entry's own `op` (`>=` meets a value at the cut-off, `>` does not).
+  23 BS1 bands carry their range's upper bound (`threshold_hi`, 9 of them
+  exclusive: `threshold_hi_op` `<`), GN014 POLG BS1 is AR only, and BS1
   is `not_met` beside a met BA1 under a spec (docs/ACMG.md#clingen-vcep-specifications-cspec).
   Default on: `db acmg`, `db evidence --acmg` and `benchmark-acmg` output
   changes for variants of those specs once `annotations load-cspec` is
-  rerun. ERepo dev 3-class agreement 0.5376 to 0.5470 (n 3,620).
+  rerun. ERepo dev 3-class agreement 0.5376 to 0.5472 (n 3,620).
 
 - PM3 from read-backed phase (docs/ACMG.md#pm3-and-phase). On the
   compound-het phase path PM3's partners are the `cli/comphet.py` pair

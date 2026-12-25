@@ -1764,10 +1764,13 @@ copy of the M9b store. Leak-free flags on
 classifier picks a record's specification from its gene, MONDO id and
 mode of inheritance, never its expert panel. Developed on dev; held-out
 was run once, both arms, after the code was frozen. The figures below are
-of that 655-entry curation file. The file now holds 689 entries (nine
-more specifications, AF statistics, BS1 upper bounds; docs/ACMG.md): a
-store loaded from it moves ERepo dev 3-class agreement on truth
-aac5c4c1ddb6 from 0.5376 to 0.5470 (n 3,620).
+of that 655-entry curation file. The file now holds 689 entries (eight
+new specifications, AF statistics and comparisons, BS1 upper bounds;
+docs/ACMG.md): a store loaded from it moves ERepo dev 3-class agreement
+on truth aac5c4c1ddb6 from 0.5376 to 0.5472 (n 3,620). The golden test
+below pins the 655-entry run: against a store rebuilt from the 689-entry
+file it fails until the held-out rerun regenerates it
+(`VCFCLICK_UPDATE_GOLDENS=1`).
 
 Recipe (`scripts/acmg_benchmark_store.sh`): `load-pvs1` and
 `load-repeats` build the M9b store; `open-store M9B_STORE WORK SNAPSHOT`
