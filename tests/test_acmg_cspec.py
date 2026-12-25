@@ -241,6 +241,43 @@ def test_shipped_curation_file_is_consistent():
             assert isinstance(e["threshold"], float | int)
 
 
+def test_a_pvs1_strength_entry_loads_its_rule_into_region_spec(tmp_path):
+    pvs1 = {"leaves": ["NF3"], "exons": [15], "outcome": "Very Strong"}
+    e = _entry("GN901", "PVS1", "Very Strong", "pvs1_strength", "leaf", None,
+               "loss of function", pvs1=pvs1)  # fmt: skip
+    snap, cur = snapshot(tmp_path, [e])
+    data = cs.build(snap, cur)
+    (row,) = [r for r in data["rules"] if r["metric"] == "pvs1_strength"]
+    assert row["curation_status"] == "reviewed" and row["gene"] == "GENEA"
+    got = json.loads(row["region_spec"])
+    assert got["leaves"] == ["NF3"] and got["exons"] == [15]
+    assert (got["outcome"], got["rule_id"], got["quote"]) == (
+        "Very Strong", e["rule_id"], "loss of function",
+    )  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    "bad,match",
+    [
+        ({"leaves": ["NF9"], "outcome": "Strong"}, "leaves"),
+        ({"leaves": [], "outcome": "Strong"}, "leaves"),
+        ({"leaves": ["NF3"], "outcome": "Stand Alone"}, "outcome"),
+        ({"leaves": ["NF3"], "outcome": "Strong", "codons": [10, 5]}, "codons"),
+        ({"leaves": ["NF3"], "outcome": "Strong", "codon_basis": "dna"}, "basis"),
+        ({"leaves": ["NF3"], "outcome": "Strong", "variant_types": ["missense"]},
+         "variant_types"),
+        ({"leaves": ["NF3"], "outcome": "Strong", "exon": 3}, "unknown"),
+        (None, "pvs1 block"),
+    ],
+)  # fmt: skip
+def test_malformed_pvs1_rules_are_refused(bad, match):
+    e = _entry("GN901", "PVS1", "Very Strong", "pvs1_strength", "leaf", None, "x")
+    if bad is not None:
+        e["pvs1"] = bad
+    with pytest.raises(cs.CSpecError, match=match):
+        cs.check_curated([e])
+
+
 @pytest.mark.parametrize(
     "text,want",
     [

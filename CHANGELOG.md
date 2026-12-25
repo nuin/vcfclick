@@ -8,6 +8,19 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- PVS1 strengths from the ClinGen specifications
+  (docs/ACMG.md#clingen-vcep-specifications-cspec). 150 hand-read
+  `pvs1_strength` entries of `annotations/cspec_curated.json`, from 43
+  specifications, give the strength a spec states for a tree leaf, exon or
+  codon range on the MANE Select transcript (RPGR ORF15 NF3: Strong to
+  full PVS1; HNF1A IC2 and its start-codon exon; CDKL5, RPE65, IDUA, ...);
+  each carries its quote and text sha256 like the other curated rows. The
+  PVS1 record keeps the tree's leaf and adds `inputs.cspec_pvs1` (spec,
+  rule, matched leaf / exon / codons, outcome, the tree's own met and
+  strength); the registry's strength fields do not cap it again.
+  `annotations load-cspec` again loads them. Dev ERepo 3-class agreement
+  0.5376 to 0.5840 (BENCHMARK.md).
+
 - PM3 from read-backed phase (docs/ACMG.md#pm3-and-phase). On the
   compound-het phase path PM3's partners are the `cli/comphet.py` pair
   verdicts `db trio --phase` prints, cis pairs included: trans by
@@ -785,6 +798,12 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- PVS1: an insertion between an exon's edge base and the intron next to
+  it is read in the exon (a frameshift), no longer `not_evaluable` for a
+  REF mismatch. On chrM the stop codons follow translation table 2 (TGA
+  reads Trp, AGA / AGG stop), a CDS that polyadenylation completes is
+  evaluated, and a gene with no MANE Select and no csq entry uses its one
+  transcript at the position.
 - `db trio --mosaic-chrx` lists a male proband's non-PAR X candidate whose
   father has no stored row at the site (a no-call or no row). The father
   was inner-joined, so such a site was dropped. The candidate reads

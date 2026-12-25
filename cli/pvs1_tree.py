@@ -80,6 +80,10 @@ EXPERT_REVIEW_STATUSES = ("reviewed_by_expert_panel", "practice_guideline")
 HI_LOF_SCORES = (3, 30)
 
 STOPS = frozenset(("TAA", "TAG", "TGA"))
+# NCBI translation table 2 (vertebrate mitochondrial): TGA reads Trp, AGA and
+# AGG stop
+MITO_STOPS = frozenset(("TAA", "TAG", "AGA", "AGG"))
+MITO_CONTIGS = frozenset(("chrM", "chrMT", "MT", "M"))
 _COMP = str.maketrans("ACGTN", "TGCAN")
 
 # ClinVar INFO/MC names
@@ -266,11 +270,20 @@ def _exon_seqs(tx, fetch: Fetch) -> list[str]:
     return out
 
 
-def _codons_to_stop(seq: str, start: int) -> int | None:
+def mitochondrial(tx) -> bool:
+    return tx.chrom in MITO_CONTIGS
+
+
+def stops_of(tx) -> frozenset:
+    """The stop codons of the transcript's genetic code."""
+    return MITO_STOPS if mitochondrial(tx) else STOPS
+
+
+def _codons_to_stop(seq: str, start: int, stops=STOPS) -> int | None:
     """Index (codon count from `start`) of the first stop codon, else None."""
     k = 0
     for i in range(start, len(seq) - 2, 3):
-        if seq[i : i + 3] in STOPS:
+        if seq[i : i + 3] in stops:
             return k
         k += 1
     return None
@@ -308,7 +321,7 @@ def _reference(tx, fetch: Fetch) -> _Ref:
     seqs = _exon_seqs(tx, fetch)
     mrna = "".join(seqs)
     start = tx.cds_start_offset
-    k = _codons_to_stop(mrna, start)
+    k = _codons_to_stop(mrna, start, stops_of(tx))
     protein = k if k is not None else tx.cds_length // 3
     return _Ref(mrna, [len(s) for s in seqs], start, protein)
 
@@ -377,11 +390,17 @@ def _apply(tx, ref: _Ref, v: Var) -> tuple[str, list[int]] | None:
     """The altered transcript (sequence, exon lengths) for a variant inside
     one exon, or None when the change crosses an exon edge or REF differs."""
     pos, r, a = v.trimmed()
-    lo = pos if r else pos - 1
-    hi = pos + len(r) - 1 if r else pos
-    i = tx.exon_index(lo)
-    if i is None or tx.exon_index(hi) != i:
-        return None
+    if r:
+        i = tx.exon_index(pos)
+        if i is None or tx.exon_index(pos + len(r) - 1) != i:
+            return None
+    else:
+        # bases inserted between an exon's edge base and the intron next to
+        # it join the exon: the splice site past them is intact
+        left, right = tx.exon_index(pos - 1), tx.exon_index(pos)
+        i = left if left is not None else right
+        if i is None or None not in (left, right) and left != right:
+            return None
     s, e = tx.exons[i]
     before = sum(ref.lengths[:i])
     exon = ref.mrna[before : before + ref.lengths[i]]
@@ -435,7 +454,7 @@ def classify(tx, v: Var, ref: _Ref | None, term: str | None) -> dict:
         alt = _apply(tx, ref, v)
         if alt is None:
             return {"type": "unknown", "why": "REF differs from the FASTA"}
-        k = _codons_to_stop(alt[0], ref.cds_start)
+        k = _codons_to_stop(alt[0], ref.cds_start, stops_of(tx))
         # an in-frame indel moves the reference stop by delta / 3 codons
         if k is not None and k < ref.protein_len + v.delta // 3:
             return {"type": "nonsense", "cds_offset": first, "stop_codon": k}
@@ -728,7 +747,7 @@ def _nonsense_frameshift(tx, v, cls, facts, rel, ref, path) -> Result:
                 )
             )
         seq, lengths = alt
-        k = _codons_to_stop(seq, ref.cds_start)
+        k = _codons_to_stop(seq, ref.cds_start, stops_of(tx))
         stop_at = None if k is None else ref.cds_start + 3 * k
         how = "translated from the FASTA"
     elif vtype == "nonsense":
@@ -882,7 +901,7 @@ def _splice(tx, v, cls, facts, rel, ref, path) -> Result:
     if ref is not None:
         before = sum(ref.lengths[:e])
         seq = ref.mrna[:before] + ref.mrna[before + ref.lengths[e] :]
-        k = _codons_to_stop(seq, ref.cds_start)
+        k = _codons_to_stop(seq, ref.cds_start, stops_of(tx))
         stop_at = None if k is None else ref.cds_start + 3 * k
         nmd = stop_at is not None and boundary is not None and stop_at < boundary
         where = (
@@ -1058,7 +1077,10 @@ def evaluate(
     """Walk the tree for `v` on transcript `tx`."""
     path = _Path()
     first_phase = min(tx.cds, key=lambda c: c[0])[3] if tx.cds else None
-    if not tx.cds or tx.cds_length % 3 or first_phase not in (None, 0):
+    # a mitochondrial CDS may end in a stop codon that polyadenylation
+    # completes (MT-CYB: 1,141 bases, T--)
+    partial = tx.cds_length % 3 and not mitochondrial(tx)
+    if not tx.cds or partial or first_phase not in (None, 0):
         path.add(
             "transcript",
             "Does the transcript have a complete CDS?",

@@ -640,3 +640,57 @@ def test_in_frame_indels_are_no_null_variant(strand):
     check(run(g, _insertion(g, 332, "GAA")), "NULL0", NOT_MET)
     res = run(g, _insertion(g, 332, "TAA"))
     assert res.variant_type == "nonsense", res.path
+
+
+def _edge_insertion(g: Gene, exon: int, side: str, seq: str):
+    """`seq` (transcript strand) inserted between the edge base of exon
+    `exon` (0-based) and the intron base next to it: after the last base
+    (donor side) or before the first (acceptor side)."""
+    from cli.pvs1_tree import Var, revcomp
+
+    s, e = g.exons_tx[exon]
+    ex, intr = (e, e + 1) if side == "donor" else (s, s - 1)
+    lo = min(g.g(ex), g.g(intr))
+    ins = seq if g.strand == "+" else revcomp(seq)
+    return Var(g.contig, lo, g.base(lo), g.base(lo) + ins)
+
+
+@pytest.mark.parametrize("strand", STRANDS)
+@pytest.mark.parametrize("side", ["donor", "acceptor"])
+def test_an_insertion_at_the_exon_edge_joins_the_exon(strand, side):
+    """The splice site past the inserted base is intact, so the base joins
+    the exon: a frameshift on the tree, not a REF mismatch."""
+    g = gene_a(strand)
+    res = run(g, _edge_insertion(g, 2, side, "A"))
+    assert res.variant_type == "frameshift", (res.reason, res.path)
+    assert res.met != NOT_EVALUABLE and res.leaf.startswith("NF"), res.reason
+
+
+def test_mitochondrial_stops_follow_translation_table_2():
+    from cli.pvs1_tree import MITO_STOPS, STOPS, _codons_to_stop, stops_of
+
+    seq = "ATGTGAAGAGAA"
+    assert _codons_to_stop(seq, 0) == 1  # TGA
+    assert _codons_to_stop(seq, 0, MITO_STOPS) == 2  # TGA reads Trp; AGA stops
+    g = Gene(A_CODING, contig="chrM")
+    assert stops_of(g.model()) == MITO_STOPS
+    assert stops_of(gene_a("+").model()) == STOPS
+
+
+def test_a_mitochondrial_cds_may_end_in_an_incomplete_stop():
+    """MT-CYB's CDS is 1,141 bases (T--, polyadenylation completes TAA): the
+    tree runs on it; a nuclear CDS of that length is refused."""
+    g = Gene([31, 61, 90, 12, 100, 108, 150], contig="chrM")
+    m = g.model()
+    last = m.cds[-1]
+    short = dataclasses.replace(
+        m, cds=(*m.cds[:-1], (last[0], last[1], last[2] - 2, last[3]))
+    )
+    assert short.cds_length % 3 == 1
+    res = evaluate(short, g.nonsense(15), fetch=g.fetch, term=None, facts=facts(),
+                   relevance=RELEVANT)  # fmt: skip
+    assert (res.leaf, res.met) == ("NF1", MET), (res.reason, res.path)
+    nuclear = dataclasses.replace(short, chrom="chrS")
+    res = evaluate(nuclear, g.nonsense(15), fetch=None, term="stop_gained",
+                   facts=facts(), relevance=RELEVANT)  # fmt: skip
+    assert res.met == NOT_EVALUABLE and "CDS of" in res.reason

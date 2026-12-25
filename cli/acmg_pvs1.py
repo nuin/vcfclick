@@ -13,15 +13,25 @@ variant is not a null variant on it but bcftools csq reports a null
 consequence on another transcript, the tree runs on that transcript with
 the exon "absent from the biologically relevant transcript" (an N/A leaf).
 A gene with no MANE Select in the store uses the transcript bcftools csq
-reported, taken as relevant. Every record names the transcript and how it
+reported, taken as relevant; without one either, the gene's only transcript
+at the position (mtDNA genes have no MANE Select; their stops follow NCBI
+translation table 2, cli/pvs1_tree.py). Every record names the transcript and how it
 was chosen, and stores the evidence path: each node visited, its question,
 answer and inputs.
+
+A selected CSpec (cli/acmg_cspec.py) whose PVS1 text states a strength for
+a leaf, an exon or a codon range (curated rows of metric `pvs1_strength`,
+annotations/cspec_curated.json) replaces the tree's strength for the
+variants it covers on the MANE Select transcript; `inputs.cspec_pvs1` names
+the rule and the tree's own outcome.
 """
 
 from __future__ import annotations
 
+import dataclasses
+
 from cli.acmg_criteria import AcmgContext, criterion, preparer, record
-from cli.acmg_points import PATHOGENIC
+from cli.acmg_points import MODERATE, PATHOGENIC, STRONG, SUPPORTING, VERY_STRONG
 from cli.evidence import MET, NOT_EVALUABLE, NOT_MET
 from cli.pvs1_tree import (
     CRITICAL_MIN_CLINVAR,
@@ -277,6 +287,18 @@ def _choose(ctx: AcmgContext, models, entries):
             if not m.is_mane_select
         ]
         return tries
+    if not csq and len(mine) == 1:
+        # no MANE Select (mtDNA genes have none) and no consequence entry:
+        # the one protein-coding transcript of the gene at the position
+        (m,) = mine
+        return [
+            (
+                m,
+                "the only transcript at the position (no MANE Select, no "
+                "bcftools csq entry)",
+                Relevance(True, f"the only {m.gene_symbol} transcript at the position"),
+            )
+        ]
     return [
         (
             m,
@@ -289,6 +311,102 @@ def _choose(ctx: AcmgContext, models, entries):
         )
         for m in csq
     ]
+
+
+# ───────────────────────────── the spec's own strengths ─────────────────────────────
+
+SPEC_METRIC = "pvs1_strength"
+# the tree stops on a +/-1,2 site of the exon holding the start codon (no
+# model of skipping it); a spec may still give that splice site a strength
+START_EXON = "SS_START"
+STRENGTH_OF = {
+    "Very Strong": VERY_STRONG,
+    "Strong": STRONG,
+    "Moderate": MODERATE,
+    "Supporting": SUPPORTING,
+}
+
+
+def _node(res, name: str) -> dict:
+    return next((n["inputs"] for n in res.path if n["node"] == name), {})
+
+
+def _facts_of(res, tx) -> dict:
+    """What a curated PVS1 rule can ask of the tree's result: the leaf, the
+    variant type, the exon (1-based on the transcript: the skipped exon of a
+    splice variant, else the exon of the first changed coding base), the
+    codon of the first changed coding base and the codon of the new stop."""
+    vt = _node(res, "variant_type")
+    leaf = res.leaf
+    if (
+        leaf is None
+        and (res.variant_type or "").startswith("splice_")
+        and "start-codon exon" in (res.missing or "")
+    ):
+        leaf = START_EXON
+    out = {"leaf": leaf, "variant_type": res.variant_type}
+    frame = _node(res, "frame")
+    exon = vt.get("exon") or frame.get("exon")
+    cds_pos = vt.get("cds_pos")
+    if cds_pos is not None:
+        out["codon"] = (int(cds_pos) - 1) // 3 + 1
+        if exon is None and tx.cds_start_offset is not None:
+            g = tx.genomic(tx.cds_start_offset + int(cds_pos) - 1)
+            i = None if g is None else tx.exon_index(g)
+            exon = None if i is None else i + 1
+    if exon is not None:
+        out["exon"] = int(exon)
+    stop = _node(res, "nmd").get("new_stop_codon")
+    if stop is not None:
+        out["ptc_codon"] = int(stop)
+    return out
+
+
+def _matches(p: dict, facts: dict, tx) -> bool:
+    if facts["leaf"] not in p["leaves"]:
+        return False
+    if p.get("variant_types") and facts["variant_type"] not in p["variant_types"]:
+        return False
+    if p.get("exon_count") is not None and tx.exon_count != p["exon_count"]:
+        return False
+    if p.get("protein_length") is not None and (
+        tx.cds_length // 3 - 1 != p["protein_length"]
+    ):
+        return False
+    if p.get("exons") is not None and facts.get("exon") not in p["exons"]:
+        return False
+    if p.get("codons") is not None:
+        at = facts.get("ptc_codon" if p.get("codon_basis") == "ptc" else "codon")
+        lo, hi = p["codons"]
+        if at is None or at < lo or (hi is not None and at > hi):
+            return False
+    return True
+
+
+def spec_rule(ctx: AcmgContext, res, tx):
+    """(curated rule, the facts it matched, the View) of the selected spec
+    for this tree result, or None. A rule naming exons or codons wins over
+    one naming leaves only; the curation file's order breaks a tie."""
+    import json
+
+    view = ctx.settings.inputs.get("cspec_view")
+    if view is None:
+        return None
+    rows = [e for e in view.entries("PVS1", ctx.moi) if e["metric"] == SPEC_METRIC]
+    if not rows:
+        return None
+    facts = _facts_of(res, tx)
+    if facts["leaf"] is None:
+        return None
+    rules = []
+    for i, e in enumerate(rows):
+        p = json.loads(e["region_spec"] or "{}")
+        rank = sum(p.get(k) is not None for k in ("exons", "codons", "variant_types"))
+        rules.append((-rank, i, p, e))
+    for _rank, _i, p, e in sorted(rules, key=lambda x: x[:2]):
+        if _matches(p, facts, tx):
+            return p, facts, view
+    return None
 
 
 @criterion("PVS1", PATHOGENIC, source=SRC_PVS1)
@@ -372,6 +490,35 @@ def pvs1(ctx: AcmgContext):
         "path": res.path,
     }
     label = f"{res.leaf}: " if res.leaf else ""
+    hit = spec_rule(ctx, res, tx) if tx.is_mane_select else None
+    if hit is not None:
+        rule, facts, view = hit
+        out = rule["outcome"]
+        met = NOT_MET if out == "not_met" else MET
+        strength = None if met == NOT_MET else STRENGTH_OF[out]
+        inputs["cspec_pvs1"] = {
+            "spec_id": view.spec.spec_id,
+            "version": view.spec.version,
+            "rule_id": rule["rule_id"],
+            "matched": facts,
+            "outcome": out,
+            "tree": {"met": res.met, "strength": res.strength},
+            "quote": rule["quote"],
+        }
+        tree = res.strength if res.met == MET else res.met
+        rec = record(
+            ctx,
+            "PVS1",
+            met,
+            strength,
+            inputs=inputs,
+            rule=RULE,
+            reason=f"{label}{res.reason} ({tx.transcript_id}); {view.label}: "
+            f"{out} by the spec's PVS1 text (tree: {tree})",
+        )
+        return dataclasses.replace(
+            rec, source=f"{rec.source}; {view.label} {view.spec.url or ''}".rstrip()
+        )
     if res.met == NOT_EVALUABLE:
         return record(
             ctx,

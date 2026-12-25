@@ -17,7 +17,8 @@ Two kinds of row:
               applicability and strength fields. They need no reading and
               drive which criteria a spec uses and at which strengths.
   reviewed    per hand-read threshold in annotations/cspec_curated.json (AF
-              cut-offs, predictor bands, PM1 residues, PP2 / BP1 switches).
+              cut-offs, predictor bands, PM1 residues, PP2 / BP1 switches,
+              PVS1 strengths by tree leaf, exon or codon).
               Thresholds in the registry are free text, so each was read by
               hand and carries the quote it was read from and the sha256 of
               that text. When a newer snapshot's text differs, the row loads
@@ -322,12 +323,54 @@ def read_curated(path: Path | None = None) -> dict:
     return doc
 
 
+PVS1_METRIC = "pvs1_strength"
+PVS1_LEAVES = (
+    "NF1", "NF2", "NF3", "NF4", "NF5", "NF6", "SS1", "SS2", "SS3", "SS4", "SS5",
+    "SS6", "SS7", "SS8", "SS9", "SS10", "IC1", "IC2", "IC3", "NULL0", "SS_START",
+)  # fmt: skip
+PVS1_TYPES = (
+    "nonsense", "frameshift", "splice_donor", "splice_acceptor", "start_lost",
+)  # fmt: skip
+PVS1_KEYS = {
+    "leaves", "variant_types", "exons", "exon_count", "codons", "codon_basis",
+    "protein_length", "outcome",
+}  # fmt: skip
+
+
+def check_pvs1(e: dict) -> None:
+    """Raise CSpecError for a malformed PVS1 strength rule: the leaves of
+    cli/pvs1_tree.py (SS_START: a +/-1,2 site of the start-codon exon), the
+    variant types it names, an outcome that is a strength or not_met."""
+    rid = e.get("rule_id")
+    p = e.get("pvs1")
+    if not isinstance(p, dict):
+        raise CSpecError(f"{rid}: a {PVS1_METRIC} entry needs a pvs1 block")
+    if set(p) - PVS1_KEYS:
+        raise CSpecError(f"{rid}: unknown pvs1 keys {sorted(set(p) - PVS1_KEYS)}")
+    if not p.get("leaves") or set(p["leaves"]) - set(PVS1_LEAVES):
+        raise CSpecError(f"{rid}: pvs1 leaves must be some of {PVS1_LEAVES}")
+    if set(p.get("variant_types") or ()) - set(PVS1_TYPES):
+        raise CSpecError(f"{rid}: pvs1 variant_types must be some of {PVS1_TYPES}")
+    if p.get("outcome") not in (*STRENGTH_LABELS[1:], "not_met"):
+        raise CSpecError(f"{rid}: pvs1 outcome {p.get('outcome')!r}")
+    if p.get("codon_basis") not in (None, "variant", "ptc"):
+        raise CSpecError(f"{rid}: pvs1 codon_basis {p.get('codon_basis')!r}")
+    c = p.get("codons")
+    if c is not None and not (
+        len(c) == 2 and c[0] >= 1 and (c[1] is None or c[1] >= c[0])
+    ):
+        raise CSpecError(f"{rid}: pvs1 codons {c!r}")
+
+
 def check_curated(entries: Iterable[dict]) -> None:
     """Raise CSpecError when a spec's thresholds cross: per spec, gene list
     and MOI scope, BA1 >= BS1 Strong > BS1 Supporting, and PM2 < BS1 Strong
     (so PM2 and BS1 Strong never both hold)."""
     groups: dict[tuple, dict] = {}
     for e in entries:
+        if e.get("metric") == PVS1_METRIC:
+            check_pvs1(e)
+            continue
         if e.get("metric") not in ("benign_af", "pathogenic_af"):
             continue
         key = (e["spec_id"], tuple(e.get("genes") or ()), e.get("moi_scope"))
@@ -390,6 +433,11 @@ def curated_rows(
             if e.get("residues")
             else None
         )
+        if e.get("pvs1"):
+            region = json.dumps(
+                {**e["pvs1"], "rule_id": e["rule_id"], "quote": e["quote"],
+                 "coordinates": "MANE Select transcript"}
+            )  # fmt: skip
         for gene in genes:
             rows.append(
                 _rule(

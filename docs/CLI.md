@@ -4337,7 +4337,8 @@ Optional: the ClinGen VCEP specifications of the CSpec registry
 (cspec.genome.network) into `cspec_specs` and `cspec_rules`: which criteria
 each expert panel uses and at which strengths, from the registry's fields,
 and the hand-read thresholds of `annotations/cspec_curated.json` (AF
-cut-offs, predictor bands, SpliceAI cut-offs, PM1 residues, PP2 / BP1),
+cut-offs, predictor bands, SpliceAI cut-offs, PM1 residues, PP2 / BP1,
+PVS1 strengths by tree leaf, exon or codon),
 each checked against the text it was read from. `db evidence --acmg` then
 applies the specification of a variant's gene; `--acmg-generic` ignores
 them. A snapshot whose text no longer matches a curated entry is refused

@@ -510,8 +510,14 @@ variant there but bcftools csq reports a null consequence on another
 transcript, the tree runs on that one with the exon "absent from the
 biologically relevant transcript", an N/A leaf. A gene with no MANE Select
 transcript in the store uses the transcript bcftools csq reported, taken as
-relevant. A transcript whose CDS length is not a multiple of 3, or whose
-first CDS phase is not 0, is `not_evaluable`.
+relevant; with no consequence entry either, the one transcript of the gene
+at the position (`transcript_source: "the only transcript at the
+position ..."`; the mtDNA genes have no MANE Select). A transcript whose
+CDS length is not a multiple of 3, or whose first CDS phase is not 0, is
+`not_evaluable`, except on chrM, where the CDS may end in a stop codon
+that polyadenylation completes (MT-CYB, 1,141 bases). On chrM the stop
+codons are those of NCBI translation table 2 (TAA, TAG, AGA, AGG; TGA
+reads Trp).
 
 Contig names: the transcript lookup matches every spelling of the
 variant's contig (`17` and `chr17`, `MT` and `chrM`), so a cohort and a
@@ -528,6 +534,9 @@ a change to a +1, +2, -1 or -2 intronic base; a change to the start codon;
 an indel in the CDS whose length is not a multiple of 3 (frameshift); a
 premature stop (nonsense: from the FASTA, else from a `stop_gained`
 consequence on the transcript). Anything else is `not_met` (leaf `NULL0`).
+Bases inserted between an exon's edge base and the intron base next to it
+join the exon (the splice site past them is intact), so such an insertion
+is read in the exon (a frameshift when its length is not a multiple of 3).
 Without the FASTA and without a consequence entry on the transcript, an
 SNV in the CDS is `not_evaluable`.
 
@@ -746,7 +755,7 @@ Two kinds of row:
 | `curation_status` | From | Drives |
 |---|---|---|
 | `structured` | the registry's own applicability and strength fields | which criteria the spec uses and at which strengths |
-| `reviewed` | `annotations/cspec_curated.json`, read by hand | AF cut-offs, predictor bands, SpliceAI cut-offs, PM1 residues, PP2 / BP1 |
+| `reviewed` | `annotations/cspec_curated.json`, read by hand | AF cut-offs, predictor bands, SpliceAI cut-offs, PM1 residues, PP2 / BP1, PVS1 strengths by leaf, exon or codon |
 | `auto` | a curated entry whose specification text changed since it was read | nothing |
 
 The registry gives thresholds only as free text, so the curated file holds
@@ -795,7 +804,8 @@ anyway, the stale entries as `auto`.
      spec does not list drops to the strongest listed strength below it,
      or to `not_met` when none is below; PM2 takes the spec's one listed
      strength. PVS1's tree is unchanged: its strength is capped to the
-     strengths the spec lists.
+     strengths the spec lists, unless a PVS1 strength rule of the spec
+     (below) gave it.
    - Every changed record gets `inputs.cspec` (`spec_id`, `version`,
      `action`, `from`), the spec in its `source` and the reason. The caps
      run after these changes.
@@ -806,6 +816,36 @@ anyway, the stale entries as `auto`.
    missense route off, it becomes `not_met` and `inputs.cspec.from` says
    `not_evaluable`. No spec's PS4 proband scale is
    curated yet; PS4 keeps Richards 2015.
+
+**PVS1 strengths the spec states.** Many specifications give PVS1 a
+strength by leaf of the Abou Tayoun tree, by exon or by codon range
+("nonsense or frameshift variants that disrupt the critical function of
+glutamylation in ORF15" is full PVS1 for RPGR, where the tree's NF3 leaf
+gives Strong). The curated file holds these as `pvs1_strength` entries,
+each with the quote it was read from and the text's sha256 like every
+curated row. An entry's `pvs1` block names:
+
+| Key | Meaning |
+|---|---|
+| `leaves` | tree leaves it covers (`NF1`..`NF6`, `SS1`..`SS10`, `IC1`..`IC3`, `NULL0`; `SS_START`: a +/-1,2 site of the exon holding the start codon, which the tree leaves `not_evaluable`) |
+| `variant_types` | optional: `nonsense`, `frameshift`, `splice_donor`, `splice_acceptor`, `start_lost` |
+| `exons` | optional, 1-based on the MANE Select transcript: the skipped exon of a splice variant, else the exon of the first changed coding base |
+| `codons` | optional `[first, last]` (`last` null: to the end); `codon_basis` `variant` (the first changed codon, the default) or `ptc` (the new stop codon the tree translated) |
+| `exon_count`, `protein_length` | the MANE Select transcript the numbers were read against; a store whose transcript differs applies nothing |
+| `outcome` | `Very Strong`, `Strong`, `Moderate`, `Supporting` or `not_met` |
+
+The rule runs on the MANE Select transcript only. A rule with exons,
+codons or variant types wins over one with leaves only; the file's order
+breaks a tie. The record keeps the tree's leaf and path, and
+`inputs.cspec_pvs1` gives `spec_id`, `version`, `rule_id`, `matched` (the
+leaf, exon and codons read), `outcome`, `tree` (the tree's `met` and
+`strength`) and `quote`; the spec is in its `source` and reason. The
+registry's strength fields do not cap it again. 150 rules from 43
+specifications are read (those whose text gives a leaf, exon or codon
+strength in words); a spec that refers only to an attached decision tree
+gives none. MECP2 (GN036) is left out: its codons are on NM_004992.4,
+and the store's MANE Select transcript is a 498-residue isoform. A store
+loaded before these entries needs `annotations load-cspec` again.
 
 When a spec was applied to any variant, the evidence document lists the
 `cspec` source (release: the snapshot's access date) and its attribution
