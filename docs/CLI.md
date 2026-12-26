@@ -1936,7 +1936,13 @@ vcfclick db evidence fam1 --proband CHILD --acmg --fasta GRCh38.fa.gz --acmg-pvs
 vcfclick db evidence fam1 --proband CHILD --acmg --acmg-predictor revel
 vcfclick db evidence fam1 --proband CHILD --acmg --evidence-file evidence.tsv --acmg-phenotype-fit consistent --acmg-phenotype-assessment clinic-1
 vcfclick db evidence fam1 --proband CHILD --acmg --acmg-generic
+vcfclick db evidence fam1 --proband CHILD --acmg --acmg-splice-location-only --acmg-lb-two-supporting
 ```
+
+`--acmg-splice-location-only` and `--acmg-lb-two-supporting` are opt-in
+departures from Walker 2023 and Tavtigian 2020
+([ACMG.md](ACMG.md#opt-in-departures)); without them the output is
+unchanged.
 
 The candidates are those `db trio --proband CHILD` lists with the default
 gates, with `--denovo-posterior` and `--parentage check` on; the command takes
@@ -2050,6 +2056,20 @@ Options:
                                   it a variant in a gene with one
                                   specification gets that panel's thresholds,
                                   strengths and switched-off criteria
+                                  (docs/ACMG.md). With --acmg.
+  --acmg-splice-location-only     Opt-in: without a SpliceAI score, apply
+                                  BP7_Supporting from the BP7 location alone
+                                  (synonymous away from exon edges, or
+                                  intronic at or beyond +7/-21), and
+                                  BP4_Supporting for such a variant that is
+                                  not missense and changes no protein. A
+                                  SpliceAI score decides when there is one. A
+                                  departure from Walker 2023 (docs/ACMG.md).
+                                  With --acmg.
+  --acmg-lb-two-supporting        Opt-in: Likely benign needs a sum of -2 or
+                                  less (two Supporting benign criteria,
+                                  Richards 2015); a lone -1 is VUS. A
+                                  departure from Tavtigian 2020
                                   (docs/ACMG.md). With --acmg.
   --evidence-file FILE            Tab-separated user-asserted evidence for
                                   PS3, BS3, PS4 and PP4: variant, criterion,

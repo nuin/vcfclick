@@ -249,6 +249,11 @@ NEVER_PRESET: dict[str, str] = {
     # `db evidence --acmg` ClinGen VCEP specifications (M9d)
     "acmg_generic": _EVIDENCE
     + " (it switches the ClinGen CSpec rules off; a choice of rule set)",
+    # `db evidence --acmg` opt-in departures (docs/ACMG.md)
+    "acmg_splice_location_only": _EVIDENCE
+    + " (BP7 / BP4 from the location alone without SpliceAI; a choice of rule)",
+    "acmg_lb_two_supporting": _EVIDENCE
+    + " (LB needs two Supporting benign points; a choice of class bounds)",
     # `db rank` (M11)
     "mode": _OUTPUT + " (focused or discovery: which genes `db rank` lists)",
     "weights": _ENVIRONMENT + " (a `db rank` weights file read from a user path)",
