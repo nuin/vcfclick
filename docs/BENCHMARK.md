@@ -1754,19 +1754,19 @@ from 70 to 45; the PVS1 tables above are the runs after it.
 
 #### ClinGen CSpec (M9d)
 
-Run on 2026-12-25 at commit 258d659, truth aac5c4c1ddb6, open-only:
+Run on 2026-12-25 at commit 4fe957b, truth aac5c4c1ddb6, open-only:
 AlphaMissense is the primary predictor, and REVEL, BayesDel, CADD and
 SpliceAI are NULL in a copy of the M9b store. Leak-free flags on
 (`VCFCLICK_ACMG_PVS1_EXCLUDE_EXPERT_PANEL=1`,
 `VCFCLICK_ACMG_PROTEIN_EXCLUDE_EXPERT_PANEL=1`), every opt-in departure
 off. CSpec snapshot accessed 2026-12-17 (`api_svis.json` sha256 `28e20daf36fec2cb27e38c6ba21a1d1ff3f42b7412458377eaf269200f122b4c`;
-131 Released specifications, 932 reviewed rows, 0 stale), loaded into the
+131 Released specifications, 934 reviewed rows, 0 stale), loaded into the
 copy with `annotations load-cspec --dir SNAPSHOT`: the curated AF
 cut-offs, splice and protein rules and the 151 PVS1 strength rules
 checked against each spec's transcript (docs/ACMG.md). The classifier
 picks a record's specification from its gene, MONDO id and mode of
 inheritance, never its expert panel. Developed on dev; held-out was run
-once, after the code was frozen. The previous pinned run (truth
+twice: once at 258d659, then after the two read-through rules (4fe957b), dev first; both runs give the same predictions record by record. The previous pinned run (truth
 7ec24a0f7d61, 655 curated entries) gave held-out 0.5531, dev 0.5366; on
 truth aac5c4c1ddb6 before the curated AF, splice, protein and PVS1 rules
 it gave dev 0.5376, held-out 0.5516.
