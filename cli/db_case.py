@@ -122,6 +122,15 @@ def db_case() -> None:
     "(the family left out) for BA1 and BS1; used only at 1,000 or more "
     "individuals, else reported as not evaluable with the count.",
 )
+@click.option(
+    "--acmg-ps4-case-store",
+    "acmg_ps4_case_store",
+    is_flag=True,
+    help="Opt-in: PS4 counts the other cases under $VCFCLICK_HOME/cases whose "
+    "affected, unrelated proband carries the variant with a genotype that "
+    "fits the mode of inheritance and HPO terms that overlap this case's; "
+    "scored only by a CSpec proband-count rule of the gene (docs/ACMG.md).",
+)
 def case_create(
     name: str,
     case_name: str,
@@ -134,6 +143,7 @@ def case_create(
     fasta: str | None,
     limit: int,
     internal_frequency: bool,
+    acmg_ps4_case_store: bool,
 ) -> None:
     """Rank the proband (`db rank`), collect the evidence and ACMG criteria
     of every ranked variant and save them as a case run. On an existing
@@ -161,6 +171,8 @@ def case_create(
             fasta=fasta,
             limit=limit,
             internal_frequency=internal_frequency,
+            ps4_case_store=acmg_ps4_case_store,
+            case_name=case_name,
         )
         at = cs.now()
         if case is None:
@@ -581,6 +593,13 @@ def _report(case, out_format, summary, endpoint, llm_model, allow_remote):
     default=None,
     help="Indexed reference FASTA; required when the compared run used one.",
 )
+@click.option(
+    "--acmg-ps4-case-store/--no-acmg-ps4-case-store",
+    "acmg_ps4_case_store",
+    default=None,
+    help="PS4 from the other stored cases, as `create`. Default: what the "
+    "compared run did.",
+)
 def case_reanalyze(
     name: str,
     case_name: str,
@@ -589,6 +608,7 @@ def case_reanalyze(
     save: bool,
     internal_frequency: bool | None,
     fasta: str | None,
+    acmg_ps4_case_store: bool | None,
 ) -> None:
     """Rerun `db rank` and the evidence of the case's latest run, with that
     run's inputs, on the current annotation store, and list what changed:
@@ -607,18 +627,24 @@ def case_reanalyze(
         os.environ["VCFCLICK_ANNOTATIONS_DB"] = str(Path(store).resolve())
     if save:
         with cs.write_lock(name, case_name) as case:
-            doc = _reanalyze(name, case, internal_frequency, fasta, save=True)
+            doc = _reanalyze(
+                name, case, internal_frequency, fasta, save=True,
+                ps4_case_store=acmg_ps4_case_store,
+            )  # fmt: skip
     else:
         doc = _reanalyze(
-            name, cs.load(name, case_name), internal_frequency, fasta, save=False
-        )
+            name, cs.load(name, case_name), internal_frequency, fasta, save=False,
+            ps4_case_store=acmg_ps4_case_store,
+        )  # fmt: skip
     if out_format == "json":
         click.echo(json.dumps(doc, indent=2, ensure_ascii=False))
     else:
         click.echo("\n".join(cr.text_lines(doc)))
 
 
-def _reanalyze(name: str, case, internal_frequency, fasta, *, save: bool) -> dict:
+def _reanalyze(
+    name: str, case, internal_frequency, fasta, *, save: bool, ps4_case_store=None
+) -> dict:
     """The reanalysis document of `case`; with `save` the rerun is appended
     as a run (the caller holds the write lock)."""
     from cli import case_analysis as ca
@@ -636,6 +662,8 @@ def _reanalyze(name: str, case, internal_frequency, fasta, *, save: bool) -> dic
         )
     if internal_frequency is None:
         internal_frequency = bool(inputs.get("internal_frequency"))
+    if ps4_case_store is None:
+        ps4_case_store = bool(inputs.get("ps4_case_store"))
     hpo = old.get("hpo") or {}
     # a term the old hp.obo did not know is offered again: a newer release
     # may know it
@@ -658,6 +686,8 @@ def _reanalyze(name: str, case, internal_frequency, fasta, *, save: bool) -> dic
         fasta=fasta,
         limit=int(inputs.get("limit") or 50),
         internal_frequency=internal_frequency,
+        ps4_case_store=ps4_case_store,
+        case_name=case.name,
     )
     if case.doc.get("ingest_id") not in (None, ingest_id):
         raise cs.CaseError(

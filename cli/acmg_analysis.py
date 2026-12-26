@@ -172,6 +172,23 @@ def settings_summary(settings: AcmgSettings) -> dict:
             for k in ("splice_location_only", "lb_two_supporting")
             if settings.inputs.get(k)
         },
+        # --acmg-ps4-case-store (cli/acmg_case_store.py), only when on
+        **_case_store_summary(settings),
+    }
+
+
+def _case_store_summary(settings: AcmgSettings) -> dict:
+    block = settings.inputs.get("ps4_case_store")
+    if block is None:
+        return {}
+    status = [c["status"] for c in block["cases"].values()]
+    return {
+        "ps4_case_store": {
+            "cases_read": len(status),
+            "eligible": status.count("eligible"),
+            "hpo_floor": block["hpo_floor"],
+            "phenotype_unavailable": block["phenotype_unavailable"],
+        }
     }
 
 
@@ -573,6 +590,13 @@ def benchmark_classifier(inp) -> dict:
         splice_location_only=_flag("VCFCLICK_ACMG_SPLICE_LOCATION_ONLY"),
         lb_two_supporting=_flag("VCFCLICK_ACMG_LB_TWO_SUPPORTING"),
     )
+    if _flag("VCFCLICK_ACMG_PS4_CASE_STORE"):
+        # --acmg-ps4-case-store counts other cases' probands: a benchmark
+        # record has no proband and no case store
+        raise ValueError(
+            "VCFCLICK_ACMG_PS4_CASE_STORE=1: the benchmark has no proband to "
+            "read a case store for (db evidence / db case --acmg-ps4-case-store)"
+        )
     route = os.environ.get("VCFCLICK_ACMG_PVS1_CLINVAR_MECHANISM", "1")
     if route not in ("0", "1"):
         raise ValueError(f"VCFCLICK_ACMG_PVS1_CLINVAR_MECHANISM={route!r}: 0 or 1")

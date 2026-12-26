@@ -648,6 +648,13 @@ def _ps4_reading(r: dict, scale) -> tuple[str | None, str]:
 @criterion("PS4", PATHOGENIC, source=RICHARDS_PS4)
 def ps4(ctx: AcmgContext):
     rows = _rows(ctx, ("PS4",))
+    # --acmg-ps4-case-store (cli/acmg_case_store.py): read only when the
+    # evidence file has no PS4 row of the variant; a row beats the count
+    store = ctx.settings.inputs.get("ps4_case_store")
+    if store is not None and not rows:
+        from cli.acmg_case_store import ps4_record
+
+        return ps4_record(ctx, store)
     if rows is None:
         return record(
             ctx, "PS4", NOT_EVALUABLE, missing=NO_FILE, rule=PS4_RULE,
@@ -670,6 +677,8 @@ def ps4(ctx: AcmgContext):
     inputs: dict = {"rows": readings}
     if scale is not None:
         inputs["scale"] = {"bands": [list(b) for b in scale[0]], "source": scale[1]}
+    if store is not None:
+        inputs["case_store"] = "not read: the evidence file's PS4 row applies"
     best = max(readings, key=lambda x: _rank(x["strength"]))
     rule = _rule(PS4_RULE, rows)
     if best["strength"] is None:

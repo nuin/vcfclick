@@ -186,11 +186,15 @@ def build_run(
     fasta: str | None,
     limit: int,
     internal_frequency: bool = False,
+    ps4_case_store: bool = False,
+    case_name: str | None = None,
 ) -> tuple[dict, str]:
     """(run entry without its number and time, ingest_id) for `proband` on
     the active database `db`. With `internal_frequency` the run carries the
     database's own allele frequencies and BA1 / BS1 read them at 1,000
-    individuals or more (cli/case_reanalysis.py)."""
+    individuals or more (cli/case_reanalysis.py). With `ps4_case_store`
+    PS4 counts the other stored cases (cli/acmg_case_store.py; `case_name`
+    is this case, never counted)."""
     from cli.evidence import SCHEMA_VERSION as EVIDENCE_SCHEMA
     from cli.evidence_analysis import evidence_document
     from cli.parentage import CACHE_FILE
@@ -218,6 +222,16 @@ def build_run(
     ingest_id = _sole_ingest_id(None)
     keys = ranked_keys(rank)
     settings = acmg_run_settings(fasta)
+    store = None
+    if ps4_case_store:
+        from cli import acmg_case_store as acs
+        from storage import get_session
+
+        store = acs.build(
+            get_session(), db=db, ingest_id=ingest_id, proband=proband,
+            terms=rank["hpo"].get("observed", []), case=case_name,
+        )  # fmt: skip
+        settings = acs.with_block(settings, store)
     if not keys:
         evidence = {"schema_version": EVIDENCE_SCHEMA, "variants": [], "notes": []}
     elif rank["family"]["kind"] == "singleton":
@@ -253,6 +267,8 @@ def build_run(
     }
     if internal_frequency:
         inputs["internal_frequency"] = True
+    if ps4_case_store:
+        inputs["ps4_case_store"] = True
     run = {
         "inputs": inputs,
         "versions": {
@@ -269,6 +285,10 @@ def build_run(
     }
     if internal is not None:
         run[cr.INTERNAL] = internal
+    if store is not None:
+        from cli.acmg_case_store import run_block
+
+        run[cr.CASE_STORE] = run_block(store)
     return run, ingest_id
 
 

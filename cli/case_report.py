@@ -61,6 +61,15 @@ def _evidence_source(rec: Mapping, items: Mapping[str, Mapping]) -> str:
             f"of {internal.get('individuals')} individuals, ingestions "
             + ", ".join(internal.get("ingest_ids") or [])
         )
+    store = inputs.get("case_store")
+    if isinstance(store, dict):
+        # PS4 from --acmg-ps4-case-store: case ids only
+        ids = ", ".join(r["case"] for r in store.get("counted") or []) or "none"
+        return (
+            f"case store: {store.get('count')} counted ({ids}), "
+            f"{len(store.get('not_counted') or [])} not counted, "
+            f"{len(store.get('excluded') or [])} excluded"
+        )
     used = [items[c] for c in CRITERION_ITEMS.get(rec["code"], ()) if c in items]
     if not used:
         return NO_ITEM

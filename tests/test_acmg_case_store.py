@@ -1,0 +1,580 @@
+"""PS4 from the lab's own case store (`--acmg-ps4-case-store`).
+
+Every stored case here is synthetic: hand-written case files under an
+isolated VCFCLICK_HOME, with made-up sample ids, families and HPO terms of
+the synthetic phenosim ontology (tests/fixtures/phenosim/hp_synth.obo). The
+pure parts (similarity, the store scan, the PS4 record) run in-process with
+the session parts replaced; the CLI runs in subprocesses on both backends
+against the `db rank` trio of tests/test_rank.py with a synthetic CSpec
+specification whose PS4 counts probands.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import hashlib
+import json
+import os
+from pathlib import Path
+from unittest import mock
+
+import numpy as np
+import pytest
+
+from annotations import cspec as cspec_loader
+from annotations import phenosim as ps
+from cli import acmg_case_store as acs
+from cli.acmg_criteria import CRITERIA, AcmgContext, AcmgSettings, record
+from cli.acmg_points import MODERATE, STRONG
+from cli.evidence import MET, NOT_EVALUABLE, NOT_MET
+from tests.conftest import FIXTURES, bgzip_vcf, run_cli
+
+BACKENDS = ("chdb", "duckdb")
+SEIZURE, FOCAL, CATARACT, ATAXIA = (
+    "HP:0001250",
+    "HP:0007359",
+    "HP:0000518",
+    "HP:0001251",
+)
+VARIANT = ("chr1", 1000, "A", "G")
+KEY = ("1", 1000, "A", "G")
+
+
+# ───────────────────────────── synthetic case files ─────────────────────────────
+
+
+def stored_case(
+    home: Path,
+    db: str,
+    name: str,
+    proband: str,
+    *,
+    terms=(FOCAL,),
+    gt: int | None = 1,
+    model: str = "dominant",
+    family: str | None = None,
+    label: str = "affected",
+    ingest: str = "x1",
+    phase: dict | None = None,
+    partner=None,
+) -> Path:
+    """A minimal case file whose latest run ranks VARIANT for `proband`."""
+    variants = [{"chrom": "chr1", "pos": 1000, "ref": "A", "alt": "G", "gt": gt}]
+    if partner is not None:
+        variants.append({"chrom": "chr1", "pos": partner, "ref": "C", "alt": "T",
+                         "gt": 1})  # fmt: skip
+    cand = {"rank": 1, "gene": "GENEA", "model": model, "variants": variants}
+    if phase is not None:
+        cand["phase"] = phase
+    doc = {
+        "version": 1,
+        "name": name,
+        "db": db,
+        "ingest_id": ingest,
+        "calling": None,
+        "samples": [
+            {
+                "sample": proband,
+                "label": label,
+                "group": None,
+                "role": "proband",
+                "hpo_terms": list(terms),
+            }
+        ],  # fmt: skip
+        "filters": {"presets": [], "options": {}, "explicit": []},
+        "shortlist": [],
+        "provenance": {},
+        "proband": proband,
+        "runs": [
+            {
+                "run": 1,
+                "inputs": {"proband": proband},
+                "hpo": {"terms": [{"id": t, "weight": 1.0} for t in terms]},
+                "rank": {"family": {"family_id": family}, "candidates": [cand]},
+            }
+        ],
+        "finalized": None,
+    }
+    d = home / "cases" / db / name
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "case.json").write_text(json.dumps(doc))
+    return d
+
+
+# ───────────────────────────── pure: similarity ─────────────────────────────
+
+
+def _onto():
+    names = ["HP:0000001", "HP:0000118", "HP:0000707", SEIZURE, FOCAL, ATAXIA,
+             "HP:0000478", CATARACT]  # fmt: skip
+    edges = [("HP:0000118", "HP:0000001"), ("HP:0000707", "HP:0000118"),
+             (SEIZURE, "HP:0000707"), (FOCAL, SEIZURE), (ATAXIA, "HP:0000707"),
+             ("HP:0000478", "HP:0000118"), (CATARACT, "HP:0000478")]  # fmt: skip
+    onto = ps.Ontology(names, edges)
+    ic = np.zeros(len(onto))
+    for t, v in {"HP:0000707": 0.5, SEIZURE: 1.0, FOCAL: 1.6, ATAXIA: 1.0,
+                 "HP:0000478": 0.5, CATARACT: 1.0}.items():  # fmt: skip
+        ic[onto.index[t]] = v
+    return onto, ic
+
+
+def test_patient_similarity_runs_from_root_only_to_the_same_terms():
+    onto, ic = _onto()
+    assert ps.patient_similarity(onto, ic, [SEIZURE], [SEIZURE]) == 1.0
+    assert ps.patient_similarity(onto, ic, [SEIZURE], [CATARACT]) == 0.0
+    # Seizure / Focal-onset seizure share Seizure (IC 1.0) both ways; the
+    # self-similarities are 1.0 and 1.6
+    assert ps.patient_similarity(onto, ic, [SEIZURE], [FOCAL]) == pytest.approx(
+        1.0 / 1.3
+    )
+    # only the nervous-system grouping term is shared: below the floor
+    assert ps.patient_similarity(onto, ic, [SEIZURE], [ATAXIA]) < acs.HPO_FLOOR
+    assert ps.patient_similarity(onto, ic, [SEIZURE], ["HP:9999999"]) is None
+    assert ps.patient_similarity(onto, ic, [], [SEIZURE]) is None
+
+
+# ───────────────────────────── pure: the store scan ─────────────────────────────
+
+
+class _Fam:
+    family_id = "FAM1"
+    father, mother, siblings = "DAD", "MUM", ()
+
+
+def _session():
+    onto, ic = _onto()
+    return type("S", (), {"onto": onto, "view": type("V", (), {"ic": ic}),
+                          "hp_release": "synth"})()  # fmt: skip
+
+
+def _build(home, monkeypatch, *, terms=(SEIZURE,), kinship=None, case=None):
+    monkeypatch.setenv("VCFCLICK_HOME", str(home))
+    monkeypatch.setattr("cli.rank_analysis.family_of", lambda *a: _Fam())
+    monkeypatch.setattr(acs, "_phenotype", lambda t: (_session(), None) if t else
+                        (None, "this proband has no HPO terms"))  # fmt: skip
+    monkeypatch.setattr(acs, "_kinship", lambda *a: dict(kinship or {}))
+    return acs.build(None, db="t", ingest_id="g1", proband="CHILD", terms=terms,
+                     case=case)  # fmt: skip
+
+
+def test_the_scan_excludes_with_reasons_and_counts_an_individual_once(
+    tmp_path, monkeypatch
+):
+    home = tmp_path / "home"
+    stored_case(home, "other", "a1", "P1", family="F1")
+    stored_case(home, "other", "a2", "P1", family="F1")  # the same individual
+    stored_case(home, "other", "u1", "P2", label="unaffected")
+    stored_case(home, "other", "m1", "P3", terms=(CATARACT,))
+    stored_case(home, "other", "n1", "P4", terms=())
+    stored_case(home, "other", "f1", "P5", family="FAM1")
+    stored_case(home, "t", "dad", "DAD", ingest="g1", family="FAM1")
+    stored_case(home, "t", "k1", "COUSIN", ingest="g1", family="FAM9")
+    stored_case(home, "t", "far", "STRANGER", ingest="g1", family="FAM8")
+    stored_case(home, "t", "self", "CHILD", ingest="g1", family="FAM1")
+    stored_case(home, "t", "again", "CHILD", ingest="g1", family="FAM1")
+    bad = home / "cases" / "other" / "zz"
+    bad.mkdir(parents=True)
+    (bad / "case.json").write_text("{not json")
+    block = _build(home, monkeypatch, case="self",
+                   kinship={"COUSIN": ("second-degree", 0.12),
+                            "STRANGER": ("unrelated", 0.01)})  # fmt: skip
+    st = {k: (v["status"], v.get("reason")) for k, v in block["cases"].items()}
+    assert "t/self" not in st  # this run's own case file is not read
+    assert st["other/a1"] == ("eligible", None)
+    assert st["other/a2"] == ("excluded", "same individual as other/a1")
+    assert st["other/u1"] == ("excluded", "proband not affected")
+    assert st["other/m1"][0] == "excluded" and "below the floor" in st["other/m1"][1]
+    assert st["other/n1"] == ("excluded", "no HPO terms to compare")
+    assert st["other/f1"] == ("excluded", "same family id as this proband")
+    assert st["t/dad"] == ("excluded", "a member of this proband's family")
+    assert st["t/k1"] == (
+        "excluded",
+        "KING kinship 0.12 (second-degree): second degree or closer",
+    )
+    assert st["t/again"] == ("excluded", "a case of this proband")
+    assert st["other/zz"][0] == "excluded" and st["other/zz"][1].startswith(
+        "unreadable"
+    )
+    assert block["cases"]["t/far"]["unrelated_by"] == (
+        "family ids differ; KING kinship 0.01 (unrelated) on this cohort"
+    )
+    assert block["cases"]["other/a1"]["unrelated_by"] == (
+        "family ids differ; another cohort (other), kinship not read"
+    )
+    # no sample id anywhere in the block a record and a run keep
+    text = json.dumps(acs.run_block(block))
+    for sample in ("P1", "P2", "COUSIN", "STRANGER", "CHILD", "DAD"):
+        assert f'"{sample}"' not in text and f" {sample}" not in text
+
+
+def test_a_case_file_outside_the_home_is_not_read(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    outside = stored_case(tmp_path / "elsewhere", "other", "o1", "P1")
+    (home / "cases" / "other").mkdir(parents=True)
+    (home / "cases" / "other" / "o1").symlink_to(outside)
+    block = _build(home, monkeypatch)
+    assert block["cases"]["other/o1"] == {
+        "status": "excluded",
+        "reason": "outside VCFCLICK_HOME",
+    }
+    assert block["carriers"] == {}
+
+
+def test_without_hpo_terms_the_phenotype_is_not_compared(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    stored_case(home, "other", "a1", "P1")
+    block = _build(home, monkeypatch, terms=())
+    assert block["phenotype_unavailable"] == "this proband has no HPO terms"
+    rec = acs.ps4_record(_ctx(block, bands=[[2, MODERATE]]), block)
+    assert rec.met == NOT_EVALUABLE
+    assert rec.missing_input.startswith("phenotype comparison")
+
+
+# ───────────────────────────── pure: the PS4 record ─────────────────────────────
+
+
+def _view(bands, requires=None):
+    from cli.acmg_cspec import Spec, View
+
+    spec = Spec(spec_id="GN990", vcep="Test VCEP", version="1.0",
+                approved_on="2025-01-01", url=None, genes=("GENEA",), moi=("AD",),
+                mondo_ids=())  # fmt: skip
+    rows = [
+        {"criterion": "PS4", "strength": s, "metric": "probands", "op": ">=",
+         "threshold_lo": k, "moi_scope": None,
+         **({"requires": requires} if requires else {})}
+        for k, s in bands
+    ]  # fmt: skip
+    return View(spec=spec, gene="GENEA", selected_by="gene", criteria={},
+                curated=rows)  # fmt: skip
+
+
+def _ctx(block, bands=None, moi="AD", requires=None):
+    inputs = {acs.KEY: block}
+    if bands is not None:
+        inputs["cspec_view"] = _view(bands, requires)
+    return AcmgContext(key=VARIANT, genes=("GENEA",), moi=moi,
+                       settings=AcmgSettings(inputs=inputs))  # fmt: skip
+
+
+def _block(*carriers, statuses=None):
+    """A case-store block: carriers (case id, gt, trans) of VARIANT, each
+    eligible unless `statuses` says otherwise."""
+    cases = {
+        cid: {
+            "status": "eligible",
+            "similarity": 0.8,
+            "unrelated_by": "family ids differ",
+        }
+        for cid, _, _ in carriers
+    }
+    cases.update(statuses or {})
+    return {
+        "cases": cases,
+        "carriers": {
+            KEY: [
+                {"case": c, "gt": gt, "trans": tr, "models": []}
+                for c, gt, tr in carriers
+            ]
+        },
+        "phenotype_unavailable": None,
+        "hpo_floor": acs.HPO_FLOOR,
+        "similarity_method": acs.SIMILARITY_METHOD,
+        "hpo_release": "synth",
+    }
+
+
+BANDS = [[2, MODERATE], [4, STRONG]]
+
+
+@pytest.mark.parametrize(
+    "n, met, strength",
+    [(0, NOT_MET, None), (1, NOT_MET, None), (2, MET, MODERATE), (3, MET, MODERATE),
+     (5, MET, STRONG)],
+)  # fmt: skip
+def test_the_spec_scale_scores_the_count(n, met, strength):
+    block = _block(*[(f"o/c{i}", 1, False) for i in range(n)])
+    rec = acs.ps4_record(_ctx(block, BANDS), block)
+    assert (rec.met, rec.strength) == (met, strength)
+    cs_in = rec.inputs["case_store"]
+    assert cs_in["count"] == n
+    assert [r["case"] for r in cs_in["counted"]] == [f"o/c{i}" for i in range(n)]
+    assert cs_in["spec_rule"]["bands"] == BANDS
+    assert "GN990" in rec.source and "case store" in rec.source
+
+
+def test_no_spec_rule_leaves_ps4_not_evaluable_with_the_count():
+    block = _block(("o/c1", 1, False), ("o/c2", 1, False), ("o/c3", 1, False))
+    rec = acs.ps4_record(_ctx(block), block)
+    assert rec.met == NOT_EVALUABLE
+    assert rec.reason == "no proband-count rule for this gene"
+    assert rec.inputs["case_store"]["count"] == 3
+    assert rec.inputs["case_store"]["spec_rule"] is None
+
+
+def test_recessive_counts_hom_and_confirmed_trans_only():
+    block = _block(("o/het", 1, False), ("o/hom", 2, False), ("o/trans", 1, True))
+    rec = acs.ps4_record(_ctx(block, BANDS, moi="AR"), block)
+    cs_in = rec.inputs["case_store"]
+    assert [r["case"] for r in cs_in["counted"]] == ["o/hom", "o/trans"]
+    assert cs_in["not_counted"][0]["case"] == "o/het"
+    assert "recessive" in cs_in["not_counted"][0]["genotype"]
+    assert (rec.met, rec.strength) == (MET, MODERATE)
+    # unknown mode of inheritance: a het call is listed, not counted
+    rec = acs.ps4_record(_ctx(block, BANDS, moi=None), block)
+    assert rec.inputs["case_store"]["count"] == 2
+    assert "unknown" in rec.inputs["case_store"]["not_counted"][0]["genotype"]
+
+
+def test_excluded_carriers_are_listed_with_their_reason():
+    block = _block(
+        ("o/c1", 1, False), ("o/c2", 1, False), ("o/rel", 1, False),
+        statuses={"o/rel": {"status": "excluded", "reason": "same family id as this proband"}},
+    )  # fmt: skip
+    rec = acs.ps4_record(_ctx(block, BANDS), block)
+    assert rec.inputs["case_store"]["excluded"] == [
+        {"case": "o/rel", "reason": "same family id as this proband"}
+    ]
+    assert rec.inputs["case_store"]["count"] == 2
+
+
+@pytest.mark.parametrize("pm2, want", [(MET, MET), (NOT_MET, NOT_MET),
+                                        (NOT_EVALUABLE, NOT_EVALUABLE)])  # fmt: skip
+def test_a_spec_that_requires_pm2_reads_it(pm2, want):
+    block = _block(("o/c1", 1, False), ("o/c2", 1, False))
+
+    def fake(ctx):
+        return record(ctx, "PM2", pm2, "Supporting" if pm2 == MET else None,
+                      missing="gnomAD" if pm2 == NOT_EVALUABLE else None,
+                      rule="r", reason="x")  # fmt: skip
+
+    patched = dataclasses.replace(CRITERIA["PM2"], fn=fake)
+    with mock.patch.dict(CRITERIA, {"PM2": patched}):
+        rec = acs.ps4_record(_ctx(block, BANDS, requires=["PM2"]), block)
+    assert rec.met == want
+    assert rec.inputs["case_store"]["pm2"] == pm2
+
+
+def test_an_evidence_file_ps4_row_beats_the_case_store():
+    from cli.acmg_user_evidence import norm_key, ps4
+
+    block = _block(("o/c1", 1, False), ("o/c2", 1, False))
+    row = {"line": 2, "criterion": "PS4", "pmids": ["1"], "assessor": "lab",
+           "date": "2026-01-01", "note": None, "strength": STRONG}  # fmt: skip
+    ctx = AcmgContext(key=VARIANT, genes=("GENEA",), moi="AD",
+                      settings=AcmgSettings(inputs={
+                          acs.KEY: block, "cspec_view": _view(BANDS),
+                          "user_evidence": {norm_key(VARIANT): [row]}}))  # fmt: skip
+    rec = ps4(ctx)
+    assert (rec.met, rec.strength) == (MET, STRONG)
+    assert rec.inputs["case_store"].startswith("not read")
+    assert rec.inputs["applied_line"] == 2
+
+
+def test_a_requires_entry_must_be_a_ps4_proband_count():
+    bad = {"rule_id": "GN1:PM2:x", "criterion": "PM2", "metric": "pathogenic_af",
+           "op": "<=", "threshold": 0.0, "requires": ["PM2"], "spec_id": "GN1",
+           "strength": "Supporting"}  # fmt: skip
+    with pytest.raises(cspec_loader.CSpecError, match="requires"):
+        cspec_loader.check_curated([bad])
+    odd = {**bad, "criterion": "PS4", "metric": "probands", "requires": ["PP1"]}
+    with pytest.raises(cspec_loader.CSpecError, match="requires"):
+        cspec_loader.check_curated([odd])
+    cspec_loader.check_curated([{**odd, "requires": ["PM2"]}])
+
+
+# ───────────────────────────── the CLI ─────────────────────────────
+
+PS4_TEXT = {
+    ("PS4", "Moderate"): "PS4_Moderate: 2 unrelated affected probands",
+    ("PS4", "Strong"): "PS4: 4 unrelated affected probands",
+}
+
+
+def _snapshot(tmp_path: Path):
+    """The synthetic registry of tests/test_acmg_cspec.py with GN901
+    (GENEA, AD) given a PS4 proband scale: 2 Moderate, 4 Strong."""
+    from tests.test_acmg_cspec import TEXT, _spec
+
+    text = {**TEXT, **PS4_TEXT}
+    item, doc = _spec("GN901", "GENEA", "Alpha VCEP", "Autosomal dominant inheritance",
+                      "2025-01-01", text=text)  # fmt: skip
+    snap = tmp_path / "snap"
+    (snap / "svi").mkdir(parents=True)
+    (snap / "api_svis.json").write_text(json.dumps({"data": [item]}))
+    (snap / "svi" / "GN901.json").write_text(json.dumps(doc))
+    (snap / "accessed_on.txt").write_text("2026-12-17\n")
+    entries = [
+        {"rule_id": f"GN901:PS4:{s}:0", "spec_id": "GN901", "spec_version": "1.0",
+         "criterion": "PS4", "strength": s, "metric": "probands", "op": ">=",
+         "threshold": k, "quote": f"{k} unrelated affected probands",
+         "source_text_sha256": hashlib.sha256(PS4_TEXT[("PS4", s)].encode()).hexdigest(),
+         "source_url": "https://cspec.genome.network/cspec/ui/svi/doc/GN901"}
+        for k, s in ((2, "Moderate"), (4, "Strong"))
+    ]  # fmt: skip
+    cur = tmp_path / "curated.json"
+    cur.write_text(json.dumps({"schema": "vcfclick.cspec-curation/1",
+                               "curated_on": "2026-12-17", "curated_by": "test",
+                               "entries": entries}))  # fmt: skip
+    return snap, cur
+
+
+@pytest.fixture(scope="module")
+def spec_store(tmp_path_factory) -> Path:
+    from tests.test_rank import build_store
+
+    base = tmp_path_factory.mktemp("ps4_store")
+    path = build_store(base)
+    snap, cur = _snapshot(base)
+    with mock.patch.dict(os.environ, {"VCFCLICK_ANNOTATIONS_DB": str(path)}):
+        counts = cspec_loader.load(snap, cur)
+    assert counts["reviewed"] == 2, counts
+    return path
+
+
+@pytest.fixture(scope="module", params=BACKENDS)
+def trio(request, spec_store, tmp_path_factory):
+    tmp = tmp_path_factory.mktemp(f"ps4-{request.param}")
+    home = tmp / "home"
+    home.mkdir()
+    vcf = bgzip_vcf(FIXTURES / "evidence_trio.vcf", tmp / "t.vcf.gz")
+    w = (home, request.param, spec_store)
+    _cli(w, "db", "create", "t")
+    _cli(w, "db", "ingest", "t", str(vcf), "--ingest-id", "g1", "--serial",
+         "--keep-reference")  # fmt: skip
+    _cli(w, "db", "ped", "t", str(FIXTURES / "evidence_trio.ped"))
+    # three unrelated affected probands of another cohort carry the variant
+    for i in range(3):
+        stored_case(home, "other", f"o{i}", f"P{i}", family=f"F{i}")
+    stored_case(home, "other", "o0b", "P0", family="F0")  # P0 again
+    stored_case(home, "other", "un", "P8", label="unaffected")
+    stored_case(home, "other", "mis", "P9", terms=(CATARACT,))
+    stored_case(home, "t", "dad", "FATHER", ingest="g1", family="FAM1")
+    return w
+
+
+def _cli(world, *args, ok=True):
+    home, backend, st = world
+    env = {
+        "VCFCLICK_ANNOTATIONS_DB": str(st),
+        "VCFCLICK_CASE_NOW": "2026-12-18T10:00:00Z",
+    }
+    with mock.patch.dict(os.environ, env):
+        return run_cli(home, backend, *args, ok=ok)
+
+
+def _evidence(world, *extra):
+    r = _cli(world, "db", "evidence", "t", "--proband", "CHILD", "--variant",
+             "chr1:1000:A:G", "--hpo", SEIZURE, "--acmg", "--format", "json",
+             *extra)  # fmt: skip
+    return json.loads(r.stdout)
+
+
+def _ps4(doc) -> dict:
+    return next(c for c in doc["variants"][0]["acmg"]["criteria"] if c["code"] == "PS4")
+
+
+def test_db_evidence_counts_the_stored_cases(trio):
+    doc = _evidence(trio, "--acmg-ps4-case-store")
+    rec = _ps4(doc)
+    store = rec["inputs"]["case_store"]
+    assert [r["case"] for r in store["counted"]] == ["other/o0", "other/o1", "other/o2"]
+    assert {r["case"]: r["reason"] for r in store["excluded"]} == {
+        "other/o0b": "same individual as other/o0",
+        "other/un": "proband not affected",
+        "other/mis": store["excluded"][
+            [r["case"] for r in store["excluded"]].index("other/mis")
+        ]["reason"],
+        "t/dad": "a member of this proband's family",
+    }
+    assert "below the floor" in next(
+        r["reason"] for r in store["excluded"] if r["case"] == "other/mis"
+    )
+    assert (rec["met"], rec["strength"]) == (MET, MODERATE)
+    assert store["spec_rule"]["spec_id"] == "GN901"
+    assert store["moi"] == ["dominant"]
+    assert doc["acmg"]["settings"]["ps4_case_store"]["hpo_floor"] == acs.HPO_FLOOR
+    for r in store["counted"]:
+        assert r["unrelated_by"].startswith("family ids differ; another cohort")
+    # no sample id of the store in the record
+    text = json.dumps(rec)
+    assert '"P0"' not in text and "FATHER" not in text
+    table = _cli(trio, "db", "evidence", "t", "--proband", "CHILD", "--variant",
+                 "chr1:1000:A:G", "--hpo", SEIZURE, "--acmg",
+                 "--acmg-ps4-case-store").stdout  # fmt: skip
+    line = next(x for x in table.splitlines() if x.strip().startswith("PS4"))
+    assert "3 unrelated affected proband(s) in the case store (other/o0, " in line
+    assert "PS4 Moderate" in line and "P0" not in line and "P1" not in line
+
+
+def test_db_evidence_without_the_option_keeps_ps4_as_before(trio):
+    rec = _ps4(_evidence(trio))
+    assert rec["met"] == NOT_EVALUABLE
+    assert rec["missing_input"] == "user evidence (--evidence-file)"
+    assert "case_store" not in rec["inputs"]
+
+
+def test_db_evidence_evidence_file_row_wins(trio, tmp_path):
+    ev = tmp_path / "ev.tsv"
+    ev.write_text(
+        "variant\tcriterion\tpmids\tassessor\tdate\tstrength\n"
+        "chr1:1000:A:G\tPS4\t12345\tlab A\t2026-01-02\tStrong\n"
+    )
+    rec = _ps4(_evidence(trio, "--acmg-ps4-case-store", "--evidence-file", str(ev)))
+    assert (rec["met"], rec["strength"]) == (MET, STRONG)
+    assert rec["inputs"]["case_store"].startswith("not read")
+
+
+def test_db_evidence_option_needs_acmg(trio):
+    r = _cli(trio, "db", "evidence", "t", "--proband", "CHILD",
+             "--acmg-ps4-case-store", ok=False)  # fmt: skip
+    assert r.returncode != 0 and "needs --acmg" in r.stderr
+
+
+def test_db_case_create_report_and_reanalyze_read_the_store(trio):
+    home = trio[0]
+    _cli(trio, "db", "case", "create", "t", "ps4", "--proband", "CHILD", "--hpo",
+         SEIZURE, "--acmg-ps4-case-store")  # fmt: skip
+    doc = json.loads((home / "cases" / "t" / "ps4" / "case.json").read_text())
+    run = doc["runs"][-1]
+    assert run["inputs"]["ps4_case_store"] is True
+    assert "t/ps4" not in run["ps4_case_store"]["cases"]
+    rec = next(r for r in run["evidence"]["variants"]
+               if (r["pos"], r["alt"]) == (1000, "G"))  # fmt: skip
+    ps4 = next(c for c in rec["acmg"]["criteria"] if c["code"] == "PS4")
+    assert (ps4["met"], ps4["strength"]) == (MET, MODERATE)
+    assert ps4["inputs"]["case_store"]["count"] == 3
+    report = _cli(trio, "db", "case", "report", "t", "ps4", "--format", "md").stdout
+    assert "case store: 3 counted (other/o0, other/o1, other/o2)" in report
+    # a fourth matching proband: the rerun traces PS4 to the case store
+    stored_case(home, "other", "o3", "P3", family="F3")
+    try:
+        out = json.loads(
+            _cli(trio, "db", "case", "reanalyze", "t", "ps4", "--format", "json").stdout
+        )
+    finally:
+        (home / "cases" / "other" / "o3" / "case.json").unlink()
+        (home / "cases" / "other" / "o3").rmdir()
+    acmg = [c for c in out["changes"] if c["kind"] == "acmg"]
+    assert acmg and all(c["traced_to"] == ["ps4_case_store"] for c in acmg)
+    assert all(not c.get("untraced") for c in acmg)
+
+
+def test_db_case_without_the_option_writes_no_store_block(trio):
+    home = trio[0]
+    _cli(trio, "db", "case", "create", "t", "plain", "--proband", "CHILD", "--hpo",
+         SEIZURE)  # fmt: skip
+    run = json.loads((home / "cases" / "t" / "plain" / "case.json").read_text())[
+        "runs"
+    ][-1]
+    assert "ps4_case_store" not in run and "ps4_case_store" not in run["inputs"]
+
+
+def test_benchmark_refuses_the_case_store_variable(monkeypatch):
+    from types import SimpleNamespace
+
+    from cli.acmg_analysis import benchmark_classifier
+
+    monkeypatch.setenv("VCFCLICK_ACMG_PS4_CASE_STORE", "1")
+    with pytest.raises(ValueError, match="no proband"):
+        benchmark_classifier(SimpleNamespace(records=[], db=None))

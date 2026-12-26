@@ -49,6 +49,7 @@ MIN_INTERNAL = 1000  # individuals an internal frequency needs for BA1 / BS1
 ENGINE = "vcfclick"  # the engine version (rules, weights file shipped with it)
 INPUTS = "inputs"  # a run input that differs (preset fingerprint, flags)
 INTERNAL = "internal_frequency"  # the DB's own allele counts
+CASE_STORE = "ps4_case_store"  # the other stored cases PS4 counted
 
 PREDICTORS = ("alphamissense", "revel", "bayesdel", "cadd", "spliceai")
 PHENOTYPE = (
@@ -122,7 +123,7 @@ CRITERION_SOURCES: dict[str, tuple[str, ...]] = {
     "BS4": (),
     "PS3": (),
     "BS3": (),
-    "PS4": (),
+    "PS4": (CASE_STORE,),
     "PP4": PHENOTYPE,
 }
 
@@ -441,6 +442,27 @@ def input_changes(old: Mapping, new: Mapping) -> list[dict]:
                     "evaluable": evaluable,
                 }
             )
+    # --acmg-ps4-case-store: the flag, else the stored cases it read
+    if bool(oi.get(CASE_STORE)) != bool(ni.get(CASE_STORE)):
+        out.append(
+            {
+                "input": CASE_STORE,
+                "old": bool(oi.get(CASE_STORE)),
+                "new": bool(ni.get(CASE_STORE)),
+            }
+        )
+    elif oi.get(CASE_STORE):
+        oc = (old.get(CASE_STORE) or {}).get("cases") or {}
+        nc = (new.get(CASE_STORE) or {}).get("cases") or {}
+        if oc != nc:
+            out.append(
+                {
+                    "input": "case_store_cases",
+                    "added": sorted(set(nc) - set(oc)),
+                    "removed": sorted(set(oc) - set(nc)),
+                    "changed": sorted(k for k in set(oc) & set(nc) if oc[k] != nc[k]),
+                }
+            )
     ov = (old.get("versions") or {}).get("vcfclick")
     nv = (new.get("versions") or {}).get("vcfclick")
     if ov != nv:
@@ -469,6 +491,8 @@ def _differing(sources: list[dict], inputs: list[dict]) -> set[str]:
         out.add(INTERNAL)
     if names & {"preset", "mode", "limit", "fasta", "proband", "family"}:
         out.add(INPUTS)
+    if names & {CASE_STORE, "case_store_cases"}:
+        out.add(CASE_STORE)
     return out
 
 

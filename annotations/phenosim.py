@@ -1195,3 +1195,49 @@ def rank(
     lse = gene_logsumexp(s.log10_lr, session.pairs, ng, s.empty_log10_lr)
     bma = gene_max(s.bma, session.pairs, ng, 0.0)[0]
     return Ranking(session, q, s, lr, best, lse, bma)
+
+
+# --- patient to patient ----------------------------------------------------
+
+
+def patient_similarity(
+    onto: Ontology, ic: np.ndarray, a: Sequence[str], b: Sequence[str]
+) -> float | None:
+    """Normalised symmetric Resnik best-match average of two patients' term
+    sets, on the IC the disease method reads (`Session.view.ic`):
+
+        sim(p, q)  = max IC(c) over the common ancestors c of p and q
+        BMA(A, B)  = 1/2 * [mean_a max_b sim(a, b) + mean_b max_a sim(a, b)]
+        score      = BMA(A, B) / (1/2 * [BMA(A, A) + BMA(B, B)])
+
+    BMA(A, A) is the mean IC of A's terms (IC never rises towards the root),
+    so the score runs from 0 (only the root shared) to 1 (the same terms).
+    Terms the ontology lacks, or outside HP:0000118, are left out. None when
+    either side has no usable term or every term has IC 0."""
+
+    def usable(terms: Sequence[str]) -> list[int]:
+        out = []
+        for t in dict.fromkeys(terms):
+            i = onto.index.get(t)
+            if i is not None and onto.in_pa[i]:
+                out.append(i)
+        return out
+
+    ta, tb = usable(a), usable(b)
+    if not ta or not tb:
+        return None
+    anc = {t: onto.ancestors(t) for t in {*ta, *tb}}
+
+    def sim(p: int, q: int) -> float:
+        common = anc[p].keys() & anc[q].keys()
+        return max((float(ic[c]) for c in common), default=0.0)
+
+    def half(x: list[int], y: list[int]) -> float:
+        return sum(max(sim(p, q) for q in y) for p in x) / len(x)
+
+    self_a = sum(float(ic[t]) for t in ta) / len(ta)
+    self_b = sum(float(ic[t]) for t in tb) / len(tb)
+    norm = 0.5 * (self_a + self_b)
+    if norm <= 0:
+        return None
+    return min(1.0, 0.5 * (half(ta, tb) + half(tb, ta)) / norm)

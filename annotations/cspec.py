@@ -334,6 +334,9 @@ def read_curated(path: Path | None = None) -> dict:
 
 
 PVS1_METRIC = "pvs1_strength"
+# what a PS4 proband-count entry may require beside it ("requires"): the
+# specs that count probands ask for the variant to be rare (PM2)
+PS4_REQUIRES = ("PM2",)
 PVS1_LEAVES = (
     "NF1", "NF2", "NF3", "NF4", "NF5", "NF6", "SS1", "SS2", "SS3", "SS4", "SS5",
     "SS6", "SS7", "SS8", "SS9", "SS10", "IC1", "IC2", "IC3", "NULL0", "SS_START",
@@ -512,6 +515,15 @@ def check_curated(entries: Iterable[dict]) -> None:
     for e in entries:
         if e.get("metric") == PVS1_METRIC:
             check_pvs1(e)
+        if e.get("requires") is not None and (
+            (e.get("criterion"), e.get("metric")) != ("PS4", "probands")
+            or not isinstance(e["requires"], list)
+            or not set(e["requires"]) <= set(PS4_REQUIRES)
+        ):
+            raise CSpecError(
+                f"{e['rule_id']}: requires {e['requires']!r} is a list of "
+                f"{', '.join(PS4_REQUIRES)} on a PS4 probands entry"
+            )
     check_pvs1_ties(entries)
     groups: dict[tuple, dict] = {}
     for e in entries:
@@ -660,9 +672,10 @@ def _names_transcript(st: str, spec_id: str, genes, texts, tx_of: dict) -> bool:
 
 
 def _combine_with(e: dict) -> str | None:
-    """cspec_rules.combine_with of a curated entry: JSON of its note and the
-    operator of its upper bound (threshold_hi_op, < or <=; absent: <=)."""
-    extra = {k: e[k] for k in ("note", "threshold_hi_op") if e.get(k)}
+    """cspec_rules.combine_with of a curated entry: JSON of its note, the
+    operator of its upper bound (threshold_hi_op, < or <=; absent: <=) and
+    the criteria a PS4 proband count needs beside it (requires: ["PM2"])."""
+    extra = {k: e[k] for k in ("note", "threshold_hi_op", "requires") if e.get(k)}
     return json.dumps(extra) if extra else None
 
 

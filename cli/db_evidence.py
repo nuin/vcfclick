@@ -181,6 +181,17 @@ from cli.xchrom import BUILD_CHOICES
     "without it every PP4 row counts as the same assessment. With --acmg.",
 )
 @click.option(
+    "--acmg-ps4-case-store",
+    "acmg_ps4_case_store",
+    is_flag=True,
+    help="Opt-in: count, for PS4, the other cases saved under "
+    "$VCFCLICK_HOME/cases whose affected, unrelated proband carries the "
+    "variant (genotype fitting the mode of inheritance, HPO terms overlapping "
+    "--hpo). Scored only by a CSpec proband-count rule of the gene, else "
+    "not_evaluable with the count; an --evidence-file PS4 row applies "
+    "instead (docs/ACMG.md). With --acmg.",
+)
+@click.option(
     "--format",
     "out_format",
     type=click.Choice(["json", "table"]),
@@ -213,6 +224,7 @@ def db_evidence(
     acmg_lb_two_supporting: bool,
     evidence_file: str | None,
     acmg_phenotype_assessment: str | None,
+    acmg_ps4_case_store: bool,
     out_format: str,
     **phase,
 ) -> None:
@@ -250,6 +262,8 @@ def db_evidence(
             "--acmg-splice-location-only, --acmg-lb-two-supporting, "
             "--evidence-file and --acmg-phenotype-assessment need --acmg"
         )
+    if acmg_ps4_case_store and not acmg:
+        raise click.UsageError("--acmg-ps4-case-store needs --acmg")
     if acmg_predictor is not None:
         if not acmg:
             raise click.UsageError("--acmg-predictor needs --acmg")
@@ -300,6 +314,8 @@ def db_evidence(
                 str(err), param_hint="--acmg-segregation-file"
             ) from None
     _set_db(name)
+    if acmg_ps4_case_store:
+        settings = _with_case_store(settings, name, proband, hpo)
     doc = evidence_document(
         proband,
         variant=variant,
@@ -350,3 +366,26 @@ def db_evidence(
             click.echo(line)
     for line in doc["attribution"]:
         click.echo(line)
+
+
+def _with_case_store(settings, name: str, proband: str, hpo: tuple[str, ...]):
+    """`settings` with the case-store block of --acmg-ps4-case-store: the
+    other stored cases read against this proband and its --hpo terms."""
+    from cli import acmg_case_store as acs
+    from cli.trio_analysis import _sole_ingest_id
+    from storage import get_session
+
+    terms: list[str] = []
+    if hpo:
+        from cli.annotations import hpo_query
+
+        terms = hpo_query(tuple(hpo), (), ())[0]
+    ingest_id = _sole_ingest_id(None)
+    if ingest_id is None:
+        raise click.ClickException(
+            "--acmg-ps4-case-store needs a database of one ingestion, as `db case` does"
+        )
+    block = acs.build(
+        get_session(), db=name, ingest_id=ingest_id, proband=proband, terms=terms
+    )
+    return acs.with_block(settings, block)
