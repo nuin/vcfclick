@@ -1891,6 +1891,59 @@ REVEL in an open-only run their bands never apply, and the cap is all
 that remains. How a met strength below every listed one should be
 treated (`not_met`, or raised to the lowest listed) is open.
 
+#### Dated expert-panel comparators and splice-site PS1
+
+A change of the leak-free protocol for PS1 / PM5, approved by the user.
+The `=1` exclusion drops every ClinVar expert-panel comparator, including
+curations the ERepo curators could have read when they approved the
+record. `VCFCLICK_ACMG_PROTEIN_EXCLUDE_EXPERT_PANEL=dated` keeps an
+expert-panel comparator whose ClinVar `last_evaluated` is before the
+truth record's approval date and drops it otherwise (same date, later,
+or no `last_evaluated`). The scored variant's own ClinVar row is never a
+comparator. `benchmark-acmg run` passes each record's approval date to
+the classifier as metadata (`ClassifierInput.as_of`, never written to
+`records.json`); a ClinVar truth record has none and keeps the plain
+exclusion. The run's `settings.protein_expert_panel_as_of` says
+`approval_date`. `VCFCLICK_ACMG_SPLICE_PS1=1` adds the opt-in
+splice-site PS1_Supporting ([ACMG.md](ACMG.md#protein-criteria);
+`settings.splice_ps1`). `run-cspec TRUTH_DIR WORK SPLIT GFF3 FASTA cspec
+dated` runs the dated arm; without the seventh argument `run-cspec` runs
+the documented `=1` arm, unchanged.
+
+Dev only, truth aac5c4c1ddb6, open-only CSpec store, `run-cspec` on
+2026-12-24. Held-out was not run.
+
+| Dev ERepo (n 3,620) | 3-class agreement | PS1 TP / FP | PM5 TP / FP |
+|---|---|---|---|
+| `=1` (documented arm) | 0.5376 | 0 / 2 | 18 / 18 |
+| `=1`, splice-site PS1 | 0.5384 | 2 / 2 | 18 / 18 |
+| `=dated` | 0.5412 | 4 / 2 | 134 / 41 |
+| `=dated`, splice-site PS1 | 0.5442 | 14 / 5 | 134 / 41 |
+
+The `=1` run's predictions are byte-identical to the run before this
+change. The dated gate moves 13 ERepo records into the right 3-class bin
+and none out. The splice-site PS1 fires on 38 dev records (21 ERepo, 17
+ClinVar), all at intron offsets 1 to 5. On the 21 ERepo records ERepo
+writes PS1 met on 10, not met on 3 and no PS1 on 8; 11 move from VUS to
+P/LP (right), 5 were P/LP already, 5 stay VUS. Under `=1` the leak check
+drops most of its comparators (0.5384).
+
+The dated arm is not leak-free at the granularity of one curation batch.
+The gate compares ClinVar's current `last_evaluated` with the approval
+date, so a comparator the same VCEP curated days before the scored
+record, in the same batch, stays a comparator. Read the dated figures
+beside the `=1` arm: 0.5376 against 0.5412, a gain of 0.0036, of which
+part may come from such batches.
+
+The splice-site PS1 and PVS1 meet on the same records. Each of the 11
+ERepo records it moves from VUS to P/LP has PVS1 met, so PS1_Supporting
+adds 1 point to PVS1's evidence of the same splice defect. On those 11
+ERepo writes PS1 met on 7 (each with PVS1 met), not met on 2 and no PS1
+on 2. Skipping the splice-site PS1 where PVS1 is met removes the whole
+gain: 0.5412, scored on the `dated`-plus-splice predictions with the 47
+PVS1-met records that the splice PS1 changes put back to their `dated`
+predictions (substituted predictions, no engine run).
+
 PVS1 strengths from the specifications (docs/ACMG.md#clingen-vcep-specifications-cspec),
 dev only, CSpec arm, the same open-only store with the 152 `pvs1_strength`
 rows loaded (`annotations load-cspec --dir SNAPSHOT` again), leak-free

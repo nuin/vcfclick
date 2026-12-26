@@ -8,6 +8,17 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Dated expert-panel comparators in the leak-free benchmark
+  (`VCFCLICK_ACMG_PROTEIN_EXCLUDE_EXPERT_PANEL=dated`, docs/BENCHMARK.md):
+  a ClinVar expert-panel PS1 / PM5 comparator stays when its
+  `last_evaluated` is before the truth record's approval date, which
+  `benchmark-acmg run` passes per record. A record without a date keeps
+  the `=1` exclusion. `run-cspec` takes `dated` as a seventh argument.
+  Opt-in splice-site PS1_Supporting (`VCFCLICK_ACMG_SPLICE_PS1=1`; low
+  precision, labelled): an intronic SNV at donor +1..+6 or acceptor
+  -1..-20 with a 2-star P/LP ClinVar SNV of another ALT at the position.
+  Dev 3-class agreement 0.5376 (`=1`) to 0.5412 (dated) and 0.5442
+  (dated plus splice). Off, output is unchanged.
 - Two opt-in ACMG departures, off by default (docs/ACMG.md#opt-in-departures;
   output unchanged without them). `db evidence --acmg
   --acmg-splice-location-only` (benchmark: `VCFCLICK_ACMG_SPLICE_LOCATION_ONLY=1`)

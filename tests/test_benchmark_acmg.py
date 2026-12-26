@@ -624,6 +624,77 @@ def test_cli_classifier_command_and_score(vcfclick_home, tmp_path, truth_dir):
 
 
 @pytest.mark.usefixtures("needs_bcftools")
+def test_cli_run_passes_each_approval_date_as_of(
+    vcfclick_home, tmp_path, truth_dir, monkeypatch
+):
+    """`benchmark-acmg run` hands the classifier {record_id: approval_date}
+    (None for a ClinVar record) as ClassifierInput.as_of, the date of the
+    dated expert-panel gate; records.json stays without it."""
+    mod = tmp_path / "stub_asof_clf.py"
+    seen = tmp_path / "as_of.json"
+    mod.write_text(
+        "import json\n"
+        "from benchmark.acmg_classifiers import all_vus\n"
+        "def run(inp):\n"
+        f"    json.dump(inp.as_of, open({str(seen)!r}, 'w'))\n"
+        "    return all_vus(inp)\n"
+    )
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+    out = tmp_path / "out"
+    run_cli(
+        vcfclick_home, "duckdb", "benchmark-acmg", "run", "--truth", str(truth_dir),
+        "--classifier", "stub_asof_clf:run", "--split", "all", "-o", str(out),
+    )  # fmt: skip
+    records = load_truth(truth_dir)["records"]
+    want = {r["record_id"]: r["approval_date"] for r in records}
+    assert json.loads(seen.read_text()) == want
+    sources = {r["source"] for r in records}
+    assert sources == {"erepo", "clinvar"}
+    for r in records:
+        assert (r["approval_date"] is None) == (r["source"] == "clinvar")
+    written = json.loads((out / "records.json").read_text())
+    assert len(written) == len(records)
+    assert not any("approval_date" in r or "as_of" in r for r in written)
+
+
+STORE_SCRIPT = (
+    Path(__file__).resolve().parents[1] / "scripts" / "acmg_benchmark_store.sh"
+)
+
+
+@pytest.mark.parametrize(
+    ("extra", "rc", "protein"), [((), 0, "1"), (("dated",), 0, "dated"), (("2",), 2, None)]
+)  # fmt: skip
+def test_run_cspec_seventh_argument_sets_the_protein_gate(tmp_path, extra, rc, protein):
+    """`run-cspec ... ARM [PROTEIN]`: no seventh argument is the =1 arm,
+    `dated` the dated gate, anything else the usage error (exit 2). A stub
+    `uv` on PATH records the environment the classifier run would get."""
+    import subprocess
+
+    stub = tmp_path / "bin"
+    stub.mkdir()
+    seen = tmp_path / "env.txt"
+    (stub / "uv").write_text(
+        "#!/bin/sh\n"
+        f'echo "$VCFCLICK_ACMG_PROTEIN_EXCLUDE_EXPERT_PANEL '
+        f'$VCFCLICK_ACMG_PVS1_EXCLUDE_EXPERT_PANEL" > {seen}\n'
+    )
+    (stub / "uv").chmod(0o755)
+    env = {**os.environ, "PATH": f"{stub}:{os.environ['PATH']}"}
+    env.pop("VCFCLICK_ACMG_PROTEIN_EXCLUDE_EXPERT_PANEL", None)
+    r = subprocess.run(
+        ["bash", str(STORE_SCRIPT), "run-cspec", "truth", str(tmp_path / "work"),
+         "dev", "g.gff3", "g.fa", "cspec", *extra],
+        env=env, capture_output=True, text=True, timeout=60,
+    )  # fmt: skip
+    assert r.returncode == rc, r.stderr
+    if protein is None:
+        assert not seen.exists()
+    else:
+        assert seen.read_text().split() == [protein, "1"]
+
+
+@pytest.mark.usefixtures("needs_bcftools")
 def test_cli_vcfclick_acmg_report_carries_the_banner(
     vcfclick_home, tmp_path, truth_dir
 ):

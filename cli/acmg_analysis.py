@@ -389,13 +389,18 @@ def benchmark_predictions(
     settings: AcmgSettings,
     predictor: str = "alphamissense",
     db: str | None = None,
+    as_of: dict | None = None,
 ) -> dict:
     """A `vcfclick.acmg-predictions/1` document for benchmark records
     (record_id, variant, gene, moi). Criteria are base codes; PP5 and BP6
     are left out (the benchmark ignores them, and ClinVar is its truth).
     With `db` (the run's consequence-step database) the consequence items
     come from its bcftools csq rows. `strengths` gives each met
-    criterion's applied strength."""
+    criterion's applied strength. `as_of` maps a record id to the date of
+    the dated expert-panel gate (the truth record's approval date): it sets
+    settings.inputs["as_of"] for that record alone."""
+    import dataclasses
+
     from annotations.predictors import column_counts
     from benchmark.acmg_score import PREDICTIONS_SCHEMA
 
@@ -406,11 +411,18 @@ def benchmark_predictions(
     preds = []
     for rec, key in zip(records, keys, strict=True):
         gene = rec.get("gene")
+        date = (as_of or {}).get(rec["record_id"])
         ctx = AcmgContext(
             key=key,
             genes=(gene,) if gene else (),
             items=items[key],
-            settings=settings,
+            # under the gate every record carries its own date, None for an
+            # undated one (the plain exclusion)
+            settings=dataclasses.replace(
+                settings, inputs={**settings.inputs, "as_of": date}
+            )
+            if as_of is not None
+            else settings,
             moi=rec.get("moi"),
             extra=extra.get(key, {}),
             mondo=rec.get("mondo"),
@@ -475,6 +487,14 @@ def benchmark_predictions(
                 if settings.inputs.get("skip_criteria")
                 else {}
             ),
+            # only in a dated run (VCFCLICK_ACMG_PROTEIN_EXCLUDE_EXPERT_PANEL=dated)
+            **(
+                {"protein_expert_panel_as_of": "approval_date"}
+                if as_of is not None
+                else {}
+            ),
+            # only with VCFCLICK_ACMG_SPLICE_PS1=1
+            **({"splice_ps1": True} if settings.inputs.get("splice_ps1") else {}),
         },
         "predictions": preds,
     }
@@ -494,7 +514,11 @@ def benchmark_classifier(inp) -> dict:
     VCFCLICK_ACMG_PREDICTOR names the primary predictor of PP3 / BP4
     (alphamissense, revel, bayesdel, cadd; default alphamissense).
     VCFCLICK_ACMG_PROTEIN_EXCLUDE_EXPERT_PANEL=1 leaves the same records out
-    of the PS1 / PM5 comparators. VCFCLICK_ACMG_SKIP_CRITERIA (comma-separated
+    of the PS1 / PM5 comparators; =dated keeps one ClinVar last evaluated
+    before the truth record's approval date (the record's own ClinVar row is
+    never a comparator; a record without a date keeps the exclusion).
+    VCFCLICK_ACMG_SPLICE_PS1=1 adds the splice-site PS1_Supporting
+    (cli/acmg_protein.py RULE_SPLICE_PS1). VCFCLICK_ACMG_SKIP_CRITERIA (comma-separated
     codes, or `m9b` for PS1, PM5, PM4, BP3, PM1, PP2 and BP1) leaves criteria
     out of the run: the baseline of docs/BENCHMARK.md's "without" figures.
     VCFCLICK_ACMG_GENERIC=1 ignores the store's ClinGen CSpec tables
@@ -538,12 +562,17 @@ def benchmark_classifier(inp) -> dict:
     if expert == "1":
         extra["pvs1_exclude_expert_panel"] = True
     protein = os.environ.get("VCFCLICK_ACMG_PROTEIN_EXCLUDE_EXPERT_PANEL", "0")
-    if protein not in ("0", "1"):
+    if protein not in ("0", "1", "dated"):
         raise ValueError(
-            f"VCFCLICK_ACMG_PROTEIN_EXCLUDE_EXPERT_PANEL={protein!r}: 0 or 1"
+            f"VCFCLICK_ACMG_PROTEIN_EXCLUDE_EXPERT_PANEL={protein!r}: 0, 1 or dated"
         )
-    if protein == "1":
+    if protein in ("1", "dated"):
         extra["protein_exclude_expert_panel"] = True
+    as_of = None
+    if protein == "dated":
+        as_of = dict(getattr(inp, "as_of", None) or {})
+    if _flag("VCFCLICK_ACMG_SPLICE_PS1"):
+        extra["splice_ps1"] = True
     critical = os.environ.get("VCFCLICK_ACMG_PVS1_CRITICAL_MIN")
     if critical:
         if not critical.isdigit() or int(critical) < 1:
@@ -556,7 +585,9 @@ def benchmark_classifier(inp) -> dict:
         extra["skip_criteria"] = skip
     if extra:
         settings = dataclasses.replace(settings, inputs={**settings.inputs, **extra})
-    return benchmark_predictions(inp.records, settings, predictor, db=inp.db)
+    return benchmark_predictions(
+        inp.records, settings, predictor, db=inp.db, as_of=as_of
+    )
 
 
 def _flag(name: str) -> bool:

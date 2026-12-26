@@ -216,6 +216,7 @@ def run_cmd(
         db=db,
         truth_file=Path(truth_dir) / TRUTH_FILE,
         fasta=Path(fasta) if fasta else None,
+        as_of={r["record_id"]: r.get("approval_date") for r in records},
     )
     pred_file = out / "predictions.json"
     try:
