@@ -817,7 +817,8 @@ def test_cli_case_evidence_oracle_is_labelled_and_off_is_unchanged(
     assert json.loads((again / "report.json").read_text()) == on["report"]
 
 
-# origin/main (ffa078e) wrote these three files for the fixture truth:
+# origin/main (ffa078e) wrote these three files for the fixture truth
+# (VCFCLICK_UPDATE_GOLDENS=1 rewrites them after an intended change):
 # `benchmark-acmg run --classifier vcfclick-acmg --split all`, empty store.
 BYTE_GOLDENS = ("predictions", "records", "report")
 
@@ -839,6 +840,8 @@ def test_cli_vcfclick_acmg_off_is_byte_identical_to_main(
     )  # fmt: skip
     for name in BYTE_GOLDENS:
         golden = FIX / f"golden_vcfclick_acmg_{name}.json"
+        if UPDATE:  # an intended engine change regenerates them
+            golden.write_bytes((out / f"{name}.json").read_bytes())
         assert (out / f"{name}.json").read_bytes() == golden.read_bytes(), name
     assert not (out / "case_evidence.oracle.json").exists()
 

@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+import os
+
 import pytest
 
 from benchmark.acmg_case_oracle import CASE_CRITERIA, LABEL, case_evidence, oracle_rows
@@ -281,5 +283,8 @@ def test_a_legacy_evidence_file_reads_as_origin_main_did(isolated_annotation_db)
             )
             records = merge_asserted(c, evaluate(c))
             got[f"{name}:{key[0]}"] = [r.to_dict() for r in records]
-    want = json.loads((fix / "golden_legacy_evidence_records.json").read_text())
+    golden = fix / "golden_legacy_evidence_records.json"
+    if os.environ.get("VCFCLICK_UPDATE_GOLDENS") == "1":
+        golden.write_text(json.dumps(got, indent=1, sort_keys=True) + "\n")
+    want = json.loads(golden.read_text())
     assert json.loads(json.dumps(got)) == want

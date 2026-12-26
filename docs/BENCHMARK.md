@@ -2006,6 +2006,9 @@ Truth aac5c4c1ddb6, open-only CSpec store with `annotations load-cspec`
 reloaded from the 2026-12-17 snapshot (131 specifications, 841 reviewed
 thresholds), `run-cspec ... cspec` on 2026-12-25, leak-free flags on.
 Developed on dev; held-out was run once with the arm, as a label check.
+The default rows are this store's own: its predictions are byte-identical
+to code ffa078e's. The dev 0.5812 above was read on an earlier store, before
+the cspec reload, so the two defaults differ.
 
 | ERepo | 3-class | 5-class |
 |---|---|---|

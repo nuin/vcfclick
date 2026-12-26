@@ -783,7 +783,9 @@ record. The record's rule says `user-asserted at a strength`, `inputs.rows`
 lists the rows and `inputs.replaces` the rule it replaced. These records
 join before the CSpec adjustments and the caps, so a specification that
 does not list the strength lowers or drops it as it would a computed one.
-A file without a `strength` column reads as before.
+A file without a `strength` column reads as before. An asserted PS2 or
+PM6 row does not block PP4: the one-assessment rule reads only the de
+novo rule's own record, scaled by `--acmg-phenotype-fit`.
 
 ```text
 variant	criterion	pmids	assessor	date	strength	phenotype_assessment
