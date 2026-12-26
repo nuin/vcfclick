@@ -1961,7 +1961,9 @@ data, gives the transmission-only document.
 
 `--evidence-file` reads user-asserted PS3, BS3, PS4 and PP4 evidence, one
 row per observation with its PMIDs, assessor and date; a row without a PMID
-stops the command with its line number. A file variant that matches no
+stops the command with its line number. A `strength` column asserts a
+criterion at a strength, and PM3, PS2, PM6, PP1, BS4, BP2 and BP5 where the
+run leaves them `not_evaluable`. A file variant that matches no
 variant of the run is listed in `acmg.unmatched_evidence` and warned on
 stderr ([ACMG.md](ACMG.md#user-asserted-evidence-ps3-bs3-ps4-pp4)).
 
@@ -2076,7 +2078,10 @@ Options:
                                   pmids, assessor, date, and odds_path
                                   (PS3/BS3), odds_ratio + ci_lower or probands
                                   + controls_with_variant (PS4),
-                                  phenotype_assessment (PP4). A row without a
+                                  phenotype_assessment (PP4); an optional
+                                  strength column asserts a strength, and
+                                  asserts PM3, PS2, PM6, PP1, BS4, BP2 and BP5
+                                  where no run reads them. A row without a
                                   PMID is refused (docs/ACMG.md). With --acmg.
   --acmg-phenotype-assessment ID  Id of the phenotype assessment behind
                                   --acmg-phenotype-fit. A PP4 row naming the
@@ -3584,6 +3589,11 @@ Options:
                              acmg-<truth_version>-<split>). Reused when it
                              already holds this truth version and split;
                              refused when it holds another.
+  --case-evidence-oracle     ORACLE arm (vcfclick-acmg only): give each ERepo
+                             record its curated PP4, PM3, PS4, PS3, PP1, PS2,
+                             PM6, BS4, BS3, BP2 and BP5 as user evidence at
+                             the curated strength. Reads the truth labels: an
+                             upper bound of the engine, never a result.
   -o, --output DIRECTORY     [required]
   --help                     Show this message and exit.
 ```

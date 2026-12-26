@@ -167,8 +167,10 @@ from cli.xchrom import BUILD_CHOICES
     help="Tab-separated user-asserted evidence for PS3, BS3, PS4 and PP4: "
     "variant, criterion, pmids, assessor, date, and odds_path (PS3/BS3), "
     "odds_ratio + ci_lower or probands + controls_with_variant (PS4), "
-    "phenotype_assessment (PP4). A row without a PMID is refused "
-    "(docs/ACMG.md). With --acmg.",
+    "phenotype_assessment (PP4); an optional strength column asserts a "
+    "strength, and asserts PM3, PS2, PM6, PP1, BS4, BP2 and BP5 where no "
+    "run reads them. A row without a PMID is refused (docs/ACMG.md). "
+    "With --acmg.",
 )
 @click.option(
     "--acmg-phenotype-assessment",

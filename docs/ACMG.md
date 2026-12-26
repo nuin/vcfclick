@@ -762,6 +762,35 @@ listed there.
 | PS4 | `probands`, `controls_with_variant` | >= 2 unrelated affected probands, 0 controls | Moderate | Richards 2015 Table 3, PS4 note 2 |
 | PP4 | `phenotype_assessment` | asserted, and not drawing on the assessment that scaled PS2/PM6 | Supporting | Richards 2015 Table 3 |
 
+An optional `strength` column (Supporting, Moderate, Strong, Very
+Strong) asserts a criterion at a strength the assessor read, a VCEP
+curation for example:
+
+- A PS3, BS3 or PS4 row gives a strength in place of its values. A row
+  with both is refused.
+- A PP4 row gives a strength beside its `phenotype_assessment`. The
+  asserted strength applies as written, over a CSpec PP4 strength.
+- PM3, PS2, PM6, PP1, BS4, BP2 and BP5 rows give only a strength. A blank
+  strength is the 2015 default (PS Strong, PM Moderate, PP and BP
+  Supporting, BS Strong).
+- Benign rows stop at Strong. Stand-alone is refused.
+
+PM3, PS2, PM6, PP1 and BS4 are family rules that read a run. An asserted
+row replaces their record only when it is `not_evaluable`: no family run,
+or a run that could not read the criterion. A `met` or `not_met` reading
+of the run stands. BP2 and BP5 have no rule; an asserted row adds a
+record. The record's rule says `user-asserted at a strength`, `inputs.rows`
+lists the rows and `inputs.replaces` the rule it replaced. These records
+join before the CSpec adjustments and the caps, so a specification that
+does not list the strength lowers or drops it as it would a computed one.
+A file without a `strength` column reads as before.
+
+```text
+variant	criterion	pmids	assessor	date	strength	phenotype_assessment
+chr1:5000000:A:G	PM3	31892348	lab A	2026-01-02	Strong
+chr1:5000000:A:G	PP4	38103548	dr B	2026-01-02	Moderate	clinic-1
+```
+
 The bounds are strict, as in Brnich's Table 3: 2.1 and 0.48 are
 indeterminate (`not_met`), 4.3 is Supporting, 18.7 Moderate, 350 Strong,
 0.23 Supporting, 0.053 Moderate. Several rows of one criterion: the
@@ -791,7 +820,7 @@ can specify PP4 through `register_pp4_specifier(fn)`: `fn(ctx)` returns
 exclusion applies; a CSpec PP4 that names no assessment counts as the
 fit's assessment and is blocked.
 
-PP4 is Supporting whatever the row says. Biesecker 2024 (AJHG 111:24,
+PP4 is Supporting whatever its values say, unless the row asserts a `strength`. Biesecker 2024 (AJHG 111:24,
 doi:10.1016/j.ajhg.2023.11.009) converts a phenotype's diagnostic yield to
 points in Table 2 (19.1% is +1, 50.6% +3, 90.2% +6, 99.9% +12), sets a
 20% lower limit for PP4 (+1.0) and caps PP1 plus PP4 at +5. A row's
