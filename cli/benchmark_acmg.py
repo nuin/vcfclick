@@ -150,9 +150,26 @@ def _echo_truth_summary(manifest: dict) -> None:
     "Reused when it already holds this truth version and split; refused "
     "when it holds another.",
 )
+@click.option(
+    "--case-evidence-oracle",
+    "case_oracle",
+    is_flag=True,
+    help="ORACLE arm (vcfclick-acmg only): give each ERepo record its curated "
+    "PP4, PM3, PS4, PS3, PP1, PS2, PM6, BS4, BS3, BP2 and BP5 as user "
+    "evidence at the curated strength. Reads the truth labels: an upper "
+    "bound of the engine, never a result.",
+)
 @click.option("-o", "--output", required=True, type=click.Path(file_okay=False))
 def run_cmd(
-    truth_dir, classifier, classifier_cmd, split, csq_gff, fasta, db_name, output
+    truth_dir,
+    classifier,
+    classifier_cmd,
+    split,
+    csq_gff,
+    fasta,
+    db_name,
+    case_oracle,
+    output,
 ):
     """Ingest the truth VCF, run a classifier, score its predictions."""
     from benchmark.acmg_classifiers import (
@@ -178,6 +195,10 @@ def run_cmd(
         raise click.UsageError("give one of --classifier or --classifier-cmd")
     if (csq_gff is None) != (fasta is None):
         raise click.UsageError("--csq-gff and --fasta go together")
+    if case_oracle and classifier != "vcfclick-acmg":
+        raise click.UsageError(
+            "--case-evidence-oracle runs with --classifier vcfclick-acmg only"
+        )
     if db_name is not None:
         try:
             db_path(db_name)
@@ -207,6 +228,22 @@ def run_cmd(
         )
 
     inputs = classifier_records(records)
+    case = None
+    # an earlier oracle run's summary never stays beside a default run
+    (out / "case_evidence.oracle.json").unlink(missing_ok=True)
+    if case_oracle:
+        from benchmark.acmg_case_oracle import UNDATED, LABEL, case_evidence
+
+        try:
+            built = str(truth.get("built_at") or "")[:10]
+            case, case_summary = case_evidence(records, built or UNDATED)
+        except ValueError as err:
+            raise click.ClickException(str(err)) from None
+        (out / "case_evidence.oracle.json").write_text(
+            json.dumps(case_summary, indent=1) + "\n"
+        )
+        # records.json stays a list; each record names the arm
+        inputs = [{**r, "case_evidence": LABEL} for r in inputs]
     records_file = out / "records.json"
     records_file.write_text(json.dumps(inputs, indent=1) + "\n")
     inp = ClassifierInput(
@@ -217,6 +254,7 @@ def run_cmd(
         truth_file=Path(truth_dir) / TRUTH_FILE,
         fasta=Path(fasta) if fasta else None,
         as_of={r["record_id"]: r.get("approval_date") for r in records},
+        case_evidence=case,
     )
     pred_file = out / "predictions.json"
     try:
@@ -276,6 +314,9 @@ def _write_report(truth, records, predictions, split, out: Path, csq_summary) ->
     warnings = predictions.get("warnings") or []
     if warnings:
         report["warnings"] = list(warnings)
+    case = predictions.get("case_evidence")
+    if case:
+        report["case_evidence"] = case
     (out / "report.json").write_text(json.dumps(report, indent=1) + "\n")
     table = criteria_table(report)
     (out / "criteria.tsv").write_text(table)
@@ -283,6 +324,11 @@ def _write_report(truth, records, predictions, split, out: Path, csq_summary) ->
         click.echo(f"warning: {w}", err=True)
     if banner:
         click.echo(banner)
+    if case:
+        click.echo(
+            f"ORACLE: case evidence {case}. The curated case-level criteria "
+            "are given to the engine: an upper bound, not a result."
+        )
     click.echo(
         f"classifier {report['classifier']}  split {split}  truth {report['truth_version']}  "
         f"records {report['records']['all']} (erepo {report['records']['erepo']}, "
@@ -291,7 +337,8 @@ def _write_report(truth, records, predictions, split, out: Path, csq_summary) ->
     click.echo(table, nl=False)
     cls = report["classification"]["all"]
     click.echo(
-        f"classification agreement {cls['agreement']}  truth VUS share "
+        ("ORACLE " if case else "")
+        + f"classification agreement {cls['agreement']}  truth VUS share "
         f"{cls['truth_share']['VUS']}"
     )
     dis = report["criteria_disagreements"]

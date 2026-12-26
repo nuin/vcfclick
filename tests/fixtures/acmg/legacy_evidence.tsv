@@ -1,0 +1,7 @@
+variant	criterion	pmids	assessor	date	odds_path	odds_ratio	ci_lower	probands	controls_with_variant	phenotype_assessment	diagnostic_yield	note
+chr1:5000000:A:G	PS3	31892348	lab A	2026-01-02	20							MAVE
+chr1:5000000:A:G	BS3	31892349	lab C	2026-01-02	0.3							
+chr1:5000000:A:G	PS4	12345,67890	lab A	2026-01-02		6.2	1.8					
+chr1:5000000:A:G	PS4	23456	lab A	2026-01-02				3	0			
+chr1:5000000:A:G	PP4	38103548	dr B	2026-01-02						clinic-1	50%	
+chr2:7:C:T	BS3	PMID:111	lab D	2025-12-31	0.01							

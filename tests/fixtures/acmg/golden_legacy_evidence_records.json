@@ -1,0 +1,1828 @@
+{
+ "no_run:chr1": [
+  {
+   "code": "BA1",
+   "direction": "benign",
+   "inputs": {
+    "benign_statistic": null,
+    "benign_statistic_from": null,
+    "gnomad": null,
+    "gnomad_state": "not_evaluable",
+    "pathogenic_statistic": null,
+    "threshold": 0.05,
+    "threshold_from": "ClinGen SVI default"
+   },
+   "met": "not_evaluable",
+   "missing_input": "POP_GNOMAD item",
+   "points": 0,
+   "reason": "gnomAD frequency unknown at the site",
+   "rule": "benign statistic > 0.05 (ClinGen SVI default) with AN >= 2,000, PASS, not on the BA1 exception list",
+   "source": "Ghosh 2018 Hum Mutat 39:1525 (ClinGen SVI BA1 recommendation, 2018; exception list v2018-07-30)",
+   "strength": null
+  },
+  {
+   "code": "BS1",
+   "direction": "benign",
+   "inputs": {
+    "benign_statistic": null,
+    "benign_statistic_from": null,
+    "gnomad": null,
+    "gnomad_state": "not_evaluable",
+    "pathogenic_statistic": null,
+    "threshold": 0.01,
+    "threshold_from": "flat default"
+   },
+   "met": "not_evaluable",
+   "missing_input": "POP_GNOMAD item",
+   "points": 0,
+   "reason": "gnomAD frequency unknown at the site",
+   "rule": "benign statistic > 0.01 (flat default) with AN >= 2,000, PASS",
+   "source": "Richards 2015 Genet Med 17:405 (BS1); Whiffin 2017 Genet Med 19:1151 (maximum credible AF)",
+   "strength": null
+  },
+  {
+   "code": "PM2",
+   "direction": "pathogenic",
+   "inputs": {
+    "benign_statistic": null,
+    "benign_statistic_from": null,
+    "bs1_threshold_from": "flat default",
+    "coverage_median_depth": null,
+    "gnomad": null,
+    "gnomad_state": "not_evaluable",
+    "pathogenic_statistic": null,
+    "threshold": 0.001
+   },
+   "met": "not_evaluable",
+   "missing_input": "POP_GNOMAD item",
+   "points": 0,
+   "reason": "no gnomAD record, and absence at the site is not shown",
+   "rule": "absent from gnomAD at a site of median depth >= 20, or pathogenic statistic <= 0.001 (BS1 0.01 / 10); applied at Supporting",
+   "source": "ClinGen SVI Recommendation for Absence/Rarity Criterion PM2, Version 1.0 (2020-09-04): PM2_Supporting; Richards 2015 Genet Med 17:405",
+   "strength": null
+  },
+  {
+   "code": "BS2",
+   "direction": "benign",
+   "inputs": {
+    "benign_statistic": null,
+    "benign_statistic_from": null,
+    "bs2_early_onset": null,
+    "gene": null,
+    "gnomad": null,
+    "gnomad_state": "not_evaluable",
+    "pathogenic_statistic": null
+   },
+   "met": "not_evaluable",
+   "missing_input": "bs2_early_onset for the gene (--acmg-gene-file)",
+   "points": 0,
+   "reason": "penetrance and onset of the gene not supplied",
+   "rule": "gnomAD nhomalt >= 2 in a gene the user flags as fully penetrant at an early age (bs2_early_onset), PASS",
+   "source": "Richards 2015 Genet Med 17:405 (BS2); Ghosh 2018 Hum Mutat 39:1525",
+   "strength": null
+  },
+  {
+   "code": "PP3",
+   "direction": "pathogenic",
+   "inputs": {
+    "missense_status": null,
+    "route": "missense",
+    "splice_route": {
+     "met": "not_evaluable",
+     "missing_input": "SpliceAI score (annotations load-predictor --source spliceai, or a SpliceAI INFO field)",
+     "reason": "no SpliceAI score for the allele",
+     "spliceai": null,
+     "strength": null
+    }
+   },
+   "met": "not_evaluable",
+   "missing_input": "INSILICO_PATHOGENIC item",
+   "points": 0,
+   "reason": "no in silico item",
+   "rule": "the primary predictor's score falls in a PP3 band; applied at the band's strength; missense only; or Walker 2023: SpliceAI max delta score >= 0.2 is PP3_Supporting, <= 0.1 is BP4_Supporting; not_evaluable without a SpliceAI score; one route, the stronger of the two",
+   "source": "Pejaver 2022 AJHG 109:2163 (ClinGen SVI PP3/BP4 calibration); Bergquist 2025 Genet Med 27:101402 (AlphaMissense)",
+   "strength": null
+  },
+  {
+   "code": "BP4",
+   "direction": "benign",
+   "inputs": {
+    "missense_status": null,
+    "route": "missense",
+    "splice_route": {
+     "met": "not_evaluable",
+     "missing_input": "SpliceAI score (annotations load-predictor --source spliceai, or a SpliceAI INFO field)",
+     "reason": "no SpliceAI score for the allele",
+     "spliceai": null,
+     "strength": null
+    }
+   },
+   "met": "not_evaluable",
+   "missing_input": "INSILICO_PATHOGENIC item",
+   "points": 0,
+   "reason": "no in silico item",
+   "rule": "the primary predictor's score falls in a BP4 band; applied at the band's strength (BP4 at most Strong); missense only; or Walker 2023: SpliceAI max delta score >= 0.2 is PP3_Supporting, <= 0.1 is BP4_Supporting; not_evaluable without a SpliceAI score; one route, missense needs both",
+   "source": "Pejaver 2022 AJHG 109:2163 (ClinGen SVI PP3/BP4 calibration); Bergquist 2025 Genet Med 27:101402 (AlphaMissense)",
+   "strength": null
+  },
+  {
+   "code": "PP5",
+   "direction": "pathogenic",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "--acmg-allow-pp5-bp6",
+   "points": 0,
+   "reason": "off: ClinGen SVI recommends against PP5/BP6 (Biesecker 2018)",
+   "rule": "ClinVar Pathogenic/Likely_pathogenic/Pathogenic/Likely_pathogenic with >= 2 stars and no conflict; only with --acmg-allow-pp5-bp6",
+   "source": "Richards 2015 Genet Med 17:405 (PP5/BP6); ClinGen SVI recommends against their use: Biesecker 2018 Genet Med 20:1687 (doi:10.1038/gim.2018.42)",
+   "strength": null
+  },
+  {
+   "code": "BP6",
+   "direction": "benign",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "--acmg-allow-pp5-bp6",
+   "points": 0,
+   "reason": "off: ClinGen SVI recommends against PP5/BP6 (Biesecker 2018)",
+   "rule": "ClinVar Benign/Likely_benign/Benign/Likely_benign with >= 2 stars and no conflict; only with --acmg-allow-pp5-bp6",
+   "source": "Richards 2015 Genet Med 17:405 (PP5/BP6); ClinGen SVI recommends against their use: Biesecker 2018 Genet Med 20:1687 (doi:10.1038/gim.2018.42)",
+   "strength": null
+  },
+  {
+   "code": "PS2",
+   "direction": "pathogenic",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "a family run (`db evidence`)",
+   "points": 0,
+   "reason": "no samples: family criteria need `db evidence` on a pedigree",
+   "rule": "de novo in the proband (`db trio` de novo model) with both parents unaffected (PED 1); SVI points per proband by parental relationships (confirmed: M3 parentage ok; assumed: not checked) and the user's phenotype fit: highly specific 2/1, consistent 1/0.5, consistent with high heterogeneity 0.5/0.25, not consistent 0/0; total 0.5 Supporting, 1 Moderate, 2 Strong, 4 Very Strong. Parentage that fails, or a posterior below 0.9, voids it",
+   "source": "ClinGen SVI Recommendation for de novo Criteria (PS2 & PM6) v1.1 (2018-03-18, updated 2021-05-05), Tables 1-2; Richards 2015 Genet Med 17:405",
+   "strength": null
+  },
+  {
+   "code": "PM6",
+   "direction": "pathogenic",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "a family run (`db evidence`)",
+   "points": 0,
+   "reason": "no samples: family criteria need `db evidence` on a pedigree",
+   "rule": "de novo in the proband (`db trio` de novo model) with both parents unaffected (PED 1); SVI points per proband by parental relationships (confirmed: M3 parentage ok; assumed: not checked) and the user's phenotype fit: highly specific 2/1, consistent 1/0.5, consistent with high heterogeneity 0.5/0.25, not consistent 0/0; total 0.5 Supporting, 1 Moderate, 2 Strong, 4 Very Strong. Parentage that fails, or a posterior below 0.9, voids it",
+   "source": "ClinGen SVI Recommendation for de novo Criteria (PS2 & PM6) v1.1 (2018-03-18, updated 2021-05-05), Tables 1-2; Richards 2015 Genet Med 17:405",
+   "strength": null
+  },
+  {
+   "code": "PM3",
+   "direction": "pathogenic",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "a family run (`db evidence`)",
+   "points": 0,
+   "reason": "no samples: family criteria need `db evidence` on a pedigree",
+   "rule": "affected proband; not a dominant gene (the caller's mode of inheritance, or GENE_MOI naming only dominant modes; unknown modes are read and reported as moi null); the variant meets PM2; per proband the best of: in trans (one parent's half of a `db trio` comphet pair against the other's) with a P/LP partner 1.0, with a VUS partner 0.25; phase unknown P 0.5, LP 0.25 (singletons only); homozygous 0.5 (a diploid call: autosomes, the chrX PAR, non-PAR chrX in a female; a haploid call is stored as gt=2 too and scores nothing). A partner must meet PM2 too; its class comes from ClinVar (store), else the cohort's INFO/CLNSIG. Total 0.5 Supporting, 1 Moderate, 2 Strong, 4 Very Strong",
+   "source": "ClinGen SVI Recommendation for in trans Criterion (PM3) v1.0 (2019-05-02), Tables 1-2; Richards 2015 Genet Med 17:405",
+   "strength": null
+  },
+  {
+   "code": "PP1",
+   "direction": "pathogenic",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "a family run (`db evidence`)",
+   "points": 0,
+   "reason": "no samples: family criteria need `db evidence` on a pedigree",
+   "rule": "N = 1/BF of cosegregation: product over the family's sibships where `db segregate` lists the variant consistent (dominant: 1/2 per informative meiosis; recessive: its p_random), the proband's own meiosis left out, times 1/2 per external informative meiosis; one family: N <= 1/8 Supporting, 1/16 Moderate, 1/32 Strong; more than one: 1/4, 1/8, 1/16. Not met when an affected blood relative with a carrier parent does not carry it. Without a mode of inheritance (the caller's, or one dominant or recessive mode in GENE_MOI) the weaker of the dominant and recessive readings counts. Off the autosomes the cohort counts no meiosis (external counts only); chrY is not read. A gene-file reduced_penetrance gene counts affected carriers' meioses only (Jarvik 2016): unaffected relatives, carriers or not, are not informative",
+   "source": "Jarvik and Browning 2016 Am J Hum Genet 98:1077 (doi:10.1016/j.ajhg.2016.04.003), Table 1; Richards 2015 Genet Med 17:405",
+   "strength": null
+  },
+  {
+   "code": "BS4",
+   "direction": "benign",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "a family run (`db evidence`)",
+   "points": 0,
+   "reason": "no samples: family criteria need `db evidence` on a pedigree",
+   "rule": "an affected blood relative of the proband with a carrier parent who could pass the variant on (any parent on autosomes and the chrX PAR; on non-PAR chrX the mother, or the father to a daughter; on chrM the mother; chrY is not read) has a stored hom-ref call (GQ and DP at the trio gates) at a variant the proband carries, or the external file counts an affected non-carrier; Strong. A phenocopy (a common or heterogeneous disease) can mimic it (Jarvik 2016). An unaffected carrier is never counted against the variant (expected under reduced penetrance)",
+   "source": "Jarvik and Browning 2016 Am J Hum Genet 98:1077 (doi:10.1016/j.ajhg.2016.04.003), Table 1; Richards 2015 Genet Med 17:405",
+   "strength": null
+  },
+  {
+   "code": "PVS1",
+   "direction": "pathogenic",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "transcripts (vcfclick annotations load-transcripts)",
+   "points": 0,
+   "reason": "no transcript models loaded",
+   "rule": "Abou Tayoun 2018 Figure 1 on the MANE Select transcript: LoF mechanism (ClinGen HI 3/30, gene-file lof_mechanism, or >= 2 ClinVar >= 2-star P/LP LoF), then NMD (stop before the last 50 bp of the penultimate exon), critical region (ClinVar truncating P/LP downstream), LoF frequency in the exon (gnomAD >= BS1 threshold), > 10% of the protein removed; +/-1,2 splice as exon skipping; initiation codon via the next in-frame Met in 100 codons; exon deletions out of scope",
+   "source": "Abou Tayoun 2018 Hum Mutat 39:1517 (ClinGen SVI PVS1 decision tree, Figure 1; doi:10.1002/humu.23626)",
+   "strength": null
+  },
+  {
+   "code": "BP7",
+   "direction": "benign",
+   "inputs": {
+    "spliceai": null
+   },
+   "met": "not_evaluable",
+   "missing_input": "SpliceAI score (annotations load-predictor --source spliceai, or a SpliceAI INFO field)",
+   "points": 0,
+   "reason": "no SpliceAI score for the allele",
+   "rule": "synonymous (not the first 1 or last 3 bases of an exon) or intronic at or beyond +7/-21 on the MANE Select transcript of the variant's gene, and SpliceAI <= 0.1; no conservation filter (Walker 2023)",
+   "source": "Richards 2015 Genet Med 17:405 (BP7); Walker 2023 AJHG 110:1046 (ClinGen SVI Splicing Subgroup: intronic at or beyond +7/-21, no conservation filter; doi:10.1016/j.ajhg.2023.06.002)",
+   "strength": null
+  },
+  {
+   "code": "PS1",
+   "direction": "pathogenic",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "transcripts (vcfclick annotations load-transcripts)",
+   "points": 0,
+   "reason": "no transcript models loaded",
+   "rule": "same amino acid change as a ClinVar >= 2-star P/LP SNV at the MANE Select codon (codon key), different nucleotide; Strong for P, Moderate for LP; not with SpliceAI >= 0.2 on the variant; comparators with SpliceAI >= 0.2 left out",
+   "source": "Richards 2015 Genet Med 17:405 Table 3 (PS1 and its splicing caveat); Walker 2023 AJHG 110:1046 (ClinGen SVI splicing: SpliceAI >= 0.2 predicts a splice impact); PS1_Moderate for a Likely pathogenic comparator: vcfclick's reading of the 61 of 122 released ClinGen CSpecs (cspec.genome.network, 2026-12-17) that write it",
+   "strength": null
+  },
+  {
+   "code": "PM5",
+   "direction": "pathogenic",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "transcripts (vcfclick annotations load-transcripts)",
+   "points": 0,
+   "reason": "no transcript models loaded",
+   "rule": "a different missense change than a ClinVar >= 2-star P/LP SNV at the MANE Select codon; Moderate for P, Supporting for LP; not when PS1 is met; not with SpliceAI >= 0.2 on the variant",
+   "source": "Richards 2015 Genet Med 17:405 Table 3 (PM5 and its splicing caveat); Walker 2023 AJHG 110:1046 (SpliceAI >= 0.2 predicts a splice impact); PM5_Supporting for a Likely pathogenic comparator: vcfclick's reading of the 71 of 122 released ClinGen CSpecs (cspec.genome.network, 2026-12-17) that write it",
+   "strength": null
+  },
+  {
+   "code": "PM4",
+   "direction": "pathogenic",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "consequences",
+   "points": 0,
+   "reason": "no consequence entry",
+   "rule": "stop_lost, or an in-frame insertion/deletion (CSQ_CANONICAL, else CSQ_WORST on the MANE Select transcript) outside every loaded repeat region",
+   "source": "Richards 2015 Genet Med 17:405 Table 3 (PM4); not combined with PVS1: Abou Tayoun 2018 Hum Mutat 39:1517",
+   "strength": null
+  },
+  {
+   "code": "BP3",
+   "direction": "benign",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "consequences",
+   "points": 0,
+   "reason": "no consequence entry",
+   "rule": "an in-frame insertion/deletion inside a loaded repeat region and outside every loaded domain and CSpec hotspot",
+   "source": "Richards 2015 Genet Med 17:405 Table 3 (BP3)",
+   "strength": null
+  },
+  {
+   "code": "PM1",
+   "direction": "pathogenic",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "consequences",
+   "points": 0,
+   "reason": "no consequence entry",
+   "rule": "a missense variant in a CSpec hotspot (residues on MANE Select) or a region of the user's domain BED; Moderate unless the CSpec says otherwise; PP3 + PM1 at most 4 points",
+   "source": "Richards 2015 Genet Med 17:405 Table 3 (PM1), from a ClinGen VCEP CSpec hotspot or the user's domain BED only; PP3 + PM1 at most 4 points: Pejaver 2022 AJHG 109:2163",
+   "strength": null
+  },
+  {
+   "code": "PP2",
+   "direction": "pathogenic",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "a CSpec rule enabling PP2 for the gene",
+   "points": 0,
+   "reason": "PP2 is off unless a CSpec enables it",
+   "rule": "missense in a gene the CSpec names for PP2",
+   "source": "Richards 2015 Genet Med 17:405 Table 3 (PP2); only where a ClinGen VCEP CSpec enables it",
+   "strength": null
+  },
+  {
+   "code": "BP1",
+   "direction": "benign",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "a CSpec rule enabling BP1 for the gene",
+   "points": 0,
+   "reason": "BP1 is off unless a CSpec enables it",
+   "rule": "missense in a gene the CSpec names for BP1",
+   "source": "Richards 2015 Genet Med 17:405 Table 3 (BP1); only where a ClinGen VCEP CSpec enables it",
+   "strength": null
+  },
+  {
+   "code": "PS3",
+   "direction": "pathogenic",
+   "inputs": {
+    "applied_line": 2,
+    "rows": [
+     {
+      "assessor": "lab A",
+      "criterion": "PS3",
+      "date": "2026-01-02",
+      "line": 2,
+      "note": "MAVE",
+      "odds_path": 20.0,
+      "pmids": [
+       "31892348"
+      ],
+      "reading": "PS3",
+      "strength": "Strong"
+     },
+     {
+      "assessor": "lab C",
+      "criterion": "BS3",
+      "date": "2026-01-02",
+      "line": 3,
+      "odds_path": 0.3,
+      "pmids": [
+       "31892349"
+      ],
+      "reading": "BS3",
+      "strength": "Supporting"
+     }
+    ]
+   },
+   "met": "met",
+   "missing_input": null,
+   "points": 4,
+   "reason": "OddsPath 20 (PMID 31892348, lab A 2026-01-02): PS3 Strong",
+   "rule": "user-asserted OddsPath per row (Brnich 2020 Table 3): > 350 PS3 Very Strong, > 18.7 Strong, > 4.3 Moderate, > 2.1 Supporting; < 0.053 BS3 Strong, < 0.23 Moderate, < 0.48 Supporting; 0.48-2.1 indeterminate. The strongest row applies; PS3 and BS3 rows at equal strength conflict and neither applies",
+   "source": "Brnich 2020 Genome Med 12:3, Table 3 (ClinGen SVI PS3/BS3 recommendation; doi:10.1186/s13073-019-0690-2)",
+   "strength": "Strong"
+  },
+  {
+   "code": "BS3",
+   "direction": "benign",
+   "inputs": {
+    "rows": [
+     {
+      "assessor": "lab A",
+      "criterion": "PS3",
+      "date": "2026-01-02",
+      "line": 2,
+      "note": "MAVE",
+      "odds_path": 20.0,
+      "pmids": [
+       "31892348"
+      ],
+      "reading": "PS3",
+      "strength": "Strong"
+     },
+     {
+      "assessor": "lab C",
+      "criterion": "BS3",
+      "date": "2026-01-02",
+      "line": 3,
+      "odds_path": 0.3,
+      "pmids": [
+       "31892349"
+      ],
+      "reading": "BS3",
+      "strength": "Supporting"
+     }
+    ]
+   },
+   "met": "not_met",
+   "missing_input": null,
+   "points": 0,
+   "reason": "PS3 Strong (line 2) outweighs BS3 Supporting",
+   "rule": "user-asserted OddsPath per row (Brnich 2020 Table 3): > 350 PS3 Very Strong, > 18.7 Strong, > 4.3 Moderate, > 2.1 Supporting; < 0.053 BS3 Strong, < 0.23 Moderate, < 0.48 Supporting; 0.48-2.1 indeterminate. The strongest row applies; PS3 and BS3 rows at equal strength conflict and neither applies",
+   "source": "Brnich 2020 Genome Med 12:3, Table 3 (ClinGen SVI PS3/BS3 recommendation; doi:10.1186/s13073-019-0690-2)",
+   "strength": null
+  },
+  {
+   "code": "PS4",
+   "direction": "pathogenic",
+   "inputs": {
+    "applied_line": 4,
+    "rows": [
+     {
+      "assessor": "lab A",
+      "ci_lower": 1.8,
+      "criterion": "PS4",
+      "date": "2026-01-02",
+      "line": 4,
+      "odds_ratio": 6.2,
+      "pmids": [
+       "12345",
+       "67890"
+      ],
+      "reading": "OR 6.2, CI lower 1.8",
+      "strength": "Strong"
+     },
+     {
+      "assessor": "lab A",
+      "controls_with_variant": 0,
+      "criterion": "PS4",
+      "date": "2026-01-02",
+      "line": 5,
+      "pmids": [
+       "23456"
+      ],
+      "probands": 3,
+      "reading": "3 unrelated probands, absent from controls",
+      "strength": "Moderate"
+     }
+    ]
+   },
+   "met": "met",
+   "missing_input": null,
+   "points": 4,
+   "reason": "OR 6.2, CI lower 1.8 (PMID 12345, 67890, lab A 2026-01-02): PS4 Strong",
+   "rule": "user-asserted per row: case-control OR (or RR) > 5 with a 95% CI lower bound > 1.0, Strong (Richards 2015 PS4 note 1); >= 2 unrelated affected probands and 0 controls with the variant, Moderate (note 2), or a CSpec proband scale; the strongest row applies",
+   "source": "Richards 2015 Genet Med 17:405, Table 3 PS4 notes 1-2 (doi:10.1038/gim.2015.30)",
+   "strength": "Strong"
+  },
+  {
+   "code": "PP4",
+   "direction": "pathogenic",
+   "inputs": {
+    "applied": 6,
+    "assertions": [
+     {
+      "assessor": "dr B",
+      "biesecker_2024": {
+       "diagnostic_yield": 0.5,
+       "note": "context only: PP4 is not scored from these points",
+       "source": "Biesecker 2024 AJHG 111:24, Table 2 (ClinGen SVI PP1/BS4 and PP4; doi:10.1016/j.ajhg.2023.11.009)",
+       "table2_points": 2.5
+      },
+      "blocked": false,
+      "criterion": "PP4",
+      "date": "2026-01-02",
+      "diagnostic_yield": 0.5,
+      "line": 6,
+      "origin": "evidence_file",
+      "phenotype_assessment": "clinic-1",
+      "pmids": [
+       "38103548"
+      ],
+      "strength": "Supporting"
+     }
+    ],
+    "denovo_scaling": null
+   },
+   "met": "met",
+   "missing_input": null,
+   "points": 1,
+   "reason": "phenotype assessment 'clinic-1' (PMID 38103548, dr B 2026-01-02): PP4 Supporting",
+   "rule": "user-asserted (an evidence-file row naming its phenotype assessment) or CSpec-specified; Supporting (Richards 2015). Not applied when PS2 or PM6 is met with --acmg-phenotype-fit and the row rests on that same assessment (--acmg-phenotype-assessment; an unnamed fit, or a CSpec PP4 naming no assessment, counts as the same). Biesecker 2024 Table 2 is recorded as context, never as points",
+   "source": "Richards 2015 Genet Med 17:405, Table 3 PP4 (doi:10.1038/gim.2015.30); context: Biesecker 2024 AJHG 111:24, Table 2 (ClinGen SVI PP1/BS4 and PP4; doi:10.1016/j.ajhg.2023.11.009)",
+   "strength": "Supporting"
+  }
+ ],
+ "no_run:chr2": [
+  {
+   "code": "BA1",
+   "direction": "benign",
+   "inputs": {
+    "benign_statistic": null,
+    "benign_statistic_from": null,
+    "gnomad": null,
+    "gnomad_state": "not_evaluable",
+    "pathogenic_statistic": null,
+    "threshold": 0.05,
+    "threshold_from": "ClinGen SVI default"
+   },
+   "met": "not_evaluable",
+   "missing_input": "POP_GNOMAD item",
+   "points": 0,
+   "reason": "gnomAD frequency unknown at the site",
+   "rule": "benign statistic > 0.05 (ClinGen SVI default) with AN >= 2,000, PASS, not on the BA1 exception list",
+   "source": "Ghosh 2018 Hum Mutat 39:1525 (ClinGen SVI BA1 recommendation, 2018; exception list v2018-07-30)",
+   "strength": null
+  },
+  {
+   "code": "BS1",
+   "direction": "benign",
+   "inputs": {
+    "benign_statistic": null,
+    "benign_statistic_from": null,
+    "gnomad": null,
+    "gnomad_state": "not_evaluable",
+    "pathogenic_statistic": null,
+    "threshold": 0.01,
+    "threshold_from": "flat default"
+   },
+   "met": "not_evaluable",
+   "missing_input": "POP_GNOMAD item",
+   "points": 0,
+   "reason": "gnomAD frequency unknown at the site",
+   "rule": "benign statistic > 0.01 (flat default) with AN >= 2,000, PASS",
+   "source": "Richards 2015 Genet Med 17:405 (BS1); Whiffin 2017 Genet Med 19:1151 (maximum credible AF)",
+   "strength": null
+  },
+  {
+   "code": "PM2",
+   "direction": "pathogenic",
+   "inputs": {
+    "benign_statistic": null,
+    "benign_statistic_from": null,
+    "bs1_threshold_from": "flat default",
+    "coverage_median_depth": null,
+    "gnomad": null,
+    "gnomad_state": "not_evaluable",
+    "pathogenic_statistic": null,
+    "threshold": 0.001
+   },
+   "met": "not_evaluable",
+   "missing_input": "POP_GNOMAD item",
+   "points": 0,
+   "reason": "no gnomAD record, and absence at the site is not shown",
+   "rule": "absent from gnomAD at a site of median depth >= 20, or pathogenic statistic <= 0.001 (BS1 0.01 / 10); applied at Supporting",
+   "source": "ClinGen SVI Recommendation for Absence/Rarity Criterion PM2, Version 1.0 (2020-09-04): PM2_Supporting; Richards 2015 Genet Med 17:405",
+   "strength": null
+  },
+  {
+   "code": "BS2",
+   "direction": "benign",
+   "inputs": {
+    "benign_statistic": null,
+    "benign_statistic_from": null,
+    "bs2_early_onset": null,
+    "gene": null,
+    "gnomad": null,
+    "gnomad_state": "not_evaluable",
+    "pathogenic_statistic": null
+   },
+   "met": "not_evaluable",
+   "missing_input": "bs2_early_onset for the gene (--acmg-gene-file)",
+   "points": 0,
+   "reason": "penetrance and onset of the gene not supplied",
+   "rule": "gnomAD nhomalt >= 2 in a gene the user flags as fully penetrant at an early age (bs2_early_onset), PASS",
+   "source": "Richards 2015 Genet Med 17:405 (BS2); Ghosh 2018 Hum Mutat 39:1525",
+   "strength": null
+  },
+  {
+   "code": "PP3",
+   "direction": "pathogenic",
+   "inputs": {
+    "missense_status": null,
+    "route": "missense",
+    "splice_route": {
+     "met": "not_evaluable",
+     "missing_input": "SpliceAI score (annotations load-predictor --source spliceai, or a SpliceAI INFO field)",
+     "reason": "no SpliceAI score for the allele",
+     "spliceai": null,
+     "strength": null
+    }
+   },
+   "met": "not_evaluable",
+   "missing_input": "INSILICO_PATHOGENIC item",
+   "points": 0,
+   "reason": "no in silico item",
+   "rule": "the primary predictor's score falls in a PP3 band; applied at the band's strength; missense only; or Walker 2023: SpliceAI max delta score >= 0.2 is PP3_Supporting, <= 0.1 is BP4_Supporting; not_evaluable without a SpliceAI score; one route, the stronger of the two",
+   "source": "Pejaver 2022 AJHG 109:2163 (ClinGen SVI PP3/BP4 calibration); Bergquist 2025 Genet Med 27:101402 (AlphaMissense)",
+   "strength": null
+  },
+  {
+   "code": "BP4",
+   "direction": "benign",
+   "inputs": {
+    "missense_status": null,
+    "route": "missense",
+    "splice_route": {
+     "met": "not_evaluable",
+     "missing_input": "SpliceAI score (annotations load-predictor --source spliceai, or a SpliceAI INFO field)",
+     "reason": "no SpliceAI score for the allele",
+     "spliceai": null,
+     "strength": null
+    }
+   },
+   "met": "not_evaluable",
+   "missing_input": "INSILICO_PATHOGENIC item",
+   "points": 0,
+   "reason": "no in silico item",
+   "rule": "the primary predictor's score falls in a BP4 band; applied at the band's strength (BP4 at most Strong); missense only; or Walker 2023: SpliceAI max delta score >= 0.2 is PP3_Supporting, <= 0.1 is BP4_Supporting; not_evaluable without a SpliceAI score; one route, missense needs both",
+   "source": "Pejaver 2022 AJHG 109:2163 (ClinGen SVI PP3/BP4 calibration); Bergquist 2025 Genet Med 27:101402 (AlphaMissense)",
+   "strength": null
+  },
+  {
+   "code": "PP5",
+   "direction": "pathogenic",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "--acmg-allow-pp5-bp6",
+   "points": 0,
+   "reason": "off: ClinGen SVI recommends against PP5/BP6 (Biesecker 2018)",
+   "rule": "ClinVar Pathogenic/Likely_pathogenic/Pathogenic/Likely_pathogenic with >= 2 stars and no conflict; only with --acmg-allow-pp5-bp6",
+   "source": "Richards 2015 Genet Med 17:405 (PP5/BP6); ClinGen SVI recommends against their use: Biesecker 2018 Genet Med 20:1687 (doi:10.1038/gim.2018.42)",
+   "strength": null
+  },
+  {
+   "code": "BP6",
+   "direction": "benign",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "--acmg-allow-pp5-bp6",
+   "points": 0,
+   "reason": "off: ClinGen SVI recommends against PP5/BP6 (Biesecker 2018)",
+   "rule": "ClinVar Benign/Likely_benign/Benign/Likely_benign with >= 2 stars and no conflict; only with --acmg-allow-pp5-bp6",
+   "source": "Richards 2015 Genet Med 17:405 (PP5/BP6); ClinGen SVI recommends against their use: Biesecker 2018 Genet Med 20:1687 (doi:10.1038/gim.2018.42)",
+   "strength": null
+  },
+  {
+   "code": "PS2",
+   "direction": "pathogenic",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "a family run (`db evidence`)",
+   "points": 0,
+   "reason": "no samples: family criteria need `db evidence` on a pedigree",
+   "rule": "de novo in the proband (`db trio` de novo model) with both parents unaffected (PED 1); SVI points per proband by parental relationships (confirmed: M3 parentage ok; assumed: not checked) and the user's phenotype fit: highly specific 2/1, consistent 1/0.5, consistent with high heterogeneity 0.5/0.25, not consistent 0/0; total 0.5 Supporting, 1 Moderate, 2 Strong, 4 Very Strong. Parentage that fails, or a posterior below 0.9, voids it",
+   "source": "ClinGen SVI Recommendation for de novo Criteria (PS2 & PM6) v1.1 (2018-03-18, updated 2021-05-05), Tables 1-2; Richards 2015 Genet Med 17:405",
+   "strength": null
+  },
+  {
+   "code": "PM6",
+   "direction": "pathogenic",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "a family run (`db evidence`)",
+   "points": 0,
+   "reason": "no samples: family criteria need `db evidence` on a pedigree",
+   "rule": "de novo in the proband (`db trio` de novo model) with both parents unaffected (PED 1); SVI points per proband by parental relationships (confirmed: M3 parentage ok; assumed: not checked) and the user's phenotype fit: highly specific 2/1, consistent 1/0.5, consistent with high heterogeneity 0.5/0.25, not consistent 0/0; total 0.5 Supporting, 1 Moderate, 2 Strong, 4 Very Strong. Parentage that fails, or a posterior below 0.9, voids it",
+   "source": "ClinGen SVI Recommendation for de novo Criteria (PS2 & PM6) v1.1 (2018-03-18, updated 2021-05-05), Tables 1-2; Richards 2015 Genet Med 17:405",
+   "strength": null
+  },
+  {
+   "code": "PM3",
+   "direction": "pathogenic",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "a family run (`db evidence`)",
+   "points": 0,
+   "reason": "no samples: family criteria need `db evidence` on a pedigree",
+   "rule": "affected proband; not a dominant gene (the caller's mode of inheritance, or GENE_MOI naming only dominant modes; unknown modes are read and reported as moi null); the variant meets PM2; per proband the best of: in trans (one parent's half of a `db trio` comphet pair against the other's) with a P/LP partner 1.0, with a VUS partner 0.25; phase unknown P 0.5, LP 0.25 (singletons only); homozygous 0.5 (a diploid call: autosomes, the chrX PAR, non-PAR chrX in a female; a haploid call is stored as gt=2 too and scores nothing). A partner must meet PM2 too; its class comes from ClinVar (store), else the cohort's INFO/CLNSIG. Total 0.5 Supporting, 1 Moderate, 2 Strong, 4 Very Strong",
+   "source": "ClinGen SVI Recommendation for in trans Criterion (PM3) v1.0 (2019-05-02), Tables 1-2; Richards 2015 Genet Med 17:405",
+   "strength": null
+  },
+  {
+   "code": "PP1",
+   "direction": "pathogenic",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "a family run (`db evidence`)",
+   "points": 0,
+   "reason": "no samples: family criteria need `db evidence` on a pedigree",
+   "rule": "N = 1/BF of cosegregation: product over the family's sibships where `db segregate` lists the variant consistent (dominant: 1/2 per informative meiosis; recessive: its p_random), the proband's own meiosis left out, times 1/2 per external informative meiosis; one family: N <= 1/8 Supporting, 1/16 Moderate, 1/32 Strong; more than one: 1/4, 1/8, 1/16. Not met when an affected blood relative with a carrier parent does not carry it. Without a mode of inheritance (the caller's, or one dominant or recessive mode in GENE_MOI) the weaker of the dominant and recessive readings counts. Off the autosomes the cohort counts no meiosis (external counts only); chrY is not read. A gene-file reduced_penetrance gene counts affected carriers' meioses only (Jarvik 2016): unaffected relatives, carriers or not, are not informative",
+   "source": "Jarvik and Browning 2016 Am J Hum Genet 98:1077 (doi:10.1016/j.ajhg.2016.04.003), Table 1; Richards 2015 Genet Med 17:405",
+   "strength": null
+  },
+  {
+   "code": "BS4",
+   "direction": "benign",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "a family run (`db evidence`)",
+   "points": 0,
+   "reason": "no samples: family criteria need `db evidence` on a pedigree",
+   "rule": "an affected blood relative of the proband with a carrier parent who could pass the variant on (any parent on autosomes and the chrX PAR; on non-PAR chrX the mother, or the father to a daughter; on chrM the mother; chrY is not read) has a stored hom-ref call (GQ and DP at the trio gates) at a variant the proband carries, or the external file counts an affected non-carrier; Strong. A phenocopy (a common or heterogeneous disease) can mimic it (Jarvik 2016). An unaffected carrier is never counted against the variant (expected under reduced penetrance)",
+   "source": "Jarvik and Browning 2016 Am J Hum Genet 98:1077 (doi:10.1016/j.ajhg.2016.04.003), Table 1; Richards 2015 Genet Med 17:405",
+   "strength": null
+  },
+  {
+   "code": "PVS1",
+   "direction": "pathogenic",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "transcripts (vcfclick annotations load-transcripts)",
+   "points": 0,
+   "reason": "no transcript models loaded",
+   "rule": "Abou Tayoun 2018 Figure 1 on the MANE Select transcript: LoF mechanism (ClinGen HI 3/30, gene-file lof_mechanism, or >= 2 ClinVar >= 2-star P/LP LoF), then NMD (stop before the last 50 bp of the penultimate exon), critical region (ClinVar truncating P/LP downstream), LoF frequency in the exon (gnomAD >= BS1 threshold), > 10% of the protein removed; +/-1,2 splice as exon skipping; initiation codon via the next in-frame Met in 100 codons; exon deletions out of scope",
+   "source": "Abou Tayoun 2018 Hum Mutat 39:1517 (ClinGen SVI PVS1 decision tree, Figure 1; doi:10.1002/humu.23626)",
+   "strength": null
+  },
+  {
+   "code": "BP7",
+   "direction": "benign",
+   "inputs": {
+    "spliceai": null
+   },
+   "met": "not_evaluable",
+   "missing_input": "SpliceAI score (annotations load-predictor --source spliceai, or a SpliceAI INFO field)",
+   "points": 0,
+   "reason": "no SpliceAI score for the allele",
+   "rule": "synonymous (not the first 1 or last 3 bases of an exon) or intronic at or beyond +7/-21 on the MANE Select transcript of the variant's gene, and SpliceAI <= 0.1; no conservation filter (Walker 2023)",
+   "source": "Richards 2015 Genet Med 17:405 (BP7); Walker 2023 AJHG 110:1046 (ClinGen SVI Splicing Subgroup: intronic at or beyond +7/-21, no conservation filter; doi:10.1016/j.ajhg.2023.06.002)",
+   "strength": null
+  },
+  {
+   "code": "PS1",
+   "direction": "pathogenic",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "transcripts (vcfclick annotations load-transcripts)",
+   "points": 0,
+   "reason": "no transcript models loaded",
+   "rule": "same amino acid change as a ClinVar >= 2-star P/LP SNV at the MANE Select codon (codon key), different nucleotide; Strong for P, Moderate for LP; not with SpliceAI >= 0.2 on the variant; comparators with SpliceAI >= 0.2 left out",
+   "source": "Richards 2015 Genet Med 17:405 Table 3 (PS1 and its splicing caveat); Walker 2023 AJHG 110:1046 (ClinGen SVI splicing: SpliceAI >= 0.2 predicts a splice impact); PS1_Moderate for a Likely pathogenic comparator: vcfclick's reading of the 61 of 122 released ClinGen CSpecs (cspec.genome.network, 2026-12-17) that write it",
+   "strength": null
+  },
+  {
+   "code": "PM5",
+   "direction": "pathogenic",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "transcripts (vcfclick annotations load-transcripts)",
+   "points": 0,
+   "reason": "no transcript models loaded",
+   "rule": "a different missense change than a ClinVar >= 2-star P/LP SNV at the MANE Select codon; Moderate for P, Supporting for LP; not when PS1 is met; not with SpliceAI >= 0.2 on the variant",
+   "source": "Richards 2015 Genet Med 17:405 Table 3 (PM5 and its splicing caveat); Walker 2023 AJHG 110:1046 (SpliceAI >= 0.2 predicts a splice impact); PM5_Supporting for a Likely pathogenic comparator: vcfclick's reading of the 71 of 122 released ClinGen CSpecs (cspec.genome.network, 2026-12-17) that write it",
+   "strength": null
+  },
+  {
+   "code": "PM4",
+   "direction": "pathogenic",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "consequences",
+   "points": 0,
+   "reason": "no consequence entry",
+   "rule": "stop_lost, or an in-frame insertion/deletion (CSQ_CANONICAL, else CSQ_WORST on the MANE Select transcript) outside every loaded repeat region",
+   "source": "Richards 2015 Genet Med 17:405 Table 3 (PM4); not combined with PVS1: Abou Tayoun 2018 Hum Mutat 39:1517",
+   "strength": null
+  },
+  {
+   "code": "BP3",
+   "direction": "benign",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "consequences",
+   "points": 0,
+   "reason": "no consequence entry",
+   "rule": "an in-frame insertion/deletion inside a loaded repeat region and outside every loaded domain and CSpec hotspot",
+   "source": "Richards 2015 Genet Med 17:405 Table 3 (BP3)",
+   "strength": null
+  },
+  {
+   "code": "PM1",
+   "direction": "pathogenic",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "consequences",
+   "points": 0,
+   "reason": "no consequence entry",
+   "rule": "a missense variant in a CSpec hotspot (residues on MANE Select) or a region of the user's domain BED; Moderate unless the CSpec says otherwise; PP3 + PM1 at most 4 points",
+   "source": "Richards 2015 Genet Med 17:405 Table 3 (PM1), from a ClinGen VCEP CSpec hotspot or the user's domain BED only; PP3 + PM1 at most 4 points: Pejaver 2022 AJHG 109:2163",
+   "strength": null
+  },
+  {
+   "code": "PP2",
+   "direction": "pathogenic",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "a CSpec rule enabling PP2 for the gene",
+   "points": 0,
+   "reason": "PP2 is off unless a CSpec enables it",
+   "rule": "missense in a gene the CSpec names for PP2",
+   "source": "Richards 2015 Genet Med 17:405 Table 3 (PP2); only where a ClinGen VCEP CSpec enables it",
+   "strength": null
+  },
+  {
+   "code": "BP1",
+   "direction": "benign",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "a CSpec rule enabling BP1 for the gene",
+   "points": 0,
+   "reason": "BP1 is off unless a CSpec enables it",
+   "rule": "missense in a gene the CSpec names for BP1",
+   "source": "Richards 2015 Genet Med 17:405 Table 3 (BP1); only where a ClinGen VCEP CSpec enables it",
+   "strength": null
+  },
+  {
+   "code": "PS3",
+   "direction": "pathogenic",
+   "inputs": {
+    "rows": [
+     {
+      "assessor": "lab D",
+      "criterion": "BS3",
+      "date": "2025-12-31",
+      "line": 7,
+      "odds_path": 0.01,
+      "pmids": [
+       "111"
+      ],
+      "reading": "BS3",
+      "strength": "Strong"
+     }
+    ]
+   },
+   "met": "not_met",
+   "missing_input": null,
+   "points": 0,
+   "reason": "BS3 Strong (line 7) applies instead",
+   "rule": "user-asserted OddsPath per row (Brnich 2020 Table 3): > 350 PS3 Very Strong, > 18.7 Strong, > 4.3 Moderate, > 2.1 Supporting; < 0.053 BS3 Strong, < 0.23 Moderate, < 0.48 Supporting; 0.48-2.1 indeterminate. The strongest row applies; PS3 and BS3 rows at equal strength conflict and neither applies",
+   "source": "Brnich 2020 Genome Med 12:3, Table 3 (ClinGen SVI PS3/BS3 recommendation; doi:10.1186/s13073-019-0690-2)",
+   "strength": null
+  },
+  {
+   "code": "BS3",
+   "direction": "benign",
+   "inputs": {
+    "applied_line": 7,
+    "rows": [
+     {
+      "assessor": "lab D",
+      "criterion": "BS3",
+      "date": "2025-12-31",
+      "line": 7,
+      "odds_path": 0.01,
+      "pmids": [
+       "111"
+      ],
+      "reading": "BS3",
+      "strength": "Strong"
+     }
+    ]
+   },
+   "met": "met",
+   "missing_input": null,
+   "points": -4,
+   "reason": "OddsPath 0.01 (PMID 111, lab D 2025-12-31): BS3 Strong",
+   "rule": "user-asserted OddsPath per row (Brnich 2020 Table 3): > 350 PS3 Very Strong, > 18.7 Strong, > 4.3 Moderate, > 2.1 Supporting; < 0.053 BS3 Strong, < 0.23 Moderate, < 0.48 Supporting; 0.48-2.1 indeterminate. The strongest row applies; PS3 and BS3 rows at equal strength conflict and neither applies",
+   "source": "Brnich 2020 Genome Med 12:3, Table 3 (ClinGen SVI PS3/BS3 recommendation; doi:10.1186/s13073-019-0690-2)",
+   "strength": "Strong"
+  },
+  {
+   "code": "PS4",
+   "direction": "pathogenic",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "a PS4 row for this variant in the evidence file",
+   "points": 0,
+   "reason": "the evidence file has no PS4 row for this variant",
+   "rule": "user-asserted per row: case-control OR (or RR) > 5 with a 95% CI lower bound > 1.0, Strong (Richards 2015 PS4 note 1); >= 2 unrelated affected probands and 0 controls with the variant, Moderate (note 2), or a CSpec proband scale; the strongest row applies",
+   "source": "Richards 2015 Genet Med 17:405, Table 3 PS4 notes 1-2 (doi:10.1038/gim.2015.30)",
+   "strength": null
+  },
+  {
+   "code": "PP4",
+   "direction": "pathogenic",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "a PP4 row for this variant in the evidence file",
+   "points": 0,
+   "reason": "no PP4 assertion for this variant",
+   "rule": "user-asserted (an evidence-file row naming its phenotype assessment) or CSpec-specified; Supporting (Richards 2015). Not applied when PS2 or PM6 is met with --acmg-phenotype-fit and the row rests on that same assessment (--acmg-phenotype-assessment; an unnamed fit, or a CSpec PP4 naming no assessment, counts as the same). Biesecker 2024 Table 2 is recorded as context, never as points",
+   "source": "Richards 2015 Genet Med 17:405, Table 3 PP4 (doi:10.1038/gim.2015.30); context: Biesecker 2024 AJHG 111:24, Table 2 (ClinGen SVI PP1/BS4 and PP4; doi:10.1016/j.ajhg.2023.11.009)",
+   "strength": null
+  }
+ ],
+ "run:chr1": [
+  {
+   "code": "BA1",
+   "direction": "benign",
+   "inputs": {
+    "benign_statistic": null,
+    "benign_statistic_from": null,
+    "gnomad": null,
+    "gnomad_state": "not_evaluable",
+    "pathogenic_statistic": null,
+    "threshold": 0.05,
+    "threshold_from": "ClinGen SVI default"
+   },
+   "met": "not_evaluable",
+   "missing_input": "POP_GNOMAD item",
+   "points": 0,
+   "reason": "gnomAD frequency unknown at the site",
+   "rule": "benign statistic > 0.05 (ClinGen SVI default) with AN >= 2,000, PASS, not on the BA1 exception list",
+   "source": "Ghosh 2018 Hum Mutat 39:1525 (ClinGen SVI BA1 recommendation, 2018; exception list v2018-07-30)",
+   "strength": null
+  },
+  {
+   "code": "BS1",
+   "direction": "benign",
+   "inputs": {
+    "benign_statistic": null,
+    "benign_statistic_from": null,
+    "gnomad": null,
+    "gnomad_state": "not_evaluable",
+    "pathogenic_statistic": null,
+    "threshold": 0.01,
+    "threshold_from": "flat default"
+   },
+   "met": "not_evaluable",
+   "missing_input": "POP_GNOMAD item",
+   "points": 0,
+   "reason": "gnomAD frequency unknown at the site",
+   "rule": "benign statistic > 0.01 (flat default) with AN >= 2,000, PASS",
+   "source": "Richards 2015 Genet Med 17:405 (BS1); Whiffin 2017 Genet Med 19:1151 (maximum credible AF)",
+   "strength": null
+  },
+  {
+   "code": "PM2",
+   "direction": "pathogenic",
+   "inputs": {
+    "benign_statistic": null,
+    "benign_statistic_from": null,
+    "bs1_threshold_from": "flat default",
+    "coverage_median_depth": null,
+    "gnomad": null,
+    "gnomad_state": "not_evaluable",
+    "pathogenic_statistic": null,
+    "threshold": 0.001
+   },
+   "met": "not_evaluable",
+   "missing_input": "POP_GNOMAD item",
+   "points": 0,
+   "reason": "no gnomAD record, and absence at the site is not shown",
+   "rule": "absent from gnomAD at a site of median depth >= 20, or pathogenic statistic <= 0.001 (BS1 0.01 / 10); applied at Supporting",
+   "source": "ClinGen SVI Recommendation for Absence/Rarity Criterion PM2, Version 1.0 (2020-09-04): PM2_Supporting; Richards 2015 Genet Med 17:405",
+   "strength": null
+  },
+  {
+   "code": "BS2",
+   "direction": "benign",
+   "inputs": {
+    "benign_statistic": null,
+    "benign_statistic_from": null,
+    "bs2_early_onset": null,
+    "gene": null,
+    "gnomad": null,
+    "gnomad_state": "not_evaluable",
+    "pathogenic_statistic": null
+   },
+   "met": "not_evaluable",
+   "missing_input": "bs2_early_onset for the gene (--acmg-gene-file)",
+   "points": 0,
+   "reason": "penetrance and onset of the gene not supplied",
+   "rule": "gnomAD nhomalt >= 2 in a gene the user flags as fully penetrant at an early age (bs2_early_onset), PASS",
+   "source": "Richards 2015 Genet Med 17:405 (BS2); Ghosh 2018 Hum Mutat 39:1525",
+   "strength": null
+  },
+  {
+   "code": "PP3",
+   "direction": "pathogenic",
+   "inputs": {
+    "missense_status": null,
+    "route": "missense",
+    "splice_route": {
+     "met": "not_evaluable",
+     "missing_input": "SpliceAI score (annotations load-predictor --source spliceai, or a SpliceAI INFO field)",
+     "reason": "no SpliceAI score for the allele",
+     "spliceai": null,
+     "strength": null
+    }
+   },
+   "met": "not_evaluable",
+   "missing_input": "INSILICO_PATHOGENIC item",
+   "points": 0,
+   "reason": "no in silico item",
+   "rule": "the primary predictor's score falls in a PP3 band; applied at the band's strength; missense only; or Walker 2023: SpliceAI max delta score >= 0.2 is PP3_Supporting, <= 0.1 is BP4_Supporting; not_evaluable without a SpliceAI score; one route, the stronger of the two",
+   "source": "Pejaver 2022 AJHG 109:2163 (ClinGen SVI PP3/BP4 calibration); Bergquist 2025 Genet Med 27:101402 (AlphaMissense)",
+   "strength": null
+  },
+  {
+   "code": "BP4",
+   "direction": "benign",
+   "inputs": {
+    "missense_status": null,
+    "route": "missense",
+    "splice_route": {
+     "met": "not_evaluable",
+     "missing_input": "SpliceAI score (annotations load-predictor --source spliceai, or a SpliceAI INFO field)",
+     "reason": "no SpliceAI score for the allele",
+     "spliceai": null,
+     "strength": null
+    }
+   },
+   "met": "not_evaluable",
+   "missing_input": "INSILICO_PATHOGENIC item",
+   "points": 0,
+   "reason": "no in silico item",
+   "rule": "the primary predictor's score falls in a BP4 band; applied at the band's strength (BP4 at most Strong); missense only; or Walker 2023: SpliceAI max delta score >= 0.2 is PP3_Supporting, <= 0.1 is BP4_Supporting; not_evaluable without a SpliceAI score; one route, missense needs both",
+   "source": "Pejaver 2022 AJHG 109:2163 (ClinGen SVI PP3/BP4 calibration); Bergquist 2025 Genet Med 27:101402 (AlphaMissense)",
+   "strength": null
+  },
+  {
+   "code": "PP5",
+   "direction": "pathogenic",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "--acmg-allow-pp5-bp6",
+   "points": 0,
+   "reason": "off: ClinGen SVI recommends against PP5/BP6 (Biesecker 2018)",
+   "rule": "ClinVar Pathogenic/Likely_pathogenic/Pathogenic/Likely_pathogenic with >= 2 stars and no conflict; only with --acmg-allow-pp5-bp6",
+   "source": "Richards 2015 Genet Med 17:405 (PP5/BP6); ClinGen SVI recommends against their use: Biesecker 2018 Genet Med 20:1687 (doi:10.1038/gim.2018.42)",
+   "strength": null
+  },
+  {
+   "code": "BP6",
+   "direction": "benign",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "--acmg-allow-pp5-bp6",
+   "points": 0,
+   "reason": "off: ClinGen SVI recommends against PP5/BP6 (Biesecker 2018)",
+   "rule": "ClinVar Benign/Likely_benign/Benign/Likely_benign with >= 2 stars and no conflict; only with --acmg-allow-pp5-bp6",
+   "source": "Richards 2015 Genet Med 17:405 (PP5/BP6); ClinGen SVI recommends against their use: Biesecker 2018 Genet Med 20:1687 (doi:10.1038/gim.2018.42)",
+   "strength": null
+  },
+  {
+   "code": "PS2",
+   "direction": "pathogenic",
+   "inputs": {
+    "DENOVO_POSTERIOR": {
+     "state": null,
+     "value": null
+    },
+    "INH_DENOVO": null,
+    "PARENTAGE": null,
+    "father_affected": null,
+    "mother_affected": null,
+    "phenotype_fit": null
+   },
+   "met": "not_evaluable",
+   "missing_input": "INH_DENOVO item",
+   "points": 0,
+   "reason": "the de novo model could not run",
+   "rule": "de novo in the proband (`db trio` de novo model) with both parents unaffected (PED 1); SVI points per proband by parental relationships (confirmed: M3 parentage ok; assumed: not checked) and the user's phenotype fit: highly specific 2/1, consistent 1/0.5, consistent with high heterogeneity 0.5/0.25, not consistent 0/0; total 0.5 Supporting, 1 Moderate, 2 Strong, 4 Very Strong. Parentage that fails, or a posterior below 0.9, voids it",
+   "source": "ClinGen SVI Recommendation for de novo Criteria (PS2 & PM6) v1.1 (2018-03-18, updated 2021-05-05), Tables 1-2; Richards 2015 Genet Med 17:405",
+   "strength": null
+  },
+  {
+   "code": "PM6",
+   "direction": "pathogenic",
+   "inputs": {
+    "DENOVO_POSTERIOR": {
+     "state": null,
+     "value": null
+    },
+    "INH_DENOVO": null,
+    "PARENTAGE": null,
+    "father_affected": null,
+    "mother_affected": null,
+    "phenotype_fit": null
+   },
+   "met": "not_evaluable",
+   "missing_input": "INH_DENOVO item",
+   "points": 0,
+   "reason": "the de novo model could not run",
+   "rule": "de novo in the proband (`db trio` de novo model) with both parents unaffected (PED 1); SVI points per proband by parental relationships (confirmed: M3 parentage ok; assumed: not checked) and the user's phenotype fit: highly specific 2/1, consistent 1/0.5, consistent with high heterogeneity 0.5/0.25, not consistent 0/0; total 0.5 Supporting, 1 Moderate, 2 Strong, 4 Very Strong. Parentage that fails, or a posterior below 0.9, voids it",
+   "source": "ClinGen SVI Recommendation for de novo Criteria (PS2 & PM6) v1.1 (2018-03-18, updated 2021-05-05), Tables 1-2; Richards 2015 Genet Med 17:405",
+   "strength": null
+  },
+  {
+   "code": "PM3",
+   "direction": "pathogenic",
+   "inputs": {
+    "proband_affected": null
+   },
+   "met": "not_evaluable",
+   "missing_input": "proband affection status (PED phenotype 2)",
+   "points": 0,
+   "reason": "the proband's affection status is unknown",
+   "rule": "affected proband; not a dominant gene (the caller's mode of inheritance, or GENE_MOI naming only dominant modes; unknown modes are read and reported as moi null); the variant meets PM2; per proband the best of: in trans (one parent's half of a `db trio` comphet pair against the other's) with a P/LP partner 1.0, with a VUS partner 0.25; phase unknown P 0.5, LP 0.25 (singletons only); homozygous 0.5 (a diploid call: autosomes, the chrX PAR, non-PAR chrX in a female; a haploid call is stored as gt=2 too and scores nothing). A partner must meet PM2 too; its class comes from ClinVar (store), else the cohort's INFO/CLNSIG. Total 0.5 Supporting, 1 Moderate, 2 Strong, 4 Very Strong",
+   "source": "ClinGen SVI Recommendation for in trans Criterion (PM3) v1.0 (2019-05-02), Tables 1-2; Richards 2015 Genet Med 17:405",
+   "strength": null
+  },
+  {
+   "code": "PP1",
+   "direction": "pathogenic",
+   "inputs": {
+    "affected_noncarriers": [],
+    "external": null,
+    "sibships": []
+   },
+   "met": "not_evaluable",
+   "missing_input": "a proband call carrying the variant",
+   "points": 0,
+   "reason": "proband not read",
+   "rule": "N = 1/BF of cosegregation: product over the family's sibships where `db segregate` lists the variant consistent (dominant: 1/2 per informative meiosis; recessive: its p_random), the proband's own meiosis left out, times 1/2 per external informative meiosis; one family: N <= 1/8 Supporting, 1/16 Moderate, 1/32 Strong; more than one: 1/4, 1/8, 1/16. Not met when an affected blood relative with a carrier parent does not carry it. Without a mode of inheritance (the caller's, or one dominant or recessive mode in GENE_MOI) the weaker of the dominant and recessive readings counts. Off the autosomes the cohort counts no meiosis (external counts only); chrY is not read. A gene-file reduced_penetrance gene counts affected carriers' meioses only (Jarvik 2016): unaffected relatives, carriers or not, are not informative",
+   "source": "Jarvik and Browning 2016 Am J Hum Genet 98:1077 (doi:10.1016/j.ajhg.2016.04.003), Table 1; Richards 2015 Genet Med 17:405",
+   "strength": null
+  },
+  {
+   "code": "BS4",
+   "direction": "benign",
+   "inputs": {
+    "affected_relatives": [],
+    "external": null,
+    "proband_state": null,
+    "region": "auto"
+   },
+   "met": "not_evaluable",
+   "missing_input": "a proband call carrying the variant",
+   "points": 0,
+   "reason": "proband not read",
+   "rule": "an affected blood relative of the proband with a carrier parent who could pass the variant on (any parent on autosomes and the chrX PAR; on non-PAR chrX the mother, or the father to a daughter; on chrM the mother; chrY is not read) has a stored hom-ref call (GQ and DP at the trio gates) at a variant the proband carries, or the external file counts an affected non-carrier; Strong. A phenocopy (a common or heterogeneous disease) can mimic it (Jarvik 2016). An unaffected carrier is never counted against the variant (expected under reduced penetrance)",
+   "source": "Jarvik and Browning 2016 Am J Hum Genet 98:1077 (doi:10.1016/j.ajhg.2016.04.003), Table 1; Richards 2015 Genet Med 17:405",
+   "strength": null
+  },
+  {
+   "code": "PVS1",
+   "direction": "pathogenic",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "transcripts (vcfclick annotations load-transcripts)",
+   "points": 0,
+   "reason": "no transcript models loaded",
+   "rule": "Abou Tayoun 2018 Figure 1 on the MANE Select transcript: LoF mechanism (ClinGen HI 3/30, gene-file lof_mechanism, or >= 2 ClinVar >= 2-star P/LP LoF), then NMD (stop before the last 50 bp of the penultimate exon), critical region (ClinVar truncating P/LP downstream), LoF frequency in the exon (gnomAD >= BS1 threshold), > 10% of the protein removed; +/-1,2 splice as exon skipping; initiation codon via the next in-frame Met in 100 codons; exon deletions out of scope",
+   "source": "Abou Tayoun 2018 Hum Mutat 39:1517 (ClinGen SVI PVS1 decision tree, Figure 1; doi:10.1002/humu.23626)",
+   "strength": null
+  },
+  {
+   "code": "BP7",
+   "direction": "benign",
+   "inputs": {
+    "spliceai": null
+   },
+   "met": "not_evaluable",
+   "missing_input": "SpliceAI score (annotations load-predictor --source spliceai, or a SpliceAI INFO field)",
+   "points": 0,
+   "reason": "no SpliceAI score for the allele",
+   "rule": "synonymous (not the first 1 or last 3 bases of an exon) or intronic at or beyond +7/-21 on the MANE Select transcript of the variant's gene, and SpliceAI <= 0.1; no conservation filter (Walker 2023)",
+   "source": "Richards 2015 Genet Med 17:405 (BP7); Walker 2023 AJHG 110:1046 (ClinGen SVI Splicing Subgroup: intronic at or beyond +7/-21, no conservation filter; doi:10.1016/j.ajhg.2023.06.002)",
+   "strength": null
+  },
+  {
+   "code": "PS1",
+   "direction": "pathogenic",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "transcripts (vcfclick annotations load-transcripts)",
+   "points": 0,
+   "reason": "no transcript models loaded",
+   "rule": "same amino acid change as a ClinVar >= 2-star P/LP SNV at the MANE Select codon (codon key), different nucleotide; Strong for P, Moderate for LP; not with SpliceAI >= 0.2 on the variant; comparators with SpliceAI >= 0.2 left out",
+   "source": "Richards 2015 Genet Med 17:405 Table 3 (PS1 and its splicing caveat); Walker 2023 AJHG 110:1046 (ClinGen SVI splicing: SpliceAI >= 0.2 predicts a splice impact); PS1_Moderate for a Likely pathogenic comparator: vcfclick's reading of the 61 of 122 released ClinGen CSpecs (cspec.genome.network, 2026-12-17) that write it",
+   "strength": null
+  },
+  {
+   "code": "PM5",
+   "direction": "pathogenic",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "transcripts (vcfclick annotations load-transcripts)",
+   "points": 0,
+   "reason": "no transcript models loaded",
+   "rule": "a different missense change than a ClinVar >= 2-star P/LP SNV at the MANE Select codon; Moderate for P, Supporting for LP; not when PS1 is met; not with SpliceAI >= 0.2 on the variant",
+   "source": "Richards 2015 Genet Med 17:405 Table 3 (PM5 and its splicing caveat); Walker 2023 AJHG 110:1046 (SpliceAI >= 0.2 predicts a splice impact); PM5_Supporting for a Likely pathogenic comparator: vcfclick's reading of the 71 of 122 released ClinGen CSpecs (cspec.genome.network, 2026-12-17) that write it",
+   "strength": null
+  },
+  {
+   "code": "PM4",
+   "direction": "pathogenic",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "consequences",
+   "points": 0,
+   "reason": "no consequence entry",
+   "rule": "stop_lost, or an in-frame insertion/deletion (CSQ_CANONICAL, else CSQ_WORST on the MANE Select transcript) outside every loaded repeat region",
+   "source": "Richards 2015 Genet Med 17:405 Table 3 (PM4); not combined with PVS1: Abou Tayoun 2018 Hum Mutat 39:1517",
+   "strength": null
+  },
+  {
+   "code": "BP3",
+   "direction": "benign",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "consequences",
+   "points": 0,
+   "reason": "no consequence entry",
+   "rule": "an in-frame insertion/deletion inside a loaded repeat region and outside every loaded domain and CSpec hotspot",
+   "source": "Richards 2015 Genet Med 17:405 Table 3 (BP3)",
+   "strength": null
+  },
+  {
+   "code": "PM1",
+   "direction": "pathogenic",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "consequences",
+   "points": 0,
+   "reason": "no consequence entry",
+   "rule": "a missense variant in a CSpec hotspot (residues on MANE Select) or a region of the user's domain BED; Moderate unless the CSpec says otherwise; PP3 + PM1 at most 4 points",
+   "source": "Richards 2015 Genet Med 17:405 Table 3 (PM1), from a ClinGen VCEP CSpec hotspot or the user's domain BED only; PP3 + PM1 at most 4 points: Pejaver 2022 AJHG 109:2163",
+   "strength": null
+  },
+  {
+   "code": "PP2",
+   "direction": "pathogenic",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "a CSpec rule enabling PP2 for the gene",
+   "points": 0,
+   "reason": "PP2 is off unless a CSpec enables it",
+   "rule": "missense in a gene the CSpec names for PP2",
+   "source": "Richards 2015 Genet Med 17:405 Table 3 (PP2); only where a ClinGen VCEP CSpec enables it",
+   "strength": null
+  },
+  {
+   "code": "BP1",
+   "direction": "benign",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "a CSpec rule enabling BP1 for the gene",
+   "points": 0,
+   "reason": "BP1 is off unless a CSpec enables it",
+   "rule": "missense in a gene the CSpec names for BP1",
+   "source": "Richards 2015 Genet Med 17:405 Table 3 (BP1); only where a ClinGen VCEP CSpec enables it",
+   "strength": null
+  },
+  {
+   "code": "PS3",
+   "direction": "pathogenic",
+   "inputs": {
+    "applied_line": 2,
+    "rows": [
+     {
+      "assessor": "lab A",
+      "criterion": "PS3",
+      "date": "2026-01-02",
+      "line": 2,
+      "note": "MAVE",
+      "odds_path": 20.0,
+      "pmids": [
+       "31892348"
+      ],
+      "reading": "PS3",
+      "strength": "Strong"
+     },
+     {
+      "assessor": "lab C",
+      "criterion": "BS3",
+      "date": "2026-01-02",
+      "line": 3,
+      "odds_path": 0.3,
+      "pmids": [
+       "31892349"
+      ],
+      "reading": "BS3",
+      "strength": "Supporting"
+     }
+    ]
+   },
+   "met": "met",
+   "missing_input": null,
+   "points": 4,
+   "reason": "OddsPath 20 (PMID 31892348, lab A 2026-01-02): PS3 Strong",
+   "rule": "user-asserted OddsPath per row (Brnich 2020 Table 3): > 350 PS3 Very Strong, > 18.7 Strong, > 4.3 Moderate, > 2.1 Supporting; < 0.053 BS3 Strong, < 0.23 Moderate, < 0.48 Supporting; 0.48-2.1 indeterminate. The strongest row applies; PS3 and BS3 rows at equal strength conflict and neither applies",
+   "source": "Brnich 2020 Genome Med 12:3, Table 3 (ClinGen SVI PS3/BS3 recommendation; doi:10.1186/s13073-019-0690-2)",
+   "strength": "Strong"
+  },
+  {
+   "code": "BS3",
+   "direction": "benign",
+   "inputs": {
+    "rows": [
+     {
+      "assessor": "lab A",
+      "criterion": "PS3",
+      "date": "2026-01-02",
+      "line": 2,
+      "note": "MAVE",
+      "odds_path": 20.0,
+      "pmids": [
+       "31892348"
+      ],
+      "reading": "PS3",
+      "strength": "Strong"
+     },
+     {
+      "assessor": "lab C",
+      "criterion": "BS3",
+      "date": "2026-01-02",
+      "line": 3,
+      "odds_path": 0.3,
+      "pmids": [
+       "31892349"
+      ],
+      "reading": "BS3",
+      "strength": "Supporting"
+     }
+    ]
+   },
+   "met": "not_met",
+   "missing_input": null,
+   "points": 0,
+   "reason": "PS3 Strong (line 2) outweighs BS3 Supporting",
+   "rule": "user-asserted OddsPath per row (Brnich 2020 Table 3): > 350 PS3 Very Strong, > 18.7 Strong, > 4.3 Moderate, > 2.1 Supporting; < 0.053 BS3 Strong, < 0.23 Moderate, < 0.48 Supporting; 0.48-2.1 indeterminate. The strongest row applies; PS3 and BS3 rows at equal strength conflict and neither applies",
+   "source": "Brnich 2020 Genome Med 12:3, Table 3 (ClinGen SVI PS3/BS3 recommendation; doi:10.1186/s13073-019-0690-2)",
+   "strength": null
+  },
+  {
+   "code": "PS4",
+   "direction": "pathogenic",
+   "inputs": {
+    "applied_line": 4,
+    "rows": [
+     {
+      "assessor": "lab A",
+      "ci_lower": 1.8,
+      "criterion": "PS4",
+      "date": "2026-01-02",
+      "line": 4,
+      "odds_ratio": 6.2,
+      "pmids": [
+       "12345",
+       "67890"
+      ],
+      "reading": "OR 6.2, CI lower 1.8",
+      "strength": "Strong"
+     },
+     {
+      "assessor": "lab A",
+      "controls_with_variant": 0,
+      "criterion": "PS4",
+      "date": "2026-01-02",
+      "line": 5,
+      "pmids": [
+       "23456"
+      ],
+      "probands": 3,
+      "reading": "3 unrelated probands, absent from controls",
+      "strength": "Moderate"
+     }
+    ]
+   },
+   "met": "met",
+   "missing_input": null,
+   "points": 4,
+   "reason": "OR 6.2, CI lower 1.8 (PMID 12345, 67890, lab A 2026-01-02): PS4 Strong",
+   "rule": "user-asserted per row: case-control OR (or RR) > 5 with a 95% CI lower bound > 1.0, Strong (Richards 2015 PS4 note 1); >= 2 unrelated affected probands and 0 controls with the variant, Moderate (note 2), or a CSpec proband scale; the strongest row applies",
+   "source": "Richards 2015 Genet Med 17:405, Table 3 PS4 notes 1-2 (doi:10.1038/gim.2015.30)",
+   "strength": "Strong"
+  },
+  {
+   "code": "PP4",
+   "direction": "pathogenic",
+   "inputs": {
+    "applied": 6,
+    "assertions": [
+     {
+      "assessor": "dr B",
+      "biesecker_2024": {
+       "diagnostic_yield": 0.5,
+       "note": "context only: PP4 is not scored from these points",
+       "source": "Biesecker 2024 AJHG 111:24, Table 2 (ClinGen SVI PP1/BS4 and PP4; doi:10.1016/j.ajhg.2023.11.009)",
+       "table2_points": 2.5
+      },
+      "blocked": false,
+      "criterion": "PP4",
+      "date": "2026-01-02",
+      "diagnostic_yield": 0.5,
+      "line": 6,
+      "origin": "evidence_file",
+      "phenotype_assessment": "clinic-1",
+      "pmids": [
+       "38103548"
+      ],
+      "strength": "Supporting"
+     }
+    ],
+    "denovo_scaling": null
+   },
+   "met": "met",
+   "missing_input": null,
+   "points": 1,
+   "reason": "phenotype assessment 'clinic-1' (PMID 38103548, dr B 2026-01-02): PP4 Supporting",
+   "rule": "user-asserted (an evidence-file row naming its phenotype assessment) or CSpec-specified; Supporting (Richards 2015). Not applied when PS2 or PM6 is met with --acmg-phenotype-fit and the row rests on that same assessment (--acmg-phenotype-assessment; an unnamed fit, or a CSpec PP4 naming no assessment, counts as the same). Biesecker 2024 Table 2 is recorded as context, never as points",
+   "source": "Richards 2015 Genet Med 17:405, Table 3 PP4 (doi:10.1038/gim.2015.30); context: Biesecker 2024 AJHG 111:24, Table 2 (ClinGen SVI PP1/BS4 and PP4; doi:10.1016/j.ajhg.2023.11.009)",
+   "strength": "Supporting"
+  }
+ ],
+ "run:chr2": [
+  {
+   "code": "BA1",
+   "direction": "benign",
+   "inputs": {
+    "benign_statistic": null,
+    "benign_statistic_from": null,
+    "gnomad": null,
+    "gnomad_state": "not_evaluable",
+    "pathogenic_statistic": null,
+    "threshold": 0.05,
+    "threshold_from": "ClinGen SVI default"
+   },
+   "met": "not_evaluable",
+   "missing_input": "POP_GNOMAD item",
+   "points": 0,
+   "reason": "gnomAD frequency unknown at the site",
+   "rule": "benign statistic > 0.05 (ClinGen SVI default) with AN >= 2,000, PASS, not on the BA1 exception list",
+   "source": "Ghosh 2018 Hum Mutat 39:1525 (ClinGen SVI BA1 recommendation, 2018; exception list v2018-07-30)",
+   "strength": null
+  },
+  {
+   "code": "BS1",
+   "direction": "benign",
+   "inputs": {
+    "benign_statistic": null,
+    "benign_statistic_from": null,
+    "gnomad": null,
+    "gnomad_state": "not_evaluable",
+    "pathogenic_statistic": null,
+    "threshold": 0.01,
+    "threshold_from": "flat default"
+   },
+   "met": "not_evaluable",
+   "missing_input": "POP_GNOMAD item",
+   "points": 0,
+   "reason": "gnomAD frequency unknown at the site",
+   "rule": "benign statistic > 0.01 (flat default) with AN >= 2,000, PASS",
+   "source": "Richards 2015 Genet Med 17:405 (BS1); Whiffin 2017 Genet Med 19:1151 (maximum credible AF)",
+   "strength": null
+  },
+  {
+   "code": "PM2",
+   "direction": "pathogenic",
+   "inputs": {
+    "benign_statistic": null,
+    "benign_statistic_from": null,
+    "bs1_threshold_from": "flat default",
+    "coverage_median_depth": null,
+    "gnomad": null,
+    "gnomad_state": "not_evaluable",
+    "pathogenic_statistic": null,
+    "threshold": 0.001
+   },
+   "met": "not_evaluable",
+   "missing_input": "POP_GNOMAD item",
+   "points": 0,
+   "reason": "no gnomAD record, and absence at the site is not shown",
+   "rule": "absent from gnomAD at a site of median depth >= 20, or pathogenic statistic <= 0.001 (BS1 0.01 / 10); applied at Supporting",
+   "source": "ClinGen SVI Recommendation for Absence/Rarity Criterion PM2, Version 1.0 (2020-09-04): PM2_Supporting; Richards 2015 Genet Med 17:405",
+   "strength": null
+  },
+  {
+   "code": "BS2",
+   "direction": "benign",
+   "inputs": {
+    "benign_statistic": null,
+    "benign_statistic_from": null,
+    "bs2_early_onset": null,
+    "gene": null,
+    "gnomad": null,
+    "gnomad_state": "not_evaluable",
+    "pathogenic_statistic": null
+   },
+   "met": "not_evaluable",
+   "missing_input": "bs2_early_onset for the gene (--acmg-gene-file)",
+   "points": 0,
+   "reason": "penetrance and onset of the gene not supplied",
+   "rule": "gnomAD nhomalt >= 2 in a gene the user flags as fully penetrant at an early age (bs2_early_onset), PASS",
+   "source": "Richards 2015 Genet Med 17:405 (BS2); Ghosh 2018 Hum Mutat 39:1525",
+   "strength": null
+  },
+  {
+   "code": "PP3",
+   "direction": "pathogenic",
+   "inputs": {
+    "missense_status": null,
+    "route": "missense",
+    "splice_route": {
+     "met": "not_evaluable",
+     "missing_input": "SpliceAI score (annotations load-predictor --source spliceai, or a SpliceAI INFO field)",
+     "reason": "no SpliceAI score for the allele",
+     "spliceai": null,
+     "strength": null
+    }
+   },
+   "met": "not_evaluable",
+   "missing_input": "INSILICO_PATHOGENIC item",
+   "points": 0,
+   "reason": "no in silico item",
+   "rule": "the primary predictor's score falls in a PP3 band; applied at the band's strength; missense only; or Walker 2023: SpliceAI max delta score >= 0.2 is PP3_Supporting, <= 0.1 is BP4_Supporting; not_evaluable without a SpliceAI score; one route, the stronger of the two",
+   "source": "Pejaver 2022 AJHG 109:2163 (ClinGen SVI PP3/BP4 calibration); Bergquist 2025 Genet Med 27:101402 (AlphaMissense)",
+   "strength": null
+  },
+  {
+   "code": "BP4",
+   "direction": "benign",
+   "inputs": {
+    "missense_status": null,
+    "route": "missense",
+    "splice_route": {
+     "met": "not_evaluable",
+     "missing_input": "SpliceAI score (annotations load-predictor --source spliceai, or a SpliceAI INFO field)",
+     "reason": "no SpliceAI score for the allele",
+     "spliceai": null,
+     "strength": null
+    }
+   },
+   "met": "not_evaluable",
+   "missing_input": "INSILICO_PATHOGENIC item",
+   "points": 0,
+   "reason": "no in silico item",
+   "rule": "the primary predictor's score falls in a BP4 band; applied at the band's strength (BP4 at most Strong); missense only; or Walker 2023: SpliceAI max delta score >= 0.2 is PP3_Supporting, <= 0.1 is BP4_Supporting; not_evaluable without a SpliceAI score; one route, missense needs both",
+   "source": "Pejaver 2022 AJHG 109:2163 (ClinGen SVI PP3/BP4 calibration); Bergquist 2025 Genet Med 27:101402 (AlphaMissense)",
+   "strength": null
+  },
+  {
+   "code": "PP5",
+   "direction": "pathogenic",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "--acmg-allow-pp5-bp6",
+   "points": 0,
+   "reason": "off: ClinGen SVI recommends against PP5/BP6 (Biesecker 2018)",
+   "rule": "ClinVar Pathogenic/Likely_pathogenic/Pathogenic/Likely_pathogenic with >= 2 stars and no conflict; only with --acmg-allow-pp5-bp6",
+   "source": "Richards 2015 Genet Med 17:405 (PP5/BP6); ClinGen SVI recommends against their use: Biesecker 2018 Genet Med 20:1687 (doi:10.1038/gim.2018.42)",
+   "strength": null
+  },
+  {
+   "code": "BP6",
+   "direction": "benign",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "--acmg-allow-pp5-bp6",
+   "points": 0,
+   "reason": "off: ClinGen SVI recommends against PP5/BP6 (Biesecker 2018)",
+   "rule": "ClinVar Benign/Likely_benign/Benign/Likely_benign with >= 2 stars and no conflict; only with --acmg-allow-pp5-bp6",
+   "source": "Richards 2015 Genet Med 17:405 (PP5/BP6); ClinGen SVI recommends against their use: Biesecker 2018 Genet Med 20:1687 (doi:10.1038/gim.2018.42)",
+   "strength": null
+  },
+  {
+   "code": "PS2",
+   "direction": "pathogenic",
+   "inputs": {
+    "DENOVO_POSTERIOR": {
+     "state": null,
+     "value": null
+    },
+    "INH_DENOVO": null,
+    "PARENTAGE": null,
+    "father_affected": null,
+    "mother_affected": null,
+    "phenotype_fit": null
+   },
+   "met": "not_evaluable",
+   "missing_input": "INH_DENOVO item",
+   "points": 0,
+   "reason": "the de novo model could not run",
+   "rule": "de novo in the proband (`db trio` de novo model) with both parents unaffected (PED 1); SVI points per proband by parental relationships (confirmed: M3 parentage ok; assumed: not checked) and the user's phenotype fit: highly specific 2/1, consistent 1/0.5, consistent with high heterogeneity 0.5/0.25, not consistent 0/0; total 0.5 Supporting, 1 Moderate, 2 Strong, 4 Very Strong. Parentage that fails, or a posterior below 0.9, voids it",
+   "source": "ClinGen SVI Recommendation for de novo Criteria (PS2 & PM6) v1.1 (2018-03-18, updated 2021-05-05), Tables 1-2; Richards 2015 Genet Med 17:405",
+   "strength": null
+  },
+  {
+   "code": "PM6",
+   "direction": "pathogenic",
+   "inputs": {
+    "DENOVO_POSTERIOR": {
+     "state": null,
+     "value": null
+    },
+    "INH_DENOVO": null,
+    "PARENTAGE": null,
+    "father_affected": null,
+    "mother_affected": null,
+    "phenotype_fit": null
+   },
+   "met": "not_evaluable",
+   "missing_input": "INH_DENOVO item",
+   "points": 0,
+   "reason": "the de novo model could not run",
+   "rule": "de novo in the proband (`db trio` de novo model) with both parents unaffected (PED 1); SVI points per proband by parental relationships (confirmed: M3 parentage ok; assumed: not checked) and the user's phenotype fit: highly specific 2/1, consistent 1/0.5, consistent with high heterogeneity 0.5/0.25, not consistent 0/0; total 0.5 Supporting, 1 Moderate, 2 Strong, 4 Very Strong. Parentage that fails, or a posterior below 0.9, voids it",
+   "source": "ClinGen SVI Recommendation for de novo Criteria (PS2 & PM6) v1.1 (2018-03-18, updated 2021-05-05), Tables 1-2; Richards 2015 Genet Med 17:405",
+   "strength": null
+  },
+  {
+   "code": "PM3",
+   "direction": "pathogenic",
+   "inputs": {
+    "proband_affected": null
+   },
+   "met": "not_evaluable",
+   "missing_input": "proband affection status (PED phenotype 2)",
+   "points": 0,
+   "reason": "the proband's affection status is unknown",
+   "rule": "affected proband; not a dominant gene (the caller's mode of inheritance, or GENE_MOI naming only dominant modes; unknown modes are read and reported as moi null); the variant meets PM2; per proband the best of: in trans (one parent's half of a `db trio` comphet pair against the other's) with a P/LP partner 1.0, with a VUS partner 0.25; phase unknown P 0.5, LP 0.25 (singletons only); homozygous 0.5 (a diploid call: autosomes, the chrX PAR, non-PAR chrX in a female; a haploid call is stored as gt=2 too and scores nothing). A partner must meet PM2 too; its class comes from ClinVar (store), else the cohort's INFO/CLNSIG. Total 0.5 Supporting, 1 Moderate, 2 Strong, 4 Very Strong",
+   "source": "ClinGen SVI Recommendation for in trans Criterion (PM3) v1.0 (2019-05-02), Tables 1-2; Richards 2015 Genet Med 17:405",
+   "strength": null
+  },
+  {
+   "code": "PP1",
+   "direction": "pathogenic",
+   "inputs": {
+    "affected_noncarriers": [],
+    "external": null,
+    "sibships": []
+   },
+   "met": "not_evaluable",
+   "missing_input": "a proband call carrying the variant",
+   "points": 0,
+   "reason": "proband not read",
+   "rule": "N = 1/BF of cosegregation: product over the family's sibships where `db segregate` lists the variant consistent (dominant: 1/2 per informative meiosis; recessive: its p_random), the proband's own meiosis left out, times 1/2 per external informative meiosis; one family: N <= 1/8 Supporting, 1/16 Moderate, 1/32 Strong; more than one: 1/4, 1/8, 1/16. Not met when an affected blood relative with a carrier parent does not carry it. Without a mode of inheritance (the caller's, or one dominant or recessive mode in GENE_MOI) the weaker of the dominant and recessive readings counts. Off the autosomes the cohort counts no meiosis (external counts only); chrY is not read. A gene-file reduced_penetrance gene counts affected carriers' meioses only (Jarvik 2016): unaffected relatives, carriers or not, are not informative",
+   "source": "Jarvik and Browning 2016 Am J Hum Genet 98:1077 (doi:10.1016/j.ajhg.2016.04.003), Table 1; Richards 2015 Genet Med 17:405",
+   "strength": null
+  },
+  {
+   "code": "BS4",
+   "direction": "benign",
+   "inputs": {
+    "affected_relatives": [],
+    "external": null,
+    "proband_state": null,
+    "region": "auto"
+   },
+   "met": "not_evaluable",
+   "missing_input": "a proband call carrying the variant",
+   "points": 0,
+   "reason": "proband not read",
+   "rule": "an affected blood relative of the proband with a carrier parent who could pass the variant on (any parent on autosomes and the chrX PAR; on non-PAR chrX the mother, or the father to a daughter; on chrM the mother; chrY is not read) has a stored hom-ref call (GQ and DP at the trio gates) at a variant the proband carries, or the external file counts an affected non-carrier; Strong. A phenocopy (a common or heterogeneous disease) can mimic it (Jarvik 2016). An unaffected carrier is never counted against the variant (expected under reduced penetrance)",
+   "source": "Jarvik and Browning 2016 Am J Hum Genet 98:1077 (doi:10.1016/j.ajhg.2016.04.003), Table 1; Richards 2015 Genet Med 17:405",
+   "strength": null
+  },
+  {
+   "code": "PVS1",
+   "direction": "pathogenic",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "transcripts (vcfclick annotations load-transcripts)",
+   "points": 0,
+   "reason": "no transcript models loaded",
+   "rule": "Abou Tayoun 2018 Figure 1 on the MANE Select transcript: LoF mechanism (ClinGen HI 3/30, gene-file lof_mechanism, or >= 2 ClinVar >= 2-star P/LP LoF), then NMD (stop before the last 50 bp of the penultimate exon), critical region (ClinVar truncating P/LP downstream), LoF frequency in the exon (gnomAD >= BS1 threshold), > 10% of the protein removed; +/-1,2 splice as exon skipping; initiation codon via the next in-frame Met in 100 codons; exon deletions out of scope",
+   "source": "Abou Tayoun 2018 Hum Mutat 39:1517 (ClinGen SVI PVS1 decision tree, Figure 1; doi:10.1002/humu.23626)",
+   "strength": null
+  },
+  {
+   "code": "BP7",
+   "direction": "benign",
+   "inputs": {
+    "spliceai": null
+   },
+   "met": "not_evaluable",
+   "missing_input": "SpliceAI score (annotations load-predictor --source spliceai, or a SpliceAI INFO field)",
+   "points": 0,
+   "reason": "no SpliceAI score for the allele",
+   "rule": "synonymous (not the first 1 or last 3 bases of an exon) or intronic at or beyond +7/-21 on the MANE Select transcript of the variant's gene, and SpliceAI <= 0.1; no conservation filter (Walker 2023)",
+   "source": "Richards 2015 Genet Med 17:405 (BP7); Walker 2023 AJHG 110:1046 (ClinGen SVI Splicing Subgroup: intronic at or beyond +7/-21, no conservation filter; doi:10.1016/j.ajhg.2023.06.002)",
+   "strength": null
+  },
+  {
+   "code": "PS1",
+   "direction": "pathogenic",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "transcripts (vcfclick annotations load-transcripts)",
+   "points": 0,
+   "reason": "no transcript models loaded",
+   "rule": "same amino acid change as a ClinVar >= 2-star P/LP SNV at the MANE Select codon (codon key), different nucleotide; Strong for P, Moderate for LP; not with SpliceAI >= 0.2 on the variant; comparators with SpliceAI >= 0.2 left out",
+   "source": "Richards 2015 Genet Med 17:405 Table 3 (PS1 and its splicing caveat); Walker 2023 AJHG 110:1046 (ClinGen SVI splicing: SpliceAI >= 0.2 predicts a splice impact); PS1_Moderate for a Likely pathogenic comparator: vcfclick's reading of the 61 of 122 released ClinGen CSpecs (cspec.genome.network, 2026-12-17) that write it",
+   "strength": null
+  },
+  {
+   "code": "PM5",
+   "direction": "pathogenic",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "transcripts (vcfclick annotations load-transcripts)",
+   "points": 0,
+   "reason": "no transcript models loaded",
+   "rule": "a different missense change than a ClinVar >= 2-star P/LP SNV at the MANE Select codon; Moderate for P, Supporting for LP; not when PS1 is met; not with SpliceAI >= 0.2 on the variant",
+   "source": "Richards 2015 Genet Med 17:405 Table 3 (PM5 and its splicing caveat); Walker 2023 AJHG 110:1046 (SpliceAI >= 0.2 predicts a splice impact); PM5_Supporting for a Likely pathogenic comparator: vcfclick's reading of the 71 of 122 released ClinGen CSpecs (cspec.genome.network, 2026-12-17) that write it",
+   "strength": null
+  },
+  {
+   "code": "PM4",
+   "direction": "pathogenic",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "consequences",
+   "points": 0,
+   "reason": "no consequence entry",
+   "rule": "stop_lost, or an in-frame insertion/deletion (CSQ_CANONICAL, else CSQ_WORST on the MANE Select transcript) outside every loaded repeat region",
+   "source": "Richards 2015 Genet Med 17:405 Table 3 (PM4); not combined with PVS1: Abou Tayoun 2018 Hum Mutat 39:1517",
+   "strength": null
+  },
+  {
+   "code": "BP3",
+   "direction": "benign",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "consequences",
+   "points": 0,
+   "reason": "no consequence entry",
+   "rule": "an in-frame insertion/deletion inside a loaded repeat region and outside every loaded domain and CSpec hotspot",
+   "source": "Richards 2015 Genet Med 17:405 Table 3 (BP3)",
+   "strength": null
+  },
+  {
+   "code": "PM1",
+   "direction": "pathogenic",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "consequences",
+   "points": 0,
+   "reason": "no consequence entry",
+   "rule": "a missense variant in a CSpec hotspot (residues on MANE Select) or a region of the user's domain BED; Moderate unless the CSpec says otherwise; PP3 + PM1 at most 4 points",
+   "source": "Richards 2015 Genet Med 17:405 Table 3 (PM1), from a ClinGen VCEP CSpec hotspot or the user's domain BED only; PP3 + PM1 at most 4 points: Pejaver 2022 AJHG 109:2163",
+   "strength": null
+  },
+  {
+   "code": "PP2",
+   "direction": "pathogenic",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "a CSpec rule enabling PP2 for the gene",
+   "points": 0,
+   "reason": "PP2 is off unless a CSpec enables it",
+   "rule": "missense in a gene the CSpec names for PP2",
+   "source": "Richards 2015 Genet Med 17:405 Table 3 (PP2); only where a ClinGen VCEP CSpec enables it",
+   "strength": null
+  },
+  {
+   "code": "BP1",
+   "direction": "benign",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "a CSpec rule enabling BP1 for the gene",
+   "points": 0,
+   "reason": "BP1 is off unless a CSpec enables it",
+   "rule": "missense in a gene the CSpec names for BP1",
+   "source": "Richards 2015 Genet Med 17:405 Table 3 (BP1); only where a ClinGen VCEP CSpec enables it",
+   "strength": null
+  },
+  {
+   "code": "PS3",
+   "direction": "pathogenic",
+   "inputs": {
+    "rows": [
+     {
+      "assessor": "lab D",
+      "criterion": "BS3",
+      "date": "2025-12-31",
+      "line": 7,
+      "odds_path": 0.01,
+      "pmids": [
+       "111"
+      ],
+      "reading": "BS3",
+      "strength": "Strong"
+     }
+    ]
+   },
+   "met": "not_met",
+   "missing_input": null,
+   "points": 0,
+   "reason": "BS3 Strong (line 7) applies instead",
+   "rule": "user-asserted OddsPath per row (Brnich 2020 Table 3): > 350 PS3 Very Strong, > 18.7 Strong, > 4.3 Moderate, > 2.1 Supporting; < 0.053 BS3 Strong, < 0.23 Moderate, < 0.48 Supporting; 0.48-2.1 indeterminate. The strongest row applies; PS3 and BS3 rows at equal strength conflict and neither applies",
+   "source": "Brnich 2020 Genome Med 12:3, Table 3 (ClinGen SVI PS3/BS3 recommendation; doi:10.1186/s13073-019-0690-2)",
+   "strength": null
+  },
+  {
+   "code": "BS3",
+   "direction": "benign",
+   "inputs": {
+    "applied_line": 7,
+    "rows": [
+     {
+      "assessor": "lab D",
+      "criterion": "BS3",
+      "date": "2025-12-31",
+      "line": 7,
+      "odds_path": 0.01,
+      "pmids": [
+       "111"
+      ],
+      "reading": "BS3",
+      "strength": "Strong"
+     }
+    ]
+   },
+   "met": "met",
+   "missing_input": null,
+   "points": -4,
+   "reason": "OddsPath 0.01 (PMID 111, lab D 2025-12-31): BS3 Strong",
+   "rule": "user-asserted OddsPath per row (Brnich 2020 Table 3): > 350 PS3 Very Strong, > 18.7 Strong, > 4.3 Moderate, > 2.1 Supporting; < 0.053 BS3 Strong, < 0.23 Moderate, < 0.48 Supporting; 0.48-2.1 indeterminate. The strongest row applies; PS3 and BS3 rows at equal strength conflict and neither applies",
+   "source": "Brnich 2020 Genome Med 12:3, Table 3 (ClinGen SVI PS3/BS3 recommendation; doi:10.1186/s13073-019-0690-2)",
+   "strength": "Strong"
+  },
+  {
+   "code": "PS4",
+   "direction": "pathogenic",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "a PS4 row for this variant in the evidence file",
+   "points": 0,
+   "reason": "the evidence file has no PS4 row for this variant",
+   "rule": "user-asserted per row: case-control OR (or RR) > 5 with a 95% CI lower bound > 1.0, Strong (Richards 2015 PS4 note 1); >= 2 unrelated affected probands and 0 controls with the variant, Moderate (note 2), or a CSpec proband scale; the strongest row applies",
+   "source": "Richards 2015 Genet Med 17:405, Table 3 PS4 notes 1-2 (doi:10.1038/gim.2015.30)",
+   "strength": null
+  },
+  {
+   "code": "PP4",
+   "direction": "pathogenic",
+   "inputs": {},
+   "met": "not_evaluable",
+   "missing_input": "a PP4 row for this variant in the evidence file",
+   "points": 0,
+   "reason": "no PP4 assertion for this variant",
+   "rule": "user-asserted (an evidence-file row naming its phenotype assessment) or CSpec-specified; Supporting (Richards 2015). Not applied when PS2 or PM6 is met with --acmg-phenotype-fit and the row rests on that same assessment (--acmg-phenotype-assessment; an unnamed fit, or a CSpec PP4 naming no assessment, counts as the same). Biesecker 2024 Table 2 is recorded as context, never as points",
+   "source": "Richards 2015 Genet Med 17:405, Table 3 PP4 (doi:10.1038/gim.2015.30); context: Biesecker 2024 AJHG 111:24, Table 2 (ClinGen SVI PP1/BS4 and PP4; doi:10.1016/j.ajhg.2023.11.009)",
+   "strength": null
+  }
+ ]
+}

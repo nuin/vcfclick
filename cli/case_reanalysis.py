@@ -49,6 +49,7 @@ MIN_INTERNAL = 1000  # individuals an internal frequency needs for BA1 / BS1
 ENGINE = "vcfclick"  # the engine version (rules, weights file shipped with it)
 INPUTS = "inputs"  # a run input that differs (preset fingerprint, flags)
 INTERNAL = "internal_frequency"  # the DB's own allele counts
+EVIDENCE_FILE = "evidence_file"  # the case's user-asserted rows (--evidence-file)
 
 PREDICTORS = ("alphamissense", "revel", "bayesdel", "cadd", "spliceai")
 PHENOTYPE = (
@@ -123,7 +124,9 @@ CRITERION_SOURCES: dict[str, tuple[str, ...]] = {
     "PS3": (),
     "BS3": (),
     "PS4": (),
-    "PP4": PHENOTYPE,
+    # PP4 from the phenotype (--acmg-pp4-phenotype) reads the gene-disease
+    # rows too
+    "PP4": tuple(dict.fromkeys(PHENOTYPE + GENE_DISEASE)),
 }
 
 # the store sources each `db rank` feature reads (cli/rank_analysis.py)
@@ -449,6 +452,19 @@ def input_changes(old: Mapping, new: Mapping) -> list[dict]:
     nw = (new.get("rank") or {}).get("weights")
     if ow != nw:
         out.append({"input": "weights", "old": ow, "new": nw})
+    # the case's evidence file and PP4 from the phenotype (written only
+    # when a run has them, so a case without them compares as before)
+    oe, ne = _evidence_meta(oi), _evidence_meta(ni)
+    if (oe or {}).get("sha256") != (ne or {}).get("sha256"):
+        out.append({"input": EVIDENCE_FILE, "old": oe, "new": ne})
+    if bool(oi.get("pp4_phenotype")) != bool(ni.get("pp4_phenotype")):
+        out.append(
+            {
+                "input": "pp4_phenotype",
+                "old": bool(oi.get("pp4_phenotype")),
+                "new": bool(ni.get("pp4_phenotype")),
+            }
+        )
     # the pedigree: a parent declared or removed between the runs
     of = (old.get("rank") or {}).get("family")
     nf = (new.get("rank") or {}).get("family")
@@ -469,7 +485,20 @@ def _differing(sources: list[dict], inputs: list[dict]) -> set[str]:
         out.add(INTERNAL)
     if names & {"preset", "mode", "limit", "fasta", "proband", "family"}:
         out.add(INPUTS)
+    if EVIDENCE_FILE in names:
+        out.add(EVIDENCE_FILE)
+    if "pp4_phenotype" in names:
+        out.add(INPUTS)
     return out
+
+
+def _evidence_meta(inputs: Mapping) -> dict | None:
+    """path, sha256 and row count of a run's stored evidence file."""
+    ev = inputs.get(EVIDENCE_FILE)
+    if not ev:
+        return None
+    return {"path": ev.get("path"), "sha256": ev.get("sha256"),
+            "rows": len(ev.get("rows") or [])}  # fmt: skip
 
 
 def _vkey(v: Mapping) -> str:
@@ -520,10 +549,16 @@ def _table_sources(table: str | None) -> tuple[str, ...]:
 
 
 def _codes_sources(codes: Iterable[str]) -> set[str]:
+    from cli.acmg_user_evidence import ROW_CODES
+
     out: set[str] = set()
     for c in codes:
         out.update(CRITERION_SOURCES.get(c, ()))
         out.add("cspec")
+        if c in ROW_CODES:
+            # an evidence-file row can assert it; counts only when the
+            # file differs between the runs (_differing)
+            out.add(EVIDENCE_FILE)
     return out
 
 
@@ -779,7 +814,17 @@ def _assertions(old, new, oe, ne, differing: set[str]) -> list[dict]:
 # ───────────────────────────── the document ─────────────────────────────
 
 
-def document(case, old: Mapping, new: Mapping, at: str, saved: int | None) -> dict:
+def document(
+    case,
+    old: Mapping,
+    new: Mapping,
+    at: str,
+    saved: int | None,
+    evidence_reused: bool | None = None,
+) -> dict:
+    """The reanalysis document. `evidence_reused` says whether the rerun
+    took the compared run's stored evidence file (no --evidence-file);
+    None reads it from equal sha256."""
     from cli.rank_analysis import BANNER
 
     diff = compare(old, new)
@@ -800,7 +845,45 @@ def document(case, old: Mapping, new: Mapping, at: str, saved: int | None) -> di
         "rules": {"top": TOP, "move_more_than": MOVE},
         **diff,
         "internal_frequency": new.get(INTERNAL),
+        **_evidence_block(old, new, evidence_reused),
         "notes": notes,
+    }
+
+
+def _evidence_block(old: Mapping, new: Mapping, reused: bool | None = None) -> dict:
+    """{"evidence_file": ...} when either run has an evidence file, else
+    nothing: the stored file of each run, whether the rerun reused the
+    compared run's, and every criterion whose state or strength changed in
+    a variant both runs hold (points and class may stay)."""
+    oi, ni = old.get("inputs") or {}, new.get("inputs") or {}
+    om, nm = _evidence_meta(oi), _evidence_meta(ni)
+    if om is None and nm is None:
+        return {}
+    oe, ne = _evidence_by_key(old), _evidence_by_key(new)
+    changed = []
+    for k in sorted(set(oe) & set(ne)):
+        a = _criteria_state(oe[k].get("acmg"))
+        b = _criteria_state(ne[k].get("acmg"))
+        for code in _criteria_changed(oe[k].get("acmg"), ne[k].get("acmg")):
+            changed.append(
+                {
+                    "variant": k,
+                    "code": code,
+                    "old": dict(zip(("met", "strength"), a.get(code, (None, None)), strict=True)),
+                    "new": dict(zip(("met", "strength"), b.get(code, (None, None)), strict=True)),
+                }
+            )  # fmt: skip
+    same = om is not None and nm is not None and om["sha256"] == nm["sha256"]
+    # a new --evidence-file with the stored file's bytes is not a reuse
+    if reused is not None:
+        same = same and reused
+    return {
+        "evidence_file": {
+            "compared": om,
+            "rerun": nm,
+            "reused": same,
+            "criteria_changed": changed,
+        }
     }
 
 
@@ -860,5 +943,30 @@ def text_lines(doc: Mapping) -> list[str]:
             + ("evaluable" if ifr["evaluable"] else "not evaluable")
             + f", {len(ifr['applied'])} variant(s) changed"
         )
+    ef = doc.get("evidence_file")
+    if ef:
+        lines += _evidence_lines(ef, doc["compared_with"]["run"])
     lines += [f"note: {n}" for n in doc["notes"]]
     return lines
+
+
+def _evidence_lines(ef: Mapping, run: int) -> list[str]:
+    def name(m):
+        if m is None:
+            return "none"
+        return f"{m['path']} (sha256 {m['sha256'][:12]}, {m['rows']} rows)"
+
+    if ef["reused"]:
+        out = [f"evidence file: reused from run {run}: {name(ef['rerun'])}"]
+    else:
+        out = [
+            f"evidence file: {name(ef['rerun'])}; run {run} had {name(ef['compared'])}"
+        ]
+    for c in ef["criteria_changed"]:
+        o, n = c["old"], c["new"]
+        out.append(
+            f"criterion changed: {c['variant']} {c['code']} "
+            f"{o['met']}{' ' + o['strength'] if o['strength'] else ''} -> "
+            f"{n['met']}{' ' + n['strength'] if n['strength'] else ''}"
+        )
+    return out

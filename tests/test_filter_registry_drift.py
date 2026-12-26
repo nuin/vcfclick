@@ -154,6 +154,8 @@ def test_every_case_run_option_is_never_presettable(sub):
 # above) or added to this list as not a filter.
 CASE_OPTIONS = {
     "create": {
+        "acmg_pp4_phenotype",
+        "evidence_file",
         "fasta",
         "hpo",
         "hpo_exclude",
@@ -166,7 +168,15 @@ CASE_OPTIONS = {
     },  # fmt: skip
     "finalize": {"curator"},
     "list": {"out_format"},
-    "reanalyze": {"fasta", "internal_frequency", "out_format", "save", "store"},
+    "reanalyze": {
+        "acmg_pp4_phenotype",
+        "evidence_file",
+        "fasta",
+        "internal_frequency",
+        "out_format",
+        "save",
+        "store",
+    },
     "report": {
         "allow_remote_endpoint",
         "endpoint",

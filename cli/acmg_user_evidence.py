@@ -66,6 +66,12 @@ for _mod in RULE_MODULES[: RULE_MODULES.index("cli.acmg_user_evidence")]:
 Key = tuple[str, int, str, str]
 
 CODES = ("PS3", "BS3", "PS4", "PP4")
+# Case-level criteria a row asserts at a strength: the family rules read
+# them from a run (cli/acmg_family.py) and BP2 / BP5 have no rule. A row
+# replaces a not_evaluable record of the code (`merge_asserted`).
+ASSERTED_CODES = ("PM3", "PS2", "PM6", "PP1", "BS4", "BP2", "BP5")
+ROW_CODES = CODES + ASSERTED_CODES
+BENIGN_CODES = ("BS3", "BS4", "BP2", "BP5")
 
 BRNICH = (
     "Brnich 2020 Genome Med 12:3, Table 3 (ClinGen SVI PS3/BS3 recommendation; "
@@ -118,14 +124,29 @@ OPTIONAL = (
     "controls_with_variant",
     "phenotype_assessment",
     "diagnostic_yield",
+    "strength",
     "note",
 )
 # the value columns each criterion reads; any other filled value is refused
 FIELDS = {
-    "PS3": ("odds_path",),
-    "BS3": ("odds_path",),
-    "PS4": ("odds_ratio", "ci_lower", "probands", "controls_with_variant"),
-    "PP4": ("phenotype_assessment", "diagnostic_yield"),
+    "PS3": ("odds_path", "strength"),
+    "BS3": ("odds_path", "strength"),
+    "PS4": (
+        "odds_ratio",
+        "ci_lower",
+        "probands",
+        "controls_with_variant",
+        "strength",
+    ),
+    "PP4": ("phenotype_assessment", "diagnostic_yield", "strength"),
+    **{code: ("strength",) for code in ASSERTED_CODES},
+}
+# an asserted `strength`: the assessor's own reading of the criterion (a
+# VCEP curation, a published segregation analysis). Benign criteria stop
+# at Strong; Stand-alone is BA1's alone.
+_STRENGTH_SPELLINGS = {
+    s.replace(" ", "").casefold(): s
+    for s in (SUPPORTING, MODERATE, STRONG, VERY_STRONG)
 }
 
 # Hooks a CSpec module fills (first non-None answer wins):
@@ -184,7 +205,7 @@ def _int(row: dict, col: str, n: int) -> int | None:
     return int(s)
 
 
-def _pmids(value, n: int) -> list[str]:
+def _pmids(value, n: int, required: bool = True) -> list[str]:
     text = "" if _blank(value) else str(value).strip()
     parts = [p for p in re.split(r"[,;\s]+", text) if p]
     out = []
@@ -193,7 +214,7 @@ def _pmids(value, n: int) -> list[str]:
         if not _DIGITS.fullmatch(q):
             raise EvidenceFileError(f"line {n}: PMID {p!r} is not a number")
         out.append(q)
-    if not out:
+    if not out and required:
         raise EvidenceFileError(
             f"line {n}: no PMID; every row of an evidence file cites at least one"
         )
@@ -217,6 +238,29 @@ def _yield(row: dict, n: int) -> float | None:
     if not 0 <= x <= 1:
         raise EvidenceFileError(f"line {n}: diagnostic_yield {v!r} is outside 0..1")
     return x
+
+
+def _strength(row: dict, code: str, n: int) -> str | None:
+    v = row.get("strength")
+    if _blank(v):
+        return None
+    s = _STRENGTH_SPELLINGS.get(re.sub(r"[\s_-]+", "", str(v)).casefold())
+    if s is None:
+        raise EvidenceFileError(
+            f"line {n}: strength {v!r} is not one of Supporting, Moderate, "
+            "Strong, Very Strong"
+        )
+    if code in BENIGN_CODES and s == VERY_STRONG:
+        raise EvidenceFileError(f"line {n}: {code} stops at Strong")
+    return s
+
+
+def default_strength(code: str) -> str:
+    """The Richards 2015 strength of a code (PS Strong, PM Moderate, PP and
+    BP Supporting, BS Strong): an asserted row without a strength."""
+    return {"PS": STRONG, "PM": MODERATE, "PP": SUPPORTING, "BS": STRONG}.get(
+        code[:2], SUPPORTING
+    )
 
 
 def functional_reading(odds_path: float) -> tuple[str | None, str | None]:
@@ -261,9 +305,19 @@ def read_evidence_file(path: str | Path) -> dict[Key, list[dict]]:
     columns the criterion reads: `odds_path` (PS3/BS3); `odds_ratio` and
     `ci_lower`, or `probands` and `controls_with_variant` (PS4);
     `phenotype_assessment` and an optional `diagnostic_yield` (PP4); `note`.
-    Raises EvidenceFileError naming the line of the first bad row."""
-    out: dict[Key, list[dict]] = {}
-    seen: dict[tuple, int] = {}
+    Raises EvidenceFileError naming the line of the first bad row.
+
+    An optional `strength` column asserts a criterion at a strength: on a
+    PS3 / BS3 / PS4 row in place of its values, on a PP4 row beside its
+    assessment; the rows of PM3, PS2, PM6, PP1, BS4, BP2 and BP5 carry only
+    a strength (blank: the 2015 default)."""
+    return evidence_rows(read_evidence_lines(path))
+
+
+def read_evidence_lines(path: str | Path) -> list[tuple[int, dict]]:
+    """The (line number, {column: value}) rows of an evidence file, its
+    header checked; `evidence_rows` validates them. `db case` stores these
+    with a run and validates them again on every rerun."""
     with open(path, newline="") as fh:
         lines = [
             (n, ln)
@@ -284,7 +338,17 @@ def read_evidence_file(path: str | Path) -> dict[Key, list[dict]]:
     unknown = [c for c in cols if c not in REQUIRED + OPTIONAL]
     if unknown:
         raise EvidenceFileError(f"{path}: unknown column(s) {', '.join(unknown)}")
-    for (n, _), row in zip(lines[1:], reader, strict=False):
+    return [(n, row) for (n, _), row in zip(lines[1:], reader, strict=False)]
+
+
+def evidence_rows(rows, *, require_pmids: bool = True) -> dict[Key, list[dict]]:
+    """Validate (line number, {column: value}) rows of the evidence-file
+    format into rows by variant key, as `read_evidence_file` does.
+    `require_pmids=False` admits a row without a PMID: the benchmark's
+    case-evidence oracle, whose curated rows cite their ERepo record."""
+    out: dict[Key, list[dict]] = {}
+    seen: dict[tuple, int] = {}
+    for n, row in rows:
         if None in row:
             raise EvidenceFileError(f"line {n}: more cells than the header has")
         parts = (row.get("variant") or "").strip().split(":")
@@ -294,12 +358,12 @@ def read_evidence_file(path: str | Path) -> dict[Key, list[dict]]:
             )
         key = norm_key((parts[0], int(parts[1]), parts[2].upper(), parts[3].upper()))
         code = (row.get("criterion") or "").strip().upper()
-        if code not in CODES:
+        if code not in ROW_CODES:
             raise EvidenceFileError(
                 f"line {n}: criterion {row.get('criterion')!r} is not one of "
-                f"{', '.join(CODES)}"
+                f"{', '.join(ROW_CODES)}"
             )
-        pmids = _pmids(row.get("pmids"), n)
+        pmids = _pmids(row.get("pmids"), n, require_pmids)
         assessor = (row.get("assessor") or "").strip()
         if not assessor:
             raise EvidenceFileError(f"line {n}: no assessor")
@@ -329,10 +393,26 @@ def read_evidence_file(path: str | Path) -> dict[Key, list[dict]]:
             "date": when,
             "note": (row.get("note") or "").strip() or None,
         }
-        if code in ("PS3", "BS3"):
+        strength = _strength(row, code, n)
+        if strength is not None:
+            ev["strength"] = strength
+        if code in ASSERTED_CODES:
+            ev["strength"] = strength or default_strength(code)
+        elif strength is not None and code != "PP4":
+            filled = [
+                c for c in FIELDS[code] if c != "strength" and not _blank(row.get(c))
+            ]
+            if filled:
+                raise EvidenceFileError(
+                    f"line {n}: a {code} row asserts a strength or gives "
+                    f"{', '.join(filled)}, not both"
+                )
+        elif code in ("PS3", "BS3"):
             op = _float(row, "odds_path", n)
             if op is None:
-                raise EvidenceFileError(f"line {n}: {code} needs odds_path")
+                raise EvidenceFileError(
+                    f"line {n}: {code} needs odds_path (or a strength)"
+                )
             side, _ = functional_reading(op)
             if side is not None and side != code:
                 raise EvidenceFileError(
@@ -363,7 +443,7 @@ def read_evidence_file(path: str | Path) -> dict[Key, list[dict]]:
             if orr is None and probands is None:
                 raise EvidenceFileError(
                     f"line {n}: PS4 needs odds_ratio and ci_lower, or probands "
-                    "and controls_with_variant"
+                    "and controls_with_variant (or a strength)"
                 )
             if orr is not None and probands is not None:
                 raise EvidenceFileError(
@@ -376,7 +456,7 @@ def read_evidence_file(path: str | Path) -> dict[Key, list[dict]]:
                 probands=probands,
                 controls_with_variant=controls,
             )
-        else:
+        if code == "PP4":
             assessment = (row.get("phenotype_assessment") or "").strip()
             if not assessment:
                 raise EvidenceFileError(
@@ -423,6 +503,20 @@ def _rank(strength: str | None) -> int:
     return STRENGTH_POINTS[strength] if strength else 0
 
 
+def _by(r: dict) -> str:
+    """Who a row cites: its PMIDs, assessor and date."""
+    pmids = f"PMID {', '.join(r['pmids'])}, " if r["pmids"] else ""
+    return f"{pmids}{r['assessor']} {r['date']}"
+
+
+ASSERTED_NOTE = "; a row's asserted strength applies as written"
+
+
+def _rule(rule: str, rows) -> str:
+    """The rule text, with the asserted-strength note when a row asserts one."""
+    return rule + ASSERTED_NOTE if any(r.get("strength") for r in rows) else rule
+
+
 NO_FILE = "user evidence (--evidence-file)"
 
 FUNCTIONAL_RULE = (
@@ -456,8 +550,12 @@ def _functional(ctx: AcmgContext, code: str):
         )
     readings = []
     for r in rows:
-        side, strength = functional_reading(r["odds_path"])
+        if r.get("odds_path") is None:  # an asserted strength
+            side, strength = r["criterion"], r["strength"]
+        else:
+            side, strength = functional_reading(r["odds_path"])
         readings.append({**_cite(r), "reading": side, "strength": strength})
+    rule = _rule(FUNCTIONAL_RULE, rows)
     best = {
         side: max(
             (x for x in readings if x["reading"] == side),
@@ -474,9 +572,7 @@ def _functional(ctx: AcmgContext, code: str):
             if other
             else "every OddsPath is indeterminate (0.48-2.1)"
         )
-        return record(
-            ctx, code, NOT_MET, inputs=inputs, rule=FUNCTIONAL_RULE, reason=why
-        )
+        return record(ctx, code, NOT_MET, inputs=inputs, rule=rule, reason=why)
     if other is not None and _rank(other["strength"]) >= _rank(mine["strength"]):
         if _rank(other["strength"]) == _rank(mine["strength"]):
             reason = (
@@ -489,9 +585,7 @@ def _functional(ctx: AcmgContext, code: str):
                 f"{other['reading']} {other['strength']} (line {other['line']}) "
                 f"outweighs {code} {mine['strength']}"
             )
-        return record(
-            ctx, code, NOT_MET, inputs=inputs, rule=FUNCTIONAL_RULE, reason=reason
-        )
+        return record(ctx, code, NOT_MET, inputs=inputs, rule=rule, reason=reason)
     inputs["applied_line"] = mine["line"]
     return record(
         ctx,
@@ -499,10 +593,11 @@ def _functional(ctx: AcmgContext, code: str):
         MET,
         mine["strength"],
         inputs=inputs,
-        rule=FUNCTIONAL_RULE,
+        rule=rule,
         reason=(
-            f"OddsPath {mine['odds_path']:g} (PMID {', '.join(mine['pmids'])}, "
-            f"{mine['assessor']} {mine['date']}): {code} {mine['strength']}"
+            f"OddsPath {mine['odds_path']:g} ({_by(mine)}): {code} {mine['strength']}"
+            if mine.get("odds_path") is not None
+            else f"asserted ({_by(mine)}): {code} {mine['strength']}"
         ),
     )
 
@@ -534,6 +629,8 @@ def _ps4_scale(ctx: AcmgContext):
 
 
 def _ps4_reading(r: dict, scale) -> tuple[str | None, str]:
+    if r.get("strength") is not None:
+        return r["strength"], f"asserted PS4 {r['strength']}"
     if r.get("odds_ratio") is not None:
         orr, lo = r["odds_ratio"], r["ci_lower"]
         if orr > PS4_MIN_OR and lo > 1.0:
@@ -579,9 +676,10 @@ def ps4(ctx: AcmgContext):
     if scale is not None:
         inputs["scale"] = {"bands": [list(b) for b in scale[0]], "source": scale[1]}
     best = max(readings, key=lambda x: _rank(x["strength"]))
+    rule = _rule(PS4_RULE, rows)
     if best["strength"] is None:
         return record(
-            ctx, "PS4", NOT_MET, inputs=inputs, rule=PS4_RULE,
+            ctx, "PS4", NOT_MET, inputs=inputs, rule=rule,
             reason="; ".join(x["reading"] for x in readings),
         )  # fmt: skip
     inputs["applied_line"] = best["line"]
@@ -591,11 +689,8 @@ def ps4(ctx: AcmgContext):
         MET,
         best["strength"],
         inputs=inputs,
-        rule=PS4_RULE,
-        reason=(
-            f"{best['reading']} (PMID {', '.join(best['pmids'])}, "
-            f"{best['assessor']} {best['date']}): PS4 {best['strength']}"
-        ),
+        rule=rule,
+        reason=f"{best['reading']} ({_by(best)}): PS4 {best['strength']}",
     )
 
 
@@ -653,7 +748,8 @@ def _pp4_candidates(ctx: AcmgContext, rows: list[dict]) -> list[dict]:
             {
                 **_cite(r),
                 "origin": "evidence_file",
-                "strength": SUPPORTING,
+                "strength": r.get("strength") or SUPPORTING,
+                **({"asserted": True} if r.get("strength") else {}),
                 "biesecker_2024": biesecker_context(r.get("diagnostic_yield")),
             }
         )
@@ -664,6 +760,10 @@ def _pp4_candidates(ctx: AcmgContext, rows: list[dict]) -> list[dict]:
 def pp4(ctx: AcmgContext):
     rows = _rows(ctx, ("PP4",))
     cands = _pp4_candidates(ctx, rows or [])
+    # --acmg-pp4-phenotype (cli/acmg_pp4.py): None when the run did not ask
+    computed = _computed_pp4(ctx)
+    if not cands and computed is not None:
+        return _phenotype_record(ctx, computed)
     if not cands:
         missing = (
             NO_FILE
@@ -675,7 +775,21 @@ def pp4(ctx: AcmgContext):
             reason="no PP4 assertion for this variant",
         )  # fmt: skip
     scaling = _denovo_scaling(ctx)
+    rule = _rule(PP4_RULE, rows or [])
     inputs: dict = {"assertions": cands, "denovo_scaling": scaling}
+    if computed is not None:
+        # an evidence-file row (the curator's) or a CSpec PP4 specifier
+        # beats the computed PP4; superseded_by names the applied one when
+        # one applies, else the origin of the strongest claim
+        origins = {c["origin"] for c in cands}
+        inputs["phenotype"] = {
+            **computed["inputs"],
+            "met": computed["met"],
+            "superseded": True,
+            "superseded_by": (
+                "evidence_file" if "evidence_file" in origins else "cspec"
+            ),
+        }
     usable = []
     for c in cands:
         # an unnamed assessment on either side counts as the same one
@@ -705,7 +819,7 @@ def pp4(ctx: AcmgContext):
             "PP4",
             NOT_MET,
             inputs=inputs,
-            rule=PP4_RULE,
+            rule=rule,
             reason=(
                 f"not applied: {s.get('code')} {s.get('strength')} already scaled by "
                 f"the phenotype fit {s.get('phenotype_fit')!r} from {named}, and PP4 "
@@ -713,10 +827,14 @@ def pp4(ctx: AcmgContext):
                 f"({PLAN_RULE})"
             ),
         )
-    best = max(usable, key=lambda c: _rank(c["strength"]))
+    # an asserted strength applies as written, over a CSpec's
+    asserted = [c for c in usable if c.get("asserted")]
+    best = max(asserted or usable, key=lambda c: _rank(c["strength"]))
     inputs["applied"] = best.get("line", "cspec")
+    if "phenotype" in inputs:
+        inputs["phenotype"]["superseded_by"] = best["origin"]
     cites = (
-        f"PMID {', '.join(best['pmids'])}, {best['assessor']} {best['date']}"
+        _by(best)
         if best["origin"] == "evidence_file"
         else best.get("source") or "CSpec"
     )
@@ -726,7 +844,7 @@ def pp4(ctx: AcmgContext):
         MET,
         best["strength"],
         inputs=inputs,
-        rule=PP4_RULE,
+        rule=rule,
         reason=(
             f"phenotype assessment {best.get('phenotype_assessment')!r} ({cites}): "
             f"PP4 {best['strength']}"
@@ -734,15 +852,128 @@ def pp4(ctx: AcmgContext):
     )
 
 
+def _computed_pp4(ctx: AcmgContext) -> dict | None:
+    if ctx.settings.inputs.get("pp4_phenotype") is None:
+        return None
+    from cli.acmg_pp4 import evaluate
+
+    return evaluate(ctx)
+
+
+def _phenotype_record(ctx: AcmgContext, got: dict):
+    """The computed PP4 record. It reads the proband's own phenotype, so a
+    PS2 / PM6 already scaled by the phenotype fit blocks it whatever the
+    assessment id (one phenotype assessment counts once)."""
+    import dataclasses
+
+    from cli.acmg_pp4 import RULE, SOURCE
+
+    inputs = dict(got["inputs"])
+    met, strength, reason = got["met"], got.get("strength"), got["reason"]
+    scaling = _denovo_scaling(ctx) if met == MET else None
+    if scaling is not None:
+        inputs["denovo_scaling"] = scaling
+        inputs["blocked_by"] = scaling["code"]
+        met, strength = NOT_MET, None
+        reason = (
+            f"not applied: {scaling['code']} {scaling['strength']} already scaled "
+            f"by the phenotype fit {scaling['phenotype_fit']!r}, and the computed "
+            f"PP4 reads the same proband's phenotype; one phenotype assessment "
+            f"counts once ({PLAN_RULE})"
+        )
+    rec = record(
+        ctx, "PP4", met, strength, inputs=inputs, missing=got.get("missing"),
+        rule=RULE, reason=reason,
+    )  # fmt: skip
+    return dataclasses.replace(rec, source=SOURCE)
+
+
+# ─────────────── asserted case-level criteria (merge step) ───────────────
+
+ASSERTED_RULE = (
+    "user-asserted at a strength (an evidence-file row; blank: the 2015 "
+    "default); replaces a not_evaluable record (no family run, or one that "
+    "could not read it); a met or not_met reading of a run stands. The "
+    "strongest row applies"
+)
+SRC_ASSERTED = "user evidence (--evidence-file); " + RICHARDS_PP4.split(", Table")[0]
+DIRECTION = {code: BENIGN if code[0] == "B" else PATHOGENIC for code in ASSERTED_CODES}
+
+
+def _asserted_record(ctx: AcmgContext, code: str, rows: list[dict], replaces):
+    best = max(rows, key=lambda r: _rank(r["strength"]))
+    inputs: dict = {
+        "rows": [_cite(r) for r in rows],
+        "applied_line": best["line"],
+    }
+    if replaces is not None:
+        inputs["replaces"] = {
+            "rule": replaces.rule,
+            "missing_input": replaces.missing_input,
+        }
+    reason = f"asserted ({_by(best)}): {code} {best['strength']}"
+    if code in CRITERIA:
+        return record(
+            ctx, code, MET, best["strength"], inputs=inputs, rule=ASSERTED_RULE,
+            reason=reason,
+        )  # fmt: skip
+    # BP2 / BP5: no registered rule computes them
+    from cli.acmg_criteria import CriterionRecord
+    from cli.acmg_points import strength_points
+
+    return CriterionRecord(
+        code=code,
+        direction=DIRECTION[code],
+        met=MET,
+        strength=best["strength"],
+        points=strength_points(DIRECTION[code], best["strength"]),
+        inputs=inputs,
+        missing_input=None,
+        rule=ASSERTED_RULE,
+        source=SRC_ASSERTED,
+        reason=reason,
+    )
+
+
+def merge_asserted(ctx: AcmgContext, records: list) -> list:
+    """The records with the variant's asserted PM3, PS2, PM6, PP1, BS4, BP2
+    and BP5 rows applied: a rule's not_evaluable record of the code (no
+    family run, or one that could not read it) is replaced, a met or not_met
+    one (a run read it) stands,
+    and BP2 / BP5, which no rule computes, are appended. Without rows of
+    these codes the list is returned as it is."""
+    rows = _rows(ctx, ASSERTED_CODES)
+    if not rows:
+        return records
+    by_code: dict[str, list[dict]] = {}
+    for r in rows:
+        by_code.setdefault(r["criterion"], []).append(r)
+    out = []
+    for rec in records:
+        got = by_code.pop(rec.code, None)
+        if got is not None and rec.met == NOT_EVALUABLE:
+            rec = _asserted_record(ctx, rec.code, got, rec)
+        out.append(rec)
+    for code in ASSERTED_CODES:
+        if code in by_code and code not in CRITERIA:
+            out.append(_asserted_record(ctx, code, by_code[code], None))
+    return out
+
+
 __all__ = [
+    "ASSERTED_CODES",
     "BIESECKER_TABLE2",
     "CODES",
     "PP4_SPECIFIERS",
     "PS4_SCALES",
     "EvidenceFileError",
     "biesecker_context",
+    "default_strength",
+    "evidence_rows",
     "functional_reading",
+    "merge_asserted",
     "read_evidence_file",
+    "read_evidence_lines",
     "register_pp4_specifier",
     "register_ps4_scale",
 ]

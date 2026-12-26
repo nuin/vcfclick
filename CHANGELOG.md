@@ -8,6 +8,41 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- PP4 from the proband's phenotype, opt-in: `--acmg-pp4-phenotype` on
+  `db evidence --acmg`, `db case create` and `db case reanalyze`
+  (benchmark `VCFCLICK_ACMG_PP4_PHENOTYPE=1`; settings key
+  `pp4_phenotype`). PP4_Supporting when the gene's best disease, by the
+  `db rank` disease similarity, tops every gene at log10 LR >= 2.0, no
+  other gene scores within 1.0, the gene-disease link has validity
+  Moderate or better where loaded, and the inheritance fits the
+  disease's mode (rule `pp4-phenotype-1`, docs/ACMG.md). An
+  evidence-file PP4 row wins; a CSpec that does not use PP4 makes it
+  not_met, one that uses it makes the computed PP4 not_evaluable; PS2 or
+  PM6 scaled by the phenotype fit blocks it. Off, output is unchanged.
+- `db case create` and `db case reanalyze` take `--evidence-file` (the
+  `db evidence` format and validation, `strength` column included). The
+  run stores the file name (no directory), sha256 and rows; `reanalyze`
+  reuses the stored rows
+  and says so, or compares a new file and lists the criteria that
+  changed (`evidence_file` block, traced to `evidence_file`). The report
+  lists the rows as asserted (docs/CASE.md). Without the option the case
+  file, report and reanalysis are unchanged.
+- ORACLE arm of the ACMG benchmark, an upper bound and never a result:
+  `benchmark-acmg run --classifier vcfclick-acmg --case-evidence-oracle`
+  gives each ERepo record its curated PP4, PM3, PS4, PS3, PP1, PS2, PM6,
+  BS4, BS3, BP2 and BP5 as user evidence at the curated strength, through
+  the `--evidence-file` validation and rules. `records.json`,
+  `predictions.json` and `report.json` say `case_evidence: "oracle
+  (curated truth)"` and the console prints ORACLE. `run-cspec` takes
+  `oracle` as an eighth argument. ERepo 3-class agreement: dev 0.5909
+  default, 0.8213 ORACLE; held-out 0.5621 default, 0.7943 ORACLE
+  (docs/BENCHMARK.md). Off, output is byte-identical.
+- `--evidence-file` takes an optional `strength` column: a PS3, BS3 or
+  PS4 row asserts a strength in place of its values, a PP4 row beside its
+  assessment (over a CSpec PP4 strength), and rows of PM3, PS2, PM6, PP1,
+  BS4, BP2 and BP5 apply where the run leaves them `not_evaluable`
+  (docs/ACMG.md). A file without the column reads as before.
+
 - Dated expert-panel comparators in the leak-free benchmark
   (`VCFCLICK_ACMG_PROTEIN_EXCLUDE_EXPERT_PANEL=dated`, docs/BENCHMARK.md):
   a ClinVar expert-panel PS1 / PM5 comparator stays when its

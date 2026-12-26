@@ -69,7 +69,7 @@ different proband or ingestion is refused.
 | `provenance` | `vcfclick_version`, `schema_version` (the case document version), `annotation_releases`, `written_at` |
 | `proband`, `mode`, `hpo` | the latest run's inputs; `hpo.terms` holds each resolved term with its weight, plus `excluded`, `unknown`, `term_check` and `hpo_release` |
 | `created_at` | time of run 1 |
-| `runs` | one entry per run: `run`, `at`, `inputs`, `versions` (vcfclick, case, rank and evidence document versions), `annotation_sources` (source, release, licence, redistribution, file_sha256, loader_version, loaded_at), `hpo`, `rank` (the `db rank` JSON), `evidence` (records with `acmg.criteria`), `clinvar_plp` (the proband's calls with a P/LP ClinVar record: `release`, `calls`, `variants`), and with `--internal-frequency` an `internal_frequency` block; a run saved by `reanalyze --save` also has `reanalysis` (`compared_with`, `counts`) |
+| `runs` | one entry per run: `run`, `at`, `inputs`, `versions` (vcfclick, case, rank and evidence document versions), `annotation_sources` (source, release, licence, redistribution, file_sha256, loader_version, loaded_at), `hpo`, `rank` (the `db rank` JSON), `evidence` (records with `acmg.criteria`), `clinvar_plp` (the proband's calls with a P/LP ClinVar record: `release`, `calls`, `variants`), and with `--internal-frequency` an `internal_frequency` block (`inputs.evidence_file` and `inputs.pp4_phenotype` with the options below); a run saved by `reanalyze --save` also has `reanalysis` (`compared_with`, `counts`) |
 | `finalized` | `null`, or `at`, `curator` and the log `seq` of the finalize entry |
 
 The cohort has no schema version number; `versions` records the case, rank
@@ -384,6 +384,56 @@ It listed 234 gained P/LP assertions in all (0.234 per case). The 5.2%
 gain rate, 17 new top-10 entries and 21 moves belong to this
 gene-stratified sample with a reduced singleton background, not to a
 real cohort.
+
+## Case evidence (`--evidence-file`, `--acmg-pp4-phenotype`)
+
+```bash
+vcfclick db case create fam1 c1 --proband CHILD --hpo HP:0001250 \
+    --evidence-file evidence.tsv --acmg-pp4-phenotype
+vcfclick db case reanalyze fam1 c1                      # reuses the stored rows
+vcfclick db case reanalyze fam1 c1 --evidence-file v2.tsv --save
+```
+
+`--evidence-file` on `create` and `reanalyze` takes the `db evidence
+--evidence-file` file: the same columns, the `strength` column and the
+seven asserted codes (PM3, PS2, PM6, PP1, BS4, BP2, BP5), and the same
+validation; a bad row stops the command with its line number before
+anything is written ([ACMG.md](ACMG.md#user-asserted-evidence-ps3-bs3-ps4-pp4)).
+The rows reach the run's evidence records through the rules `db evidence`
+runs, and the rank's ACMG feature reads them too (PS3, BS3, PS4, BP2 and
+BP5; the rank leaves the family criteria and PP4 out). A file variant no
+ranked variant matches is listed in the evidence document's
+`acmg.unmatched_evidence` with a note, a trio's and a singleton's alike.
+
+The run stores the file as `inputs.evidence_file`: `path` (the file
+name, no directory, so a shared case names no local path), `sha256` of
+the bytes and `rows` (`line` and `cells`, each row as read).
+`report` and `reanalyze` read the stored rows, never the path, so a moved
+or edited file changes nothing. `reanalyze` without `--evidence-file`
+reuses the compared run's rows and says so (`evidence file: reused from
+run N`, `reused: true`). A file passed with `--evidence-file` is never
+`reused`, even with the stored file's bytes. With a new file it records the new rows, lists
+`inputs_changed` `evidence_file` (old and new path, sha256 and row
+count), traces every change it explains to `evidence_file`, and lists in
+`evidence_file.criteria_changed` each criterion whose state or strength
+changed in a variant both runs hold, points and class changed or not.
+The `evidence_file` block (`compared`, `rerun`, `reused`,
+`criteria_changed`) is in the document only when a run has a file.
+
+The report lists every stored row under "Asserted evidence" (line,
+variant, criterion, strength, assessor, date, PMIDs, note, status
+`asserted`, or `not used (no ranked variant)`; JSON `asserted_evidence`),
+each row as the engine validated it. A criterion a row decided reads
+`met (asserted)` in the criteria table, and its evidence column names the
+assessor, date, PMIDs and note.
+
+`--acmg-pp4-phenotype` computes PP4 from the run's HPO terms
+([ACMG.md](ACMG.md#pp4-from-the-phenotype)); the run records
+`inputs.pp4_phenotype: true`, and `reanalyze` keeps what the compared run
+did unless `--acmg-pp4-phenotype` or `--no-acmg-pp4-phenotype` says
+otherwise. The criteria table names the gene, disease, log10 LR and rank
+the computed PP4 read. Without either option the case file, report and
+reanalysis are unchanged byte for byte.
 
 ## Internal frequency
 

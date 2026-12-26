@@ -1943,12 +1943,19 @@ vcfclick db evidence fam1 --proband CHILD --acmg --acmg-predictor revel
 vcfclick db evidence fam1 --proband CHILD --acmg --evidence-file evidence.tsv --acmg-phenotype-fit consistent --acmg-phenotype-assessment clinic-1
 vcfclick db evidence fam1 --proband CHILD --acmg --acmg-generic
 vcfclick db evidence fam1 --proband CHILD --acmg --acmg-splice-location-only --acmg-lb-two-supporting
+vcfclick db evidence fam1 --proband CHILD --acmg --hpo HP:0001250,HP:0001263 --acmg-pp4-phenotype
 ```
 
 `--acmg-splice-location-only` and `--acmg-lb-two-supporting` are opt-in
 departures from Walker 2023 and Tavtigian 2020
 ([ACMG.md](ACMG.md#opt-in-departures)); without them the output is
 unchanged.
+
+`--acmg-pp4-phenotype` computes PP4_Supporting from the `--hpo` terms with
+the disease similarity `db rank` scores: the gene's best disease tops every
+gene above a floor, no other gene scores within the margin, and the
+inheritance fits the disease's mode ([ACMG.md](ACMG.md#pp4-from-the-phenotype)).
+An evidence-file PP4 row wins over it. Off, the output is unchanged.
 
 The candidates are those `db trio --proband CHILD` lists with the default
 gates, with `--denovo-posterior` and `--parentage check` on; the command takes
@@ -1967,7 +1974,9 @@ data, gives the transmission-only document.
 
 `--evidence-file` reads user-asserted PS3, BS3, PS4 and PP4 evidence, one
 row per observation with its PMIDs, assessor and date; a row without a PMID
-stops the command with its line number. A file variant that matches no
+stops the command with its line number. A `strength` column asserts a
+criterion at a strength, and PM3, PS2, PM6, PP1, BS4, BP2 and BP5 where the
+run leaves them `not_evaluable`. A file variant that matches no
 variant of the run is listed in `acmg.unmatched_evidence` and warned on
 stderr ([ACMG.md](ACMG.md#user-asserted-evidence-ps3-bs3-ps4-pp4)).
 
@@ -2077,12 +2086,23 @@ Options:
                                   Richards 2015); a lone -1 is VUS. A
                                   departure from Tavtigian 2020
                                   (docs/ACMG.md). With --acmg.
+  --acmg-pp4-phenotype            Opt-in: compute PP4_Supporting from the
+                                  --hpo terms with the disease similarity `db
+                                  rank` scores: the gene's disease tops every
+                                  gene, passes the floor, no other gene scores
+                                  near it (single aetiology) and the
+                                  inheritance fits the disease's mode
+                                  (docs/ACMG.md). An evidence-file PP4 row
+                                  wins over it. With --acmg.
   --evidence-file FILE            Tab-separated user-asserted evidence for
                                   PS3, BS3, PS4 and PP4: variant, criterion,
                                   pmids, assessor, date, and odds_path
                                   (PS3/BS3), odds_ratio + ci_lower or probands
                                   + controls_with_variant (PS4),
-                                  phenotype_assessment (PP4). A row without a
+                                  phenotype_assessment (PP4); an optional
+                                  strength column asserts a strength, and
+                                  asserts PM3, PS2, PM6, PP1, BS4, BP2 and BP5
+                                  where no run reads them. A row without a
                                   PMID is refused (docs/ACMG.md). With --acmg.
   --acmg-phenotype-assessment ID  Id of the phenotype assessment behind
                                   --acmg-phenotype-fit. A PP4 row naming the
@@ -2544,6 +2564,10 @@ places, top-10 candidates no longer listed, ACMG changes and ClinVar
 assertion changes, each traced to the
 source releases that differ; `--internal-frequency` adds the database's
 own allele frequency to BA1 and BS1 at 1,000 or more individuals.
+`--evidence-file` gives a run the case's own asserted evidence (the `db
+evidence` format); the run stores the rows, `report` lists them as
+asserted and `reanalyze` reuses them or compares a new file.
+`--acmg-pp4-phenotype` computes PP4 from the HPO terms.
 `report --summary` adds a short summary from a local model (an
 OpenAI-compatible endpoint on this machine, Ollama by default); a
 verifier keeps only sentences whose cited fact IDs, PMIDs, numbers,
@@ -2560,6 +2584,8 @@ vcfclick db case tag fam1 c1 chr1:1000:A:G --tag reported --class LP --criterion
 vcfclick db case report fam1 c1 --format html -o c1.html
 vcfclick db case report fam1 c1 -o c1.md --summary --model qwen2.5:7b-instruct
 vcfclick db case reanalyze fam1 c1 --store new.duckdb --format json
+vcfclick db case create fam1 c2 --proband CHILD --hpo HP:0001250 --evidence-file evidence.tsv --acmg-pp4-phenotype
+vcfclick db case reanalyze fam1 c2 --evidence-file evidence-v2.tsv
 vcfclick db case finalize fam1 c1 --curator ana
 ```
 
@@ -2570,6 +2596,7 @@ vcfclick db case finalize fam1 c1 --curator ana
 create DB CASE --proband ID [--hpo TERMS|@FILE] [--hpo-weight HP:n=W]
        [--hpo-exclude TERMS] [--mode focused|discovery] [--preset NAME|PATH]
        [--fasta FILE] [--limit N (50)] [--internal-frequency]
+       [--evidence-file FILE] [--acmg-pp4-phenotype]
 show DB CASE [--format text|json]
 list DB [--format tsv|json]
 tag DB CASE VARIANT --tag candidate|reported|secondary_finding|excluded
@@ -2580,6 +2607,7 @@ report DB CASE [--format md|html|json] [-o FILE] [--save]
        [--summary [--endpoint URL] [--model NAME] [--allow-remote-endpoint]]
 reanalyze DB CASE [--store PATH] [--format text|json] [--save]
        [--internal-frequency/--no-internal-frequency] [--fasta FILE]
+       [--evidence-file FILE] [--acmg-pp4-phenotype/--no-acmg-pp4-phenotype]
 ```
 
 </details>
@@ -3594,6 +3622,11 @@ Options:
                              acmg-<truth_version>-<split>). Reused when it
                              already holds this truth version and split;
                              refused when it holds another.
+  --case-evidence-oracle     ORACLE arm (vcfclick-acmg only): give each ERepo
+                             record its curated PP4, PM3, PS4, PS3, PP1, PS2,
+                             PM6, BS4, BS3, BP2 and BP5 as user evidence at
+                             the curated strength. Reads the truth labels: an
+                             upper bound of the engine, never a result.
   -o, --output DIRECTORY     [required]
   --help                     Show this message and exit.
 ```

@@ -42,6 +42,7 @@ def load_settings(
     acmg_generic: bool = False,
     splice_location_only: bool = False,
     lb_two_supporting: bool = False,
+    pp4_phenotype=None,
 ) -> AcmgSettings:
     """Settings of a run: the BA1 exception list (module constant plus the
     store's acmg_ba1_exceptions), the user's gene file, the phenotype fit of
@@ -49,7 +50,9 @@ def load_settings(
     FASTA of PVS1 (raises annotations.fasta.FastaError when unindexed), and
     the store's ClinGen CSpec tables unless `acmg_generic` (cli/acmg_cspec.py).
     `splice_location_only` and `lb_two_supporting` are the opt-in departures
-    of docs/ACMG.md (cli/acmg_splice.py, cli/acmg_points.combine)."""
+    of docs/ACMG.md (cli/acmg_splice.py, cli/acmg_points.combine).
+    `pp4_phenotype` (cli/acmg_pp4.PhenotypeEvidence) turns on PP4 from the
+    proband's phenotype (`--acmg-pp4-phenotype`)."""
     from annotations.acmg_ba1 import exception_map
     from annotations.db import read_connection
 
@@ -98,6 +101,8 @@ def load_settings(
         inputs["splice_location_only"] = True
     if lb_two_supporting:
         inputs["lb_two_supporting"] = True
+    if pp4_phenotype is not None:
+        inputs["pp4_phenotype"] = pp4_phenotype
     if acmg_generic:
         inputs["acmg_generic"] = True
     else:
@@ -172,6 +177,12 @@ def settings_summary(settings: AcmgSettings) -> dict:
             for k in ("splice_location_only", "lb_two_supporting")
             if settings.inputs.get(k)
         },
+        # PP4 from the proband's phenotype (cli/acmg_pp4.py), only when on
+        **(
+            {"pp4_phenotype": settings.inputs["pp4_phenotype"].summary()}
+            if settings.inputs.get("pp4_phenotype") is not None
+            else {}
+        ),
     }
 
 
@@ -186,10 +197,14 @@ def classify(ctx: AcmgContext) -> dict:
     ["skip_criteria"] (the benchmark's baseline switch) leaves those criteria
     out before the CSpec adjustments and the caps."""
     from cli.acmg_cspec import classify_with
+    from cli.acmg_user_evidence import merge_asserted
 
     skip = set(ctx.settings.inputs.get("skip_criteria") or ())
+    # asserted case-level rows (--evidence-file) join before the CSpec
+    # adjustments and the caps, as a computed record would
     records, spec = classify_with(
-        ctx, lambda c: [r for r in evaluate(c) if r.code not in skip]
+        ctx,
+        lambda c: [r for r in merge_asserted(c, evaluate(c)) if r.code not in skip],
     )
     records = apply_caps(records)
     lb2 = bool(ctx.settings.inputs.get("lb_two_supporting"))
@@ -404,6 +419,7 @@ def benchmark_predictions(
     predictor: str = "alphamissense",
     db: str | None = None,
     as_of: dict | None = None,
+    case_evidence: dict | None = None,
 ) -> dict:
     """A `vcfclick.acmg-predictions/1` document for benchmark records
     (record_id, variant, gene, moi). Criteria are base codes; PP5 and BP6
@@ -412,7 +428,10 @@ def benchmark_predictions(
     come from its bcftools csq rows. `strengths` gives each met
     criterion's applied strength. `as_of` maps a record id to the date of
     the dated expert-panel gate (the truth record's approval date): it sets
-    settings.inputs["as_of"] for that record alone."""
+    settings.inputs["as_of"] for that record alone. `case_evidence` (the
+    oracle arm) maps a record id to its curated case-level rows: they are
+    that record's settings.inputs["user_evidence"]; a record without rows
+    runs as it would with the oracle off."""
     import dataclasses
 
     from annotations.predictors import column_counts
@@ -428,16 +447,17 @@ def benchmark_predictions(
     for rec, key in zip(records, keys, strict=True):
         gene = rec.get("gene")
         date = (as_of or {}).get(rec["record_id"])
+        # under the gate every record carries its own date, None for an
+        # undated one (the plain exclusion)
+        own = {"as_of": date} if as_of is not None else {}
+        if case_evidence is not None and rec["record_id"] in case_evidence:
+            own["user_evidence"] = case_evidence[rec["record_id"]]
         ctx = AcmgContext(
             key=key,
             genes=(gene,) if gene else (),
             items=items[key],
-            # under the gate every record carries its own date, None for an
-            # undated one (the plain exclusion)
-            settings=dataclasses.replace(
-                settings, inputs={**settings.inputs, "as_of": date}
-            )
-            if as_of is not None
+            settings=dataclasses.replace(settings, inputs={**settings.inputs, **own})
+            if own
             else settings,
             moi=rec.get("moi"),
             extra=extra.get(key, {}),
@@ -513,6 +533,8 @@ def benchmark_predictions(
             ),
             # only with VCFCLICK_ACMG_SPLICE_PS1=1
             **({"splice_ps1": True} if settings.inputs.get("splice_ps1") else {}),
+            # only in the oracle arm (--case-evidence-oracle): an upper bound
+            **(_oracle_settings(case_evidence) if case_evidence is not None else {}),
         },
         "predictions": preds,
     }
@@ -521,6 +543,18 @@ def benchmark_predictions(
         doc["cspec_pvs1_skipped"], line = skipped
         doc["warnings"] = [line]
     return doc
+
+
+def _oracle_settings(case_evidence: dict) -> dict:
+    from benchmark.acmg_case_oracle import LABEL
+
+    return {
+        "case_evidence": LABEL,
+        "case_evidence_records": len(case_evidence),
+        "case_evidence_rows": sum(
+            len(v) for ev in case_evidence.values() for v in ev.values()
+        ),
+    }
 
 
 def benchmark_classifier(inp) -> dict:
@@ -549,7 +583,9 @@ def benchmark_classifier(inp) -> dict:
     and mode of inheritance, never its expert panel.
     VCFCLICK_ACMG_SPLICE_LOCATION_ONLY=1 (--acmg-splice-location-only) and
     VCFCLICK_ACMG_LB_TWO_SUPPORTING=1 (--acmg-lb-two-supporting) turn on the
-    opt-in departures of docs/ACMG.md."""
+    opt-in departures of docs/ACMG.md. VCFCLICK_ACMG_PP4_PHENOTYPE=1
+    (--acmg-pp4-phenotype) turns on PP4 from the phenotype; the records
+    carry no HPO terms, so it stays not_evaluable."""
     import dataclasses
     import os
 
@@ -572,6 +608,8 @@ def benchmark_classifier(inp) -> dict:
         acmg_generic=_flag("VCFCLICK_ACMG_GENERIC"),
         splice_location_only=_flag("VCFCLICK_ACMG_SPLICE_LOCATION_ONLY"),
         lb_two_supporting=_flag("VCFCLICK_ACMG_LB_TWO_SUPPORTING"),
+        # a benchmark record has no HPO terms: PP4 is then not_evaluable
+        pp4_phenotype=_no_phenotype() if _flag("VCFCLICK_ACMG_PP4_PHENOTYPE") else None,
     )
     route = os.environ.get("VCFCLICK_ACMG_PVS1_CLINVAR_MECHANISM", "1")
     if route not in ("0", "1"):
@@ -609,8 +647,19 @@ def benchmark_classifier(inp) -> dict:
     if extra:
         settings = dataclasses.replace(settings, inputs={**settings.inputs, **extra})
     return benchmark_predictions(
-        inp.records, settings, predictor, db=inp.db, as_of=as_of
+        inp.records,
+        settings,
+        predictor,
+        db=inp.db,
+        as_of=as_of,
+        case_evidence=getattr(inp, "case_evidence", None),
     )
+
+
+def _no_phenotype():
+    from cli.acmg_pp4 import PhenotypeEvidence
+
+    return PhenotypeEvidence()
 
 
 def _flag(name: str) -> bool:
