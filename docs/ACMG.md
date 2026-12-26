@@ -934,8 +934,9 @@ hex characters. One case has the same digest in every run of one home, so
 digest. Back up the key file with `$VCFCLICK_HOME/cases`: without it
 the digests cannot be matched to cases again, and the next `reanalyze`
 reports every stored case as changed. `db case report` prints each digest
-this home's key resolves as its case id (`--case-digests` keeps the
-digests); `--save` and the MCP and web views keep the digests. The MCP `case_show` tool and the web case views show the run
+this home's key resolves as its case id on the terminal (`--case-digests`
+keeps the digests); a `-o` or `--save` file and the MCP and web views
+keep the digests. The MCP `case_show` tool and the web case views show the run
 without the block's `cases` and with digests for any case id a PS4 record
 holds (`cli/acmg_case_store.redact_case_doc`). `settings` gains
 `ps4_case_store` (`cases_read`, `eligible`, `hpo_floor`,

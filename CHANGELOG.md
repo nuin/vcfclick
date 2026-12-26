@@ -10,8 +10,9 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 - `db case report` prints each case-store PS4 digest that this home's
   key resolves as its `<db>/<case>` id; `--case-digests` keeps the
-  digests. The case file, the `--save` copy, the summary record and the
-  MCP and web views keep the digests (docs/CASE.md).
+  digests. Only the terminal copy names cases: the case file, a `-o` or
+  `--save` file, the summary record and the MCP and web views keep the
+  digests (docs/CASE.md).
 - `--acmg-ps4-case-store` (opt-in) on `db evidence --acmg`, `db case
   create` and `db case reanalyze`: PS4 counts the other cases under
   `$VCFCLICK_HOME/cases` whose affected, unrelated proband carries the

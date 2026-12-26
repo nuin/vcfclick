@@ -1112,6 +1112,10 @@ def test_a_case_of_another_database_counts_as_unrelated(backend, spec_store, tmp
     assert "sa/c1" in printed
     saved = (home / "cases" / "sb" / "c2" / "report.md").read_text()
     assert digest in saved and "sa/c1" not in saved
+    out = tmp_path / "exported.md"
+    _cli(w, "db", "case", "report", "sb", "c2", "-o", str(out))
+    exported = out.read_text()
+    assert digest in exported and "sa/c1" not in exported
 
 
 def test_every_reason_the_scan_writes_is_on_the_allowlist(tmp_path, monkeypatch):

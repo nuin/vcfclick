@@ -453,8 +453,9 @@ def case_finalize(name: str, case_name: str, curator: str) -> None:
     "--case-digests",
     is_flag=True,
     help="Print the other stored cases a case-store PS4 counted as their "
-    "digests, as the case file holds them. Default: their case ids, read "
-    "from this home's key (docs/CASE.md).",
+    "digests, as the case file holds them. Default on the terminal: their "
+    "case ids, read from this home's key; a -o or --save file always keeps "
+    "the digests (docs/CASE.md).",
 )
 def case_report(
     name: str,
@@ -511,9 +512,9 @@ def case_report(
             llm_model,
             allow_remote_endpoint,
         )
-    if not case_digests:
-        # this machine's copy names the cases; --save and the summary
-        # record keep the digests the case file holds
+    if not case_digests and output is None:
+        # the copy printed on this terminal names the cases; a file (-o,
+        # --save) and the summary record keep the digests the case file holds
         from cli.acmg_case_store import name_digests
 
         text = name_digests(text, html=out_format == "html")
