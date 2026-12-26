@@ -693,6 +693,47 @@ def redact_run(run: Mapping) -> dict:
     return run
 
 
+def case_names() -> dict[str, str]:
+    """{digest: case id} of every case under $VCFCLICK_HOME/cases, under
+    the home's key; empty when the home has no key. Lists the case
+    directories only; reads no case file and makes no key."""
+    from cli import case_store as cs
+
+    secret = _secret(create=False)
+    root = cs.cases_root()
+    if secret is None or not root.is_dir():
+        return {}
+    out = {}
+    for d in sorted(root.iterdir()):
+        if not d.is_dir() or cs.db_name_problem(d.name):
+            continue
+        for name in cs.list_case_names(d.name):
+            cid = f"{d.name}/{name}"
+            out[_digest(secret, f"case:{cid}")] = cid
+    return out
+
+
+_DIGEST_WORD = re.compile(rf"\b[0-9a-f]{{{DIGEST_HEX}}}\b")
+
+
+def name_digests(text: str, *, html: bool = False) -> str:
+    """`text` with every case digest this home can resolve replaced by
+    its case id (`db case report` on this machine). A digest of a case
+    that is gone stays a digest."""
+    names = case_names()
+    if not names:
+        return text
+    import html as _html
+
+    def sub(m: re.Match) -> str:
+        cid = names.get(m.group(0))
+        if cid is None:
+            return m.group(0)
+        return _html.escape(cid) if html else cid
+
+    return _DIGEST_WORD.sub(sub, text)
+
+
 def redact_case_doc(doc: Mapping) -> dict:
     """A case file for the MCP and web views (`redact_run` on every run)."""
     return {**doc, "runs": [redact_run(r) for r in doc.get("runs") or []]}

@@ -552,9 +552,15 @@ def test_db_case_create_report_and_reanalyze_read_the_store(trio):
     assert (ps4["met"], ps4["strength"]) == (MET, MODERATE)
     assert ps4["inputs"]["case_store"]["count"] == 3
     report = _cli(trio, "db", "case", "report", "t", "ps4", "--format", "md").stdout
-    ids = ", ".join(sorted(_digest_of(home, f"other/o{i}") for i in range(3)))
-    assert f"case store: 3 counted ({ids})" in report
-    assert "other/o" not in report
+    # the record lists digests in their order; this machine's report names
+    # them, --case-digests keeps the digests
+    order = sorted(range(3), key=lambda i: _digest_of(home, f"other/o{i}"))
+    names = ", ".join(f"other/o{i}" for i in order)
+    assert f"case store: 3 counted ({names})" in report
+    coded = _cli(trio, "db", "case", "report", "t", "ps4", "--case-digests").stdout
+    ids = ", ".join(_digest_of(home, f"other/o{i}") for i in order)
+    assert f"case store: 3 counted ({ids})" in coded
+    assert "other/o" not in coded
     # a fourth matching proband: the rerun traces PS4 to the case store
     stored_case(home, "other", "o3", "P3", family="F3")
     try:
@@ -1094,6 +1100,22 @@ def test_a_case_of_another_database_counts_as_unrelated(backend, spec_store, tmp
     assert store["counted"][0]["case"] == _digest_of(home, "sa/c1")
     assert store["counted"][0]["unrelated_by"] == "another cohort, assumed unrelated"
     assert '"sa"' not in json.dumps(run) and "sa/c1" not in json.dumps(run)
+    # the report on this machine names the counted case; --case-digests
+    # and --save keep the digest the case file holds
+    digest = _digest_of(home, "sa/c1")
+    for fmt in ("md", "json", "html"):
+        named = _cli(w, "db", "case", "report", "sb", "c2", "--format", fmt).stdout
+        assert "sa/c1" in named and digest not in named, fmt
+    coded = _cli(w, "db", "case", "report", "sb", "c2", "--case-digests").stdout
+    assert digest in coded and "sa/c1" not in coded
+    printed = _cli(w, "db", "case", "report", "sb", "c2", "--save").stdout
+    assert "sa/c1" in printed
+    saved = (home / "cases" / "sb" / "c2" / "report.md").read_text()
+    assert digest in saved and "sa/c1" not in saved
+    out = tmp_path / "exported.md"
+    _cli(w, "db", "case", "report", "sb", "c2", "-o", str(out))
+    exported = out.read_text()
+    assert digest in exported and "sa/c1" not in exported
 
 
 def test_every_reason_the_scan_writes_is_on_the_allowlist(tmp_path, monkeypatch):

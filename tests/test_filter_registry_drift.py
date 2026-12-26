@@ -181,6 +181,7 @@ CASE_OPTIONS = {
     },
     "report": {
         "allow_remote_endpoint",
+        "case_digests",
         "endpoint",
         "llm_model",
         "out_format",

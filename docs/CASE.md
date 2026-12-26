@@ -491,8 +491,13 @@ case's own file is never read. The rules, exclusions and the CSpec scale
 are in [ACMG.md](ACMG.md#ps4-from-the-case-store). The run keeps
 `inputs.ps4_case_store: true` and the `ps4_case_store` block. The report's
 criteria table names the store as PS4's evidence: `case store: 3 counted
-(3f1c09a2b7d4e851, 7a0e6c3d92b1f480, c25d8e17a4f9b036), 0 not counted,
-4 excluded`. The case file names no other case, database or sample: each
+(other/o0, other/o1, other/o2), 0 not counted, 4 excluded`. `db case
+report` prints a digest as its case id when this home's key resolves it
+(it hashes each `<db>/<case>` under `$VCFCLICK_HOME/cases` and reads no
+case file); a digest of a removed case stays a digest. `--case-digests`
+prints the digests as stored (`3f1c09a2b7d4e851, ...`). Only the
+terminal copy names cases: a `-o` file and the `--save` copy keep the
+digests. The case file names no other case, database or sample: each
 other case is a digest, HMAC-SHA256 of its `<db>/<case>` id under the
 per-home key `$VCFCLICK_HOME/cases/.case_store_key` (32 random bytes,
 mode 0600, made on the first run with the option, never printed), cut to
