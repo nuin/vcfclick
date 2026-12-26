@@ -123,6 +123,15 @@ def db_case() -> None:
     "individuals, else reported as not evaluable with the count.",
 )
 @click.option(
+    "--acmg-ps4-case-store",
+    "acmg_ps4_case_store",
+    is_flag=True,
+    help="Opt-in: PS4 counts the other cases under $VCFCLICK_HOME/cases whose "
+    "affected, unrelated proband carries the variant with a genotype that "
+    "fits the mode of inheritance and HPO terms that overlap this case's; "
+    "scored only by a CSpec proband-count rule of the gene (docs/ACMG.md).",
+)
+@click.option(
     "--evidence-file",
     type=click.Path(exists=True, dir_okay=False),
     default=None,
@@ -149,6 +158,7 @@ def case_create(
     fasta: str | None,
     limit: int,
     internal_frequency: bool,
+    acmg_ps4_case_store: bool,
     evidence_file: str | None,
     acmg_pp4_phenotype: bool,
 ) -> None:
@@ -179,6 +189,8 @@ def case_create(
             fasta=fasta,
             limit=limit,
             internal_frequency=internal_frequency,
+            ps4_case_store=acmg_ps4_case_store,
+            case_name=case_name,
             evidence_file=block,
             pp4_phenotype=acmg_pp4_phenotype,
         )
@@ -229,8 +241,8 @@ def case_show(name: str, case_name: str, out_format: str) -> None:
 
 
 def show_document(case, *, all_runs: bool = True) -> dict:
-    """`db case show --format json`, the web view's and MCP case_show's JSON.
-    Without `all_runs` the case file carries its latest run only."""
+    """`db case show --format json` (the web view and MCP case_show read
+    `redacted_document`). Without `all_runs` the case file carries its latest run only."""
     from cli import case_report as cr
 
     doc = case.doc
@@ -244,6 +256,23 @@ def show_document(case, *, all_runs: bool = True) -> dict:
         "log": case.log,
         "case": doc,
     }
+
+
+def redacted_case(case):
+    """`case` with its case file as the MCP and web views show it: no
+    per-case detail of the case-store block and no other case's id in a
+    PS4 record (cli/acmg_case_store.redact_case_doc)."""
+    import dataclasses
+
+    from cli.acmg_case_store import redact_case_doc
+
+    return dataclasses.replace(case, doc=redact_case_doc(case.doc))
+
+
+def redacted_document(case, *, all_runs: bool = True) -> dict:
+    """`show_document` of `redacted_case`: the web view's and MCP
+    case_show's JSON."""
+    return show_document(redacted_case(case), all_runs=all_runs)
 
 
 @db_case.command(name="list")
@@ -602,6 +631,13 @@ def _report(case, out_format, summary, endpoint, llm_model, allow_remote):
     help="Indexed reference FASTA; required when the compared run used one.",
 )
 @click.option(
+    "--acmg-ps4-case-store/--no-acmg-ps4-case-store",
+    "acmg_ps4_case_store",
+    default=None,
+    help="PS4 from the other stored cases, as `create`. Default: what the "
+    "compared run did.",
+)
+@click.option(
     "--evidence-file",
     type=click.Path(exists=True, dir_okay=False),
     default=None,
@@ -625,6 +661,7 @@ def case_reanalyze(
     save: bool,
     internal_frequency: bool | None,
     fasta: str | None,
+    acmg_ps4_case_store: bool | None,
     evidence_file: str | None,
     acmg_pp4_phenotype: bool | None,
 ) -> None:
@@ -640,7 +677,11 @@ def case_reanalyze(
     from cli import case_store as cs
 
     _db_exists(name)
-    opts = {"evidence": _evidence_block(evidence_file), "pp4": acmg_pp4_phenotype}
+    opts = {
+        "evidence": _evidence_block(evidence_file),
+        "pp4": acmg_pp4_phenotype,
+        "ps4_case_store": acmg_ps4_case_store,
+    }
     if store is not None:
         # read on every annotation connection of this process
         os.environ["VCFCLICK_ANNOTATIONS_DB"] = str(Path(store).resolve())
@@ -673,7 +714,7 @@ def _evidence_block(path: str | None) -> dict | None:
 
 def _reanalyze(
     name: str, case, internal_frequency, fasta, *, save: bool, evidence=None,
-    pp4=None,
+    pp4=None, ps4_case_store=None,
 ) -> dict:  # fmt: skip
     """The reanalysis document of `case`; with `save` the rerun is appended
     as a run (the caller holds the write lock). `evidence` is a new
@@ -694,6 +735,8 @@ def _reanalyze(
         )
     if internal_frequency is None:
         internal_frequency = bool(inputs.get("internal_frequency"))
+    if ps4_case_store is None:
+        ps4_case_store = bool(inputs.get("ps4_case_store"))
     reused = evidence is None
     if evidence is None:
         evidence = inputs.get("evidence_file")
@@ -721,6 +764,8 @@ def _reanalyze(
         fasta=fasta,
         limit=int(inputs.get("limit") or 50),
         internal_frequency=internal_frequency,
+        ps4_case_store=ps4_case_store,
+        case_name=case.name,
         evidence_file=evidence,
         pp4_phenotype=pp4,
     )

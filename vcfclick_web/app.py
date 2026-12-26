@@ -1077,10 +1077,10 @@ def cases() -> dict:
 
 @app.get("/api/cases/{case}")
 def case_detail(case: str) -> dict:
-    from cli.db_case import show_document
+    from cli.db_case import redacted_document
 
     loaded, error = _load_case(case)
-    return {"error": error} if error else show_document(loaded, all_runs=False)
+    return {"error": error} if error else redacted_document(loaded, all_runs=False)
 
 
 @app.get("/cases", response_class=HTMLResponse)
@@ -1120,4 +1120,6 @@ def case_page(case: str) -> str:
     loaded, error = _load_case(case)
     if error:
         return f"<!DOCTYPE html><html><body><p>{html.escape(error)}</p></body></html>"
-    return render(loaded, "html")
+    from cli.db_case import redacted_case
+
+    return render(redacted_case(loaded), "html")

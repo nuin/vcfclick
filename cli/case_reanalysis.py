@@ -49,6 +49,7 @@ MIN_INTERNAL = 1000  # individuals an internal frequency needs for BA1 / BS1
 ENGINE = "vcfclick"  # the engine version (rules, weights file shipped with it)
 INPUTS = "inputs"  # a run input that differs (preset fingerprint, flags)
 INTERNAL = "internal_frequency"  # the DB's own allele counts
+CASE_STORE = "ps4_case_store"  # the other stored cases PS4 counted
 EVIDENCE_FILE = "evidence_file"  # the case's user-asserted rows (--evidence-file)
 
 PREDICTORS = ("alphamissense", "revel", "bayesdel", "cadd", "spliceai")
@@ -123,7 +124,7 @@ CRITERION_SOURCES: dict[str, tuple[str, ...]] = {
     "BS4": (),
     "PS3": (),
     "BS3": (),
-    "PS4": (),
+    "PS4": (CASE_STORE, *_POP),  # a spec rule can require PM2
     # PP4 from the phenotype (--acmg-pp4-phenotype) reads the gene-disease
     # rows too
     "PP4": tuple(dict.fromkeys(PHENOTYPE + GENE_DISEASE)),
@@ -352,6 +353,15 @@ def apply_internal(evidence: dict, block: dict) -> None:
         if changed and pm2 is not None and pm2.met == "met":
             by["PM2"] = _set(pm2, "not_met", None, freq, block, "internal AF above BS1")
             changed.append("PM2")
+            # a case-store PS4 whose spec requires PM2 falls with it
+            ps4 = by.get("PS4")
+            if ps4 is not None:
+                from cli.acmg_case_store import withdraw_for_pm2
+
+                withdrawn = withdraw_for_pm2(ps4)
+                if withdrawn is not None:
+                    by["PS4"] = withdrawn
+                    changed.append("PS4")
         if not changed:
             continue
         records = [by[r.code] for r in records]
@@ -444,6 +454,36 @@ def input_changes(old: Mapping, new: Mapping) -> list[dict]:
                     "evaluable": evaluable,
                 }
             )
+    # --acmg-ps4-case-store: the flag, else the stored cases it read
+    if bool(oi.get(CASE_STORE)) != bool(ni.get(CASE_STORE)):
+        out.append(
+            {
+                "input": CASE_STORE,
+                "old": bool(oi.get(CASE_STORE)),
+                "new": bool(ni.get(CASE_STORE)),
+            }
+        )
+    elif oi.get(CASE_STORE):
+        # case digests (cli/acmg_case_store.run_block): a case's `state`
+        # changes with its status or its genotypes at this run's variants
+        ob = old.get(CASE_STORE) or {}
+        nb = new.get(CASE_STORE) or {}
+        oc, nc = ob.get("cases") or {}, nb.get("cases") or {}
+        counts = ("n_cases", "n_eligible", "n_excluded")
+        if oc != nc or any(ob.get(k) != nb.get(k) for k in counts):
+            out.append(
+                {
+                    "input": "case_store_cases",
+                    "added": sorted(set(nc) - set(oc)),
+                    "removed": sorted(set(oc) - set(nc)),
+                    "changed": sorted(k for k in set(oc) & set(nc) if oc[k] != nc[k]),
+                    **{
+                        k: {"old": ob.get(k), "new": nb.get(k)}
+                        for k in counts
+                        if ob.get(k) != nb.get(k)
+                    },
+                }
+            )
     ov = (old.get("versions") or {}).get("vcfclick")
     nv = (new.get("versions") or {}).get("vcfclick")
     if ov != nv:
@@ -485,6 +525,8 @@ def _differing(sources: list[dict], inputs: list[dict]) -> set[str]:
         out.add(INTERNAL)
     if names & {"preset", "mode", "limit", "fasta", "proband", "family"}:
         out.add(INPUTS)
+    if names & {CASE_STORE, "case_store_cases"}:
+        out.add(CASE_STORE)
     if EVIDENCE_FILE in names:
         out.add(EVIDENCE_FILE)
     if "pp4_phenotype" in names:
@@ -911,7 +953,17 @@ def text_lines(doc: Mapping) -> list[str]:
     else:
         lines.append("releases changed: none")
     for i in doc["inputs_changed"]:
-        lines.append(f"input changed: {i['input']}: {i['old']} -> {i['new']}")
+        if "old" in i:
+            lines.append(f"input changed: {i['input']}: {i['old']} -> {i['new']}")
+            continue
+        # the case-store digests: how many cases were added, removed, changed
+        parts = [f"{len(i.get(k) or [])} {k}" for k in ("added", "removed", "changed")]
+        parts += [
+            f"{k} {i[k]['old']} -> {i[k]['new']}"
+            for k in ("n_cases", "n_eligible", "n_excluded")
+            if k in i
+        ]
+        lines.append(f"input changed: {i['input']}: " + ", ".join(parts))
     for ch in doc["changes"]:
         why = ", ".join(ch["traced_to"]) or "UNTRACED"
         if ch["kind"] in ("new_top10", "move", "dropped"):

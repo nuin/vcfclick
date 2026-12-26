@@ -182,6 +182,11 @@ value is refused). When on, `settings` gains the key with value `true`.
 | `--acmg-splice-location-only` | `VCFCLICK_ACMG_SPLICE_LOCATION_ONLY` | `splice_location_only` | Walker 2023 |
 | `--acmg-lb-two-supporting` | `VCFCLICK_ACMG_LB_TWO_SUPPORTING` | `lb_two_supporting` | Tavtigian 2020 |
 
+`--acmg-ps4-case-store` is opt-in too ([PS4 from the case
+store](#ps4-from-the-case-store)); its `settings` key is
+`ps4_case_store` and `VCFCLICK_ACMG_PS4_CASE_STORE=1` is refused by the
+benchmark, which has no proband.
+
 `--acmg-splice-location-only` (`cli/acmg_splice.py`): a variant with no
 SpliceAI score whose BP7 location test is met (synonymous away from the
 exon edges, or intronic at or beyond +7 / -21, on the transcript BP7
@@ -837,6 +842,111 @@ printed (PMC10806742) and checks each cut. The paper has no gene-count bands:
 its scale is diagnostic yield, and locus heterogeneity enters only through
 yield (the Bardet-Biedl example).
 
+### PS4 from the case store
+
+`--acmg-ps4-case-store` (opt-in; `db evidence --acmg`, `db case create`
+and `reanalyze`; `cli/acmg_case_store.py`) counts, for each variant, the
+other cases saved under `$VCFCLICK_HOME/cases/<db>/<case>/case.json`
+([CASE.md](CASE.md)) that meet every test below. Nothing outside
+`$VCFCLICK_HOME/cases` is read: a case path that resolves elsewhere (a
+symlink) is excluded as `outside VCFCLICK_HOME`.
+
+| Test | A stored case counts when | Otherwise (`excluded` reason) |
+|---|---|---|
+| carrier | its latest run's `db rank` list holds the variant (`rank.candidates[].variants[]`) | not listed |
+| this case | it is another case file | this run's own file is not read; another case of this proband: `a case of this proband` |
+| readable | the case file passes validation | `unreadable (the case file fails validation)` (the validation text is not kept: it can name samples) |
+| affected | its proband's label is `affected` and, on this ingestion, the PED does not call it `unaffected` | `proband not affected` |
+| unrelated | its proband is no parent or sibling of this proband, and the two cases do not declare the same family id; family ids are the PED's on this ingestion (parentless samples included), else the stored run's | `a member of this proband's family`, `same family id as this proband` |
+| kinship | on this database and ingestion, KING kinship (`db relatedness`, 200,000 sites) is below second degree; with a family id not declared on either side, KING must classify the pair `third-degree` or `unrelated` | `KING kinship K (second-degree): second degree or closer`, `unrelatedness not established: ...` |
+| phenotype | the normalised Resnik best-match average of the two HPO term sets is at least 0.6 | `HPO similarity S below the floor 0.6`, `no HPO terms to compare` |
+| one individual | per variant, of the eligible carrier cases of one (database, sample), the first by case id whose genotype counts, else the first | `same individual as <case>` |
+| genotype | dominant: a het call (gt=2 counts only on X or Y, hemizygous); recessive or unknown: a gt=2 call or a pair the run judged in confirmed trans (`phase.relation` trans, `confidence` confirmed; a trio `comphet` pair off the phase path is trans by transmission); a call with no alt allele never counts | listed in `not_counted` with the genotype |
+
+Unrelatedness must be established, else the case is excluded with
+`unrelatedness not established: ...`. A case of another database counts
+as unrelated: it is excluded only when both cases declare the same family
+id (no kinship is read across databases). A case of another ingestion of
+this database needs both family ids declared and different. On this
+cohort a pair KING did not score, or a KING refusal of the cohort (too
+many samples; `kinship_error` in the block and the record), excludes the
+case. A KING error other than a refusal is raised. Each counted case
+records how unrelatedness was established in `unrelated_by`: `another
+cohort, assumed unrelated` (another database, a family id not declared),
+or `family ids differ` / `a family id is not declared`, then `another
+cohort, kinship not read`, `KING kinship K (REL) on this cohort` or `KING
+kinship not classifiable on this cohort` (too few genome-wide markers;
+only with both family ids declared). No reason names a database. A
+`db case` run and the MCP and web case views keep a `reason` or
+`unrelated_by` only when it matches one of these fixed forms
+(`acmg_case_store.allowed_text`); any other text becomes `redacted`, and
+`phenotype not compared: ...` loses its detail. A gt=2 call on an autosome counts
+as homozygous or hemizygous for a recessive gene: the stored case holds
+no sex. When the PED calls this proband `unaffected`, PS4 is
+`not_evaluable` (`this proband is not affected (PED)`) with the count.
+
+The similarity (`annotations.phenosim.patient_similarity`) is the
+symmetric best-match average of Resnik similarities on the information
+content the `db rank` disease method reads (`disease_ic`), divided by the
+mean of the two self-similarities: 1 for the same terms, 0 when only the
+root is shared. On the synthetic test ontology Seizure against
+Focal-onset seizure scores 0.73 and Seizure against Ataxia (only the
+nervous-system grouping term shared) 0.56, below the floor. Without HPO
+terms for this proband (`--hpo`, the case's terms) or without the disease
+method in the store, PS4 is `not_evaluable` (`missing_input`: `phenotype
+comparison (...)`).
+
+Points come from the gene's CSpec specification only:
+
+| CSpec PS4 `probands` rule | PS4 |
+|---|---|
+| none (no spec, `--acmg-generic`, or a spec without a proband count) | `not_evaluable`, reason `no proband-count rule for this gene`; the count is in `inputs.case_store` |
+| the count reaches a band (`threshold` probands, `op` `>=`) | `met` at the strongest band reached |
+| the count is below every band | `not_met` |
+| the spec's entry has `requires: ["PM2"]` and PM2 is not met | `not_met` (`not_evaluable` when PM2 is) |
+
+There is no generic threshold: Richards 2015 note 2 (">= 2 unrelated
+probands") applies only to an evidence-file count. The count is the other
+cases; this case's proband is not added to it. A curated `probands` entry
+carries `requires` in the loader's `combine_with` JSON; the loader refuses
+`requires` on any other entry or with a code other than PM2. No shipped
+specification has a `probands` entry yet, so every gene is
+`not_evaluable` until one is curated. The spec's structured strengths
+then apply as to any PS4 (a strength it does not list is lowered).
+
+An evidence-file PS4 row of the variant wins: the record is the file's,
+with `inputs.case_store` `not read: the evidence file's PS4 row applies`.
+The record's `inputs.case_store` holds `count`, `counted` (case id,
+genotype, similarity, `unrelated_by`), `not_counted`, `excluded` (case id
+and reason), `moi`, `moi_from`, `hpo_floor`, `similarity_method`,
+`hpo_release`, `carriers_from`, `spec_rule` (`spec_id`, `version`,
+`source`, `bands`, `requires`), `kinship_error` when KING refused and,
+when the spec requires it, `pm2`. With `db case --internal-frequency`, a
+met PS4 whose spec requires PM2 is set `not_met` when the internal
+frequency withdraws PM2 (`pm2_withdrawn_by`). The reason names the
+counted case ids. No stored sample id is written. `db evidence` names
+case ids as `<db>/<case>`. A `db case` run names each other case by a
+digest: HMAC-SHA256 of the case id under a per-home key,
+`$VCFCLICK_HOME/cases/.case_store_key` (32 random bytes, mode 0600,
+created on the first run with the option and never printed), cut to 16
+hex characters. One case has the same digest in every run of one home, so
+`reanalyze` compares runs; a deleted or replaced key file changes every
+digest. Back up the key file with `$VCFCLICK_HOME/cases`: without it
+the digests cannot be matched to cases again, and the next `reanalyze`
+reports every stored case as changed. `db case report` shows digests;
+`db evidence --acmg-ps4-case-store` on the same proband lists the
+counted case ids. The MCP `case_show` tool and the web case views show the run
+without the block's `cases` and with digests for any case id a PS4 record
+holds (`cli/acmg_case_store.redact_case_doc`). `settings` gains
+`ps4_case_store` (`cases_read`, `eligible`, `hpo_floor`,
+`phenotype_unavailable`) only when the option is on. Without the option
+every document is byte-identical to a run before it.
+
+Known limit: a stored case shows a carrier only where its run ranked the
+variant (its preset and `--limit`); chDB opens one database per process,
+so another cohort's genotypes are not queried. `benchmark-acmg` has no
+proband: `VCFCLICK_ACMG_PS4_CASE_STORE=1` is refused there.
+
 ### PP4 from the phenotype
 
 `--acmg-pp4-phenotype` (`db evidence --acmg`, `db case create` and
@@ -1021,7 +1131,9 @@ anyway, the stale entries as `auto`.
    under a spec that does not use it, or a spec that switches the
    missense route off, it becomes `not_met` and `inputs.cspec.from` says
    `not_evaluable`. No spec's PS4 proband scale is
-   curated yet; PS4 keeps Richards 2015.
+   curated yet; PS4 keeps Richards 2015. A `probands` entry also scores
+   the case-store count of `--acmg-ps4-case-store`
+   ([below](#ps4-from-the-case-store)).
 
 **PVS1 strengths the spec states.** Many specifications give PVS1 a
 strength by leaf of the Abou Tayoun tree, by exon or by codon range

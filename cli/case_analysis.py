@@ -186,6 +186,8 @@ def build_run(
     fasta: str | None,
     limit: int,
     internal_frequency: bool = False,
+    ps4_case_store: bool = False,
+    case_name: str | None = None,
     evidence_file: Mapping | None = None,
     pp4_phenotype: bool = False,
 ) -> tuple[dict, str]:
@@ -196,7 +198,9 @@ def build_run(
     `evidence_file_block`) gives the run the user-asserted rows of
     `--evidence-file`, read by the rank and the evidence records alike;
     `pp4_phenotype` computes PP4 from the proband's HPO terms
-    (cli/acmg_pp4.py)."""
+    (cli/acmg_pp4.py). With `ps4_case_store` PS4 counts the other stored
+    cases (cli/acmg_case_store.py; `case_name` is this case, never
+    counted)."""
     from cli.evidence import SCHEMA_VERSION as EVIDENCE_SCHEMA
     from cli.evidence_analysis import evidence_document
     from cli.parentage import CACHE_FILE
@@ -239,6 +243,17 @@ def build_run(
         settings = acmg_run_settings(fasta)
     if pp4_phenotype:
         settings = with_pp4(settings, rank, kept)
+    store = None
+    if ps4_case_store:
+        from cli import acmg_case_store as acs
+        from storage import get_session
+
+        # the run stores digests: no other case id or database name
+        store = acs.pseudonymise(acs.build(
+            get_session(), db=db, ingest_id=ingest_id, proband=proband,
+            terms=rank["hpo"].get("observed", []), case=case_name,
+        ))  # fmt: skip
+        settings = acs.with_block(settings, store)
     if not keys:
         evidence = {"schema_version": EVIDENCE_SCHEMA, "variants": [], "notes": []}
     elif rank["family"]["kind"] == "singleton":
@@ -275,6 +290,8 @@ def build_run(
     }
     if internal_frequency:
         inputs["internal_frequency"] = True
+    if ps4_case_store:
+        inputs["ps4_case_store"] = True
     if evidence_file is not None:
         inputs["evidence_file"] = dict(evidence_file)
     if pp4_phenotype:
@@ -295,6 +312,10 @@ def build_run(
     }
     if internal is not None:
         run[cr.INTERNAL] = internal
+    if store is not None:
+        from cli.acmg_case_store import run_block
+
+        run[cr.CASE_STORE] = run_block(store, keys)
     return run, ingest_id
 
 

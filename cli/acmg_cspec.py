@@ -272,6 +272,8 @@ def load_index() -> Index | None:
         d = dict(zip(cols, row, strict=True))
         extra = json.loads(d.pop("combine_with") or "{}")
         d["threshold_hi_op"] = extra.get("threshold_hi_op") or "<="
+        if extra.get("requires"):
+            d["requires"] = list(extra["requires"])
         counts[d["curation_status"]] += 1
         grouped.setdefault((d["spec_id"], str(d["gene"]).upper()), []).append(d)
     meta = {
@@ -608,6 +610,28 @@ def _ps4_scale(ctx: AcmgContext):
         [(int(e["threshold_lo"]), STRENGTH[e["strength"]]) for e in rows],
         view.label,
     )
+
+
+def ps4_proband_rule(ctx: AcmgContext) -> dict | None:
+    """The spec's PS4 proband-count rule for the variant's gene: its bands
+    [(min probands, strength)], the spec and the criteria it requires
+    beside the count (PM2); None without a spec or a `probands` entry.
+    The case-store PS4 (cli/acmg_case_store.py) reads it."""
+    view = ctx.settings.inputs.get("cspec_view")
+    if view is None:
+        return None
+    rows = [e for e in view.entries("PS4", ctx.moi) if e["metric"] == "probands"]
+    if not rows:
+        return None
+    return {
+        "spec_id": view.spec.spec_id,
+        "version": view.spec.version,
+        "source": view.label,
+        "bands": sorted(
+            [[int(e["threshold_lo"]), STRENGTH[e["strength"]]] for e in rows]
+        ),
+        "requires": sorted({c for e in rows for c in e.get("requires") or ()}),
+    }
 
 
 @register_pp4_specifier

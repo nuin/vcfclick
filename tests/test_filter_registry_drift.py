@@ -155,6 +155,7 @@ def test_every_case_run_option_is_never_presettable(sub):
 CASE_OPTIONS = {
     "create": {
         "acmg_pp4_phenotype",
+        "acmg_ps4_case_store",
         "evidence_file",
         "fasta",
         "hpo",
@@ -170,6 +171,7 @@ CASE_OPTIONS = {
     "list": {"out_format"},
     "reanalyze": {
         "acmg_pp4_phenotype",
+        "acmg_ps4_case_store",
         "evidence_file",
         "fasta",
         "internal_frequency",
