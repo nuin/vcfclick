@@ -1937,7 +1937,13 @@ vcfclick db evidence fam1 --proband CHILD --acmg --acmg-predictor revel
 vcfclick db evidence fam1 --proband CHILD --acmg --evidence-file evidence.tsv --acmg-phenotype-fit consistent --acmg-phenotype-assessment clinic-1
 vcfclick db evidence fam1 --proband CHILD --acmg --acmg-generic
 vcfclick db evidence fam1 --proband CHILD --acmg --acmg-splice-location-only --acmg-lb-two-supporting
+vcfclick db evidence fam1 --proband CHILD --acmg --hpo HP:0001250 --acmg-ps4-case-store
 ```
+
+`--acmg-ps4-case-store` (opt-in) gives PS4 a count of the other cases
+saved under `$VCFCLICK_HOME/cases` whose proband carries the variant
+([ACMG.md](ACMG.md#ps4-from-the-case-store)); without it the output is
+unchanged.
 
 `--acmg-splice-location-only` and `--acmg-lb-two-supporting` are opt-in
 departures from Walker 2023 and Tavtigian 2020
@@ -2088,6 +2094,15 @@ Options:
                                   same id is not applied when PS2 or PM6 used
                                   the fit; without it every PP4 row counts as
                                   the same assessment. With --acmg.
+  --acmg-ps4-case-store           Opt-in: count, for PS4, the other cases
+                                  saved under $VCFCLICK_HOME/cases whose
+                                  affected, unrelated proband carries the
+                                  variant (genotype fitting the mode of
+                                  inheritance, HPO terms overlapping --hpo).
+                                  Scored only by a CSpec proband-count rule of
+                                  the gene, else not_evaluable with the count;
+                                  an --evidence-file PS4 row applies instead
+                                  (docs/ACMG.md). With --acmg.
   --format [json|table]           [default: table]
   --phase [auto|read-backed|off]  Compound het with the proband's phase
                                   (genotypes.alt_hap, see `db ingest
@@ -2542,7 +2557,9 @@ on the current store and lists new top-10 entries, moves of more than 5
 places, top-10 candidates no longer listed, ACMG changes and ClinVar
 assertion changes, each traced to the
 source releases that differ; `--internal-frequency` adds the database's
-own allele frequency to BA1 and BS1 at 1,000 or more individuals.
+own allele frequency to BA1 and BS1 at 1,000 or more individuals;
+`--acmg-ps4-case-store` gives PS4 the count of the other stored cases
+whose proband carries the variant (opt-in, [ACMG.md](ACMG.md#ps4-from-the-case-store)).
 `report --summary` adds a short summary from a local model (an
 OpenAI-compatible endpoint on this machine, Ollama by default); a
 verifier keeps only sentences whose cited fact IDs, PMIDs, numbers,
@@ -2569,6 +2586,7 @@ vcfclick db case finalize fam1 c1 --curator ana
 create DB CASE --proband ID [--hpo TERMS|@FILE] [--hpo-weight HP:n=W]
        [--hpo-exclude TERMS] [--mode focused|discovery] [--preset NAME|PATH]
        [--fasta FILE] [--limit N (50)] [--internal-frequency]
+       [--acmg-ps4-case-store]
 show DB CASE [--format text|json]
 list DB [--format tsv|json]
 tag DB CASE VARIANT --tag candidate|reported|secondary_finding|excluded
@@ -2579,6 +2597,7 @@ report DB CASE [--format md|html|json] [-o FILE] [--save]
        [--summary [--endpoint URL] [--model NAME] [--allow-remote-endpoint]]
 reanalyze DB CASE [--store PATH] [--format text|json] [--save]
        [--internal-frequency/--no-internal-frequency] [--fasta FILE]
+       [--acmg-ps4-case-store/--no-acmg-ps4-case-store]
 ```
 
 </details>

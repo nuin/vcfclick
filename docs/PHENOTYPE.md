@@ -381,6 +381,12 @@ LIRICAL v2.4.2 `lrForExcludedTerm`; the paper states only the first line:
   the largest IC of a common ancestor,
   BMA = 1/2 x [sum_q w_q max_d sim / sum_q w_q + sum_d f_d max_q sim / sum_d f_d],
   d over D's present annotations. Negated terms do not enter it.
+- Patient to patient (`patient_similarity`, read by `--acmg-ps4-case-store`,
+  [ACMG.md](ACMG.md#ps4-from-the-case-store)): the same sim(q, d) on the
+  same IC, BMA(A, B) = 1/2 x [mean_a max_b sim + mean_b max_a sim], divided
+  by 1/2 x [BMA(A, A) + BMA(B, B)]: 1 for the same terms, 0 when only the
+  root is shared. Unweighted; unknown terms and terms outside HP:0000118
+  are left out.
 - A gene scores the largest log10 LR over its diseases; `best_disease` is
   that disease. Genes with the same score are ordered by log10 of the sum of
   their diseases' LRs (with a uniform pretest probability, the gene's share

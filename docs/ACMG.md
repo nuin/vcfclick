@@ -181,6 +181,11 @@ value is refused). When on, `settings` gains the key with value `true`.
 | `--acmg-splice-location-only` | `VCFCLICK_ACMG_SPLICE_LOCATION_ONLY` | `splice_location_only` | Walker 2023 |
 | `--acmg-lb-two-supporting` | `VCFCLICK_ACMG_LB_TWO_SUPPORTING` | `lb_two_supporting` | Tavtigian 2020 |
 
+`--acmg-ps4-case-store` is opt-in too ([PS4 from the case
+store](#ps4-from-the-case-store)); its `settings` key is
+`ps4_case_store` and `VCFCLICK_ACMG_PS4_CASE_STORE=1` is refused by the
+benchmark, which has no proband.
+
 `--acmg-splice-location-only` (`cli/acmg_splice.py`): a variant with no
 SpliceAI score whose BP7 location test is met (synonymous away from the
 exon edges, or intronic at or beyond +7 / -21, on the transcript BP7
@@ -836,6 +841,79 @@ printed (PMC10806742) and checks each cut. The paper has no gene-count bands:
 its scale is diagnostic yield, and locus heterogeneity enters only through
 yield (the Bardet-Biedl example).
 
+### PS4 from the case store
+
+`--acmg-ps4-case-store` (opt-in; `db evidence --acmg`, `db case create`
+and `reanalyze`; `cli/acmg_case_store.py`) counts, for each variant, the
+other cases saved under `$VCFCLICK_HOME/cases/<db>/<case>/case.json`
+([CASE.md](CASE.md)) that meet every test below. Nothing outside
+`$VCFCLICK_HOME/cases` is read: a case path that resolves elsewhere (a
+symlink) is excluded as `outside VCFCLICK_HOME`.
+
+| Test | A stored case counts when | Otherwise (`excluded` reason) |
+|---|---|---|
+| carrier | its latest run's `db rank` list holds the variant (`rank.candidates[].variants[]`) | not listed |
+| this case | it is another case file | this run's own file is not read; another case of this proband: `a case of this proband` |
+| one individual | it is the first case id of its (database, sample) | `same individual as <case>` |
+| affected | its proband's label is `affected` | `proband not affected` |
+| unrelated | its proband is no parent or sibling of this proband, its family id differs (or one is not declared), and, on this database and ingestion, KING kinship (`db relatedness`, 200,000 sites) is below second degree | `a member of this proband's family`, `same family id as this proband`, `KING kinship K (second-degree): second degree or closer` |
+| phenotype | the normalised Resnik best-match average of the two HPO term sets is at least 0.6 | `HPO similarity S below the floor 0.6`, `no HPO terms to compare` |
+| genotype | the mode of inheritance (`GENE_MOI`, as PM3 reads it) is dominant and it carries the variant; or a gt=2 call; or a pair the run judged in confirmed trans (`phase.relation` trans, `confidence` confirmed; a trio `comphet` pair off the phase path is trans by transmission) | listed in `not_counted` with the genotype |
+
+A recessive or unknown mode of inheritance does not count a het call
+outside a confirmed-trans pair. A gt=2 call counts as homozygous or
+hemizygous: the stored case holds no sex. Each counted case records how
+unrelatedness was established in `unrelated_by`: `family ids differ`,
+`no shared family id (one is not declared)`, then `another cohort (DB),
+kinship not read`, `KING kinship K (REL) on this cohort` or `KING kinship
+not classifiable on this cohort` (too few genome-wide markers).
+
+The similarity (`annotations.phenosim.patient_similarity`) is the
+symmetric best-match average of Resnik similarities on the information
+content the `db rank` disease method reads (`disease_ic`), divided by the
+mean of the two self-similarities: 1 for the same terms, 0 when only the
+root is shared. On the synthetic test ontology Seizure against
+Focal-onset seizure scores 0.73 and Seizure against Ataxia (only the
+nervous-system grouping term shared) 0.56, below the floor. Without HPO
+terms for this proband (`--hpo`, the case's terms) or without the disease
+method in the store, PS4 is `not_evaluable` (`missing_input`: `phenotype
+comparison (...)`).
+
+Points come from the gene's CSpec specification only:
+
+| CSpec PS4 `probands` rule | PS4 |
+|---|---|
+| none (no spec, `--acmg-generic`, or a spec without a proband count) | `not_evaluable`, reason `no proband-count rule for this gene`; the count is in `inputs.case_store` |
+| the count reaches a band (`threshold` probands, `op` `>=`) | `met` at the strongest band reached |
+| the count is below every band | `not_met` |
+| the spec's entry has `requires: ["PM2"]` and PM2 is not met | `not_met` (`not_evaluable` when PM2 is) |
+
+There is no generic threshold: Richards 2015 note 2 (">= 2 unrelated
+probands") applies only to an evidence-file count. The count is the other
+cases; this case's proband is not added to it. A curated `probands` entry
+carries `requires` in the loader's `combine_with` JSON; the loader refuses
+`requires` on any other entry or with a code other than PM2. No shipped
+specification has a `probands` entry yet, so every gene is
+`not_evaluable` until one is curated. The spec's structured strengths
+then apply as to any PS4 (a strength it does not list is lowered).
+
+An evidence-file PS4 row of the variant wins: the record is the file's,
+with `inputs.case_store` `not read: the evidence file's PS4 row applies`.
+The record's `inputs.case_store` holds `count`, `counted` (case id,
+genotype, similarity, `unrelated_by`), `not_counted`, `excluded` (case id
+and reason), `moi`, `moi_from`, `hpo_floor`, `similarity_method`,
+`hpo_release`, `spec_rule` (`spec_id`, `version`, `source`, `bands`,
+`requires`) and, when the spec requires it, `pm2`. The reason names the
+counted case ids. No stored sample id is written. `settings` gains
+`ps4_case_store` (`cases_read`, `eligible`, `hpo_floor`,
+`phenotype_unavailable`) only when the option is on. Without the option
+every document is byte-identical to a run before it.
+
+Known limit: a stored case shows a carrier only where its run ranked the
+variant (its preset and `--limit`); chDB opens one database per process,
+so another cohort's genotypes are not queried. `benchmark-acmg` has no
+proband: `VCFCLICK_ACMG_PS4_CASE_STORE=1` is refused there.
+
 ### ClinGen VCEP specifications (CSpec)
 
 `vcfclick annotations load-cspec` loads the ClinGen CSpec registry
@@ -952,7 +1030,9 @@ anyway, the stale entries as `auto`.
    under a spec that does not use it, or a spec that switches the
    missense route off, it becomes `not_met` and `inputs.cspec.from` says
    `not_evaluable`. No spec's PS4 proband scale is
-   curated yet; PS4 keeps Richards 2015.
+   curated yet; PS4 keeps Richards 2015. A `probands` entry also scores
+   the case-store count of `--acmg-ps4-case-store`
+   ([below](#ps4-from-the-case-store)).
 
 **PVS1 strengths the spec states.** Many specifications give PVS1 a
 strength by leaf of the Abou Tayoun tree, by exon or by codon range

@@ -69,7 +69,7 @@ different proband or ingestion is refused.
 | `provenance` | `vcfclick_version`, `schema_version` (the case document version), `annotation_releases`, `written_at` |
 | `proband`, `mode`, `hpo` | the latest run's inputs; `hpo.terms` holds each resolved term with its weight, plus `excluded`, `unknown`, `term_check` and `hpo_release` |
 | `created_at` | time of run 1 |
-| `runs` | one entry per run: `run`, `at`, `inputs`, `versions` (vcfclick, case, rank and evidence document versions), `annotation_sources` (source, release, licence, redistribution, file_sha256, loader_version, loaded_at), `hpo`, `rank` (the `db rank` JSON), `evidence` (records with `acmg.criteria`), `clinvar_plp` (the proband's calls with a P/LP ClinVar record: `release`, `calls`, `variants`), and with `--internal-frequency` an `internal_frequency` block; a run saved by `reanalyze --save` also has `reanalysis` (`compared_with`, `counts`) |
+| `runs` | one entry per run: `run`, `at`, `inputs`, `versions` (vcfclick, case, rank and evidence document versions), `annotation_sources` (source, release, licence, redistribution, file_sha256, loader_version, loaded_at), `hpo`, `rank` (the `db rank` JSON), `evidence` (records with `acmg.criteria`), `clinvar_plp` (the proband's calls with a P/LP ClinVar record: `release`, `calls`, `variants`), with `--internal-frequency` an `internal_frequency` block, and with `--acmg-ps4-case-store` a `ps4_case_store` block (`hpo_floor`, `similarity_method`, `hpo_release`, `phenotype_unavailable`, and `cases`: each other stored case read, by case id, with `status`, `reason`, `similarity` and `unrelated_by`; no sample id); a run saved by `reanalyze --save` also has `reanalysis` (`compared_with`, `counts`) |
 | `finalized` | `null`, or `at`, `curator` and the log `seq` of the finalize entry |
 
 The cohort has no schema version number; `versions` records the case, rank
@@ -313,6 +313,7 @@ same JSON with the latest run only (`all_runs` for every run; without
 ```bash
 vcfclick db case reanalyze DB CASE [--store PATH] [--format text|json] [--save]
     [--internal-frequency/--no-internal-frequency] [--fasta FILE]
+    [--acmg-ps4-case-store/--no-acmg-ps4-case-store]
 ```
 
 `reanalyze` reruns `db rank` and the evidence of the case's latest run with
@@ -366,6 +367,10 @@ Every change carries `traced_to`, the source releases that explain it:
    explains a change only when the flag or the database's individual
    count differs and at least one run's block is evaluable (1,000 or
    more individuals); a block no rule read explains nothing.
+   `ps4_case_store` explains a PS4 change when the
+   `--acmg-ps4-case-store` flag differs, or when both runs read the
+   store and its `cases` block differs (a case added, removed or read
+   otherwise).
 
 A change with an empty `traced_to` has `untraced: true`: the result moved
 and no differing release explains it (a store reloaded with other data
@@ -422,6 +427,19 @@ One limit today: `db rank`, and so `db case`, refuses a database with more
 than one ingestion. The frequency reads every ingestion of the database
 (tested on a two-ingestion database), but a case can only be made on a
 database of one, so in practice it counts that ingestion's samples.
+
+## PS4 from the case store
+
+`--acmg-ps4-case-store` on `create` or `reanalyze` (reanalyze defaults to
+what the compared run did) lets PS4 count the other cases of
+`$VCFCLICK_HOME/cases` whose proband carries a variant of this run. This
+case's own file is never read. The rules, exclusions and the CSpec scale
+are in [ACMG.md](ACMG.md#ps4-from-the-case-store). The run keeps
+`inputs.ps4_case_store: true` and the `ps4_case_store` block. The report's
+criteria table names the store as PS4's evidence: `case store: 3 counted
+(other/o0, other/o1, other/o2), 0 not counted, 4 excluded`. Case ids are
+`<db>/<case>`; no stored sample id is written to the record, the run block
+or the report. The `db rank` list is not changed.
 
 ## Not yet
 
