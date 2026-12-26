@@ -4724,7 +4724,7 @@ The JSON is stable: an object with one key, `sources`, a list ordered by
       "redistribution": "attribution",
       "file_sha256": "9f2c…",
       "loaded_at": "2026-12-12T10:04:31Z",
-      "loader_version": "0.16.0"
+      "loader_version": "0.17.0"
     }
   ]
 }
