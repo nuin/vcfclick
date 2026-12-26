@@ -131,6 +131,21 @@ def db_case() -> None:
     "fits the mode of inheritance and HPO terms that overlap this case's; "
     "scored only by a CSpec proband-count rule of the gene (docs/ACMG.md).",
 )
+@click.option(
+    "--evidence-file",
+    type=click.Path(exists=True, dir_okay=False),
+    default=None,
+    help="Tab-separated user-asserted evidence, the `db evidence "
+    "--evidence-file` format and validation (PS3, BS3, PS4, PP4 and, with a "
+    "strength, PM3, PS2, PM6, PP1, BS4, BP2, BP5). The run stores its path, "
+    "sha256 and rows; reanalyze reuses them (docs/CASE.md).",
+)
+@click.option(
+    "--acmg-pp4-phenotype",
+    is_flag=True,
+    help="Opt-in: compute PP4 from the --hpo terms, as `db evidence "
+    "--acmg-pp4-phenotype` (docs/ACMG.md).",
+)
 def case_create(
     name: str,
     case_name: str,
@@ -144,6 +159,8 @@ def case_create(
     limit: int,
     internal_frequency: bool,
     acmg_ps4_case_store: bool,
+    evidence_file: str | None,
+    acmg_pp4_phenotype: bool,
 ) -> None:
     """Rank the proband (`db rank`), collect the evidence and ACMG criteria
     of every ranked variant and save them as a case run. On an existing
@@ -153,6 +170,7 @@ def case_create(
     from cli import case_store as cs
 
     _db_exists(name)
+    block = _evidence_block(evidence_file)
     with cs.write_lock(name, case_name, create=True) as case:
         if case is not None and case.doc.get("proband") not in (None, proband):
             raise cs.CaseError(
@@ -173,6 +191,8 @@ def case_create(
             internal_frequency=internal_frequency,
             ps4_case_store=acmg_ps4_case_store,
             case_name=case_name,
+            evidence_file=block,
+            pp4_phenotype=acmg_pp4_phenotype,
         )
         at = cs.now()
         if case is None:
@@ -617,6 +637,22 @@ def _report(case, out_format, summary, endpoint, llm_model, allow_remote):
     help="PS4 from the other stored cases, as `create`. Default: what the "
     "compared run did.",
 )
+@click.option(
+    "--evidence-file",
+    type=click.Path(exists=True, dir_okay=False),
+    default=None,
+    help="Tab-separated user-asserted evidence, the `db evidence "
+    "--evidence-file` format and validation (PS3, BS3, PS4, PP4 and, with a "
+    "strength, PM3, PS2, PM6, PP1, BS4, BP2, BP5). The run stores its path, "
+    "sha256 and rows; without it the compared run's stored file is reused (docs/CASE.md).",
+)
+@click.option(
+    "--acmg-pp4-phenotype/--no-acmg-pp4-phenotype",
+    "acmg_pp4_phenotype",
+    default=None,
+    help="Compute PP4 from the run's HPO terms (docs/ACMG.md). Default: what "
+    "the compared run did.",
+)
 def case_reanalyze(
     name: str,
     case_name: str,
@@ -626,6 +662,8 @@ def case_reanalyze(
     internal_frequency: bool | None,
     fasta: str | None,
     acmg_ps4_case_store: bool | None,
+    evidence_file: str | None,
+    acmg_pp4_phenotype: bool | None,
 ) -> None:
     """Rerun `db rank` and the evidence of the case's latest run, with that
     run's inputs, on the current annotation store, and list what changed:
@@ -639,19 +677,21 @@ def case_reanalyze(
     from cli import case_store as cs
 
     _db_exists(name)
+    opts = {
+        "evidence": _evidence_block(evidence_file),
+        "pp4": acmg_pp4_phenotype,
+        "ps4_case_store": acmg_ps4_case_store,
+    }
     if store is not None:
         # read on every annotation connection of this process
         os.environ["VCFCLICK_ANNOTATIONS_DB"] = str(Path(store).resolve())
     if save:
         with cs.write_lock(name, case_name) as case:
-            doc = _reanalyze(
-                name, case, internal_frequency, fasta, save=True,
-                ps4_case_store=acmg_ps4_case_store,
-            )  # fmt: skip
+            doc = _reanalyze(name, case, internal_frequency, fasta, save=True, **opts)
     else:
         doc = _reanalyze(
             name, cs.load(name, case_name), internal_frequency, fasta, save=False,
-            ps4_case_store=acmg_ps4_case_store,
+            **opts,
         )  # fmt: skip
     if out_format == "json":
         click.echo(json.dumps(doc, indent=2, ensure_ascii=False))
@@ -659,11 +699,27 @@ def case_reanalyze(
         click.echo("\n".join(cr.text_lines(doc)))
 
 
+def _evidence_block(path: str | None) -> dict | None:
+    """The stored form of --evidence-file (cli/case_analysis.py), or None."""
+    if path is None:
+        return None
+    from cli import case_analysis as ca
+    from cli.acmg_user_evidence import EvidenceFileError
+
+    try:
+        return ca.evidence_file_block(path)
+    except EvidenceFileError as err:
+        raise click.BadParameter(str(err), param_hint="--evidence-file") from None
+
+
 def _reanalyze(
-    name: str, case, internal_frequency, fasta, *, save: bool, ps4_case_store=None
-) -> dict:
+    name: str, case, internal_frequency, fasta, *, save: bool, evidence=None,
+    pp4=None, ps4_case_store=None,
+) -> dict:  # fmt: skip
     """The reanalysis document of `case`; with `save` the rerun is appended
-    as a run (the caller holds the write lock)."""
+    as a run (the caller holds the write lock). `evidence` is a new
+    evidence file's block; without one the compared run's stored file is
+    reused. `pp4` None keeps the compared run's --acmg-pp4-phenotype."""
     from cli import case_analysis as ca
     from cli import case_reanalysis as cr
     from cli import case_store as cs
@@ -681,6 +737,11 @@ def _reanalyze(
         internal_frequency = bool(inputs.get("internal_frequency"))
     if ps4_case_store is None:
         ps4_case_store = bool(inputs.get("ps4_case_store"))
+    reused = evidence is None
+    if evidence is None:
+        evidence = inputs.get("evidence_file")
+    if pp4 is None:
+        pp4 = bool(inputs.get("pp4_phenotype"))
     hpo = old.get("hpo") or {}
     # a term the old hp.obo did not know is offered again: a newer release
     # may know it
@@ -705,6 +766,8 @@ def _reanalyze(
         internal_frequency=internal_frequency,
         ps4_case_store=ps4_case_store,
         case_name=case.name,
+        evidence_file=evidence,
+        pp4_phenotype=pp4,
     )
     if case.doc.get("ingest_id") not in (None, ingest_id):
         raise cs.CaseError(
@@ -721,4 +784,4 @@ def _reanalyze(
         cs.write_case_file(case.dir / cs.CASE_FILE, doc)
         saved = doc["runs"][-1]["run"]
         new = doc["runs"][-1]
-    return cr.document(case, old, new, at, saved)
+    return cr.document(case, old, new, at, saved, evidence_reused=reused)

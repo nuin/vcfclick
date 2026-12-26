@@ -749,6 +749,45 @@ def load(
     return data["counts"]
 
 
+def pvs1_model_check() -> dict | None:
+    """{rules, on_store_models, missing: [(rule_id, mane_select)]} over the
+    stored `pvs1_strength` rules: a rule is on a store model when its
+    mane_select or mane_refseq is a MANE Select transcript of the store,
+    version included (what cli/acmg_pvs1.py on_model asks). None when the
+    store has no transcripts or no such rules."""
+    from annotations.db import read_connection
+
+    # read_connection gives a table an older store lacks as an empty one
+    conn = read_connection()
+    try:
+        loaded = conn.execute("SELECT 1 FROM transcripts LIMIT 1").fetchone()
+        ids = {
+            str(r[0])
+            for r in conn.execute(
+                "SELECT transcript_id FROM transcripts WHERE is_canonical"
+            ).fetchall()
+        }
+        specs = conn.execute(
+            "SELECT rule_id, region_spec FROM cspec_rules "
+            "WHERE metric = 'pvs1_strength' ORDER BY rule_id"
+        ).fetchall()
+    finally:
+        conn.close()
+    # transcripts without any MANE Select tag: every rule is off the store
+    if loaded is None or not specs:
+        return None
+    missing = []
+    for rule_id, text in specs:
+        p = json.loads(text or "{}")
+        if not {p.get("mane_select"), p.get("mane_refseq")} & ids:
+            missing.append((p.get("rule_id") or rule_id, p.get("mane_select")))
+    return {
+        "rules": len(specs),
+        "on_store_models": len(specs) - len(missing),
+        "missing": missing,
+    }
+
+
 def _arrow_schema(table: str, cols):
     import pyarrow as pa
 

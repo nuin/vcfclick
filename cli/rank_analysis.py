@@ -2114,12 +2114,17 @@ def run_rank(
     readonly: bool = False,
     phase: Mapping[str, Any] | None = None,
     keep: dict | None = None,
+    acmg_settings=None,
 ) -> dict:
     """The `db rank` document of `proband` on the active database. `phase`
     holds the phase keys the caller typed or sent ({file key: value},
     fr.RANK_KEYS; None values are not sent). `keep`, when given, gets
     `phase_pairs` (Collected.phase_pairs: `db case` reads PM3 from the same
-    verdicts) and `phase` (the run's non-default or sent phase keys). Raises click.ClickException for a refusal."""
+    verdicts) and `phase` (the run's non-default or sent phase keys), and
+    `hits`, `hpo_block` and `knowledge` (the phenotype scoring PP4 reads).
+    `acmg_settings` replaces the rank's own ACMG settings (`db case
+    --evidence-file`: the rank reads the case's asserted rows). Raises
+    click.ClickException for a refusal."""
     from cli.rank_weights import WeightsError, load_weights
     from cli.trio_analysis import _sole_ingest_id
     from storage import get_readonly_session, get_session
@@ -2144,7 +2149,7 @@ def run_rank(
     gates = gate_set(preset or DEFAULT_PRESET, phase_sent)
     hits, hpo_block = hpo_ranking(hpo, hpo_exclude, hpo_weight)
     try:
-        settings = acmg_run_settings(fasta)
+        settings = acmg_settings or acmg_run_settings(fasta)
     except Exception as e:  # noqa: BLE001 - FastaError and friends
         raise RankError(str(e)) from None
     col = collect(sess, family, gates, acmg_settings=settings, cache_path=cache_path)
@@ -2181,6 +2186,7 @@ def run_rank(
         from cli import filter_registry as fr
 
         keep["phase_pairs"] = col.phase_pairs
+        keep["hits"], keep["hpo_block"], keep["knowledge"] = hits, hpo_block, knowledge
         # the phase keys the run read that differ from the registry defaults
         # (or were sent): `db case` runs its evidence trio document on them
         keep["phase"] = {

@@ -263,6 +263,11 @@ on a BP7 or BP4 record the location route met, `lb_two_supporting`
 `{from, rule}` on a variant's `acmg` the LB rule demoted to VUS, and the
 two-point bounds in `acmg.classes`. Without the flags the document is 1.7's
 byte for byte.
+`--acmg-pp4-phenotype` (docs/ACMG.md "PP4 from the phenotype") adds keys
+the same way, only when on: `pp4_phenotype` in `acmg.settings` (rule
+version, constants, terms, HPO release), the computed PP4 record's
+`inputs` (`rule_version`, `terms`, `genes`, ...), and `inputs.phenotype`
+on a PP4 record an evidence-file row decided.
 `db trio --format json` is
 unchanged by this command; `tests/test_evidence_drift.py` maps every trio
 field the collectors read to one code (`cli/evidence.py`

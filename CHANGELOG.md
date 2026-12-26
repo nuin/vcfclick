@@ -31,6 +31,25 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   and show digests. `reanalyze` traces a PS4 change, including a stored
   case that gains or loses the variant, to `ps4_case_store`
   (docs/ACMG.md, docs/CASE.md). Off, output is byte-identical.
+- PP4 from the proband's phenotype, opt-in: `--acmg-pp4-phenotype` on
+  `db evidence --acmg`, `db case create` and `db case reanalyze`
+  (benchmark `VCFCLICK_ACMG_PP4_PHENOTYPE=1`; settings key
+  `pp4_phenotype`). PP4_Supporting when the gene's best disease, by the
+  `db rank` disease similarity, tops every gene at log10 LR >= 2.0, no
+  other gene scores within 1.0, the gene-disease link has validity
+  Moderate or better where loaded, and the inheritance fits the
+  disease's mode (rule `pp4-phenotype-1`, docs/ACMG.md). An
+  evidence-file PP4 row wins; a CSpec that does not use PP4 makes it
+  not_met, one that uses it makes the computed PP4 not_evaluable; PS2 or
+  PM6 scaled by the phenotype fit blocks it. Off, output is unchanged.
+- `db case create` and `db case reanalyze` take `--evidence-file` (the
+  `db evidence` format and validation, `strength` column included). The
+  run stores the file name (no directory), sha256 and rows; `reanalyze`
+  reuses the stored rows
+  and says so, or compares a new file and lists the criteria that
+  changed (`evidence_file` block, traced to `evidence_file`). The report
+  lists the rows as asserted (docs/CASE.md). Without the option the case
+  file, report and reanalysis are unchanged.
 - ORACLE arm of the ACMG benchmark, an upper bound and never a result:
   `benchmark-acmg run --classifier vcfclick-acmg --case-evidence-oracle`
   gives each ERepo record its curated PP4, PM3, PS4, PS3, PP1, PS2, PM6,
@@ -882,6 +901,18 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- A CSpec PVS1 strength rule that is not on the store's MANE Select model
+  no longer falls back to the tree's strength without a sign. Two causes:
+  rows stored before the transcript check (no `mane_select`), and a store
+  whose GENCODE release is not v45 (another model version). The PVS1
+  record adds `inputs.cspec_pvs1_skipped` (`kind`, `reason`). `db evidence
+  --acmg` adds one note with counts and the reload command, plus
+  `acmg.cspec_pvs1_skipped`. The `vcfclick-acmg` benchmark classifier
+  adds `warnings`, which `benchmark-acmg run` / `score` print to stderr
+  and keep in `report.json`. `annotations load-cspec` prints how many
+  PVS1 strength rules are on a MANE Select model of the store and warns
+  on the others. A run with nothing skipped is unchanged
+  (docs/ACMG.md#clingen-vcep-specifications-cspec).
 - CSpec PVS1 strength rules now carry the transcript their spec numbers
   on (`spec_transcript`) and the MANE Select model they run on
   (`mane_select`, `mane_refseq`; docs/ACMG.md#clingen-vcep-specifications-cspec).

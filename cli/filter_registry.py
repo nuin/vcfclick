@@ -254,6 +254,8 @@ NEVER_PRESET: dict[str, str] = {
     + " (BP7 / BP4 from the location alone without SpliceAI; a choice of rule)",
     "acmg_lb_two_supporting": _EVIDENCE
     + " (LB needs two Supporting benign points; a choice of class bounds)",
+    "acmg_pp4_phenotype": _EVIDENCE
+    + " (PP4 computed from one patient's HPO terms; a choice of evidence source)",
     # `db rank` (M11)
     "mode": _OUTPUT + " (focused or discovery: which genes `db rank` lists)",
     "weights": _ENVIRONMENT + " (a `db rank` weights file read from a user path)",

@@ -161,6 +161,15 @@ from cli.xchrom import BUILD_CHOICES
     "Tavtigian 2020 (docs/ACMG.md). With --acmg.",
 )
 @click.option(
+    "--acmg-pp4-phenotype",
+    is_flag=True,
+    help="Opt-in: compute PP4_Supporting from the --hpo terms with the "
+    "disease similarity `db rank` scores: the gene's disease tops every gene, "
+    "passes the floor, no other gene scores near it (single aetiology) and "
+    "the inheritance fits the disease's mode (docs/ACMG.md). An evidence-file "
+    "PP4 row wins over it. With --acmg.",
+)
+@click.option(
     "--evidence-file",
     type=click.Path(exists=True, dir_okay=False),
     default=None,
@@ -222,6 +231,7 @@ def db_evidence(
     acmg_generic: bool,
     acmg_splice_location_only: bool,
     acmg_lb_two_supporting: bool,
+    acmg_pp4_phenotype: bool,
     evidence_file: str | None,
     acmg_phenotype_assessment: str | None,
     acmg_ps4_case_store: bool,
@@ -252,6 +262,7 @@ def db_evidence(
         or acmg_generic
         or acmg_splice_location_only
         or acmg_lb_two_supporting
+        or acmg_pp4_phenotype
         or evidence_file
         or acmg_phenotype_assessment
     ) and not acmg:
@@ -260,7 +271,7 @@ def db_evidence(
             "--acmg-segregation-file, --fasta and "
             "--acmg-pvs1-exclude-expert-panel, --acmg-generic, "
             "--acmg-splice-location-only, --acmg-lb-two-supporting, "
-            "--evidence-file and --acmg-phenotype-assessment need --acmg"
+            "--acmg-pp4-phenotype, --evidence-file and --acmg-phenotype-assessment need --acmg"
         )
     if acmg_ps4_case_store and not acmg:
         raise click.UsageError("--acmg-ps4-case-store needs --acmg")
@@ -288,6 +299,11 @@ def db_evidence(
         from cli.acmg_population import GeneFileError
         from cli.acmg_user_evidence import EvidenceFileError
 
+        pp4 = None
+        if acmg_pp4_phenotype:
+            from cli.acmg_pp4 import build
+
+            pp4 = build(hpo)
         try:
             settings = load_settings(
                 allow_pp5_bp6=acmg_allow_pp5_bp6,
@@ -302,6 +318,7 @@ def db_evidence(
                 acmg_generic=acmg_generic,
                 splice_location_only=acmg_splice_location_only,
                 lb_two_supporting=acmg_lb_two_supporting,
+                pp4_phenotype=pp4,
             )
         except FastaError as err:
             raise click.BadParameter(str(err), param_hint="--fasta") from None

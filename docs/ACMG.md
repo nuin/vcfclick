@@ -6,8 +6,8 @@ class (P, LP, VUS, LB, B), with the ACMG 2015 combining table beside it.
 
 **Research preview, not for clinical use.** Every table and JSON document
 carries this banner. vcfclick evaluates only the criteria listed below; the
-others (PS3 and BS3 from the literature, PS4 and PP4 without an evidence
-file) are absent, so the class
+others (PS3 and BS3 from the literature, PS4 without an evidence file,
+PP4 without an evidence file or `--acmg-pp4-phenotype`) are absent, so the class
 is not a variant classification.
 
 ```bash
@@ -20,6 +20,7 @@ vcfclick db evidence fam1 --proband CHILD --acmg --acmg-segregation-file seg.tsv
 vcfclick db evidence fam1 --proband CHILD --acmg --fasta GRCh38.fa.gz
 vcfclick db evidence fam1 --proband CHILD --acmg --acmg-predictor revel
 vcfclick db evidence fam1 --proband CHILD --acmg --evidence-file evidence.tsv
+vcfclick db evidence fam1 --proband CHILD --acmg --hpo HP:0001250 --acmg-pp4-phenotype
 ```
 
 ## Points and class
@@ -930,7 +931,11 @@ digest: HMAC-SHA256 of the case id under a per-home key,
 created on the first run with the option and never printed), cut to 16
 hex characters. One case has the same digest in every run of one home, so
 `reanalyze` compares runs; a deleted or replaced key file changes every
-digest. The MCP `case_show` tool and the web case views show the run
+digest. Back up the key file with `$VCFCLICK_HOME/cases`: without it
+the digests cannot be matched to cases again, and the next `reanalyze`
+reports every stored case as changed. `db case report` shows digests;
+`db evidence --acmg-ps4-case-store` on the same proband lists the
+counted case ids. The MCP `case_show` tool and the web case views show the run
 without the block's `cases` and with digests for any case id a PS4 record
 holds (`cli/acmg_case_store.redact_case_doc`). `settings` gains
 `ps4_case_store` (`cases_read`, `eligible`, `hpo_floor`,
@@ -941,6 +946,74 @@ Known limit: a stored case shows a carrier only where its run ranked the
 variant (its preset and `--limit`); chDB opens one database per process,
 so another cohort's genotypes are not queried. `benchmark-acmg` has no
 proband: `VCFCLICK_ACMG_PS4_CASE_STORE=1` is refused there.
+
+### PP4 from the phenotype
+
+`--acmg-pp4-phenotype` (`db evidence --acmg`, `db case create` and
+`reanalyze`; benchmark `VCFCLICK_ACMG_PP4_PHENOTYPE=1`, whose records
+carry no HPO terms, so PP4 stays `not_evaluable`) computes PP4 from the
+proband's HPO terms (`cli/acmg_pp4.py`). Off by default; without it the
+document is unchanged byte for byte. Richards 2015 Table 3 PP4:
+"Patient's phenotype or family history is highly specific for a disease
+with a single genetic etiology". The score is the one `db rank` uses
+([RANK.md](RANK.md), [PHENOTYPE.md](PHENOTYPE.md)): the log10 likelihood
+ratio of each gene's best disease for the terms (`annotations/phenosim.py`,
+`rank_analysis.hpo_ranking`), with the gene-disease rows `db rank` reads
+(`rank_analysis.gene_knowledge`). `db evidence` scores the `--hpo` terms;
+`db case` reads its own rank's scoring (terms, weights and excluded
+terms), so the two give one record for the same terms. `db evidence`
+takes no `--hpo-exclude` or `--hpo-weight`: a case made with either
+scores its terms differently, and its PP4 record (log10 LR, and so
+possibly `met`) differs from the `db evidence --hpo` one.
+
+PP4_Supporting when every condition holds for one of the variant's genes:
+
+| # | Condition | Value | Not met |
+|---|---|---|---|
+| 1 | the proband has HPO terms the scorer used | - | `not_evaluable`, `missing_input` "the proband's HPO terms (--hpo)" |
+| 2a | the gene's best disease is linked to it: a validity loaded for the link is Definitive, Strong or Moderate; a link with no validity (HPO or Orphanet annotation) counts. The link is every gene_disease row of the gene with the disease's own id or a MONDO id it is an exactMatch of (`disease_xref`), so a GenCC or ClinGen validity and mode on the MONDO row count beside the hpoa row | `VALIDITY` | `failed: validity` |
+| 2b | no gene scores higher | rank 1 or tied | `failed: not_top` |
+| 2c | its log10 LR reaches the floor | `FLOOR_LOG10_LR` 2.0 | `failed: floor` |
+| 3 | single aetiology: at most N genes, this one included, score within the margin of it | `MAX_GENES` 1, `MARGIN_LOG10` 1.0 | `failed: heterogeneous` |
+| 4 | the variant's inheritance model fits the disease's mode (`rank_analysis.moi_fit`), when both are known | - | `failed: moi` |
+
+The floor and margin come from the Kass and Raftery 1995 Bayes-factor
+scale (JASA 90:773): a log10 ratio above 2 is "decisive", 1 to 2
+"strong". A competing gene within 10-fold of this one cannot be excluded,
+and N = 1 reads "single genetic etiology" as one gene, so a disease of two
+genes (both score alike) never meets PP4. The constants were set before
+any test ran and are not fit to benchmark truth; `rule_version`
+(`pp4-phenotype-1`) changes with them. A gene with a Limited validity and
+an HPO annotation fails 2a: a loaded validity decides over the annotation.
+The variant's model is the `db trio` model its INH items list, else (a
+singleton case) the rank's model of the candidates holding it.
+
+The record's `inputs` hold `rule_version`, `terms`, and per gene
+`disease_id`, `disease_name`, `log10_lr`, `rank_among_genes`,
+`genes_scored`, `competing_genes` (up to 10), `competing_count`, `link`,
+`models`, `disease_moi` and `failed`; a met record adds `gene`,
+`disease_id`, `log10_lr`, `rank_among_genes` and `competing_genes` of the
+gene that met it. `acmg.settings.pp4_phenotype` holds the rule version,
+the constants, the terms and the HPO release.
+
+Precedence:
+
+- An evidence-file PP4 row (the curator's) beats the computed PP4, met or
+  not. The record is the row's; `inputs.phenotype` keeps the computed
+  reading with `superseded: true` and `superseded_by` (`evidence_file`,
+  or `cspec` when a registered CSpec PP4 specifier is the claim applied).
+- A CSpec applied to the variant decides first. A spec that does not use
+  PP4 makes it `not_met` with the spec's reason, with or without HPO
+  terms. A spec that uses PP4
+  gives its conditions in free text the engine does not read: the
+  computed PP4 is `not_evaluable` (`missing_input` names the CSpec), and
+  an evidence-file row applies at the spec's strength as above.
+- The one-assessment rule: the computed PP4 reads the proband's own
+  phenotype, so PS2 or PM6 met with `--acmg-phenotype-fit` makes it
+  `not_met` (`inputs.blocked_by`) whatever `--acmg-phenotype-assessment`
+  names.
+- `db rank` leaves PP4 out of its ACMG feature (`ACMG_FAMILY`), so the
+  option never changes the ranked list.
 
 ### ClinGen VCEP specifications (CSpec)
 
@@ -1094,6 +1167,27 @@ of the gene or in the rule's own text, whole accession and version)
 loads as `auto` and applies nothing. A stored rule without `mane_select`
 (a store loaded before these keys) applies nothing until `annotations
 load-cspec` reloads it. Rules for two different MANE models never tie.
+
+The shipped rules name GENCODE v45 MANE Select models, id and version.
+A store whose transcripts come from another GENCODE release can carry
+another version of the same model (ENST00000269305.9 in place of .8),
+and a rule on it applies nothing. Either case is reported. When a rule
+of the variant's spec covers the tree's leaf on the store's MANE Select
+model and none is on that model, the PVS1 record keeps the tree's
+strength and `inputs.cspec_pvs1_skipped` says why: `skipped: true`,
+`spec_id`, `version`, `rules` (how many covered the leaf),
+`store_transcript`, `kind` and `reason`. `kind` is `stale_rules` ("rules
+stored before the transcript check; rerun annotations load-cspec") or
+`transcript_mismatch` ("rules on <ids>, store model <id>", with
+`rule_transcripts`). The run then warns once: `db evidence --acmg` adds a
+line to `notes` (printed to stderr) and `acmg.cspec_pvs1_skipped` (counts:
+`variants`, `stale_rules`, `transcript_mismatch`, `specs`, `reload`); the
+`vcfclick-acmg` benchmark classifier adds `warnings` and
+`cspec_pvs1_skipped` to its predictions, and `benchmark-acmg run` prints
+the warning to stderr and keeps it in `report.json`. A run with nothing
+skipped has none of these keys. `annotations load-cspec` with transcripts
+loaded prints how many PVS1 strength rules are on a MANE Select model of
+the store and warns with the rule ids of the others.
 Rules are tried most specific first: the number of variant keys set
 (`exons`, `codons`, `variant_types`, `readthrough`), then of transcript
 guards (`exon_count`, `protein_length`), then the lower `rule_id`. The
