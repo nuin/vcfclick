@@ -44,6 +44,10 @@ class ClassifierInput:
     # record id -> the truth record's approval date (ISO) or None: metadata
     # for the dated expert-panel gate, never written to records.json
     as_of: dict | None = None
+    # record id -> user evidence by variant key: the curated case-level
+    # criteria of `--case-evidence-oracle` (benchmark/acmg_case_oracle.py),
+    # None when the oracle is off. Truth labels: an oracle arm only.
+    case_evidence: dict | None = None
 
 
 Classifier = Callable[[ClassifierInput], dict]

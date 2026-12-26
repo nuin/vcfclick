@@ -186,10 +186,14 @@ def classify(ctx: AcmgContext) -> dict:
     ["skip_criteria"] (the benchmark's baseline switch) leaves those criteria
     out before the CSpec adjustments and the caps."""
     from cli.acmg_cspec import classify_with
+    from cli.acmg_user_evidence import merge_asserted
 
     skip = set(ctx.settings.inputs.get("skip_criteria") or ())
+    # asserted case-level rows (--evidence-file) join before the CSpec
+    # adjustments and the caps, as a computed record would
     records, spec = classify_with(
-        ctx, lambda c: [r for r in evaluate(c) if r.code not in skip]
+        ctx,
+        lambda c: [r for r in merge_asserted(c, evaluate(c)) if r.code not in skip],
     )
     records = apply_caps(records)
     lb2 = bool(ctx.settings.inputs.get("lb_two_supporting"))
@@ -390,6 +394,7 @@ def benchmark_predictions(
     predictor: str = "alphamissense",
     db: str | None = None,
     as_of: dict | None = None,
+    case_evidence: dict | None = None,
 ) -> dict:
     """A `vcfclick.acmg-predictions/1` document for benchmark records
     (record_id, variant, gene, moi). Criteria are base codes; PP5 and BP6
@@ -398,7 +403,10 @@ def benchmark_predictions(
     come from its bcftools csq rows. `strengths` gives each met
     criterion's applied strength. `as_of` maps a record id to the date of
     the dated expert-panel gate (the truth record's approval date): it sets
-    settings.inputs["as_of"] for that record alone."""
+    settings.inputs["as_of"] for that record alone. `case_evidence` (the
+    oracle arm) maps a record id to its curated case-level rows: they are
+    that record's settings.inputs["user_evidence"]; a record without rows
+    runs as it would with the oracle off."""
     import dataclasses
 
     from annotations.predictors import column_counts
@@ -412,16 +420,17 @@ def benchmark_predictions(
     for rec, key in zip(records, keys, strict=True):
         gene = rec.get("gene")
         date = (as_of or {}).get(rec["record_id"])
+        # under the gate every record carries its own date, None for an
+        # undated one (the plain exclusion)
+        own = {"as_of": date} if as_of is not None else {}
+        if case_evidence is not None and rec["record_id"] in case_evidence:
+            own["user_evidence"] = case_evidence[rec["record_id"]]
         ctx = AcmgContext(
             key=key,
             genes=(gene,) if gene else (),
             items=items[key],
-            # under the gate every record carries its own date, None for an
-            # undated one (the plain exclusion)
-            settings=dataclasses.replace(
-                settings, inputs={**settings.inputs, "as_of": date}
-            )
-            if as_of is not None
+            settings=dataclasses.replace(settings, inputs={**settings.inputs, **own})
+            if own
             else settings,
             moi=rec.get("moi"),
             extra=extra.get(key, {}),
@@ -495,8 +504,22 @@ def benchmark_predictions(
             ),
             # only with VCFCLICK_ACMG_SPLICE_PS1=1
             **({"splice_ps1": True} if settings.inputs.get("splice_ps1") else {}),
+            # only in the oracle arm (--case-evidence-oracle): an upper bound
+            **(_oracle_settings(case_evidence) if case_evidence is not None else {}),
         },
         "predictions": preds,
+    }
+
+
+def _oracle_settings(case_evidence: dict) -> dict:
+    from benchmark.acmg_case_oracle import LABEL
+
+    return {
+        "case_evidence": LABEL,
+        "case_evidence_records": len(case_evidence),
+        "case_evidence_rows": sum(
+            len(v) for ev in case_evidence.values() for v in ev.values()
+        ),
     }
 
 
@@ -586,7 +609,12 @@ def benchmark_classifier(inp) -> dict:
     if extra:
         settings = dataclasses.replace(settings, inputs={**settings.inputs, **extra})
     return benchmark_predictions(
-        inp.records, settings, predictor, db=inp.db, as_of=as_of
+        inp.records,
+        settings,
+        predictor,
+        db=inp.db,
+        as_of=as_of,
+        case_evidence=getattr(inp, "case_evidence", None),
     )
 
 

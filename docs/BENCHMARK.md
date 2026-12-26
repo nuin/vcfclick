@@ -1976,3 +1976,93 @@ full PVS1 to disrupting glutamylation and gives no ORF15 boundary, so
 that reading is left out. The CDKL5 read-through and PIK3R1 exon 1-7
 rules move no dev record. The pinned figures above include these
 rules.
+
+#### Case-evidence oracle (ORACLE, an upper bound)
+
+The figures in this section are an ORACLE arm. They read the truth labels
+and are never a result. They show what the engine's points and combining
+give when the case evidence is perfect.
+
+A real case gets PP4, PM3, PS4, PS3, PP1, PS2, PM6, BS4, BS3, BP2 and BP5
+from its pedigree, phase, phenotype and the literature. A benchmark
+record has none of these, so the engine leaves them `not_evaluable`.
+`benchmark-acmg run --classifier vcfclick-acmg --case-evidence-oracle`
+gives each ERepo record its curated met criteria of that set as user
+evidence (benchmark/acmg_case_oracle.py):
+
+- Each criterion is one evidence-file row at the curated strength. A
+  criterion ERepo writes without a strength gets its 2015 default (PS
+  Strong, PM Moderate, PP and BP Supporting, BS Strong).
+- The rows pass the validation `--evidence-file` runs
+  (`cli/acmg_user_evidence.evidence_rows`). They then go through the same
+  rules and `merge_asserted` ([ACMG.md](ACMG.md#user-asserted-evidence-ps3-bs3-ps4-pp4)),
+  the CSpec adjustments and the caps.
+- The rows cite no PMID, because the truth set keeps none. `assessor`
+  names the expert panel, `date` the approval date and `note` the record
+  id (the truth set's build date for an undated record). A PP4 row's
+  `phenotype_assessment` is `erepo:<record id>`.
+- The evidence is per record (`ClassifierInput.case_evidence`), so two
+  records of one variant keep their own criteria. The truth set has 11
+  variants whose records differ in these criteria.
+- A curated Stand-alone BP5 (1 dev record) has no evidence-file form. It
+  is counted in `case_evidence.oracle.json` under `unsupplied`.
+- Criteria vcfclick computes from the store are untouched. Dev ERepo
+  records show 0 state differences against the default run.
+
+`records.json` (each record), `predictions.json` (`settings.case_evidence`)
+and `report.json` (`case_evidence`) say `oracle (curated truth)`. The
+console prints an `ORACLE:` line and `ORACLE classification agreement`,
+and `benchmark-acmg score` prints the same from the predictions. Without
+the flag every output is unchanged: the dev default run's four files are
+byte-identical to origin/main's on the same store (`predictions.json`
+sha256 `a5311900335a52df...`). `run-cspec TRUTH_DIR WORK SPLIT GFF3 FASTA
+cspec 1 oracle` runs the arm into `WORK/runs/SPLIT_cspec_oracle`.
+
+Truth aac5c4c1ddb6, open-only CSpec store with `annotations load-cspec`
+reloaded from the 2026-12-17 snapshot (131 specifications, 841 reviewed
+thresholds), `run-cspec ... cspec` on 2026-12-25, leak-free flags on.
+Developed on dev; held-out was run once with the arm, as a label check.
+The default rows are this store's own: its predictions are byte-identical
+to code ffa078e's (the PVS1 transcript check that followed moves 2 dev
+UBE3A records: dev default 0.5912). The dev 0.5812 above was read on an earlier store, before
+the cspec reload, so the two defaults differ.
+
+| ERepo | 3-class | 5-class |
+|---|---|---|
+| Dev default (n 3,620) | 0.5909 | 0.4050 |
+| Dev ORACLE | 0.8213 | 0.7392 |
+| Held-out default (n 10,703) | 0.5621 | 0.4176 |
+| Held-out ORACLE | 0.7943 | 0.7014 |
+
+3-class groups P and LP, and LB and B. The analysis greedy oracle had put
+dev near 0.77. It replaced five codes (PP4, PM3, PS4, PS3, PP1) on an
+older 0.5376 baseline, outside CSpec and the caps. The arm supplies all
+eleven on a 0.5909 baseline, so 0.8213 sits above it and the user-evidence
+path loses no evidence.
+
+Dev rows supplied: 4,363 on 2,283 records (PP4 1,516, PM3 712, PS4 668,
+PP1 615, PS3 490, PS2 99, PM6 82, BP5 77, BS3 65, BP2 30, BS4 9). 4,335
+reach the prediction at the curated strength. The other 28 are CSpec
+policy: the specification's structured fields do not list the curated
+strength, or do not use the criterion.
+
+- 11 are lowered to the strongest listed strength below the curated one:
+  CDKL5 PP4 Moderate to Supporting (4), MAP2K1 PS3 (2) and PM6, ETHE1
+  PM3 (2) and PP1, VWF PP1.
+- 12 are dropped because no listed strength is at or below the curated
+  one: ITGB3 PS3 Supporting (8; GN011 lists Strong and Moderate), ETHE1
+  PM3 Supporting (3; GN014 lists Moderate), BRCA2 PS3 Supporting (1;
+  GN097 lists Strong).
+- 5 are dropped because the specification does not use the criterion:
+  PM6 for DICER1 and BMPR2, BP2 for IDUA, BP5 for MYO15A and CHM.
+
+These 28 are left to the specification; correcting them would bypass
+CSpec. No cap touches a case-level criterion.
+
+Held-out: 11,212 rows on 5,997 records, none unsupplied; 11,059 reach the
+prediction at the curated strength. The other 153 are the same CSpec
+policy: 104 lowered, 31 dropped for want of a listed strength, 18 not
+used by the specification. Of the 104 lowered, 75 are PS3 Strong to
+Moderate. 0 rows are lost by the evidence path and 0 computed
+criteria change state. The arm adds 0.2304 (dev) and 0.2322
+(held-out) to the 3-class agreement, so dev and held-out agree.

@@ -1,0 +1,290 @@
+[
+ {
+  "record_id": "00000000-0000-4000-8000-000000000000",
+  "variant": "chr22:160:C:T",
+  "gene": "GENEA",
+  "disease": "synthetic disease GENEA",
+  "mondo": "MONDO:0000001",
+  "moi": "Autosomal dominant inheritance",
+  "source": "erepo"
+ },
+ {
+  "record_id": "00000000-0000-4000-8000-000000000001",
+  "variant": "chr22:1160:C:T",
+  "gene": "GENEB",
+  "disease": "synthetic disease GENEB",
+  "mondo": "MONDO:0000001",
+  "moi": "Autosomal dominant inheritance",
+  "source": "erepo"
+ },
+ {
+  "record_id": "00000000-0000-4000-8000-000000000002",
+  "variant": "chr22:166:A:G",
+  "gene": "GENEA",
+  "disease": "synthetic disease GENEA",
+  "mondo": "MONDO:0000001",
+  "moi": "Autosomal dominant inheritance",
+  "source": "erepo"
+ },
+ {
+  "record_id": "00000000-0000-4000-8000-000000000003",
+  "variant": "chr22:1166:A:G",
+  "gene": "GENEB",
+  "disease": "synthetic disease GENEB",
+  "mondo": "MONDO:0000001",
+  "moi": "Autosomal dominant inheritance",
+  "source": "erepo"
+ },
+ {
+  "record_id": "00000000-0000-4000-8000-000000000004",
+  "variant": "chr22:172:T:C",
+  "gene": "GENEA",
+  "disease": "synthetic disease GENEA",
+  "mondo": "MONDO:0000001",
+  "moi": "Autosomal dominant inheritance",
+  "source": "erepo"
+ },
+ {
+  "record_id": "00000000-0000-4000-8000-000000000005",
+  "variant": "chr22:1172:T:C",
+  "gene": "GENEB",
+  "disease": "synthetic disease GENEB",
+  "mondo": "MONDO:0000001",
+  "moi": "Autosomal dominant inheritance",
+  "source": "erepo"
+ },
+ {
+  "record_id": "00000000-0000-4000-8000-000000000006",
+  "variant": "chr22:178:T:C",
+  "gene": "GENEA",
+  "disease": "synthetic disease GENEA",
+  "mondo": "MONDO:0000001",
+  "moi": "Autosomal dominant inheritance",
+  "source": "erepo"
+ },
+ {
+  "record_id": "00000000-0000-4000-8000-000000000007",
+  "variant": "chr22:1178:T:C",
+  "gene": "GENEB",
+  "disease": "synthetic disease GENEB",
+  "mondo": "MONDO:0000001",
+  "moi": "Autosomal dominant inheritance",
+  "source": "erepo"
+ },
+ {
+  "record_id": "00000000-0000-4000-8000-000000000008",
+  "variant": "chr22:184:A:G",
+  "gene": "GENEA",
+  "disease": "synthetic disease GENEA",
+  "mondo": "MONDO:0000001",
+  "moi": "Autosomal dominant inheritance",
+  "source": "erepo"
+ },
+ {
+  "record_id": "00000000-0000-4000-8000-000000000009",
+  "variant": "chr22:1184:A:G",
+  "gene": "GENEB",
+  "disease": "synthetic disease GENEB",
+  "mondo": "MONDO:0000001",
+  "moi": "Autosomal dominant inheritance",
+  "source": "erepo"
+ },
+ {
+  "record_id": "00000000-0000-4000-8000-000000000010",
+  "variant": "chr22:190:T:C",
+  "gene": "GENEA",
+  "disease": "synthetic disease GENEA",
+  "mondo": "MONDO:0000001",
+  "moi": "Autosomal dominant inheritance",
+  "source": "erepo"
+ },
+ {
+  "record_id": "00000000-0000-4000-8000-000000000011",
+  "variant": "chr22:1190:T:C",
+  "gene": "GENEB",
+  "disease": "synthetic disease GENEB",
+  "mondo": "MONDO:0000001",
+  "moi": "Autosomal dominant inheritance",
+  "source": "erepo"
+ },
+ {
+  "record_id": "00000000-0000-4000-8000-000000000012",
+  "variant": "chr22:196:C:T",
+  "gene": "GENEA",
+  "disease": "synthetic disease GENEA",
+  "mondo": "MONDO:0000001",
+  "moi": "Autosomal dominant inheritance",
+  "source": "erepo"
+ },
+ {
+  "record_id": "00000000-0000-4000-8000-000000000013",
+  "variant": "chr22:1196:C:T",
+  "gene": "GENEB",
+  "disease": "synthetic disease GENEB",
+  "mondo": "MONDO:0000001",
+  "moi": "Autosomal dominant inheritance",
+  "source": "erepo"
+ },
+ {
+  "record_id": "00000000-0000-4000-8000-000000000014",
+  "variant": "chr22:202:A:G",
+  "gene": "GENEA",
+  "disease": "synthetic disease GENEA",
+  "mondo": "MONDO:0000001",
+  "moi": "Autosomal dominant inheritance",
+  "source": "erepo"
+ },
+ {
+  "record_id": "00000000-0000-4000-8000-000000000015",
+  "variant": "chr22:1202:A:G",
+  "gene": "GENEB",
+  "disease": "synthetic disease GENEB",
+  "mondo": "MONDO:0000001",
+  "moi": "Autosomal dominant inheritance",
+  "source": "erepo"
+ },
+ {
+  "record_id": "00000000-0000-4000-8000-000000000016",
+  "variant": "chr22:208:A:G",
+  "gene": "GENEA",
+  "disease": "synthetic disease GENEA",
+  "mondo": "MONDO:0000001",
+  "moi": "Autosomal dominant inheritance",
+  "source": "erepo"
+ },
+ {
+  "record_id": "00000000-0000-4000-8000-000000000017",
+  "variant": "chr22:1208:A:G",
+  "gene": "GENEB",
+  "disease": "synthetic disease GENEB",
+  "mondo": "MONDO:0000001",
+  "moi": "Autosomal dominant inheritance",
+  "source": "erepo"
+ },
+ {
+  "record_id": "00000000-0000-4000-8000-000000000018",
+  "variant": "chr22:214:A:G",
+  "gene": "GENEA",
+  "disease": "synthetic disease GENEA",
+  "mondo": "MONDO:0000001",
+  "moi": "Autosomal dominant inheritance",
+  "source": "erepo"
+ },
+ {
+  "record_id": "00000000-0000-4000-8000-000000000019",
+  "variant": "chr22:1214:A:G",
+  "gene": "GENEB",
+  "disease": "synthetic disease GENEB",
+  "mondo": "MONDO:0000001",
+  "moi": "Autosomal dominant inheritance",
+  "source": "erepo"
+ },
+ {
+  "record_id": "00000000-0000-4000-8000-000000000020",
+  "variant": "chr22:570:T:C",
+  "gene": "GENEA",
+  "disease": "synthetic disease GENEA",
+  "mondo": "MONDO:0000001",
+  "moi": "Autosomal dominant inheritance",
+  "source": "erepo"
+ },
+ {
+  "record_id": "00000000-0000-4000-8000-000000000021",
+  "variant": "chr22:1570:T:C",
+  "gene": "GENEB",
+  "disease": "synthetic disease GENEB",
+  "mondo": "MONDO:0000001",
+  "moi": "Autosomal dominant inheritance",
+  "source": "erepo"
+ },
+ {
+  "record_id": "00000000-0000-4000-8000-000000000100",
+  "variant": "chr22:160:C:T",
+  "gene": "GENEA",
+  "disease": "synthetic disease GENEA",
+  "mondo": "MONDO:0000001",
+  "moi": "Autosomal dominant inheritance",
+  "source": "erepo"
+ },
+ {
+  "record_id": "00000000-0000-4000-8000-000000000120",
+  "variant": "chr22:1260:G:A",
+  "gene": "GENEB",
+  "disease": "synthetic disease GENEB",
+  "mondo": "MONDO:0000001",
+  "moi": "Autosomal dominant inheritance",
+  "source": "erepo"
+ },
+ {
+  "record_id": "00000000-0000-4000-8000-000000000121",
+  "variant": "chr22:1260:G:A",
+  "gene": "GENEA",
+  "disease": "synthetic disease GENEA",
+  "mondo": "MONDO:0000001",
+  "moi": "Autosomal dominant inheritance",
+  "source": "erepo"
+ },
+ {
+  "record_id": "00000000-0000-4000-8000-000000000102",
+  "variant": "chr22:1170:T:C",
+  "gene": "GENEB",
+  "disease": "synthetic disease GENEB",
+  "mondo": "MONDO:0000001",
+  "moi": "Autosomal dominant inheritance",
+  "source": "erepo"
+ },
+ {
+  "record_id": "00000000-0000-4000-8000-000000000110",
+  "variant": "chr22:1189:GTT:G",
+  "gene": "GENEB",
+  "disease": "synthetic disease GENEB",
+  "mondo": "MONDO:0000001",
+  "moi": "Autosomal dominant inheritance",
+  "source": "erepo"
+ },
+ {
+  "record_id": "00000000-0000-4000-8000-000000000111",
+  "variant": "chr22:1199:A:AG",
+  "gene": "GENEB",
+  "disease": "synthetic disease GENEB",
+  "mondo": "MONDO:0000001",
+  "moi": "Autosomal dominant inheritance",
+  "source": "erepo"
+ },
+ {
+  "record_id": "00000000-0000-4000-8000-000000000105",
+  "variant": "chr22:400:TA:T",
+  "gene": "GENEA",
+  "disease": "synthetic disease GENEA",
+  "mondo": "MONDO:0000001",
+  "moi": "Autosomal dominant inheritance",
+  "source": "erepo"
+ },
+ {
+  "record_id": "clinvar:2000",
+  "variant": "chr22:230:G:A",
+  "gene": "GENEA",
+  "disease": "",
+  "mondo": "",
+  "moi": "",
+  "source": "clinvar"
+ },
+ {
+  "record_id": "clinvar:2001",
+  "variant": "chr22:1240:C:T",
+  "gene": "GENEB",
+  "disease": "",
+  "mondo": "",
+  "moi": "",
+  "source": "clinvar"
+ },
+ {
+  "record_id": "clinvar:2002",
+  "variant": "chr22:240:C:T",
+  "gene": "GENEA",
+  "disease": "",
+  "mondo": "",
+  "moi": "",
+  "source": "clinvar"
+ }
+]
