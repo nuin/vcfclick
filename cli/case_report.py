@@ -49,10 +49,55 @@ NO_ITEM = "annotation store or user input (see Releases)"
 MET_WORDS = {"met": "met", "not_met": "not met", "not_evaluable": "not evaluable"}
 
 
+def _asserted_rows(rec: Mapping) -> list[Mapping]:
+    """The evidence-file rows a criterion record applied: its asserted or
+    read rows (PS3, BS3, PS4, PM3, ...) or its applied PP4 assertion."""
+    inputs = rec.get("inputs") or {}
+    if rec.get("met") != "met":
+        return []
+    rows = [
+        r
+        for r in inputs.get("rows") or []
+        if isinstance(r, Mapping) and "assessor" in r
+    ]
+    line = inputs.get("applied_line", inputs.get("applied"))
+    if rows:
+        return [r for r in rows if r.get("line") == line] or rows
+    return [
+        a
+        for a in inputs.get("assertions") or []
+        if a.get("origin") == "evidence_file" and a.get("line") == line
+    ]  # fmt: skip
+
+
+def _cite(r: Mapping) -> str:
+    pmids = ", ".join(r.get("pmids") or [])
+    note = r.get("note")
+    return (
+        f"{r.get('assessor')} {r.get('date')}"
+        + (f", PMID {pmids}" if pmids else "")
+        + (f", {note}" if note else "")
+    )
+
+
 def _evidence_source(rec: Mapping, items: Mapping[str, Mapping]) -> str:
     inputs = rec.get("inputs") or {}
     if "override" in inputs:
         return "curator override (classification log)"
+    asserted = _asserted_rows(rec)
+    if asserted:
+        return "asserted (evidence file): " + "; ".join(_cite(r) for r in asserted)
+    if rec.get("code") == "PP4" and "rule_version" in inputs:
+        # PP4 from the proband's phenotype (--acmg-pp4-phenotype)
+        terms = ", ".join(inputs.get("terms") or []) or "none"
+        if inputs.get("gene"):
+            return (
+                f"phenotype similarity ({inputs['rule_version']}): "
+                f"{inputs['gene']} {inputs.get('disease_id')} log10 LR "
+                f"{inputs.get('log10_lr')}, rank {inputs.get('rank_among_genes')} "
+                f"among genes; HPO terms {terms}"
+            )
+        return f"phenotype similarity ({inputs['rule_version']}); HPO terms {terms}"
     internal = inputs.get("internal_frequency")
     if isinstance(internal, dict):
         # BA1 / BS1 met, or PM2 not met, from this database's own counts
@@ -108,6 +153,8 @@ def _criteria_rows(
                 "points": d["points"],
                 "evidence": _evidence_source(d, items),
                 "rule_source": d["source"],
+                # an evidence-file row applied: the status reads "asserted"
+                **({"asserted": True} if _asserted_rows(d) else {}),
             }
         )
     return rows, view
@@ -232,6 +279,39 @@ def report_model(case: cs.Case) -> dict:
         ],
         "releases": run.get("annotation_sources", []),
         "attribution": attribution,
+        **_asserted_evidence(run),
+    }
+
+
+def _asserted_evidence(run: Mapping) -> dict:
+    """{"asserted_evidence": ...} for a run with --evidence-file, else
+    nothing: the file's path and sha256 and every row as read."""
+    ev = (run.get("inputs") or {}).get("evidence_file")
+    if not ev:
+        return {}
+    rows = []
+    for r in ev.get("rows") or []:
+        c = r.get("cells") or {}
+        pmids = [p.strip() for p in (c.get("pmids") or "").split(",") if p.strip()]
+        rows.append(
+            {
+                "line": r.get("line"),
+                "variant": c.get("variant"),
+                "criterion": (c.get("criterion") or "").strip().upper(),
+                "strength": c.get("strength") or None,
+                "assessor": c.get("assessor"),
+                "date": c.get("date"),
+                "pmids": pmids,
+                "note": c.get("note") or None,
+                "status": "asserted",
+            }
+        )
+    return {
+        "asserted_evidence": {
+            "path": ev.get("path"),
+            "sha256": ev.get("sha256"),
+            "rows": rows,
+        }
     }
 
 
@@ -337,7 +417,8 @@ def _sections(m: Mapping) -> list[tuple[str, list[str], list[list]]]:
                     [
                         r["code"],
                         r["strength"],
-                        MET_WORDS.get(r["met"], r["met"]),
+                        MET_WORDS.get(r["met"], r["met"])
+                        + (" (asserted)" if r.get("asserted") else ""),
                         r["points"],
                         r["evidence"],
                     ]
@@ -346,6 +427,21 @@ def _sections(m: Mapping) -> list[tuple[str, list[str], list[list]]]:
                 or [[t["note"] or "no criteria", None, None, None, None]],
             )
         )
+    ae = m.get("asserted_evidence")
+    if ae:
+        out.append(
+            (
+                f"Asserted evidence (evidence file {ae['path']}, sha256 "
+                f"{(ae['sha256'] or '')[:12]})",
+                ["line", "variant", "criterion", "strength", "assessor", "date",
+                 "PMIDs", "note", "status"],
+                [
+                    [r["line"], r["variant"], r["criterion"], r["strength"],
+                     r["assessor"], r["date"], r["pmids"], r["note"], r["status"]]
+                    for r in ae["rows"]
+                ],
+            )
+        )  # fmt: skip
     out.append(
         (
             "Curator classifications",

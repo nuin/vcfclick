@@ -186,11 +186,17 @@ def build_run(
     fasta: str | None,
     limit: int,
     internal_frequency: bool = False,
+    evidence_file: Mapping | None = None,
+    pp4_phenotype: bool = False,
 ) -> tuple[dict, str]:
     """(run entry without its number and time, ingest_id) for `proband` on
     the active database `db`. With `internal_frequency` the run carries the
     database's own allele frequencies and BA1 / BS1 read them at 1,000
-    individuals or more (cli/case_reanalysis.py)."""
+    individuals or more (cli/case_reanalysis.py). `evidence_file` (an
+    `evidence_file_block`) gives the run the user-asserted rows of
+    `--evidence-file`, read by the rank and the evidence records alike;
+    `pp4_phenotype` computes PP4 from the proband's HPO terms
+    (cli/acmg_pp4.py)."""
     from cli.evidence import SCHEMA_VERSION as EVIDENCE_SCHEMA
     from cli.evidence_analysis import evidence_document
     from cli.parentage import CACHE_FILE
@@ -201,6 +207,9 @@ def build_run(
 
     preset_id = preset_identity(preset)
     kept: dict = {}
+    settings = None
+    if evidence_file is not None:
+        settings = with_evidence(acmg_run_settings(fasta), evidence_file)
     rank = run_rank(
         proband,
         hpo=tuple(hpo),
@@ -212,16 +221,21 @@ def build_run(
         fasta=fasta,
         cache_path=db_path(db) / CACHE_FILE,
         keep=kept,
+        acmg_settings=settings,
     )
     # PM3 reads the pair verdicts the rank judged (its preset's phase keys)
     phase_pairs = kept.get("phase_pairs")
     ingest_id = _sole_ingest_id(None)
     keys = ranked_keys(rank)
-    settings = acmg_run_settings(fasta)
+    if settings is None:
+        settings = acmg_run_settings(fasta)
+    if pp4_phenotype:
+        settings = with_pp4(settings, rank, kept)
     if not keys:
         evidence = {"schema_version": EVIDENCE_SCHEMA, "variants": [], "notes": []}
     elif rank["family"]["kind"] == "singleton":
         evidence = _parentless_evidence(proband, keys, settings, phase_pairs)
+        _unmatched_note(evidence, settings, keys)
     else:
         evidence = evidence_document(
             proband,
@@ -253,6 +267,10 @@ def build_run(
     }
     if internal_frequency:
         inputs["internal_frequency"] = True
+    if evidence_file is not None:
+        inputs["evidence_file"] = dict(evidence_file)
+    if pp4_phenotype:
+        inputs["pp4_phenotype"] = True
     run = {
         "inputs": inputs,
         "versions": {
@@ -270,6 +288,84 @@ def build_run(
     if internal is not None:
         run[cr.INTERNAL] = internal
     return run, ingest_id
+
+
+def evidence_file_block(path: str) -> dict:
+    """The `--evidence-file` as a run stores it: path, sha256 and the rows
+    (line and cells) as read, after the same validation `db evidence` runs.
+    Raises EvidenceFileError."""
+    import hashlib
+    from pathlib import Path
+
+    from cli.acmg_user_evidence import evidence_rows, read_evidence_lines
+
+    lines = read_evidence_lines(path)
+    evidence_rows(lines)
+    return {
+        "path": str(Path(path).resolve()),
+        "sha256": hashlib.sha256(Path(path).read_bytes()).hexdigest(),
+        "rows": [{"line": n, "cells": row} for n, row in lines],
+    }
+
+
+def with_evidence(settings, block: Mapping):
+    """`settings` with a stored evidence file's rows, validated again."""
+    from cli.acmg_user_evidence import evidence_rows
+
+    rows = evidence_rows((r["line"], dict(r["cells"])) for r in block["rows"])
+    return dataclasses.replace(
+        settings,
+        inputs={
+            **settings.inputs,
+            "user_evidence": rows,
+            "evidence_file": block["path"],
+        },
+    )
+
+
+def with_pp4(settings, rank: Mapping, kept: Mapping):
+    """`settings` with PP4 from the rank's own phenotype scoring (its hits,
+    HPO block and gene-disease rows) and the rank models of each variant."""
+    from cli.acmg_pp4 import build
+
+    models: dict[Key, list[str]] = {}
+    for c in rank.get("candidates", []):
+        for v in c["variants"]:
+            k = (v["chrom"], int(v["pos"]), v["ref"], v["alt"])
+            if c.get("model") and c["model"] not in models.setdefault(k, []):
+                models[k].append(c["model"])
+    ev = build(
+        models=models,
+        hits=kept.get("hits"),
+        block=kept.get("hpo_block") or rank.get("hpo") or {},
+        knowledge=kept.get("knowledge"),
+    )
+    return dataclasses.replace(
+        settings, inputs={**settings.inputs, "pp4_phenotype": ev}
+    )
+
+
+def _unmatched_note(evidence: dict, settings, keys: Sequence[Key]) -> None:
+    """A singleton run's note for evidence-file variants it does not rank
+    (the trio path's `db evidence` document carries its own)."""
+    from cli.acmg_user_evidence import norm_key
+
+    user = settings.inputs.get("user_evidence")
+    if user is None:
+        return
+    seen = {norm_key(k) for k in keys}
+    unmatched = sorted(k for k in user if k not in seen)
+    evidence["unmatched_evidence"] = [
+        {"variant": key_text(k), "lines": [e["line"] for e in user[k]]}
+        for k in unmatched
+    ]
+    if unmatched:
+        evidence["notes"].append(
+            f"--evidence-file: {len(unmatched)} variant(s) match no ranked "
+            "variant and were not used: "
+            + ", ".join(key_text(k) for k in unmatched[:5])
+            + (" ..." if len(unmatched) > 5 else "")
+        )
 
 
 def hpo_block(h: Mapping) -> dict:

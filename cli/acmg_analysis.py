@@ -42,6 +42,7 @@ def load_settings(
     acmg_generic: bool = False,
     splice_location_only: bool = False,
     lb_two_supporting: bool = False,
+    pp4_phenotype=None,
 ) -> AcmgSettings:
     """Settings of a run: the BA1 exception list (module constant plus the
     store's acmg_ba1_exceptions), the user's gene file, the phenotype fit of
@@ -49,7 +50,9 @@ def load_settings(
     FASTA of PVS1 (raises annotations.fasta.FastaError when unindexed), and
     the store's ClinGen CSpec tables unless `acmg_generic` (cli/acmg_cspec.py).
     `splice_location_only` and `lb_two_supporting` are the opt-in departures
-    of docs/ACMG.md (cli/acmg_splice.py, cli/acmg_points.combine)."""
+    of docs/ACMG.md (cli/acmg_splice.py, cli/acmg_points.combine).
+    `pp4_phenotype` (cli/acmg_pp4.PhenotypeEvidence) turns on PP4 from the
+    proband's phenotype (`--acmg-pp4-phenotype`)."""
     from annotations.acmg_ba1 import exception_map
     from annotations.db import read_connection
 
@@ -98,6 +101,8 @@ def load_settings(
         inputs["splice_location_only"] = True
     if lb_two_supporting:
         inputs["lb_two_supporting"] = True
+    if pp4_phenotype is not None:
+        inputs["pp4_phenotype"] = pp4_phenotype
     if acmg_generic:
         inputs["acmg_generic"] = True
     else:
@@ -172,6 +177,12 @@ def settings_summary(settings: AcmgSettings) -> dict:
             for k in ("splice_location_only", "lb_two_supporting")
             if settings.inputs.get(k)
         },
+        # PP4 from the proband's phenotype (cli/acmg_pp4.py), only when on
+        **(
+            {"pp4_phenotype": settings.inputs["pp4_phenotype"].summary()}
+            if settings.inputs.get("pp4_phenotype") is not None
+            else {}
+        ),
     }
 
 
