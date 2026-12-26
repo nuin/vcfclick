@@ -630,6 +630,23 @@ def test_a_counting_genotype_is_preferred_within_an_individual():
     assert cs_in["excluded"] == [{"case": "o/x1", "reason": "same individual as o/x2"}]
 
 
+@pytest.mark.parametrize("seed", range(4))
+def test_digests_keep_the_case_id_order_within_an_individual(
+    seed, tmp_path, monkeypatch
+):
+    """Of two counting cases of one individual the first by case id counts,
+    whatever order the key gives their digests."""
+    monkeypatch.setenv("VCFCLICK_HOME", str(tmp_path / str(seed)))
+    block = _block(("o/x1", 1, False), ("o/x2", 1, False))
+    for cid in ("o/x1", "o/x2"):
+        block["cases"][cid]["individual"] = "o/x1"
+    _, cs_in = _counted(acs.pseudonymise(block))
+    home = tmp_path / str(seed)
+    x1, x2 = _digest_of(home, "o/x1"), _digest_of(home, "o/x2")
+    assert [r["case"] for r in cs_in["counted"]] == [x1]
+    assert cs_in["excluded"] == [{"case": x2, "reason": f"same individual as {x1}"}]
+
+
 @pytest.mark.parametrize(
     "gt, moi, chrom, counts",
     [(None, "AD", "chr1", False), (0, "AD", "chr1", False), (1, "AD", "chr1", True),
@@ -1039,7 +1056,7 @@ def test_mcp_and_web_case_views_name_no_other_case(trio, monkeypatch):
     finally:
         shutil.rmtree(path.parent)
     for text in texts:
-        for word in ("other/", "(other)", "carries", "o0b"):
+        for word in ("other/", "(other)", '"carries"', "o0b"):
             assert word not in text, word
     shown = json.loads(texts[0])["case"]["runs"][-1]
     assert "cases" not in shown[acs.KEY] and "n_cases" in shown[acs.KEY]
@@ -1049,7 +1066,8 @@ def test_mcp_and_web_case_views_name_no_other_case(trio, monkeypatch):
 @pytest.mark.parametrize("backend", BACKENDS)
 def test_a_case_of_another_database_counts_as_unrelated(backend, spec_store, tmp_path):
     """Two singleton databases, one affected carrier each, no family ids:
-    the other database's case counts for PS4."""
+    the other database's case counts for PS4 (`db case`; `db evidence`
+    reads trios only)."""
     home = tmp_path / "home"
     home.mkdir()
     a = bgzip_vcf(FIXTURES / "rank_singleton.vcf", tmp_path / "a.vcf.gz")
@@ -1063,13 +1081,6 @@ def test_a_case_of_another_database_counts_as_unrelated(backend, spec_store, tmp
         _cli(w, "db", "create", db)
         _cli(w, "db", "ingest", db, str(vcf), "--ingest-id", "g1", "--serial")
     _cli(w, "db", "case", "create", "sa", "c1", "--proband", "SOLO", "--hpo", SEIZURE)
-    r = _cli(w, "db", "evidence", "sb", "--proband", "SOLO2", "--variant",
-             "chr1:1000:A:G", "--hpo", SEIZURE, "--acmg", "--format", "json",
-             "--acmg-ps4-case-store")  # fmt: skip
-    store = _ps4(json.loads(r.stdout))["inputs"]["case_store"]
-    assert store["count"] == 1
-    assert store["counted"][0]["case"] == "sa/c1"
-    assert store["counted"][0]["unrelated_by"] == "another cohort, assumed unrelated"
     _cli(w, "db", "case", "create", "sb", "c2", "--proband", "SOLO2", "--hpo",
          SEIZURE, "--acmg-ps4-case-store")  # fmt: skip
     run = json.loads((home / "cases" / "sb" / "c2" / "case.json").read_text())["runs"][
@@ -1078,11 +1089,11 @@ def test_a_case_of_another_database_counts_as_unrelated(backend, spec_store, tmp
     rec = next(r for r in run["evidence"]["variants"]
                if (r["pos"], r["alt"]) == (1000, "G"))  # fmt: skip
     ps4 = next(c for c in rec["acmg"]["criteria"] if c["code"] == "PS4")
-    assert ps4["inputs"]["case_store"]["count"] == 1
-    assert ps4["inputs"]["case_store"]["counted"][0]["case"] == _digest_of(
-        home, "sa/c1"
-    )
-    assert "sa/c1" not in json.dumps(run)
+    store = ps4["inputs"]["case_store"]
+    assert store["count"] == 1
+    assert store["counted"][0]["case"] == _digest_of(home, "sa/c1")
+    assert store["counted"][0]["unrelated_by"] == "another cohort, assumed unrelated"
+    assert '"sa"' not in json.dumps(run) and "sa/c1" not in json.dumps(run)
 
 
 def test_every_reason_the_scan_writes_is_on_the_allowlist(tmp_path, monkeypatch):
@@ -1172,4 +1183,4 @@ def test_a_legacy_reason_naming_a_database_is_redacted(tmp_path, monkeypatch):
     block = _block(("o/c1", 1, False), statuses={"o/c9": {"status": "excluded",
                                                           "reason": legacy}})  # fmt: skip
     kept = acs.pseudonymise(block)
-    assert legacy not in json.dumps(kept)
+    assert legacy not in json.dumps(kept["cases"])

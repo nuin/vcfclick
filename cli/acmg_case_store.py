@@ -501,8 +501,13 @@ def pseudonymise(block: Mapping) -> dict:
             if f in v:
                 v[f] = allowed_text(v[f])
         cases[d(cid)] = v
+    # `order` keeps tally's choice within an individual on the case ids
+    # (not on the digests, whose order changes with the key); not stored
+    order = {cid: i for i, cid in enumerate(sorted(block["cases"]))}
     carriers = {
-        k: [{**e, "case": d(e["case"])} for e in rows]
+        k: [
+            {**e, "case": d(e["case"]), "order": order.get(e["case"], -1)} for e in rows
+        ]  # fmt: skip
         for k, rows in block["carriers"].items()
     }
     return {**block, "cases": cases, "carriers": carriers, "pseudonymous": True}
@@ -734,7 +739,8 @@ def tally(ctx, block: Mapping) -> dict:
     excluded: list[dict] = []
     by_who: dict[str, list] = {}
     seen: set[str] = set()
-    for e in sorted(block["carriers"].get(key, []), key=lambda x: x["case"]):
+    rows_in = block["carriers"].get(key, [])
+    for e in sorted(rows_in, key=lambda x: (x.get("order", 0), x["case"])):
         cid = e["case"]
         if cid in seen:
             continue
