@@ -560,7 +560,9 @@ def benchmark_classifier(inp) -> dict:
     and mode of inheritance, never its expert panel.
     VCFCLICK_ACMG_SPLICE_LOCATION_ONLY=1 (--acmg-splice-location-only) and
     VCFCLICK_ACMG_LB_TWO_SUPPORTING=1 (--acmg-lb-two-supporting) turn on the
-    opt-in departures of docs/ACMG.md."""
+    opt-in departures of docs/ACMG.md. VCFCLICK_ACMG_PP4_PHENOTYPE=1
+    (--acmg-pp4-phenotype) turns on PP4 from the phenotype; the records
+    carry no HPO terms, so it stays not_evaluable."""
     import dataclasses
     import os
 
@@ -583,6 +585,8 @@ def benchmark_classifier(inp) -> dict:
         acmg_generic=_flag("VCFCLICK_ACMG_GENERIC"),
         splice_location_only=_flag("VCFCLICK_ACMG_SPLICE_LOCATION_ONLY"),
         lb_two_supporting=_flag("VCFCLICK_ACMG_LB_TWO_SUPPORTING"),
+        # a benchmark record has no HPO terms: PP4 is then not_evaluable
+        pp4_phenotype=_no_phenotype() if _flag("VCFCLICK_ACMG_PP4_PHENOTYPE") else None,
     )
     route = os.environ.get("VCFCLICK_ACMG_PVS1_CLINVAR_MECHANISM", "1")
     if route not in ("0", "1"):
@@ -627,6 +631,12 @@ def benchmark_classifier(inp) -> dict:
         as_of=as_of,
         case_evidence=getattr(inp, "case_evidence", None),
     )
+
+
+def _no_phenotype():
+    from cli.acmg_pp4 import PhenotypeEvidence
+
+    return PhenotypeEvidence()
 
 
 def _flag(name: str) -> bool:
