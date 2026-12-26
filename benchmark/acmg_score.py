@@ -73,6 +73,7 @@ def parse_predictions(doc) -> dict:
     {...}}, "ignored": Counter}. `banner` is the document's research-preview
     banner, which the report repeats."""
     banner = None
+    case = None
     if isinstance(doc, dict):
         schema = doc.get("schema", PREDICTIONS_SCHEMA)
         if schema != PREDICTIONS_SCHEMA:
@@ -82,6 +83,9 @@ def parse_predictions(doc) -> dict:
         banner = doc.get("banner")
         if banner is not None and not isinstance(banner, str):
             raise PredictionError("`banner` must be a string")
+        settings = doc.get("settings")
+        if isinstance(settings, dict):
+            case = settings.get("case_evidence")
     else:
         items, classifier = doc, None
     if not isinstance(items, list):
@@ -129,6 +133,8 @@ def parse_predictions(doc) -> dict:
     return {
         "classifier": classifier,
         "banner": banner,
+        # the oracle arm's label (settings.case_evidence), else None
+        "case_evidence": case,
         "by_id": by_id,
         "ignored": ignored,
     }

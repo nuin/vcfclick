@@ -724,6 +724,136 @@ def test_cli_vcfclick_acmg_report_carries_the_banner(
 
 
 @pytest.mark.usefixtures("needs_bcftools")
+def test_cli_case_evidence_oracle_is_labelled_and_off_is_unchanged(
+    vcfclick_home, tmp_path, truth_dir, monkeypatch
+):
+    """Off: ClassifierInput.case_evidence is None, records.json is the plain
+    list and no output names the oracle. On (`--case-evidence-oracle`):
+    each ERepo record's curated case-level criteria are met at the curated
+    strength, the computed criteria are the off run's, and records.json,
+    predictions.json, report.json and the console say ORACLE, also when
+    `score` reads the predictions back."""
+    from benchmark.acmg_case_oracle import CASE_CRITERIA, LABEL
+    from benchmark.acmg_score import default_strength
+
+    mod = tmp_path / "stub_case_clf.py"
+    seen = tmp_path / "case.json"
+    mod.write_text(
+        "import json\n"
+        "from benchmark.acmg_classifiers import all_vus\n"
+        "def run(inp):\n"
+        f"    json.dump(inp.case_evidence, open({str(seen)!r}, 'w'))\n"
+        "    return all_vus(inp)\n"
+    )
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+    run_cli(
+        vcfclick_home, "duckdb", "benchmark-acmg", "run", "--truth", str(truth_dir),
+        "--classifier", "stub_case_clf:run", "--split", "all",
+        "-o", str(tmp_path / "stub"),
+    )  # fmt: skip
+    assert json.loads(seen.read_text()) is None
+    r = run_cli(
+        vcfclick_home, "duckdb", "benchmark-acmg", "run", "--truth", str(truth_dir),
+        "--classifier", "stub_case_clf:run", "--case-evidence-oracle",
+        "-o", str(tmp_path / "refused"), ok=False,
+    )  # fmt: skip
+    assert r.returncode == 2 and "vcfclick-acmg only" in r.stderr
+
+    runs = {}
+    for name, extra in (("off", ()), ("on", ("--case-evidence-oracle",))):
+        out = tmp_path / name
+        r = run_cli(
+            vcfclick_home, "duckdb", "benchmark-acmg", "run", "--truth",
+            str(truth_dir), "--classifier", "vcfclick-acmg", "--split", "all",
+            *extra, "-o", str(out),
+        )  # fmt: skip
+        runs[name] = {
+            "stdout": r.stdout,
+            "records": json.loads((out / "records.json").read_text()),
+            "predictions": json.loads((out / "predictions.json").read_text()),
+            "report": json.loads((out / "report.json").read_text()),
+        }
+    off, on = runs["off"], runs["on"]
+    assert "ORACLE" not in off["stdout"]
+    assert not (tmp_path / "off" / "case_evidence.oracle.json").exists()
+    assert not any("case_evidence" in r for r in off["records"])
+    assert "case_evidence" not in off["predictions"]["settings"]
+    assert "case_evidence" not in off["report"]
+
+    assert {r["case_evidence"] for r in on["records"]} == {LABEL}
+    assert on["predictions"]["settings"]["case_evidence"] == LABEL
+    assert on["report"]["case_evidence"] == LABEL
+    assert "ORACLE: case evidence oracle (curated truth)" in on["stdout"]
+    assert "ORACLE classification agreement" in on["stdout"]
+    summary = json.loads((tmp_path / "on" / "case_evidence.oracle.json").read_text())
+    assert summary["case_evidence"] == LABEL and summary["rows"] > 0
+
+    truth = {r["record_id"]: r for r in load_truth(truth_dir)["records"]}
+    p_on = {p["record_id"]: p for p in on["predictions"]["predictions"]}
+    p_off = {p["record_id"]: p for p in off["predictions"]["predictions"]}
+    for rid, rec in truth.items():
+        want = {
+            code: c["strength"] or default_strength(code)
+            for code, c in rec["criteria"].items()
+            if code in CASE_CRITERIA and c["state"] == "met"
+        }
+        got = {c: s for c, s in p_on[rid]["strengths"].items() if c in CASE_CRITERIA}
+        assert got == want, rid
+        if not want:
+            assert p_on[rid] == p_off[rid], rid
+        for code in SCORED_CRITERIA:
+            assert p_on[rid]["criteria"].get(code) == p_off[rid]["criteria"].get(code)
+            assert p_on[rid]["strengths"].get(code) == p_off[rid]["strengths"].get(code)
+    assert any(c in CASE_CRITERIA for p in p_on.values() for c in p["strengths"]), (
+        "the fixture has no curated case criterion"
+    )
+    again = tmp_path / "again"
+    r = run_cli(
+        vcfclick_home, "duckdb", "benchmark-acmg", "score", "--truth",
+        str(truth_dir), "--predictions", str(tmp_path / "on" / "predictions.json"),
+        "--split", "all", "-o", str(again),
+    )  # fmt: skip
+    assert "ORACLE" in r.stdout
+    assert json.loads((again / "report.json").read_text()) == on["report"]
+
+
+@pytest.mark.parametrize(("case", "rc"), [("oracle", 0), ("other", 2)])
+def test_run_cspec_eighth_argument_runs_the_oracle(tmp_path, case, rc):
+    """`run-cspec ... ARM PROTEIN oracle` adds --case-evidence-oracle and
+    writes WORK/runs/SPLIT_ARM_oracle; another word is the usage error."""
+    import subprocess
+
+    stub = tmp_path / "bin"
+    stub.mkdir()
+    seen = tmp_path / "args.txt"
+    (stub / "uv").write_text(f'#!/bin/sh\necho "$@" > {seen}\n')
+    (stub / "uv").chmod(0o755)
+    env = {**os.environ, "PATH": f"{stub}:{os.environ['PATH']}"}
+    r = subprocess.run(
+        ["bash", str(STORE_SCRIPT), "run-cspec", "truth", str(tmp_path / "work"),
+         "dev", "g.gff3", "g.fa", "cspec", "1", case],
+        env=env, capture_output=True, text=True, timeout=60,
+    )  # fmt: skip
+    assert r.returncode == rc, r.stderr
+    if rc:
+        assert not seen.exists()
+        return
+    args = seen.read_text().split()
+    assert "--case-evidence-oracle" in args
+    assert args[args.index("-o") + 1].endswith("/runs/dev_cspec_oracle")
+    # without the eighth argument: no oracle flag
+    seen.unlink()
+    subprocess.run(
+        ["bash", str(STORE_SCRIPT), "run-cspec", "truth", str(tmp_path / "work"),
+         "dev", "g.gff3", "g.fa", "cspec", "1"],
+        env=env, capture_output=True, text=True, timeout=60, check=True,
+    )  # fmt: skip
+    args = seen.read_text().split()
+    assert "--case-evidence-oracle" not in args
+    assert args[args.index("-o") + 1].endswith("/runs/dev_cspec")
+
+
+@pytest.mark.usefixtures("needs_bcftools")
 def test_cli_vcfclick_acmg_pvs1_reads_the_csq_step_and_the_fasta(
     vcfclick_home, tmp_path, truth_dir, monkeypatch
 ):
