@@ -496,6 +496,10 @@ def pseudonymise(block: Mapping) -> dict:
         v = dict(v)
         if "individual" in v:
             v["individual"] = d(v["individual"])
+        # the PS4 records copy these texts: only the module's fixed forms
+        for f in ("reason", "unrelated_by"):
+            if f in v:
+                v[f] = allowed_text(v[f])
         cases[d(cid)] = v
     carriers = {
         k: [{**e, "case": d(e["case"])} for e in rows]
@@ -559,8 +563,58 @@ def run_block(block: Mapping, keys: Sequence[Sequence] = ()) -> dict:
 # ───────────────────────────── front-end views ─────────────────────────────
 
 _SAME_AS = "same individual as "
-# "another cohort (<db>)" in a record written before the name was left out
-_NAMED_COHORT = re.compile(r"another cohort \([^)]*\)")
+_NUM = r"-?[0-9][0-9.e+-]*"
+_REL = "|".join(re.escape(r) for r in (*CLOSE, *FAR))
+_FAMILY = r"(family ids differ|a family id is not declared)"
+_NOT_EST = "unrelatedness not established: "
+# every reason and unrelated_by text this module writes, none naming a
+# database or a case other than by digest
+_ALLOWED = [
+    re.compile(p)
+    for p in (
+        re.escape("outside VCFCLICK_HOME"),
+        re.escape(UNREADABLE),
+        re.escape("no run"),
+        re.escape("unknown"),
+        re.escape("a case of this proband"),
+        re.escape("a member of this proband's family"),
+        re.escape("proband not affected"),
+        re.escape("same family id as this proband"),
+        re.escape("phenotype not compared"),
+        re.escape("no HPO terms to compare"),
+        re.escape("no informative HPO term to compare"),
+        rf"HPO similarity {_NUM} below the floor {_NUM}",
+        re.escape(_NOT_EST + "KING kinship refused on this cohort"),
+        re.escape(_NOT_EST + "KING did not score the pair on this cohort"),
+        re.escape(
+            _NOT_EST + "a family id is not declared and KING kinship is not "
+            "classifiable on this cohort"
+        ),
+        re.escape(
+            _NOT_EST + "a family id is not declared and kinship is not read "
+            "across ingestions"
+        ),
+        rf"KING kinship {_NUM} \(({_REL})\): second degree or closer",
+        re.escape(_SAME_AS) + rf"[0-9a-f]{{{DIGEST_HEX}}}",
+        re.escape("another cohort, assumed unrelated"),
+        rf"{_FAMILY}; another cohort, kinship not read",
+        rf"{_FAMILY}; KING kinship {_NUM} \(({_REL})\) on this cohort",
+        rf"{_FAMILY} only; KING kinship not classifiable on this cohort",
+    )
+]
+
+
+def allowed_text(text):
+    """`text` when it is one of the reasons this module writes (a
+    `phenotype not compared: ...` loses its detail), else `redacted`.
+    None stays None."""
+    if text is None:
+        return None
+    if not isinstance(text, str):
+        return REDACTED
+    if text.startswith("phenotype not compared"):
+        return "phenotype not compared"
+    return text if any(p.fullmatch(text) for p in _ALLOWED) else REDACTED
 
 
 def _redact_store(store: Mapping, d) -> tuple[dict, set[str]]:
@@ -580,8 +634,8 @@ def _redact_store(store: Mapping, d) -> tuple[dict, set[str]]:
                 raw.add(other)
                 r["reason"] = _SAME_AS + d(other)
             for f in ("reason", "unrelated_by"):
-                if isinstance(r.get(f), str):
-                    r[f] = _NAMED_COHORT.sub("another cohort", r[f])
+                if f in r:
+                    r[f] = allowed_text(r[f])
             rows.append(r)
         out[part] = rows
     return out, raw

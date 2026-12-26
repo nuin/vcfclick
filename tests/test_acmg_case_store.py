@@ -1083,3 +1083,93 @@ def test_a_case_of_another_database_counts_as_unrelated(backend, spec_store, tmp
         home, "sa/c1"
     )
     assert "sa/c1" not in json.dumps(run)
+
+
+def test_every_reason_the_scan_writes_is_on_the_allowlist(tmp_path, monkeypatch):
+    """The reasons of the scan and kinship tests above survive
+    pseudonymise unchanged; a free text becomes `redacted`."""
+    home = tmp_path / "home"
+    for args in (("other", "a1", "P1"), ("other", "u1", "P2"), ("other", "n1", "P4")):
+        stored_case(home, *args, family="F" + args[1])
+    stored_case(home, "other", "u2", "P5", label="unaffected")
+    stored_case(home, "other", "m1", "P3", terms=(CATARACT,))
+    stored_case(home, "other", "e1", "P6", terms=())
+    stored_case(home, "other", "f1", "P7", family="FAM1")
+    stored_case(home, "t", "dad", "DAD", ingest="g1", family="FAM1")
+    stored_case(home, "t", "k1", "COUSIN", ingest="g1", family="FAM9")
+    stored_case(home, "t", "far", "STRANGER", ingest="g1", family="FAM8")
+    stored_case(home, "t", "kd", "KD", ingest="g1", family="FAM6")
+    stored_case(home, "t", "nofam", "LONER", ingest="g1")
+    stored_case(home, "t", "gone", "GONE", ingest="g1")
+    stored_case(home, "t", "old", "OLDP", ingest="g0")
+    stored_case(home, "t", "again", "CHILD", ingest="g1")
+    bad = home / "cases" / "other" / "zz"
+    bad.mkdir(parents=True)
+    (bad / "case.json").write_text("{not json")
+    block = _build(
+        home, monkeypatch,
+        kinship={"COUSIN": ("second-degree", 0.12), "STRANGER": ("unrelated", 0.01),
+                 "KD": ("insufficient-data", None),
+                 "LONER": ("insufficient-data", None)},
+    )  # fmt: skip
+    texts = [
+        v[f]
+        for v in block["cases"].values()
+        for f in ("reason", "unrelated_by")
+        if v.get(f) is not None
+    ]
+    assert len(texts) >= 15
+    for t in texts:
+        assert acs.allowed_text(t) == t, t
+    assert acs.allowed_text("phenotype not compared: /some/path") == (
+        "phenotype not compared"
+    )
+    assert acs.allowed_text("anything else (other)") == acs.REDACTED
+
+
+def test_a_legacy_reason_naming_a_database_is_redacted(tmp_path, monkeypatch):
+    monkeypatch.setenv("VCFCLICK_HOME", str(tmp_path))
+    legacy = (
+        "unrelatedness not established: a family id is not declared and "
+        "kinship is not read across cohorts (other)"
+    )
+    run = {
+        acs.KEY: {"cases": {"other/o1": {"status": "excluded", "reason": legacy}}},
+        "evidence": {
+            "variants": [
+                {
+                    "acmg": {
+                        "criteria": [
+                            {
+                                "code": "PS4",
+                                "reason": "0 matching proband(s)",
+                                "inputs": {
+                                    "case_store": {
+                                        "counted": [
+                                            {"case": "other/o2",
+                                             "unrelated_by": "family ids differ; "
+                                             "another cohort (other), kinship not read"}
+                                        ],
+                                        "excluded": [
+                                            {"case": "other/o1", "reason": legacy}
+                                        ],
+                                    }
+                                },
+                            }
+                        ]
+                    }
+                }
+            ]
+        },
+    }  # fmt: skip
+    text = json.dumps(acs.redact_run(run))
+    assert "other" not in text
+    store = acs.redact_run(run)["evidence"]["variants"][0]["acmg"]["criteria"][0]
+    rows = store["inputs"]["case_store"]
+    assert rows["excluded"][0] == {"case": acs.REDACTED, "reason": acs.REDACTED}
+    assert rows["counted"][0]["unrelated_by"] == acs.REDACTED
+    # the block a persisted run keeps passes reasons through the allowlist
+    block = _block(("o/c1", 1, False), statuses={"o/c9": {"status": "excluded",
+                                                          "reason": legacy}})  # fmt: skip
+    kept = acs.pseudonymise(block)
+    assert legacy not in json.dumps(kept)
