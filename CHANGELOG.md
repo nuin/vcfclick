@@ -16,7 +16,7 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   (`annotations load-cspec`), scored by `benchmark-acmg` against ClinVar
   expert-panel truth.
 - PVS1 strengths and AF thresholds read from the ClinGen specifications
-  (152 PVS1 rules from 43 specs, 34 curated AF entries).
+  (151 PVS1 rules from 43 specs, 34 added curated AF entries).
 - Cases: `db case create|show|list|tag|finalize|report|reanalyze` save a
   run, rerun it against newer annotations and report it; `--summary`
   writes a model-drafted summary.
@@ -76,7 +76,8 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   - `BCSQ` entries on one transcript are stored as one row, and an entry
     with no transcript has `canonical` NULL.
   - `/api/trio` with a preset applies every gate the preset holds, as
-    `db trio` does; a request without a preset returns what it did.
+    `db trio` does. Without a preset the gates are unchanged; comphet
+    responses for phased probands add the phase fields.
   - Annotation stores made by an older vcfclick gain columns on the next
     load; existing rows are NULL until the source is loaded again.
 
@@ -186,7 +187,7 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   changes for variants of those specs once `annotations load-cspec` is
   rerun. ERepo dev 3-class agreement 0.5376 to 0.5472 (n 3,620).
 - PVS1 strengths from the ClinGen specifications
-  (docs/ACMG.md#clingen-vcep-specifications-cspec). 152 hand-read
+  (docs/ACMG.md#clingen-vcep-specifications-cspec). 151 hand-read
   `pvs1_strength` entries of `annotations/cspec_curated.json`, from 43
   specifications, give the strength a spec states for a tree leaf, exon,
   codon range or stop read-through on the MANE Select transcript (RPGR
@@ -2967,7 +2968,9 @@ Initial PyPI release.
 - GENCODE v45 gene-coordinates loader (`vcfclick annotations load`).
 - Apache 2.0 license.
 
-[Unreleased]: https://github.com/nuin/vcfclick/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/nuin/vcfclick/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/nuin/vcfclick/compare/v0.16.0...v0.17.0
+[0.16.0]: https://github.com/nuin/vcfclick/compare/v0.15.0...v0.16.0
 [0.7.0]: https://github.com/nuin/vcfclick/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/nuin/vcfclick/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/nuin/vcfclick/compare/v0.5.0...v0.5.1
