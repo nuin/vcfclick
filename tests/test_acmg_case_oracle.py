@@ -245,3 +245,41 @@ def test_benchmark_predictions_apply_the_oracle_per_record(isolated_annotation_d
     # PP4 Moderate (2) + PM3 Moderate (2) + PS4 Supporting (1) on r1
     assert p_on["r1"]["points"] - p_off["r1"]["points"] == 5
     assert p_on["r3"]["points"] - p_off["r3"]["points"] == 4
+
+
+def test_an_undated_record_takes_the_given_date():
+    undated = {**TRUTH, "approval_date": None}
+    rows, _ = oracle_rows(undated, "2026-12-24")
+    assert {r["date"] for r in rows} == {"2026-12-24"}
+    by_record, _ = case_evidence([undated])  # the default date validates
+    assert {r["date"] for r in by_record["r1"][KEY]} == {"1970-01-01"}
+
+
+def test_a_legacy_evidence_file_reads_as_origin_main_did(isolated_annotation_db):
+    """A file without a strength column: the records origin/main (ffa078e)
+    gave, with and without a family run
+    (tests/fixtures/acmg/golden_legacy_evidence_records.json)."""
+    import json
+    from pathlib import Path
+
+    from cli.acmg_criteria import AcmgRun
+    from cli.acmg_user_evidence import read_evidence_file
+
+    fix = Path(__file__).resolve().parent / "fixtures" / "acmg"
+    ev = read_evidence_file(fix / "legacy_evidence.tsv")
+    got = {}
+    runs = (("no_run", None), ("run", AcmgRun(ingest_id="i", proband="KID")))
+    for name, run in runs:
+        for key in (("chr1", 5000000, "A", "G"), ("chr2", 7, "C", "T")):
+            c = AcmgContext(
+                key=key,
+                genes=("GENEX",),
+                settings=AcmgSettings(
+                    inputs={"user_evidence": ev, "evidence_file": "x"}
+                ),
+                run=run,
+            )
+            records = merge_asserted(c, evaluate(c))
+            got[f"{name}:{key[0]}"] = [r.to_dict() for r in records]
+    want = json.loads((fix / "golden_legacy_evidence_records.json").read_text())
+    assert json.loads(json.dumps(got)) == want

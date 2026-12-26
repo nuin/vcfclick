@@ -229,11 +229,14 @@ def run_cmd(
 
     inputs = classifier_records(records)
     case = None
+    # an earlier oracle run's summary never stays beside a default run
+    (out / "case_evidence.oracle.json").unlink(missing_ok=True)
     if case_oracle:
-        from benchmark.acmg_case_oracle import LABEL, case_evidence
+        from benchmark.acmg_case_oracle import UNDATED, LABEL, case_evidence
 
         try:
-            case, case_summary = case_evidence(records)
+            built = str(truth.get("built_at") or "")[:10]
+            case, case_summary = case_evidence(records, built or UNDATED)
         except ValueError as err:
             raise click.ClickException(str(err)) from None
         (out / "case_evidence.oracle.json").write_text(

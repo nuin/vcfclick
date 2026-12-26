@@ -817,6 +817,32 @@ def test_cli_case_evidence_oracle_is_labelled_and_off_is_unchanged(
     assert json.loads((again / "report.json").read_text()) == on["report"]
 
 
+# origin/main (ffa078e) wrote these three files for the fixture truth:
+# `benchmark-acmg run --classifier vcfclick-acmg --split all`, empty store.
+BYTE_GOLDENS = ("predictions", "records", "report")
+
+
+@pytest.mark.usefixtures("needs_bcftools")
+def test_cli_vcfclick_acmg_off_is_byte_identical_to_main(
+    vcfclick_home, tmp_path, truth_dir
+):
+    """Without --case-evidence-oracle the run writes the bytes origin/main
+    wrote; an oracle summary left by an earlier run in the same output
+    directory is removed."""
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "case_evidence.oracle.json").write_text("{}\n")
+    run_cli(
+        vcfclick_home, "duckdb", "benchmark-acmg", "run", "--truth",
+        str(truth_dir), "--classifier", "vcfclick-acmg", "--split", "all",
+        "-o", str(out),
+    )  # fmt: skip
+    for name in BYTE_GOLDENS:
+        golden = FIX / f"golden_vcfclick_acmg_{name}.json"
+        assert (out / f"{name}.json").read_bytes() == golden.read_bytes(), name
+    assert not (out / "case_evidence.oracle.json").exists()
+
+
 @pytest.mark.parametrize(("case", "rc"), [("oracle", 0), ("other", 2)])
 def test_run_cspec_eighth_argument_runs_the_oracle(tmp_path, case, rc):
     """`run-cspec ... ARM PROTEIN oracle` adds --case-evidence-oracle and

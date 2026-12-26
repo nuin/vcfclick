@@ -15,9 +15,10 @@ reads the truth labels, so its figures are never a result.
 
 Rows cite no PMID (the truth set keeps none): `assessor` names the ERepo
 expert panel, `date` the approval date, `note` the record id, and a PP4
-row's `phenotype_assessment` is `erepo:<record id>`. A curated
-Stand-alone strength (BP5 on a few records) has no evidence-file form and
-is counted in `unsupplied`.
+row's `phenotype_assessment` is `erepo:<record id>`. An undated record's
+rows carry the truth set's build date. A curated Stand-alone strength (BP5
+on a few records) has no evidence-file form and is counted in
+`unsupplied`.
 """
 
 from __future__ import annotations
@@ -40,12 +41,17 @@ CASE_CRITERIA = (
     "BP2",
     "BP5",
 )
+# the date of a row whose truth record has no approval date, when the
+# caller gives none
+UNDATED = "1970-01-01"
 _SPELL = {"Very Strong": "Very Strong", "Stand Alone": "Stand-alone"}
 
 
-def oracle_rows(rec: dict) -> tuple[list[dict], list[str]]:
+def oracle_rows(rec: dict, undated: str = UNDATED) -> tuple[list[dict], list[str]]:
     """(evidence-file rows, codes not supplied) of one truth record: its
-    curated met criteria of CASE_CRITERIA, in that order."""
+    curated met criteria of CASE_CRITERIA, in that order. A record
+    without an approval date is dated `undated` (the truth set's build
+    date in a run)."""
     rows: list[dict] = []
     unsupplied: list[str] = []
     for code in CASE_CRITERIA:
@@ -64,7 +70,7 @@ def oracle_rows(rec: dict) -> tuple[list[dict], list[str]]:
             "criterion": code,
             "pmids": "",
             "assessor": f"ClinGen ERepo ({rec.get('expert_panel') or 'expert panel'})",
-            "date": rec.get("approval_date") or "",
+            "date": rec.get("approval_date") or undated,
             "strength": strength,
             "note": f"ERepo record {rec['record_id']}",
         }
@@ -74,7 +80,7 @@ def oracle_rows(rec: dict) -> tuple[list[dict], list[str]]:
     return rows, unsupplied
 
 
-def case_evidence(records: list[dict]) -> tuple[dict, dict]:
+def case_evidence(records: list[dict], undated: str = UNDATED) -> tuple[dict, dict]:
     """({record_id: user evidence by variant key}, summary) for the records
     with at least one suppliable case criterion. Raises ValueError when a
     curated row fails the evidence-file validation."""
@@ -82,7 +88,7 @@ def case_evidence(records: list[dict]) -> tuple[dict, dict]:
     supplied: Counter = Counter()
     unsupplied: Counter = Counter()
     for rec in records:
-        rows, skipped = oracle_rows(rec)
+        rows, skipped = oracle_rows(rec, undated)
         unsupplied.update(skipped)
         if not rows:
             continue

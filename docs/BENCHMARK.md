@@ -1983,7 +1983,8 @@ evidence (benchmark/acmg_case_oracle.py):
   the CSpec adjustments and the caps.
 - The rows cite no PMID, because the truth set keeps none. `assessor`
   names the expert panel, `date` the approval date and `note` the record
-  id. A PP4 row's `phenotype_assessment` is `erepo:<record id>`.
+  id (the truth set's build date for an undated record). A PP4 row's
+  `phenotype_assessment` is `erepo:<record id>`.
 - The evidence is per record (`ClassifierInput.case_evidence`), so two
   records of one variant keep their own criteria. The truth set has 11
   variants whose records differ in these criteria.
