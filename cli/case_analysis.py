@@ -227,10 +227,11 @@ def build_run(
         from cli import acmg_case_store as acs
         from storage import get_session
 
-        store = acs.build(
+        # the run stores digests: no other case id or database name
+        store = acs.pseudonymise(acs.build(
             get_session(), db=db, ingest_id=ingest_id, proband=proband,
             terms=rank["hpo"].get("observed", []), case=case_name,
-        )  # fmt: skip
+        ))  # fmt: skip
         settings = acs.with_block(settings, store)
     if not keys:
         evidence = {"schema_version": EVIDENCE_SCHEMA, "variants": [], "notes": []}

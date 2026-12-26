@@ -13,16 +13,24 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   `$VCFCLICK_HOME/cases` whose affected, unrelated proband carries the
   variant with a genotype that fits the mode of inheritance and HPO terms
   at a normalised Resnik best-match average of 0.6 or more, one count per
-  individual and variant. Unrelatedness must be established (declared
-  family ids that differ, PED family ids read for parentless samples, or
-  KING on the same cohort); a KING refusal excludes the cohort's cases.
+  individual and variant. A case of another database counts as unrelated
+  unless both cases declare the same family id; on this database
+  unrelatedness must be established (declared family ids that differ,
+  PED family ids read for parentless samples, or KING on the same
+  cohort); a KING refusal excludes the cohort's cases.
   Points only from a CSpec `probands` rule (a curated entry may require
   PM2, and an internal frequency that withdraws PM2 withdraws PS4);
   without one PS4 is `not_evaluable` with the count. An evidence-file
-  PS4 row wins. Inputs list counted and excluded case ids with reasons,
-  never sample ids. `reanalyze` traces a PS4 change, including a stored
+  PS4 row wins. `db evidence` lists counted and excluded case ids with
+  reasons, never sample ids. A `db case` run names each other case by an
+  HMAC-SHA256 digest under a per-home key
+  (`$VCFCLICK_HOME/cases/.case_store_key`, mode 0600) and keeps only the
+  eligible cases and the carriers of its own variants, with a state
+  digest, plus counts; no other case id, database name or genotype is
+  written. MCP `case_show` and the web case views drop the per-case block
+  and show digests. `reanalyze` traces a PS4 change, including a stored
   case that gains or loses the variant, to `ps4_case_store`
-  (docs/ACMG.md). Off, output is byte-identical.
+  (docs/ACMG.md, docs/CASE.md). Off, output is byte-identical.
 - ORACLE arm of the ACMG benchmark, an upper bound and never a result:
   `benchmark-acmg run --classifier vcfclick-acmg --case-evidence-oracle`
   gives each ERepo record its curated PP4, PM3, PS4, PS3, PP1, PS2, PM6,

@@ -856,23 +856,26 @@ symlink) is excluded as `outside VCFCLICK_HOME`.
 | this case | it is another case file | this run's own file is not read; another case of this proband: `a case of this proband` |
 | readable | the case file passes validation | `unreadable (the case file fails validation)` (the validation text is not kept: it can name samples) |
 | affected | its proband's label is `affected` and, on this ingestion, the PED does not call it `unaffected` | `proband not affected` |
-| unrelated | its proband is no parent or sibling of this proband, and its family id differs; family ids are the PED's on this ingestion (parentless samples included), else the stored run's | `a member of this proband's family`, `same family id as this proband` |
+| unrelated | its proband is no parent or sibling of this proband, and the two cases do not declare the same family id; family ids are the PED's on this ingestion (parentless samples included), else the stored run's | `a member of this proband's family`, `same family id as this proband` |
 | kinship | on this database and ingestion, KING kinship (`db relatedness`, 200,000 sites) is below second degree; with a family id not declared on either side, KING must classify the pair `third-degree` or `unrelated` | `KING kinship K (second-degree): second degree or closer`, `unrelatedness not established: ...` |
 | phenotype | the normalised Resnik best-match average of the two HPO term sets is at least 0.6 | `HPO similarity S below the floor 0.6`, `no HPO terms to compare` |
 | one individual | per variant, of the eligible carrier cases of one (database, sample), the first by case id whose genotype counts, else the first | `same individual as <case>` |
 | genotype | dominant: a het call (gt=2 counts only on X or Y, hemizygous); recessive or unknown: a gt=2 call or a pair the run judged in confirmed trans (`phase.relation` trans, `confidence` confirmed; a trio `comphet` pair off the phase path is trans by transmission); a call with no alt allele never counts | listed in `not_counted` with the genotype |
 
 Unrelatedness must be established, else the case is excluded with
-`unrelatedness not established: ...`: in another cohort both family ids
-must be declared (no kinship is read across cohorts); on this cohort a
-pair KING did not score, or a KING refusal of the cohort (too many
-samples; `kinship_error` in the block and the record), excludes the
+`unrelatedness not established: ...`. A case of another database counts
+as unrelated: it is excluded only when both cases declare the same family
+id (no kinship is read across databases). A case of another ingestion of
+this database needs both family ids declared and different. On this
+cohort a pair KING did not score, or a KING refusal of the cohort (too
+many samples; `kinship_error` in the block and the record), excludes the
 case. A KING error other than a refusal is raised. Each counted case
-records how unrelatedness was established in `unrelated_by`: `family ids
-differ` or `a family id is not declared`, then `another cohort (DB),
-kinship not read`, `KING kinship K (REL) on this cohort` or `KING
+records how unrelatedness was established in `unrelated_by`: `another
+cohort, assumed unrelated` (another database, a family id not declared),
+or `family ids differ` / `a family id is not declared`, then `another
+cohort, kinship not read`, `KING kinship K (REL) on this cohort` or `KING
 kinship not classifiable on this cohort` (too few genome-wide markers;
-only with both family ids declared). A gt=2 call on an autosome counts
+only with both family ids declared). No reason names a database. A gt=2 call on an autosome counts
 as homozygous or hemizygous for a recessive gene: the stored case holds
 no sex. When the PED calls this proband `unaffected`, PS4 is
 `not_evaluable` (`this proband is not affected (PED)`) with the count.
@@ -916,7 +919,16 @@ and reason), `moi`, `moi_from`, `hpo_floor`, `similarity_method`,
 when the spec requires it, `pm2`. With `db case --internal-frequency`, a
 met PS4 whose spec requires PM2 is set `not_met` when the internal
 frequency withdraws PM2 (`pm2_withdrawn_by`). The reason names the
-counted case ids. No stored sample id is written. `settings` gains
+counted case ids. No stored sample id is written. `db evidence` names
+case ids as `<db>/<case>`. A `db case` run names each other case by a
+digest: HMAC-SHA256 of the case id under a per-home key,
+`$VCFCLICK_HOME/cases/.case_store_key` (32 random bytes, mode 0600,
+created on the first run with the option and never printed), cut to 16
+hex characters. One case has the same digest in every run of one home, so
+`reanalyze` compares runs; a deleted or replaced key file changes every
+digest. The MCP `case_show` tool and the web case views show the run
+without the block's `cases` and with digests for any case id a PS4 record
+holds (`cli/acmg_case_store.redact_case_doc`). `settings` gains
 `ps4_case_store` (`cases_read`, `eligible`, `hpo_floor`,
 `phenotype_unavailable`) only when the option is on. Without the option
 every document is byte-identical to a run before it.

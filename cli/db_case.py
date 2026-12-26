@@ -221,8 +221,8 @@ def case_show(name: str, case_name: str, out_format: str) -> None:
 
 
 def show_document(case, *, all_runs: bool = True) -> dict:
-    """`db case show --format json`, the web view's and MCP case_show's JSON.
-    Without `all_runs` the case file carries its latest run only."""
+    """`db case show --format json` (the web view and MCP case_show read
+    `redacted_document`). Without `all_runs` the case file carries its latest run only."""
     from cli import case_report as cr
 
     doc = case.doc
@@ -236,6 +236,23 @@ def show_document(case, *, all_runs: bool = True) -> dict:
         "log": case.log,
         "case": doc,
     }
+
+
+def redacted_case(case):
+    """`case` with its case file as the MCP and web views show it: no
+    per-case detail of the case-store block and no other case's id in a
+    PS4 record (cli/acmg_case_store.redact_case_doc)."""
+    import dataclasses
+
+    from cli.acmg_case_store import redact_case_doc
+
+    return dataclasses.replace(case, doc=redact_case_doc(case.doc))
+
+
+def redacted_document(case, *, all_runs: bool = True) -> dict:
+    """`show_document` of `redacted_case`: the web view's and MCP
+    case_show's JSON."""
+    return show_document(redacted_case(case), all_runs=all_runs)
 
 
 @db_case.command(name="list")

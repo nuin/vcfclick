@@ -833,7 +833,7 @@ def case_show(name: str | None = None, all_runs: bool = False) -> dict:
     import os
 
     from cli import case_store as cs
-    from cli.db_case import show_document
+    from cli.db_case import redacted_document
 
     db = os.environ.get("VCFCLICK_DB_NAME")
     if not db:
@@ -841,7 +841,8 @@ def case_show(name: str | None = None, all_runs: bool = False) -> dict:
     try:
         if name is None:
             return {"db": db, "cases": cs.summaries(db)}
-        return show_document(cs.load(db, name), all_runs=all_runs)
+        # no other stored case's id or per-case detail (PS4 case store)
+        return redacted_document(cs.load(db, name), all_runs=all_runs)
     except cs.CaseError as e:
         return {"error": e.format_message()}
 

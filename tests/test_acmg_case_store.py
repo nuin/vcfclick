@@ -206,7 +206,7 @@ def test_the_scan_excludes_with_reasons_and_counts_an_individual_once(
         "family ids differ; KING kinship 0.01 (unrelated) on this cohort"
     )
     assert block["cases"]["other/a1"]["unrelated_by"] == (
-        "family ids differ; another cohort (other), kinship not read"
+        "family ids differ; another cohort, kinship not read"
     )
     # no sample id anywhere in the block a record and a run keep
     text = json.dumps(acs.run_block(block))
@@ -552,7 +552,9 @@ def test_db_case_create_report_and_reanalyze_read_the_store(trio):
     assert (ps4["met"], ps4["strength"]) == (MET, MODERATE)
     assert ps4["inputs"]["case_store"]["count"] == 3
     report = _cli(trio, "db", "case", "report", "t", "ps4", "--format", "md").stdout
-    assert "case store: 3 counted (other/o0, other/o1, other/o2)" in report
+    ids = ", ".join(sorted(_digest_of(home, f"other/o{i}") for i in range(3)))
+    assert f"case store: 3 counted ({ids})" in report
+    assert "other/o" not in report
     # a fourth matching proband: the rerun traces PS4 to the case store
     stored_case(home, "other", "o3", "P3", family="F3")
     try:
@@ -688,8 +690,12 @@ def test_unrelatedness_must_be_established(tmp_path, monkeypatch):
     stored_case(home, "t", "gone", "GONE", ingest="g1", family="FAM7")
     # same cohort, no family id, KING says unrelated
     stored_case(home, "t", "kingok", "FAR", ingest="g1")
-    # another cohort without a family id
+    # another database without a family id: assumed unrelated
     stored_case(home, "other", "o1", "P1")
+    # another database, the same declared family id: excluded
+    stored_case(home, "other", "o2", "P2", family="FAM1")
+    # another ingestion of this database without a family id
+    stored_case(home, "t", "old", "OLDP", ingest="g0")
     # the PED family id of a parentless sample is read: same family
     stored_case(home, "t", "pedfam", "AUNT", ingest="g1")
     block = _build(
@@ -705,8 +711,13 @@ def test_unrelatedness_must_be_established(tmp_path, monkeypatch):
     assert block["cases"]["t/kingok"]["unrelated_by"] == (
         "a family id is not declared; KING kinship 0.01 (unrelated) on this cohort"
     )
-    assert st["other/o1"][0] == "excluded"
-    assert "kinship is not read across cohorts" in st["other/o1"][1]
+    assert st["other/o1"] == ("eligible", None)
+    assert block["cases"]["other/o1"]["unrelated_by"] == (
+        "another cohort, assumed unrelated"
+    )
+    assert st["other/o2"] == ("excluded", "same family id as this proband")
+    assert st["t/old"][0] == "excluded"
+    assert "kinship is not read across ingestions" in st["t/old"][1]
     assert st["t/pedfam"] == ("excluded", "same family id as this proband")
 
 
@@ -741,9 +752,20 @@ def test_a_malformed_case_names_no_sample(tmp_path, monkeypatch):
     assert "SECRET1" not in json.dumps(acs.run_block(block))
 
 
-def test_reanalyze_sees_a_stored_case_that_stops_carrying_the_variant():
+def _digest_of(home: Path, cid: str) -> str:
+    """The digest a run stores for case id `cid` under `home`'s key."""
+    import hmac
+
+    key = (home / "cases" / acs.KEY_FILE).read_bytes()
+    return hmac.new(key, f"case:{cid}".encode(), hashlib.sha256).hexdigest()[:16]
+
+
+def test_reanalyze_sees_a_stored_case_that_stops_carrying_the_variant(
+    tmp_path, monkeypatch
+):
     from cli import case_reanalysis as cr
 
+    monkeypatch.setenv("VCFCLICK_HOME", str(tmp_path))
     before = _block(("o/c1", 1, False), ("o/c2", 1, False))
     after = _block(("o/c1", 1, False), ("o/c2", 1, False))
     after["carriers"][KEY] = after["carriers"][KEY][:1]  # o/c2 no longer ranks it
@@ -756,19 +778,32 @@ def test_reanalyze_sees_a_stored_case_that_stops_carrying_the_variant():
     def run(b):
         return {"inputs": {acs.KEY: True}, acs.KEY: acs.run_block(b, [VARIANT])}
 
-    assert run(before)[acs.KEY]["cases"]["o/c2"]["carries"] == {
-        "1:1000:A:G": {"gt": 1, "trans": False}
-    }
-    assert "carries" not in acs.run_block(before)["cases"]["o/c2"]
+    kept = run(before)[acs.KEY]
+    c2 = _digest_of(tmp_path, "o/c2")
+    assert set(kept["cases"]) == {_digest_of(tmp_path, "o/c1"), c2}
+    assert set(kept["cases"][c2]) == {"status", "similarity", "state"}
+    assert (kept["n_cases"], kept["n_eligible"], kept["n_excluded"]) == (2, 2, 0)
+    # the genotypes at this run's variants are in the state digest only
+    assert acs.run_block(before)["cases"][c2]["state"] != kept["cases"][c2]["state"]
     changes = cr.input_changes(run(before), run(after))
     store = [c for c in changes if c["input"] == "case_store_cases"]
-    assert store and store[0]["changed"] == ["o/c2"]
+    assert store and store[0]["changed"] == [c2]
     assert cr.CASE_STORE in cr._differing([], changes)
     # a gt change is seen too
     gt = _block(("o/c1", 1, False), ("o/c2", 2, False))
     store = [c for c in cr.input_changes(run(before), run(gt))
              if c["input"] == "case_store_cases"]  # fmt: skip
-    assert store[0]["changed"] == ["o/c2"]
+    assert store[0]["changed"] == [c2]
+    # an excluded case that carries none of this run's variants is counted only
+    ex = _block(("o/c1", 1, False), statuses={"o/x": {"status": "excluded",
+                                                      "reason": "proband not affected"}})  # fmt: skip
+    kept = acs.run_block(ex, [VARIANT])
+    assert _digest_of(tmp_path, "o/x") not in kept["cases"]
+    assert (kept["n_cases"], kept["n_excluded"]) == (2, 1)
+    store = [c for c in cr.input_changes(run(gt), {"inputs": {acs.KEY: True},
+                                                   acs.KEY: kept})
+             if c["input"] == "case_store_cases"]  # fmt: skip
+    assert store[0]["n_excluded"] == {"old": 0, "new": 1}
 
 
 def test_a_withdrawn_pm2_withdraws_a_case_store_ps4_that_requires_it():
@@ -868,8 +903,18 @@ def test_db_evidence_and_db_case_read_the_same_ps4(trio):
     case = next(c for c in rec["acmg"]["criteria"] if c["code"] == "PS4")
     assert (case["met"], case["strength"]) == (ev["met"], ev["strength"])
     a, b = ev["inputs"]["case_store"], case["inputs"]["case_store"]
-    for k in ("count", "counted", "not_counted", "moi", "spec_rule", "hpo_floor"):
+    for k in ("count", "moi", "spec_rule", "hpo_floor"):
         assert a[k] == b[k], k
+
+    # the run names digests where `db evidence` names case ids
+    def pseudonymous(rows):
+        return sorted(
+            ({**r, "case": _digest_of(home, r["case"])} for r in rows),
+            key=lambda r: r["case"],
+        )
+
+    for k in ("counted", "not_counted"):
+        assert pseudonymous(a[k]) == b[k], k
 
 
 def test_reanalyze_traces_stored_cases_that_stop_carrying_the_variant(trio):
@@ -896,5 +941,145 @@ def test_reanalyze_traces_stored_cases_that_stop_carrying_the_variant(trio):
     assert all(c["traced_to"] == ["ps4_case_store"] for c in acmg)
     assert all(not c.get("untraced") for c in acmg)
     store = [c for c in out["inputs_changed"] if c["input"] == "case_store_cases"]
-    assert store and store[0]["changed"] == ["other/o1", "other/o2"]
+    assert store and store[0]["changed"] == sorted(
+        _digest_of(home, f"other/o{i}") for i in (1, 2)
+    )
     assert store[0]["added"] == [] and store[0]["removed"] == []
+
+
+# ───────────────────────────── what a run stores ─────────────────────────────
+
+
+def test_a_case_file_names_no_other_case_db_or_genotype(trio):
+    """The run of `db case create --acmg-ps4-case-store` stores digests:
+    no other case id, no other database name, no per-case genotypes. The
+    key file is mode 0600 and a second run gives the same digests."""
+    home = trio[0]
+    stored_case(home, "zqcoh", "zqc1", "ZQP1", family="ZQF1")
+    path = home / "cases" / "t" / "priv" / "case.json"
+    try:
+        for _ in range(2):
+            _cli(trio, "db", "case", "create", "t", "priv", "--proband", "CHILD",
+                 "--hpo", SEIZURE, "--acmg-ps4-case-store")  # fmt: skip
+        text = path.read_text()
+        key = home / "cases" / acs.KEY_FILE
+        mode = key.stat().st_mode & 0o777
+        digest = _digest_of(home, "zqcoh/zqc1")
+    finally:
+        shutil.rmtree(home / "cases" / "zqcoh")
+        if path.parent.exists():
+            shutil.rmtree(path.parent)
+    for word in ("zqcoh", "zqc1", "ZQP1", "ZQF1", "other/", "(other)", "t/dad",
+                 '"carries"', "o0b"):  # fmt: skip
+        assert word not in text, word
+    assert mode == 0o600
+    runs = json.loads(text)["runs"]
+    a, b = (r[acs.KEY] for r in runs)
+    assert a["cases"] and a["cases"] == b["cases"]
+    assert digest in a["cases"]
+    assert a["n_cases"] >= len(a["cases"])
+    for v in a["cases"].values():
+        assert set(v) <= {"status", "similarity", "individual", "state"}
+    # the PS4 record names digests only
+    rec = next(r for r in runs[-1]["evidence"]["variants"]
+               if (r["pos"], r["alt"]) == (1000, "G"))  # fmt: skip
+    ps4 = next(c for c in rec["acmg"]["criteria"] if c["code"] == "PS4")
+    store = ps4["inputs"]["case_store"]
+    assert all(acs.is_digest(r["case"]) for r in store["counted"] + store["excluded"])
+    assert store["count"] == 4
+
+
+def test_mcp_and_web_case_views_name_no_other_case(trio, monkeypatch):
+    """A run holding raw case ids (as a run of an earlier build might) is
+    shown with digests and without the per-case block."""
+    home = trio[0]
+    _cli(trio, "db", "case", "create", "t", "view", "--proband", "CHILD", "--hpo",
+         SEIZURE, "--acmg-ps4-case-store")  # fmt: skip
+    path = home / "cases" / "t" / "view" / "case.json"
+    doc = json.loads(path.read_text())
+    run = doc["runs"][-1]
+    run[acs.KEY]["cases"]["other/o1"] = {"status": "eligible",
+                                         "carries": {"1:1000:A:G": {"gt": 1}}}  # fmt: skip
+    for rec in run["evidence"]["variants"]:
+        for c in rec["acmg"]["criteria"]:
+            store = (c.get("inputs") or {}).get("case_store")
+            if isinstance(store, dict) and store["counted"]:
+                store["counted"][0]["case"] = "other/o0"
+                store["counted"][0]["unrelated_by"] = "another cohort (other)"
+                store["excluded"].append(
+                    {"case": "other/o0b", "reason": "same individual as other/o0"}
+                )
+                c["reason"] = "1 proband(s) in the case store (other/o0)"
+    path.write_text(json.dumps(doc))
+    monkeypatch.setenv("VCFCLICK_HOME", str(home))
+    monkeypatch.setenv("VCFCLICK_DB_NAME", "t")
+    texts = []
+    try:
+        from cli import case_store as cs
+        from cli.db_case import redacted_document
+
+        texts.append(json.dumps(redacted_document(cs.load("t", "view"))))
+        try:
+            from vcfclick_mcp.server import case_show
+        except ImportError:
+            pass
+        else:
+            texts.append(json.dumps(case_show("view", all_runs=True)))
+        try:
+            from fastapi.testclient import TestClient
+
+            from vcfclick_web.app import app
+        except ImportError:
+            pass
+        else:
+            client = TestClient(app)
+            texts.append(client.get("/api/cases/view").text)
+            texts.append(client.get("/cases/view").text)
+        digest = _digest_of(home, "other/o0")
+    finally:
+        shutil.rmtree(path.parent)
+    for text in texts:
+        for word in ("other/", "(other)", "carries", "o0b"):
+            assert word not in text, word
+    shown = json.loads(texts[0])["case"]["runs"][-1]
+    assert "cases" not in shown[acs.KEY] and "n_cases" in shown[acs.KEY]
+    assert digest in texts[0]
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_a_case_of_another_database_counts_as_unrelated(backend, spec_store, tmp_path):
+    """Two singleton databases, one affected carrier each, no family ids:
+    the other database's case counts for PS4."""
+    home = tmp_path / "home"
+    home.mkdir()
+    a = bgzip_vcf(FIXTURES / "rank_singleton.vcf", tmp_path / "a.vcf.gz")
+    plain = tmp_path / "b.vcf"
+    plain.write_text(
+        (FIXTURES / "rank_singleton.vcf").read_text().replace("\tSOLO\n", "\tSOLO2\n")
+    )
+    b = bgzip_vcf(plain, tmp_path / "b.vcf.gz")
+    w = (home, backend, spec_store)
+    for db, vcf in (("sa", a), ("sb", b)):
+        _cli(w, "db", "create", db)
+        _cli(w, "db", "ingest", db, str(vcf), "--ingest-id", "g1", "--serial")
+    _cli(w, "db", "case", "create", "sa", "c1", "--proband", "SOLO", "--hpo", SEIZURE)
+    r = _cli(w, "db", "evidence", "sb", "--proband", "SOLO2", "--variant",
+             "chr1:1000:A:G", "--hpo", SEIZURE, "--acmg", "--format", "json",
+             "--acmg-ps4-case-store")  # fmt: skip
+    store = _ps4(json.loads(r.stdout))["inputs"]["case_store"]
+    assert store["count"] == 1
+    assert store["counted"][0]["case"] == "sa/c1"
+    assert store["counted"][0]["unrelated_by"] == "another cohort, assumed unrelated"
+    _cli(w, "db", "case", "create", "sb", "c2", "--proband", "SOLO2", "--hpo",
+         SEIZURE, "--acmg-ps4-case-store")  # fmt: skip
+    run = json.loads((home / "cases" / "sb" / "c2" / "case.json").read_text())["runs"][
+        -1
+    ]
+    rec = next(r for r in run["evidence"]["variants"]
+               if (r["pos"], r["alt"]) == (1000, "G"))  # fmt: skip
+    ps4 = next(c for c in rec["acmg"]["criteria"] if c["code"] == "PS4")
+    assert ps4["inputs"]["case_store"]["count"] == 1
+    assert ps4["inputs"]["case_store"]["counted"][0]["case"] == _digest_of(
+        home, "sa/c1"
+    )
+    assert "sa/c1" not in json.dumps(run)

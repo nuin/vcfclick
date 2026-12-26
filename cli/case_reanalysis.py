@@ -461,15 +461,24 @@ def input_changes(old: Mapping, new: Mapping) -> list[dict]:
             }
         )
     elif oi.get(CASE_STORE):
-        oc = (old.get(CASE_STORE) or {}).get("cases") or {}
-        nc = (new.get(CASE_STORE) or {}).get("cases") or {}
-        if oc != nc:
+        # case digests (cli/acmg_case_store.run_block): a case's `state`
+        # changes with its status or its genotypes at this run's variants
+        ob = old.get(CASE_STORE) or {}
+        nb = new.get(CASE_STORE) or {}
+        oc, nc = ob.get("cases") or {}, nb.get("cases") or {}
+        counts = ("n_cases", "n_eligible", "n_excluded")
+        if oc != nc or any(ob.get(k) != nb.get(k) for k in counts):
             out.append(
                 {
                     "input": "case_store_cases",
                     "added": sorted(set(nc) - set(oc)),
                     "removed": sorted(set(oc) - set(nc)),
                     "changed": sorted(k for k in set(oc) & set(nc) if oc[k] != nc[k]),
+                    **{
+                        k: {"old": ob.get(k), "new": nb.get(k)}
+                        for k in counts
+                        if ob.get(k) != nb.get(k)
+                    },
                 }
             )
     ov = (old.get("versions") or {}).get("vcfclick")
@@ -861,7 +870,17 @@ def text_lines(doc: Mapping) -> list[str]:
     else:
         lines.append("releases changed: none")
     for i in doc["inputs_changed"]:
-        lines.append(f"input changed: {i['input']}: {i['old']} -> {i['new']}")
+        if "old" in i:
+            lines.append(f"input changed: {i['input']}: {i['old']} -> {i['new']}")
+            continue
+        # the case-store digests: how many cases were added, removed, changed
+        parts = [f"{len(i.get(k) or [])} {k}" for k in ("added", "removed", "changed")]
+        parts += [
+            f"{k} {i[k]['old']} -> {i[k]['new']}"
+            for k in ("n_cases", "n_eligible", "n_excluded")
+            if k in i
+        ]
+        lines.append(f"input changed: {i['input']}: " + ", ".join(parts))
     for ch in doc["changes"]:
         why = ", ".join(ch["traced_to"]) or "UNTRACED"
         if ch["kind"] in ("new_top10", "move", "dropped"):

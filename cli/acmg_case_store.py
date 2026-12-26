@@ -11,9 +11,12 @@ and count, per variant, the stored cases whose proband carries it:
                process, so no other cohort's genotypes are queried.
   affected     the case's proband has the label `affected` (and, on this
                ingestion, the PED does not call it unaffected).
-  unrelated    no parent or sibling of this proband, and a different
+  unrelated    no parent or sibling of this proband, and not the same
                declared family id (the PED's on this ingestion, else the
-               stored run's). When both cases are on this database and
+               stored run's). A case of another database is unrelated
+               unless both declare the same family id; one of another
+               ingestion of this database needs both family ids declared
+               and different. When both cases are on this database and
                ingestion, KING kinship (`db relatedness`) excludes second
                degree or closer and, where family ids are not both
                declared, must classify the pair as third degree or
@@ -40,12 +43,22 @@ gives a proband-count rule (cli/acmg_cspec.ps4_proband_rule); without one
 PS4 stays not_evaluable with the count recorded. No generic threshold is
 used. An evidence-file PS4 row beats the computed record
 (cli/acmg_user_evidence.ps4). The block never names a sample id: case ids
-are `<db>/<case>`.
+are `<db>/<case>` for `db evidence`. A `db case` run stores no other case's
+id or database name: `pseudonymise` replaces each case id with an HMAC-SHA256
+digest (16 hex characters) under a per-home key, $VCFCLICK_HOME/cases/
+.case_store_key (32 random bytes, mode 0600, created on first use), so one
+case has the same digest in every run of that home.
 """
 
 from __future__ import annotations
 
 import dataclasses
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
@@ -77,6 +90,11 @@ CARRIERS_FROM = (
     "carrier the case did not rank is not seen"
 )
 INDEX_UNAFFECTED = "this proband is not affected (PED)"
+KEY_FILE = ".case_store_key"  # under $VCFCLICK_HOME/cases
+KEY_BYTES = 32
+DIGEST_HEX = 16
+_DIGEST_RE = re.compile(rf"[0-9a-f]{{{DIGEST_HEX}}}")
+REDACTED = "redacted"
 
 
 def _key(chrom, pos, ref, alt):
@@ -344,7 +362,7 @@ def build(
             continue
         cases[cid] = {**base, "status": "eligible", "similarity": sim}
         pending.append(
-            {**c, "same_cohort": same_cohort,
+            {**c, "same_cohort": same_cohort, "other_db": c["db"] != db,
              "both_declared": bool(own_family and their_family)}
         )  # fmt: skip
     kin, kin_error = _kinship(
@@ -384,12 +402,16 @@ def _unrelated(c: Mapping, kin: Mapping, kin_error: str | None) -> tuple[str, st
     declared = c["both_declared"]
     family = "family ids differ" if declared else "a family id is not declared"
     if not c["same_cohort"]:
-        if not declared:
-            return "excluded", (
-                "unrelatedness not established: a family id is not declared "
-                f"and kinship is not read across cohorts ({c['db']})"
-            )
-        return "eligible", f"{family}; another cohort ({c['db']}), kinship not read"
+        if declared:
+            return "eligible", f"{family}; another cohort, kinship not read"
+        if c["other_db"]:
+            # a case of another database is unrelated unless both declare
+            # the same family id (excluded before this point)
+            return "eligible", "another cohort, assumed unrelated"
+        return "excluded", (
+            "unrelatedness not established: a family id is not declared and "
+            "kinship is not read across ingestions"
+        )
     if kin_error is not None:
         return "excluded", f"unrelatedness not established: {kin_error}"
     if c["proband"] not in kin:
@@ -411,29 +433,115 @@ def _unrelated(c: Mapping, kin: Mapping, kin_error: str | None) -> tuple[str, st
     )
 
 
+def key_path() -> Path:
+    from cli import case_store as cs
+
+    return cs.cases_root() / KEY_FILE
+
+
+def _secret(*, create: bool = True) -> bytes | None:
+    """The per-home digest key ($VCFCLICK_HOME/cases/.case_store_key), made
+    on first use: 32 random bytes, mode 0600, linked into place so two runs
+    that race agree on one key. Without `create`, None when there is none.
+    The key is never printed."""
+    import click
+
+    path = key_path()
+    if not path.exists():
+        if not create:
+            return None
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f"{KEY_FILE}.{os.getpid()}.{secrets.token_hex(4)}")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(secrets.token_bytes(KEY_BYTES))
+            os.chmod(tmp, 0o600)
+            try:
+                os.link(tmp, path)
+            except FileExistsError:
+                pass  # another run made it first: that key is used
+        finally:
+            tmp.unlink(missing_ok=True)
+    data = path.read_bytes()
+    if len(data) != KEY_BYTES:
+        raise click.ClickException(
+            f"{path}: not a {KEY_BYTES}-byte case-store key; remove it to make a "
+            "new one (earlier runs' digests then no longer match)"
+        )
+    return data
+
+
+def _digest(secret: bytes, text: str) -> str:
+    return hmac.new(secret, text.encode(), hashlib.sha256).hexdigest()[:DIGEST_HEX]
+
+
+def is_digest(text: object) -> bool:
+    return isinstance(text, str) and _DIGEST_RE.fullmatch(text) is not None
+
+
+def pseudonymise(block: Mapping) -> dict:
+    """`block` with every case id (the keys of `cases`, `individual`, the
+    carriers' `case`) replaced by its digest under the home's key. The PS4
+    records read from it name digests only (`db case`)."""
+    if block.get("pseudonymous"):
+        return dict(block)
+    secret = _secret()
+
+    def d(cid: str) -> str:
+        return _digest(secret, f"case:{cid}")
+
+    cases = {}
+    for cid, v in block["cases"].items():
+        v = dict(v)
+        if "individual" in v:
+            v["individual"] = d(v["individual"])
+        cases[d(cid)] = v
+    carriers = {
+        k: [{**e, "case": d(e["case"])} for e in rows]
+        for k, rows in block["carriers"].items()
+    }
+    return {**block, "cases": cases, "carriers": carriers, "pseudonymous": True}
+
+
 def run_block(block: Mapping, keys: Sequence[Sequence] = ()) -> dict:
-    """The `ps4_case_store` block a `db case` run keeps: the floor, the
-    similarity method and each stored case read with its status and which
-    of this run's variants (`keys`) it carries (gt, confirmed trans; no
-    sample id, no variant this run did not rank). `db case reanalyze`
-    compares it between runs."""
+    """The `ps4_case_store` block a `db case` run keeps. Every case id is a
+    digest (`pseudonymise`). A case is listed only when it is eligible or
+    carries one of this run's variants (`keys`): its status, similarity,
+    individual digest and `state`, a digest over its id, status, reason,
+    how unrelatedness was established and its genotypes at this run's
+    variants. No genotype, reason or database name is kept. Every case read
+    is counted (`n_cases`, `n_eligible`, `n_excluded`). `db case
+    reanalyze` compares the block between runs."""
     from cli.acmg_family import norm_key
 
+    block = pseudonymise(block)
+    secret = _secret()
     own = {norm_key(k) for k in keys}
     carries: dict[str, dict] = {}
     for k, rows in block["carriers"].items():
         if k not in own:
             continue
         for e in rows:
-            carries.setdefault(e["case"], {})[key_text(k)] = {
-                "gt": e.get("gt"),
-                "trans": bool(e.get("trans")),
-            }
+            carries.setdefault(e["case"], {})[key_text(k)] = [
+                e.get("gt"),
+                bool(e.get("trans")),
+            ]
+    status = [v["status"] for v in block["cases"].values()]
     cases = {}
     for cid, v in sorted(block["cases"].items()):
-        cases[cid] = dict(v)
-        if cid in carries:
-            cases[cid]["carries"] = dict(sorted(carries[cid].items()))
+        held = carries.get(cid)
+        if v["status"] != "eligible" and not held:
+            continue
+        entry: dict = {"status": v["status"]}
+        if v.get("individual") is not None:
+            entry["individual"] = v["individual"]
+        if v.get("similarity") is not None:
+            entry["similarity"] = v["similarity"]
+        state = [cid, v["status"], v.get("reason"), v.get("unrelated_by"),
+                 sorted((held or {}).items())]  # fmt: skip
+        entry["state"] = _digest(secret, json.dumps(state, sort_keys=True))
+        cases[cid] = entry
     return {
         "hpo_floor": block["hpo_floor"],
         "similarity_method": block["similarity_method"],
@@ -441,8 +549,94 @@ def run_block(block: Mapping, keys: Sequence[Sequence] = ()) -> dict:
         "phenotype_unavailable": block["phenotype_unavailable"],
         "index_unaffected": block.get("index_unaffected", False),
         "kinship_error": block.get("kinship_error"),
+        "n_cases": len(status),
+        "n_eligible": status.count("eligible"),
+        "n_excluded": status.count("excluded"),
         "cases": cases,
     }
+
+
+# ───────────────────────────── front-end views ─────────────────────────────
+
+_SAME_AS = "same individual as "
+# "another cohort (<db>)" in a record written before the name was left out
+_NAMED_COHORT = re.compile(r"another cohort \([^)]*\)")
+
+
+def _redact_store(store: Mapping, d) -> tuple[dict, set[str]]:
+    """(the PS4 `inputs.case_store` with digests, the ids it replaced)."""
+    raw: set[str] = set()
+    out = dict(store)
+    for part in ("counted", "not_counted", "excluded"):
+        rows = []
+        for r in store.get(part) or []:
+            r = dict(r)
+            if "case" in r:
+                raw.add(str(r["case"]))
+                r["case"] = d(str(r["case"]))
+            reason = r.get("reason")
+            if isinstance(reason, str) and reason.startswith(_SAME_AS):
+                other = reason[len(_SAME_AS) :]
+                raw.add(other)
+                r["reason"] = _SAME_AS + d(other)
+            for f in ("reason", "unrelated_by"):
+                if isinstance(r.get(f), str):
+                    r[f] = _NAMED_COHORT.sub("another cohort", r[f])
+            rows.append(r)
+        out[part] = rows
+    return out, raw
+
+
+def redact_run(run: Mapping) -> dict:
+    """A run for the MCP and web case views: the case-store block without
+    its per-case detail, and every PS4 case-store id a digest. An id that
+    is not a digest already becomes its digest under the home's key, or
+    `redacted` when the home has no key. Reads only; makes no key."""
+    if not isinstance(run, Mapping):
+        return run
+    run = dict(run)
+    block = run.get(KEY)
+    if isinstance(block, Mapping):
+        run[KEY] = {k: v for k, v in block.items() if k != "cases"}
+    evidence = run.get("evidence")
+    if not isinstance(evidence, Mapping):
+        return run
+    secret = _secret(create=False)
+
+    def d(cid: str) -> str:
+        if is_digest(cid):
+            return cid
+        return _digest(secret, f"case:{cid}") if secret else REDACTED
+
+    variants = []
+    for v in evidence.get("variants") or []:
+        acmg = v.get("acmg") if isinstance(v, Mapping) else None
+        if not isinstance(acmg, Mapping):
+            variants.append(v)
+            continue
+        criteria = []
+        for c in acmg.get("criteria") or []:
+            store = (c.get("inputs") or {}).get("case_store")
+            if not isinstance(store, Mapping):
+                criteria.append(c)
+                continue
+            new_store, raw = _redact_store(store, d)
+            c = {**c, "inputs": {**c["inputs"], "case_store": new_store}}
+            if isinstance(c.get("reason"), str):
+                reason = c["reason"]
+                for cid in sorted(raw, key=len, reverse=True):
+                    if not is_digest(cid):
+                        reason = reason.replace(cid, d(cid))
+                c["reason"] = reason
+            criteria.append(c)
+        variants.append({**v, "acmg": {**acmg, "criteria": criteria}})
+    run["evidence"] = {**evidence, "variants": variants}
+    return run
+
+
+def redact_case_doc(doc: Mapping) -> dict:
+    """A case file for the MCP and web views (`redact_run` on every run)."""
+    return {**doc, "runs": [redact_run(r) for r in doc.get("runs") or []]}
 
 
 def with_block(settings, block: dict):
@@ -635,7 +829,10 @@ __all__ = [
     "HPO_FLOOR",
     "KEY",
     "build",
+    "pseudonymise",
     "ps4_record",
+    "redact_case_doc",
+    "redact_run",
     "run_block",
     "tally",
     "withdraw_for_pm2",
