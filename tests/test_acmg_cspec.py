@@ -1439,3 +1439,47 @@ def test_a_recessive_bs1_cutoff_applies_to_recessive_inheritance_only(moi, met):
     assert r["BS1"].met == met
     if met == NOT_MET:
         assert r["BS1"].inputs["threshold"] == 0.01
+
+
+def test_a_spec_transcript_matches_whole_accession_and_version():
+    """NM_1.1 is not named by text that names NM_1.10 only."""
+    text = "PTCs in exon 10 of NM\\_1.10."
+    assert not cs._names_transcript("NM_1.1", "GN901", ["GENEA"], [text], {})
+    assert cs._names_transcript("NM_1.10", "GN901", ["GENEA"], [text], {})
+    assert cs._names_transcript("NM_1.1", "GN901", ["GENEA"], ["of NM_1.1."], {})
+
+
+def test_pvs1_rules_for_two_mane_models_do_not_tie():
+    a = _pvs1_entry(0, leaves=["NF3"], exons=[5], outcome="Strong")
+    b = _pvs1_entry(1, leaves=["NF3"], exons=[5], outcome="Moderate",
+                    mane_select="ENST2.1", mane_refseq="NM_2.1",
+                    spec_transcript="NM_2.1")  # fmt: skip
+    cs.check_curated([a, b])
+    with pytest.raises(cs.CSpecError, match="same rank"):
+        cs.check_curated([a, {**b, "pvs1": {**b["pvs1"], "mane_select": "ENST1.1"}}])
+
+
+def test_a_loaded_pvs1_rule_reaches_the_view_only_when_reviewed(tmp_path):
+    """Snapshot to rows to the Index's View: a reviewed PVS1 rule is in
+    View.curated; one whose spec transcript the snapshot does not name
+    loads `auto` and is left out."""
+    from cli.acmg_cspec import Index, Spec
+
+    ok = _entry("GN901", "PVS1", "Very Strong", "pvs1_strength", "leaf", None,
+                "loss of function", pvs1={"leaves": ["NF3"], "exons": [15],
+                                          "outcome": "Very Strong", **TX})  # fmt: skip
+    gone = {**ok, "rule_id": "GN901:PVS1:Very Strong:1",
+            "pvs1": {**ok["pvs1"], "exons": [16], "spec_transcript": "NM_9.1",
+                     "transcript_note": "mapped"}}  # fmt: skip
+    snap, cur = snapshot(tmp_path, [ok, gone])
+    data = cs.build(snap, cur)
+    rows: dict = {}
+    for r in data["rules"]:
+        rows.setdefault((r["spec_id"], r["gene"]), []).append(r)
+    spec = Spec(spec_id="GN901", vcep="Alpha VCEP", version="1.0",
+                approved_on=None, url="u", genes=("GENEA",), moi=("AD",),
+                mondo_ids=())  # fmt: skip
+    view = Index({"GN901": spec}, rows, {})._view(spec, "GENEA", "gene")
+    got = [json.loads(r["region_spec"])["rule_id"] for r in view.curated
+           if r["metric"] == "pvs1_strength"]  # fmt: skip
+    assert got == [ok["rule_id"]]

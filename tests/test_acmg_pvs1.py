@@ -736,7 +736,8 @@ def _spec_view(*rules, allowed=None, gene="SYN1"):
         {"criterion": "PVS1", "strength": "Very Strong", "metric": "pvs1_strength",
          "op": "leaf", "threshold_lo": None, "moi_scope": None,
          "max_allele_count": None,
-         "region_spec": json.dumps({"rule_id": f"GN990:PVS1:p{i}", "quote": "q", **p})}
+         "region_spec": json.dumps({"rule_id": f"GN990:PVS1:p{i}", "quote": "q",
+                                    "mane_select": "SYN1-201", **p})}
         for i, p in enumerate(rules)
     ]  # fmt: skip
     every = ["Very Strong", "Strong", "Moderate", "Supporting"]
@@ -994,7 +995,9 @@ def test_equal_rank_rules_apply_in_rule_id_order(tmp_path):
     for order in ((a, b), (b, a)):
         view = _spec_view(*order)
         for row, p in zip(view.curated, order, strict=True):
-            row["region_spec"] = json.dumps({"quote": "q", **p})
+            row["region_spec"] = json.dumps(
+                {"quote": "q", "mane_select": "SYN1-201", **p}
+            )
         rec = _spec_run(g, g.nonsense(140), view, tmp_path=tmp_path)
         assert rec.strength == "Moderate"
 
@@ -1145,3 +1148,57 @@ def test_the_shipped_slc9a6_exons_are_on_mane_select(tmp_path):
     assert s["renumbered_from"] == {"exons": [3]}
     rec = _spec_run(g, g.intronic(2, "donor", 1), view, tmp_path=tmp_path, tx=tx)
     assert "cspec_pvs1" not in rec.inputs  # exon 3 is no longer a spec exon
+
+
+def test_a_stored_rule_without_its_transcript_applies_nothing(tmp_path):
+    """A store loaded before the rules named their MANE Select model (a
+    pvs1 block without `mane_select`) gets the tree's strength until
+    `annotations load-cspec` reloads it."""
+    g = gene_a("+")
+    rule = {"leaves": NF_ESC, "variant_types": ["nonsense"], "exons": [7],
+            "exon_count": 7, "outcome": "Very Strong"}  # fmt: skip
+    view = _spec_view(rule)
+    for r in view.curated:
+        p = json.loads(r["region_spec"])
+        del p["mane_select"]
+        r["region_spec"] = json.dumps(p)
+    rec = _spec_run(g, g.nonsense(140), view, tmp_path=tmp_path)
+    assert (rec.strength, "cspec_pvs1" in rec.inputs) == ("Strong", False)
+
+
+@pytest.mark.parametrize(
+    "codon,want",
+    [(573, None), (574, "Strong"), (611, "Strong"), (612, "Moderate"),
+     (679, "Moderate")],
+)  # fmt: skip
+def test_the_shipped_slc9a6_codon_bands_are_on_mane_select(codon, want, tmp_path):
+    """GN033 "p.C564 to p.T601" and "p.Y602 to p.A669" on NM_006359.2 are
+    MANE codons 574-611 and 612-679; "up to p.A563" was dropped, so MANE
+    codon 573 keeps the tree's strength."""
+    lens = [300] + [99] * 16 + [300]
+    lens[-1] += 3 * 679 + 3 - sum(lens)
+    g = Gene(lens, name="SLC9A6")
+    view = _shipped_view("GN033", gene="SLC9A6")
+    rec = _spec_run(g, g.nonsense(codon - 1), view, tmp_path=tmp_path,
+                    tx=_shipped_tx("GN033"))  # fmt: skip
+    got = rec.inputs.get("cspec_pvs1")
+    if want is None:
+        assert got is None, got
+    else:
+        assert (rec.strength, got["matched"]["codon"]) == (want, codon), rec.reason
+
+
+def test_the_shipped_ube3a_in_frame_exons_are_mane_exons_9_and_10(tmp_path):
+    """GN037 "flank exons 7, 8 (in-frame exons)" on NM_130838.2 are MANE
+    exons 9 and 10; MANE exon 7 is no spec exon."""
+    g = Gene(UBE3A_LIKE, name="UBE3A")
+    view = _shipped_view("GN037", gene="UBE3A")
+    tx = _shipped_tx("GN037")
+    for exon in (9, 10):
+        rec = _spec_run(g, g.intronic(exon - 1, "donor", 1), view,
+                        tmp_path=tmp_path, tx=tx)  # fmt: skip
+        s = rec.inputs["cspec_pvs1"]
+        assert (rec.strength, s["matched"]["exon"]) == ("Strong", exon), rec.reason
+        assert s["renumbered_from"] == {"exons": [7, 8]}
+    rec = _spec_run(g, g.intronic(6, "donor", 1), view, tmp_path=tmp_path, tx=tx)
+    assert "cspec_pvs1" not in rec.inputs

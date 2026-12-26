@@ -378,10 +378,11 @@ def _exon_of_cds(tx, offset: int) -> int | None:
 def on_model(p: dict, tx) -> bool:
     """Whether `tx` is the MANE Select model a rule's numbers were read or
     mapped onto (`mane_select`, or its RefSeq match for a RefSeq store,
-    version included); a rule that names none (a hand-built test row)
-    passes."""
+    version included). A rule that names none, a row of a store loaded
+    before the rules named their transcript, applies nowhere until
+    `annotations load-cspec` reloads it."""
     want = {p.get("mane_select"), p.get("mane_refseq")} - {None}
-    return not want or tx.transcript_id in want
+    return tx.transcript_id in want
 
 
 def _matches(p: dict, facts: dict, tx, leaf: str) -> bool:

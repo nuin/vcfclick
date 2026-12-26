@@ -369,6 +369,11 @@ def _overlap(a: dict, b: dict) -> bool:
     """Whether one variant on one transcript can match both PVS1 rules."""
     if not set(a["leaves"]) & set(b["leaves"]):
         return False
+    # rules for two MANE models (a RefSeq id is one model's other name)
+    ma = {a.get("mane_select"), a.get("mane_refseq")} - {None}
+    mb = {b.get("mane_select"), b.get("mane_refseq")} - {None}
+    if ma and mb and not ma & mb:
+        return False
     if a.get("variant_types") and b.get("variant_types"):
         if not set(a["variant_types"]) & set(b["variant_types"]):
             return False
@@ -649,7 +654,9 @@ def _names_transcript(st: str, spec_id: str, genes, texts, tx_of: dict) -> bool:
     (whose markdown writes the underscore escaped, NM\\_)."""
     if any(tx_of.get((spec_id, g)) == st for g in genes):
         return True
-    return all(st in (t or "").replace("\\_", "_") for t in texts)
+    # the whole accession and version: NM_1.1 is not in "NM_1.10"
+    token = re.compile(rf"(?<![\w.]){re.escape(st)}(?![\w.]*\d)")
+    return all(token.search((t or "").replace("\\_", "_")) for t in texts)
 
 
 def _combine_with(e: dict) -> str | None:

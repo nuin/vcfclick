@@ -951,8 +951,10 @@ and only when the store's transcript id (with its version) is the rule's
 `spec_transcript` and `mane_select`, and one whose spec transcript is
 another transcript or version with no `transcript_note`. A rule whose
 `spec_transcript` the snapshot no longer names (as the spec's transcript
-of the gene or in the rule's own text) loads as `auto` and applies
-nothing.
+of the gene or in the rule's own text, whole accession and version)
+loads as `auto` and applies nothing. A stored rule without `mane_select`
+(a store loaded before these keys) applies nothing until `annotations
+load-cspec` reloads it. Rules for two different MANE models never tie.
 Rules are tried most specific first: the number of variant keys set
 (`exons`, `codons`, `variant_types`, `readthrough`), then of transcript
 guards (`exon_count`, `protein_length`), then the lower `rule_id`. The
