@@ -241,8 +241,13 @@ def test_shipped_curation_file_is_consistent():
             assert isinstance(e["threshold"], float | int)
 
 
+# the transcript keys every shipped PVS1 rule carries: the snapshot's GN901
+# transcript is NM_1.1, here also the MANE Select model's RefSeq match
+TX = {"spec_transcript": "NM_1.1", "mane_select": "ENST1.1", "mane_refseq": "NM_1.1"}
+
+
 def test_a_pvs1_strength_entry_loads_its_rule_into_region_spec(tmp_path):
-    pvs1 = {"leaves": ["NF3"], "exons": [15], "outcome": "Very Strong"}
+    pvs1 = {"leaves": ["NF3"], "exons": [15], "outcome": "Very Strong", **TX}
     e = _entry("GN901", "PVS1", "Very Strong", "pvs1_strength", "leaf", None,
                "loss of function", pvs1=pvs1)  # fmt: skip
     snap, cur = snapshot(tmp_path, [e])
@@ -254,6 +259,94 @@ def test_a_pvs1_strength_entry_loads_its_rule_into_region_spec(tmp_path):
     assert (got["outcome"], got["rule_id"], got["quote"]) == (
         "Very Strong", e["rule_id"], "loss of function",
     )  # fmt: skip
+    assert (got["spec_transcript"], got["mane_select"]) == ("NM_1.1", "ENST1.1")
+
+
+def test_a_pvs1_rule_whose_spec_transcript_the_snapshot_no_longer_names_is_stale(
+    tmp_path,
+):
+    """The spec moved to another transcript (or the rule names one its text
+    does not): the rule loads as `auto`, which no View applies."""
+    pvs1 = {"leaves": ["NF3"], "exons": [15], "outcome": "Very Strong", **TX,
+            "spec_transcript": "NM_1.2", "transcript_note": "same exons"}  # fmt: skip
+    e = _entry("GN901", "PVS1", "Very Strong", "pvs1_strength", "leaf", None,
+               "loss of function", pvs1=pvs1)  # fmt: skip
+    snap, cur = snapshot(tmp_path, [e])
+    data = cs.build(snap, cur)
+    (row,) = [r for r in data["rules"] if r["metric"] == "pvs1_strength"]
+    assert row["curation_status"] == "auto"
+
+
+@pytest.mark.parametrize(
+    "tx,match",
+    [
+        ({"mane_select": "ENST1.1"}, "needs spec_transcript"),
+        ({"spec_transcript": "NM_1.1"}, "needs mane_select"),
+        ({"spec_transcript": "", "mane_select": "ENST1.1"}, "needs spec_transcript"),
+        # another transcript (or another version) without a note
+        ({**TX, "spec_transcript": "NM_2.1"}, "transcript_note"),
+        ({**TX, "spec_transcript": "NM_1.2"}, "transcript_note"),
+        ({**TX, "spec_transcript": "NM_2.1", "transcript_note": " "},
+         "transcript_note"),
+        # renumbered numbers keep the spec's own values, beside a note
+        ({**TX, "spec_transcript": "NM_2.1", "transcript_note": "mapped",
+          "renumbered_from": {"exons": [15]}}, "renumbered_from"),
+        ({**TX, "spec_transcript": "NM_2.1", "transcript_note": "mapped",
+          "renumbered_from": {"leaves": ["NF3"]}}, "renumbered_from"),
+        ({**TX, "spec_transcript": "NM_2.1", "transcript_note": "mapped",
+          "renumbered_from": {}}, "renumbered_from"),
+        ({**TX, "renumbered_from": {"exons": [14]}}, "MANE Select model itself"),
+    ],
+)  # fmt: skip
+def test_a_pvs1_rule_must_name_its_transcripts(tx, match):
+    e = _entry("GN901", "PVS1", "Very Strong", "pvs1_strength", "leaf", None, "x")
+    e["pvs1"] = {"leaves": ["NF3"], "exons": [15], "outcome": "Strong", **tx}
+    with pytest.raises(cs.CSpecError, match=match):
+        cs.check_curated([e])
+
+
+def test_a_pvs1_rule_on_another_transcript_loads_with_its_note():
+    e = _entry("GN901", "PVS1", "Very Strong", "pvs1_strength", "leaf", None, "x")
+    for tx in (
+        {**TX, "spec_transcript": "NM_2.1", "transcript_note": "exon 14 = 15",
+         "renumbered_from": {"exons": [14]}},
+        {**TX, "spec_transcript": "NM_1.2", "transcript_note": "same exons"},
+        {**TX, "spec_transcript": "ENST1.1"},
+    ):  # fmt: skip
+        e["pvs1"] = {"leaves": ["NF3"], "exons": [15], "outcome": "Strong", **tx}
+        cs.check_curated([e])
+
+
+def test_shipped_pvs1_rules_name_their_transcripts():
+    """149 rules from 43 specs (152 read; 3 dropped where the spec's
+    transcript does not map onto MANE Select). Each names the spec's
+    transcript and the GENCODE v45 MANE Select model; the 8 that were
+    renumbered keep the spec's numbers and say how they were mapped."""
+    entries = [e for e in cs.read_curated()["entries"]
+               if e["metric"] == cs.PVS1_METRIC]  # fmt: skip
+    assert len(entries) == 149
+    assert len({e["spec_id"] for e in entries}) == 43
+    for e in entries:
+        cs.check_pvs1_transcript(e["rule_id"], e["pvs1"])
+        assert e["pvs1"]["mane_select"].startswith("ENST")
+    moved = {e["rule_id"]: e["pvs1"] for e in entries
+             if e["pvs1"].get("renumbered_from")}  # fmt: skip
+    assert sorted(moved) == sorted([
+        "GN033:PVS1:Strong:p0", "GN033:PVS1:Moderate:p0", "GN033:PVS1:Strong:p1",
+        "GN033:PVS1:Very Strong:p1", "GN037:PVS1:Very Strong:p0",
+        "GN037:PVS1:Strong:p0", "GN037:PVS1:Moderate:p0", "GN037:PVS1:Strong:p1",
+    ])  # fmt: skip
+    # SLC9A6: NM_006359.2 exon 3 is MANE exon 4, codon 564 is MANE 574
+    assert moved["GN033:PVS1:Strong:p1"]["exons"] == [4]
+    assert moved["GN033:PVS1:Strong:p0"]["codons"] == [574, 611]
+    # UBE3A: NM_130838.2 codon c is MANE NM_130839.5 codon c + 20
+    assert moved["GN037:PVS1:Very Strong:p0"]["codons"] == [21, 861]
+    assert moved["GN037:PVS1:Moderate:p0"]["codons"] == [871, None]
+    assert moved["GN037:PVS1:Strong:p1"]["exons"] == [9, 10]
+    ids = {e["rule_id"] for e in entries}
+    for dropped in ("GN033:PVS1:Very Strong:p0", "GN033:PVS1:Supporting:p0",
+                    "GN037:PVS1:Very Strong:p1"):  # fmt: skip
+        assert dropped not in ids
 
 
 @pytest.mark.parametrize(
@@ -282,7 +375,7 @@ def test_malformed_pvs1_rules_are_refused(bad, match):
 
 def _pvs1_entry(n: int, **pvs1) -> dict:
     e = _entry("GN901", "PVS1", "Very Strong", "pvs1_strength", "leaf", None, "x")
-    return {**e, "rule_id": f"GN901:PVS1:Very Strong:p{n}", "pvs1": pvs1}
+    return {**e, "rule_id": f"GN901:PVS1:Very Strong:p{n}", "pvs1": {**TX, **pvs1}}
 
 
 def test_two_pvs1_rules_of_one_rank_that_can_meet_are_refused():

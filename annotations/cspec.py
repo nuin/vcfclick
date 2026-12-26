@@ -345,7 +345,12 @@ PVS1_KEYS = {
     "leaves", "variant_types", "exons", "exon_count", "codons", "codon_basis",
     "exon_basis",
     "protein_length", "readthrough", "outcome",
+    # the transcript the spec numbers on, the MANE Select model the rule
+    # runs on, and how numbers on the one were carried onto the other
+    "spec_transcript", "mane_select", "mane_refseq", "transcript_note",
+    "renumbered_from",
 }  # fmt: skip
+PVS1_RENUMBERABLE = ("exons", "codons")
 # keys that narrow which variants a rule covers, then the transcript guards
 PVS1_VARIANT_KEYS = ("exons", "codons", "variant_types", "readthrough")
 PVS1_GUARD_KEYS = ("exon_count", "protein_length")
@@ -447,6 +452,49 @@ def check_pvs1(e: dict) -> None:
         len(c) == 2 and c[0] >= 1 and (c[1] is None or c[1] >= c[0])
     ):
         raise CSpecError(f"{rid}: pvs1 codons {c!r}")
+    check_pvs1_transcript(rid, p)
+
+
+def check_pvs1_transcript(rid, p: dict) -> None:
+    """Raise CSpecError unless the rule names the transcript its spec
+    numbers exons and codons on (`spec_transcript`) and the MANE Select
+    model it runs on (`mane_select`, the GENCODE id; `mane_refseq`, its
+    MANE RefSeq match). A spec transcript that is neither needs a
+    `transcript_note` saying how its numbers carry over (an identical exon
+    structure, or the exact map applied); numbers that were mapped keep
+    the spec's own values in `renumbered_from`, which needs the note too."""
+    st, ms, rs = p.get("spec_transcript"), p.get("mane_select"), p.get("mane_refseq")
+    for k, v in (("spec_transcript", st), ("mane_select", ms)):
+        if not isinstance(v, str) or not v.strip():
+            raise CSpecError(f"{rid}: pvs1 needs {k}")
+    if rs is not None and (not isinstance(rs, str) or not rs.strip()):
+        raise CSpecError(f"{rid}: pvs1 mane_refseq {rs!r}")
+    note = p.get("transcript_note")
+    if note is not None and (not isinstance(note, str) or not note.strip()):
+        raise CSpecError(f"{rid}: pvs1 transcript_note {note!r}")
+    if st not in (ms, rs) and not note:
+        raise CSpecError(
+            f"{rid}: spec_transcript {st} is not the MANE Select model "
+            f"{rs or ms}; a transcript_note must say how its numbers carry over"
+        )
+    rf = p.get("renumbered_from")
+    if rf is None:
+        return
+    if (
+        not isinstance(rf, dict)
+        or not rf
+        or set(rf) - set(PVS1_RENUMBERABLE)
+        or any(p.get(k) is None or p[k] == rf[k] for k in rf)
+    ):
+        raise CSpecError(
+            f"{rid}: pvs1 renumbered_from {rf!r} must hold the spec's own "
+            f"{' or '.join(PVS1_RENUMBERABLE)} that the rule replaced"
+        )
+    if st in (ms, rs):
+        raise CSpecError(
+            f"{rid}: renumbered_from with spec_transcript {st}, the MANE "
+            "Select model itself"
+        )
 
 
 def check_curated(entries: Iterable[dict]) -> None:
@@ -517,6 +565,8 @@ def curated_rows(
         (r["spec_id"], r["gene"], r["criterion"], r["strength"]): r["source_text"]
         for r in structured
     }
+    # the transcript each spec names for a gene (preferredTranscript)
+    tx_of = {(r["spec_id"], r["gene"]): r["transcript"] for r in structured}
     crit_genes: dict[tuple, list[str]] = {}
     for r in structured:
         crit_genes.setdefault((r["spec_id"], r["criterion"]), [])
@@ -543,12 +593,15 @@ def curated_rows(
             and (not e.get("quote") or _norm_quote(e["quote"]) in _norm_quote(t))
             for t in read
         )
-        counts["reviewed" if fresh else "stale"] += 1
-        if not fresh:
-            counts["stale_ids"].append(e["rule_id"])
         genes = e.get("genes") or crit_genes.get(
             (e["spec_id"], e["criterion"]), spec["genes"]
         )
+        if fresh and e.get("pvs1"):
+            fresh = _names_transcript(e["pvs1"]["spec_transcript"], e["spec_id"],
+                                      genes, read, tx_of)  # fmt: skip
+        counts["reviewed" if fresh else "stale"] += 1
+        if not fresh:
+            counts["stale_ids"].append(e["rule_id"])
         region = (
             json.dumps(
                 {"residues": e["residues"], "coordinates": "MANE Select protein"}
@@ -588,6 +641,15 @@ def curated_rows(
                 )
             )
     return rows, counts
+
+
+def _names_transcript(st: str, spec_id: str, genes, texts, tx_of: dict) -> bool:
+    """Whether the snapshot still names a PVS1 rule's spec_transcript: as
+    the spec's transcript of one of its genes, or in the rule's own text
+    (whose markdown writes the underscore escaped, NM\\_)."""
+    if any(tx_of.get((spec_id, g)) == st for g in genes):
+        return True
+    return all(st in (t or "").replace("\\_", "_") for t in texts)
 
 
 def _combine_with(e: dict) -> str | None:
