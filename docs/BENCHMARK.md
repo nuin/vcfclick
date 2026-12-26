@@ -1763,7 +1763,14 @@ copy of the M9b store. Leak-free flags on
 131 Released specifications, 655 reviewed thresholds, 0 stale). The
 classifier picks a record's specification from its gene, MONDO id and
 mode of inheritance, never its expert panel. Developed on dev; held-out
-was run once, both arms, after the code was frozen.
+was run once, both arms, after the code was frozen. The figures below are
+of that 655-entry curation file. The file now holds 689 entries (eight
+new specifications, AF statistics and comparisons, BS1 upper bounds;
+docs/ACMG.md): a store loaded from it moves ERepo dev 3-class agreement
+on truth aac5c4c1ddb6 from 0.5376 to 0.5472 (n 3,620). The golden test
+below pins the 655-entry run: against a store rebuilt from the 689-entry
+file it fails until the held-out rerun regenerates it
+(`VCFCLICK_UPDATE_GOLDENS=1`).
 
 Recipe (`scripts/acmg_benchmark_store.sh`): `load-pvs1` and
 `load-repeats` build the M9b store; `open-store M9B_STORE WORK SNAPSHOT`
@@ -1797,6 +1804,27 @@ ERepo 3-class agreement (P/LP, VUS, LB/B, from points):
 The target was 0.80; it is not met. Expert B/LB records at 6 points or
 more, held-out: 1 with CSpec, 2 generic (target 0). PM2 and BS1 never
 fire together on either split.
+
+The opt-in departures of [ACMG.md](ACMG.md#opt-in-departures), measured
+on dev only (truth aac5c4c1ddb6, ERepo n 3,620, CSpec arm, open-only
+store, leak-free flags), ERepo 3-class agreement. Set the variable in the
+environment of `scripts/acmg_benchmark_store.sh run-cspec`, which passes
+it on to `benchmark-acmg run`:
+
+| Run | Dev 3-class |
+|---|---|
+| defaults | 0.5376 |
+| `VCFCLICK_ACMG_SPLICE_LOCATION_ONLY=1` | 0.5633 |
+| `VCFCLICK_ACMG_LB_TWO_SUPPORTING=1` | 0.5431 |
+| both | 0.5602 |
+
+The run with defaults writes the same `predictions.json` and
+`criteria.tsv` byte for byte as before the options existed. The location
+route moves BP7 from 0 to 197 true positives (37 false, recall 0.864)
+and BP4 from 203 to 413 (precision 0.583 to 0.711). The LB rule alone
+moves 99 records at -1 from LB to VUS: 58 are VUS by the truth, 38 LB
+or B, net +20. On top of the location route it moves 164: 70 VUS, 81 LB
+or B, net -11.
 
 Per expert panel, held-out, every panel with at least 30 held-out
 variants (42). Five drop; each drop blocks a merge until it is resolved:
@@ -1915,3 +1943,20 @@ on 2. Skipping the splice-site PS1 where PVS1 is met removes the whole
 gain: 0.5412, scored on the `dated`-plus-splice predictions with the 47
 PVS1-met records that the splice PS1 changes put back to their `dated`
 predictions (substituted predictions, no engine run).
+
+PVS1 strengths from the specifications (docs/ACMG.md#clingen-vcep-specifications-cspec),
+dev only, CSpec arm, the same open-only store with the 152 `pvs1_strength`
+rows loaded (`annotations load-cspec --dir SNAPSHOT` again), leak-free
+flags on: ERepo 3-class agreement 0.5376 to 0.5812 (2,104 of 3,620; 159
+records move into agreement, 1 out). RPGR's ORF15 (NF3 and SS3 / SS7 to
+full PVS1) gives 122 of them, HNF1A 17, RPE65 6, IDUA 5, CDKL5 4, FOXN1
+2, CEP290 2, ITGB3 1. Three are the generic fix of an insertion at an
+exon edge, read in the exon (CEP290, IDUA, ITGB3); the chrM genes' only
+transcript changes PVS1 records but no class. The one record lost is an
+HNF1A start-exon splice variant the expert panel left a VUS. Reading the
+RPGR rule as NF3 to NF6 (every ORF15 truncation) gives 0.5840: 10 more
+RPGR records at NF4 (LoF frequent in the exon). The spec's text ties
+full PVS1 to disrupting glutamylation and gives no ORF15 boundary, so
+that reading is left out. The CDKL5 read-through and PIK3R1 exon 1-7
+rules move no dev record. Held-out
+was not run; the pinned figures above predate these rules.

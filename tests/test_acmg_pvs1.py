@@ -194,8 +194,13 @@ def test_no_mane_select_uses_the_csq_transcript_as_relevant(tmp_path):
     assert rec.inputs["transcript_source"] == (
         "bcftools csq transcript (no MANE Select in the store)"
     )
-    # without a csq entry there is no transcript to pick
+    # without a csq entry the one transcript at the position stands in
     rec = _ctx_run([g.model(mane=False)], g.nonsense(15), fasta=fa)
+    assert (rec.inputs["leaf"], rec.met) == ("NF1", MET)
+    assert rec.inputs["transcript_source"].startswith("the only transcript")
+    # two of them and no csq entry: no transcript to pick
+    two = [g.model(mane=False), g.model(mane=False, tx="SYN1-202.1")]
+    rec = _ctx_run(two, g.nonsense(15), fasta=fa)
     assert rec.met == NOT_EVALUABLE and "MANE Select" in rec.missing_input
 
 
@@ -710,3 +715,354 @@ def test_db_evidence_deep_intronic_low_spliceai_meets_bp7_and_bp4(
     want = "predictor_scores" if origin == "store" else "info_extra:SpliceAI"
     assert bp4["inputs"]["spliceai_origin"] == want
     assert crit["PP3"]["met"] == NOT_MET
+
+
+# ───────────────────────────── the spec's own PVS1 strengths ─────────────────────────────
+
+NF_ESC = ["NF3", "NF4", "NF5", "NF6"]
+
+
+def _spec_view(*rules, allowed=None, gene="SYN1"):
+    """A CSpec View of SYN1 whose curated PVS1 rows are `rules` (the pvs1
+    blocks of annotations/cspec_curated.json)."""
+    from cli.acmg_cspec import Spec, View
+
+    spec = Spec(
+        spec_id="GN990", vcep="Test VCEP", version="1.0", approved_on="2025-01-01",
+        url="https://cspec.genome.network/cspec/ui/svi/doc/GN990", genes=("SYN1",),
+        moi=("AD",), mondo_ids=(),
+    )  # fmt: skip
+    rows = [
+        {"criterion": "PVS1", "strength": "Very Strong", "metric": "pvs1_strength",
+         "op": "leaf", "threshold_lo": None, "moi_scope": None,
+         "max_allele_count": None,
+         "region_spec": json.dumps({"rule_id": f"GN990:PVS1:p{i}", "quote": "q", **p})}
+        for i, p in enumerate(rules)
+    ]  # fmt: skip
+    every = ["Very Strong", "Strong", "Moderate", "Supporting"]
+    crit = {"PVS1": {"applicable": True, "allowed": allowed or every}}
+    return View(spec=spec, gene=gene, selected_by="gene", criteria=crit, curated=rows)
+
+
+def _spec_run(g, v, view, *, mane=True, tmp_path, clinvar=True, gnomad=True):
+    """PVS1 for `v` on gene `g` with `view` selected, through `adjust`;
+    clinvar / gnomad False: that table is not loaded."""
+    from cli.acmg_criteria import AcmgContext, AcmgSettings, evaluate
+    from cli.acmg_cspec import adjust
+
+    fa = tmp_path / "ref.fa"
+    write_fasta(fa, g.seq)
+    settings = AcmgSettings(inputs={"fasta": str(fa), "cspec_view": view})
+    ext = _ext([g.model(mane=mane)])
+    if not clinvar:
+        ext["pvs1"]["clinvar"] = {}
+    if not gnomad:
+        ext["pvs1"]["gnomad"] = None
+    ctx = AcmgContext(
+        key=v.key(), genes=("SYN1",), items={}, settings=settings, extra=ext,
+    )  # fmt: skip
+    (rec,) = adjust(evaluate(ctx, codes=["PVS1"]), ctx, view)
+    return rec
+
+
+def test_a_spec_leaf_strength_replaces_the_tree_strength(tmp_path):
+    """NF5 (Strong) in exon 7: the spec gives a truncation in that exon
+    full PVS1; the record keeps the tree's leaf and outcome beside it."""
+    g = gene_a("+")
+    rule = {"leaves": NF_ESC, "variant_types": ["nonsense"], "exons": [7],
+            "exon_count": 7, "outcome": "Very Strong"}  # fmt: skip
+    rec = _spec_run(g, g.nonsense(140), _spec_view(rule), tmp_path=tmp_path)
+    assert (rec.met, rec.strength, rec.points) == (MET, "Very Strong", 8)
+    assert rec.inputs["leaf"] == "NF5"
+    s = rec.inputs["cspec_pvs1"]
+    assert s["spec_id"] == "GN990" and s["rule_id"] == "GN990:PVS1:p0"
+    assert s["tree"] == {"met": MET, "strength": "Strong"}
+    assert s["matched"]["exon"] == 7 and s["matched"]["codon"] == 141
+    assert "GN990" in rec.reason and "GN990" in rec.source
+
+
+def test_a_spec_without_a_matching_rule_keeps_the_tree_strength(tmp_path):
+    g = gene_a("+")
+    other_exon = {"leaves": NF_ESC, "exons": [6], "outcome": "Very Strong"}
+    wrong_count = {"leaves": NF_ESC, "exons": [7], "exon_count": 8,
+                   "outcome": "Very Strong"}  # fmt: skip
+    for view in (_spec_view(), _spec_view(other_exon, wrong_count)):
+        rec = _spec_run(g, g.nonsense(140), view, tmp_path=tmp_path)
+        assert (rec.met, rec.strength) == (MET, "Strong")
+        assert "cspec_pvs1" not in rec.inputs
+    # a rule is for the MANE Select transcript only
+    rule = {"leaves": NF_ESC, "outcome": "Very Strong"}
+    rec = _spec_run(g, g.nonsense(140), _spec_view(rule), mane=False, tmp_path=tmp_path)
+    assert (rec.strength, "cspec_pvs1" in rec.inputs) == ("Strong", False)
+
+
+def test_spec_codon_bands_and_the_most_specific_rule(tmp_path):
+    """Codon 141 (1-based) of the nonsense: a band holding it wins over a
+    rule naming leaves only; a band by the new stop codon reads the PTC."""
+    g = gene_a("+")
+    v = g.nonsense(140)
+    leaves_only = {"leaves": NF_ESC, "outcome": "Very Strong"}
+    band = {"leaves": NF_ESC, "codons": [141, None], "outcome": "Moderate"}
+    below = {"leaves": NF_ESC, "codons": [1, 140], "outcome": "Supporting"}
+    rec = _spec_run(g, v, _spec_view(leaves_only, below, band), tmp_path=tmp_path)
+    assert (rec.met, rec.strength) == (MET, "Moderate")
+    ptc = {"leaves": NF_ESC, "codons": [141, 141], "codon_basis": "ptc",
+           "outcome": "Supporting"}  # fmt: skip
+    rec = _spec_run(g, v, _spec_view(ptc), tmp_path=tmp_path)
+    assert rec.strength == "Supporting"
+    assert rec.inputs["cspec_pvs1"]["matched"]["ptc_codon"] == 141
+
+
+def test_spec_not_met_outcome_and_no_cap_by_the_registry_strengths(tmp_path):
+    g = gene_a("+")
+    # IC3 (Supporting) on the tree; the spec does not apply PVS1 to start loss
+    no_ic = {"leaves": ["IC1", "IC2", "IC3"], "outcome": "not_met"}
+    rec = _spec_run(g, g.snv(1, "C"), _spec_view(no_ic), tmp_path=tmp_path)
+    assert (rec.met, rec.strength, rec.points) == (NOT_MET, None, 0)
+    assert rec.inputs["cspec_pvs1"]["tree"]["strength"] == "Supporting"
+    # the registry lists Very Strong only; the spec's own Moderate stays
+    band = {"leaves": NF_ESC, "outcome": "Moderate"}
+    view = _spec_view(band, allowed=["Very Strong"])
+    rec = _spec_run(g, g.nonsense(140), view, tmp_path=tmp_path)
+    assert (rec.met, rec.strength) == (MET, "Moderate")
+    assert "cspec" not in rec.inputs
+
+
+def test_spec_strength_for_a_splice_site_of_the_start_codon_exon(tmp_path):
+    """The tree has no model of skipping the exon holding the start codon
+    (not evaluable); a spec that names that exon gives the strength."""
+    g = gene_a("-")
+    v = g.intronic(0, "donor", 1)
+    rec = _spec_run(g, v, _spec_view(), tmp_path=tmp_path)
+    assert rec.met == NOT_EVALUABLE and "start-codon exon" in rec.missing_input
+    rule = {"leaves": ["SS_START"], "exons": [1], "outcome": "Very Strong"}
+    rec = _spec_run(g, v, _spec_view(rule), tmp_path=tmp_path)
+    assert (rec.met, rec.strength, rec.missing_input) == (MET, "Very Strong", None)
+    assert rec.inputs["cspec_pvs1"]["matched"]["leaf"] == "SS_START"
+
+
+def test_a_spec_rule_reads_the_exon_of_the_new_stop_when_asked(tmp_path):
+    """A 1-bp deletion in exon 6 whose new stop (the marker at 430) falls in
+    exon 7, the last: "PTCs in exon 7" holds; the variant's exon is 6."""
+    g = gene_a("+")
+    v = g.deletion(350)
+    by_ptc = {"leaves": NF_ESC, "exons": [7], "exon_basis": "ptc",
+              "outcome": "Very Strong"}  # fmt: skip
+    by_variant = {"leaves": NF_ESC, "exons": [7], "outcome": "Very Strong"}
+    rec = _spec_run(g, v, _spec_view(by_variant), tmp_path=tmp_path)
+    assert "cspec_pvs1" not in rec.inputs, rec.reason
+    rec = _spec_run(g, v, _spec_view(by_ptc), tmp_path=tmp_path)
+    m = rec.inputs["cspec_pvs1"]["matched"]
+    assert (rec.strength, m["exon"], m["ptc_exon"]) == ("Very Strong", 6, 7)
+
+
+def test_a_spec_rule_is_for_its_own_gene_only(tmp_path):
+    """A spec selected for another gene at the position (overlapping
+    genes) does not apply its exons and codons to this transcript."""
+    g = gene_a("+")
+    rule = {"leaves": NF_ESC, "outcome": "Very Strong"}
+    view = _spec_view(rule, gene="OTHER1")
+    rec = _spec_run(g, g.nonsense(140), view, tmp_path=tmp_path)
+    assert (rec.strength, "cspec_pvs1" in rec.inputs) == ("Strong", False)
+
+
+@pytest.mark.parametrize("strand", ["+", "-"])
+def test_the_ptc_exon_is_read_on_the_altered_transcript(strand, tmp_path):
+    """A 49-bp deletion in exon 6 (coding offsets 350-398): the shifted
+    frame meets the marker at 430, which the deletion moves to 381 on the
+    altered transcript, in exon 7. The reference transcript would place
+    offset 381 in exon 6."""
+    g = gene_a(strand)
+    v = g.deletion(350, 49)
+    by_ptc = {"leaves": NF_ESC, "exons": [7], "exon_basis": "ptc",
+              "outcome": "Very Strong"}  # fmt: skip
+    wrong = {"leaves": NF_ESC, "exons": [6], "exon_basis": "ptc",
+             "outcome": "Supporting"}  # fmt: skip
+    rec = _spec_run(g, v, _spec_view(wrong, by_ptc), tmp_path=tmp_path)
+    m = rec.inputs["cspec_pvs1"]["matched"]
+    assert (rec.strength, m["exon"], m["ptc_exon"]) == ("Very Strong", 6, 7)
+
+
+def test_a_frameshift_reading_through_the_stop(tmp_path):
+    """A frameshift whose new frame passes the reference stop is told from
+    a truncation. Gene A has no marker after 430: a 1-bp deletion at 540
+    reads through, one at 400 stops at the marker, a nonsense never reads
+    through."""
+    g = gene_a("+")
+    through = {"leaves": NF_ESC, "variant_types": ["frameshift"],
+               "readthrough": True, "outcome": "Very Strong"}  # fmt: skip
+    truncating = {"leaves": NF_ESC, "variant_types": ["nonsense", "frameshift"],
+                  "codons": [120, None], "readthrough": False,
+                  "outcome": "Moderate"}  # fmt: skip
+    view = _spec_view(truncating, through)
+    rec = _spec_run(g, g.deletion(540), view, tmp_path=tmp_path)
+    assert (rec.strength, rec.points) == ("Very Strong", 8)
+    assert rec.inputs["cspec_pvs1"]["matched"]["readthrough"] is True
+    for v in (g.deletion(400), g.nonsense(170)):
+        rec = _spec_run(g, v, view, tmp_path=tmp_path)
+        assert rec.strength == "Moderate", rec.reason
+        assert "readthrough" not in rec.inputs["cspec_pvs1"]["matched"]
+
+
+def test_readthrough_is_unknown_without_the_fasta():
+    from tests.test_pvs1_tree import run
+
+    g = gene_a("+")
+    assert run(g, g.deletion(540)).detail["readthrough"] is True
+    assert run(g, g.deletion(400)).detail["readthrough"] is False
+    # past the NMD boundary the tree runs without the FASTA; the new stop
+    # (and whether it passes the reference one) is not known
+    assert run(g, g.deletion(540), fasta=False).detail["readthrough"] is None
+
+
+def test_a_spec_rule_covering_every_reachable_leaf_needs_no_missing_table(tmp_path):
+    """Without ClinVar the tree stops at the critical-region node, any of
+    NF3-NF6 still reachable; without gnomAD (ClinVar loaded, nothing
+    critical) one of NF4-NF6. A rule naming all of them applies; one that
+    names fewer leaves the record not evaluable."""
+    g = gene_a("+")
+    v = g.nonsense(140)
+    every = {"leaves": NF_ESC, "exons": [7], "outcome": "Very Strong"}
+    nf3 = {"leaves": ["NF3"], "exons": [7], "outcome": "Very Strong"}
+    rec = _spec_run(g, v, _spec_view(nf3), tmp_path=tmp_path, clinvar=False)
+    assert rec.met == NOT_EVALUABLE and "cspec_pvs1" not in rec.inputs
+    rec = _spec_run(g, v, _spec_view(every), tmp_path=tmp_path, clinvar=False)
+    assert (rec.met, rec.strength, rec.missing_input) == (MET, "Very Strong", None)
+    assert rec.inputs["cspec_pvs1"]["matched"]["possible_leaves"] == NF_ESC
+    assert rec.inputs["cspec_pvs1"]["tree"]["met"] == NOT_EVALUABLE
+    rest = {"leaves": ["NF4", "NF5", "NF6"], "exons": [7], "outcome": "Strong"}
+    rec = _spec_run(g, v, _spec_view(rest), tmp_path=tmp_path, gnomad=False)
+    assert (rec.met, rec.strength) == (MET, "Strong")
+    rec = _spec_run(g, v, _spec_view(rest), tmp_path=tmp_path, clinvar=False)
+    assert rec.met == NOT_EVALUABLE
+
+
+def test_possible_leaves_need_one_outcome_from_their_rules(tmp_path):
+    """No ClinVar: NF3 would take a narrower Very Strong rule, NF4-NF6 a
+    broad Strong one. The outcome depends on the unknown leaf, so none
+    applies; when the rules agree, it does."""
+    g = gene_a("+")
+    v = g.nonsense(140)
+    nf3 = {"leaves": ["NF3"], "exons": [7], "outcome": "Very Strong"}
+    broad = {"leaves": NF_ESC, "outcome": "Strong"}
+    rec = _spec_run(g, v, _spec_view(nf3, broad), tmp_path=tmp_path, clinvar=False)
+    assert rec.met == NOT_EVALUABLE and "cspec_pvs1" not in rec.inputs
+    same = {"leaves": ["NF3"], "exons": [7], "outcome": "Strong"}
+    rec = _spec_run(g, v, _spec_view(same, broad), tmp_path=tmp_path, clinvar=False)
+    assert (rec.met, rec.strength) == (MET, "Strong")
+
+
+@pytest.mark.parametrize("strand", ["+", "-"])
+def test_the_ptc_exon_of_a_skipped_exon_is_numbered_on_the_full_transcript(
+    strand, tmp_path
+):
+    """Skipping exon 5 (3n+1) shifts the frame to the marker at 430, exon
+    7 of the full transcript and exon 6 of the skipped one."""
+    g = gene_a(strand)
+    v = g.intronic(4, "donor", 1)
+    rule = {"leaves": ["SS3", "SS4", "SS5", "SS6"], "exons": [7],
+            "exon_basis": "ptc", "outcome": "Very Strong"}  # fmt: skip
+    rec = _spec_run(g, v, _spec_view(rule), tmp_path=tmp_path)
+    m = rec.inputs["cspec_pvs1"]["matched"]
+    assert (rec.strength, m["exon"], m["ptc_exon"]) == ("Very Strong", 5, 7)
+
+
+def test_the_start_exon_is_a_structured_tree_flag():
+    from tests.test_pvs1_tree import run
+
+    g = gene_a("-")
+    res = run(g, g.intronic(0, "donor", 1))
+    assert res.detail == {"start_exon": True, "leaves": ("SS_START",)}
+
+
+def test_a_protein_length_guard_that_differs_leaves_the_tree_strength(tmp_path):
+    g = gene_a("+")  # 183 residues
+    for length, want in ((184, "Strong"), (183, "Very Strong")):
+        rule = {"leaves": NF_ESC, "protein_length": length, "outcome": "Very Strong"}
+        rec = _spec_run(g, g.nonsense(140), _spec_view(rule), tmp_path=tmp_path)
+        assert rec.strength == want
+        assert ("cspec_pvs1" in rec.inputs) == (want == "Very Strong")
+
+
+def test_equal_rank_rules_apply_in_rule_id_order(tmp_path):
+    """Two rules of one rank that can both match: the lower rule id wins,
+    whatever order the store returned them in."""
+    g = gene_a("+")
+    a = {"leaves": NF_ESC, "outcome": "Moderate", "rule_id": "GN990:PVS1:a"}
+    b = {"leaves": NF_ESC, "outcome": "Supporting", "rule_id": "GN990:PVS1:b"}
+    for order in ((a, b), (b, a)):
+        view = _spec_view(*order)
+        for row, p in zip(view.curated, order, strict=True):
+            row["region_spec"] = json.dumps({"quote": "q", **p})
+        rec = _spec_run(g, g.nonsense(140), view, tmp_path=tmp_path)
+        assert rec.strength == "Moderate"
+
+
+# 16 exons: a non-coding exon 1, the start codon in exon 2; exons 6 and 8
+# are 3n+1 long (skipping shifts the frame)
+PIK3R1_LIKE = [31, 30, 30, 30, 31, 30, 31, 30, 30, 30, 30, 30, 30, 30, 39]
+
+
+def _shipped_view(spec_id: str, gene: str = "SYN1"):
+    """A View of the shipped PVS1 rules of `spec_id`
+    (annotations/cspec_curated.json), turned into rows by the loader."""
+    from annotations import cspec as cs
+    from cli.acmg_cspec import Spec, View
+
+    doc = cs.read_curated()
+    entries = [
+        e for e in doc["entries"]
+        if e["spec_id"] == spec_id and e["metric"] == "pvs1_strength"
+    ]  # fmt: skip
+    meta = {
+        "spec_id": spec_id, "spec_ldh_id": None, "vcep": "VCEP", "vcep_org_id": None,
+        "moi": ["AD"], "mondo_ids": [], "url": "u", "doc_doi": None,
+        "version": entries[0]["spec_version"], "approved_on": None,
+        "spec_status": "Released", "accessed_on": None, "genes": [gene],
+    }  # fmt: skip
+    rows, _ = cs.curated_rows({**doc, "entries": entries}, {spec_id: meta}, [])
+    spec = Spec(
+        spec_id=spec_id, vcep="VCEP", version=meta["version"], approved_on=None,
+        url="u", genes=(gene,), moi=("AD",), mondo_ids=(),
+    )  # fmt: skip
+    every = ["Very Strong", "Strong", "Moderate", "Supporting"]
+    crit = {"PVS1": {"applicable": True, "allowed": every}}
+    return View(spec=spec, gene=gene, selected_by="gene", criteria=crit, curated=rows)
+
+
+@pytest.mark.parametrize(
+    "exon,want",
+    [(6, (NOT_MET, None)), (2, (NOT_MET, None)), (8, (MET, "Very Strong")),
+     (9, (MET, "Strong"))],
+)  # fmt: skip
+def test_the_shipped_pik3r1_rules_on_a_16_exon_model(exon, want, tmp_path):
+    """GN160 (PIK3R1): no PVS1 for skipping exons 1-7 (exon 2 holds the
+    start codon: SS_START), full PVS1 for exon 8, Strong for exon 9."""
+    g = Gene(PIK3R1_LIKE, extra_utr_exon=True)
+    assert len(g.exons_tx) == 16
+    rec = _spec_run(
+        g, g.intronic(exon - 1, "donor", 1), _shipped_view("GN160"), tmp_path=tmp_path
+    )
+    assert (rec.met, rec.strength) == want, rec.reason
+    s = rec.inputs["cspec_pvs1"]
+    assert s["spec_id"] == "GN160" and s["matched"]["exon"] == exon
+    if exon == 6:
+        assert s["rule_id"] == "GN160:PVS1:Very Strong:p4"
+        assert s["tree"]["met"] == MET  # the tree alone would apply PVS1
+
+
+def test_the_shipped_cdkl5_rules_tell_readthrough_from_truncation(tmp_path):
+    """GN034 (CDKL5, 960 residues): a frameshift at codon 951 that reads
+    through the stop is full PVS1; a nonsense there, or a frameshift that
+    meets a new stop before the reference one, is Moderate."""
+    view = _shipped_view("GN034")
+    g = Gene([300, 2583])
+    assert g.model().cds_length // 3 - 1 == 960
+    rec = _spec_run(g, g.deletion(3 * 950 + 1), view, tmp_path=tmp_path)
+    assert (rec.strength, rec.points) == ("Very Strong", 8), rec.reason
+    assert rec.inputs["cspec_pvs1"]["rule_id"] == "GN034:PVS1:Very Strong:p3"
+    rec = _spec_run(g, g.nonsense(950), view, tmp_path=tmp_path)
+    assert rec.strength == "Moderate", rec.reason
+    stops = Gene([300, 2583], markers=(2860,))
+    rec = _spec_run(stops, stops.deletion(3 * 950 + 1), view, tmp_path=tmp_path)
+    assert rec.strength == "Moderate", rec.reason

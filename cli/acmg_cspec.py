@@ -11,6 +11,9 @@
 2. `specialise` puts the spec's hand-read values (curation_status
    'reviewed') where the rules read them, before they run:
      BA1 / BS1 / PM2 AF thresholds  -> settings.gene_params[GENE]
+       the statistic each names        (ba1_stat, bs1_stat, pm2_stat; a FAF
+                                       is dropped on a store with no FAF)
+       and the comparison it states    (ba1_op, bs1_op, pm2_op)
                                        (a gene of the user's --acmg-gene-file
                                        keeps the user's values, all of them)
      PM1 residues, PP2 / BP1 switch -> settings.inputs["cspec_protein"]
@@ -20,10 +23,15 @@
        calibrated band, only when it is for the run's primary predictor;
        a spec that switches the missense route off makes it not_met;
      - BS1 Supporting from a spec's Supporting band; a spec's BS1 strength;
+       BS1 not_met beside a met BA1 and past a band's upper bound
+       (threshold_hi, threshold_hi_op < or <=); a BA1 / BS1 cut-off that names a statistic other
+       than the FAF is read on it and not withdrawn for want of a FAF;
      - the registry's structured fields (curation_status 'structured'): a
        criterion the spec does not use is not_met; a met strength the spec
        does not list drops to the strongest listed one below it, or to
-       not_met; PM2 takes the spec's one listed strength.
+       not_met; PM2 takes the spec's one listed strength. A PVS1 record
+       whose strength a spec PVS1 rule gave (`inputs.cspec_pvs1`, set by
+       cli/acmg_pvs1.py from the 'pvs1_strength' rows) is left as it is.
    Every changed record names the spec in `inputs.cspec` and its reason.
 4. The PS4 scale and PP4 specifier hooks of cli/acmg_user_evidence.py read
    the selected spec.
@@ -131,6 +139,10 @@ class Index:
             for g in s.genes:
                 self.by_gene.setdefault(g.upper(), []).append(sid)
         self.meta = meta
+        # the gnomAD datasets (exomes, genomes) of the store with a FAF (v4);
+        # a FAF cut-off reads a missing FAF as 0 only on a record of one (a
+        # pre-v4 release leaves every FAF NULL). None: every dataset
+        self.faf_datasets: frozenset | None = None
 
     def select(
         self, genes: Sequence[str], mondo: str | None, moi: str | None
@@ -224,12 +236,21 @@ def load_index() -> Index | None:
             "spec_id", "gene", "criterion", "applicability", "strength",
             "source_text", "curation_status", "metric", "op", "threshold_lo",
             "moi_scope", "max_allele_count", "region_spec", "source_url",
-            "spec_version",
+            "spec_version", "threshold_hi", "population_scope", "combine_with",
         )  # fmt: skip
         rules = conn.execute(
             f"SELECT {', '.join(cols)} FROM cspec_rules "
             "WHERE curation_status IN ('structured', 'reviewed', 'auto')"
         ).fetchall()
+        # a probe per dataset the loader writes (exomes, genomes, unknown)
+        faf = {
+            d for d in ("exomes", "genomes", None)
+            if conn.execute(
+                "SELECT count(*) FROM (SELECT 1 FROM gnomad_af WHERE "
+                "faf95_grpmax IS NOT NULL AND dataset IS NOT DISTINCT FROM ? "
+                "LIMIT 1)", [d],
+            ).fetchone()[0]
+        }  # fmt: skip
     finally:
         conn.close()
     specs = {
@@ -249,6 +270,8 @@ def load_index() -> Index | None:
     counts = {"structured": 0, "reviewed": 0, "auto": 0}
     for row in rules:
         d = dict(zip(cols, row, strict=True))
+        extra = json.loads(d.pop("combine_with") or "{}")
+        d["threshold_hi_op"] = extra.get("threshold_hi_op") or "<="
         counts[d["curation_status"]] += 1
         grouped.setdefault((d["spec_id"], str(d["gene"]).upper()), []).append(d)
     meta = {
@@ -259,7 +282,9 @@ def load_index() -> Index | None:
         "stale_rules": counts["auto"],
         "accessed_on": max((r[8] for r in specs_rows if r[8]), default=None),
     }
-    return Index(specs, grouped, meta)
+    index = Index(specs, grouped, meta)
+    index.faf_datasets = frozenset(faf)
+    return index
 
 
 # ───────────────────────────── before the rules ─────────────────────────────
@@ -272,6 +297,19 @@ def _af(entries: list[dict], strength: str | None = None) -> dict | None:
         ):
             return e
     return None
+
+
+def _stat(entry: dict | None, has_faf: bool = True) -> str | None:
+    """The gnomAD value a curated AF cut-off names, else None. A FAF for a
+    record of a dataset with no FAF (pre-v4 gnomAD) is None: the rule's
+    own statistic."""
+    stat = (entry or {}).get("population_scope")
+    return None if stat == FAF and not has_faf else stat
+
+
+def _op(entry: dict | None) -> str | None:
+    """The comparison a curated AF cut-off states (> >= < <=), else None."""
+    return (entry or {}).get("op")
 
 
 def specialise(ctx: AcmgContext) -> tuple[AcmgContext, View | None, str | None]:
@@ -287,6 +325,10 @@ def specialise(ctx: AcmgContext) -> tuple[AcmgContext, View | None, str | None]:
     gene = view.gene
     extra: dict = {"cspec_view": view}
     params = dict(ctx.settings.gene_params)
+    fds = getattr(index, "faf_datasets", None)
+    rec = (ctx.items.get("POP_GNOMAD") or {}).get("value")
+    dataset = rec.get("dataset") if isinstance(rec, dict) else None
+    has_faf = fds is None or dataset in fds
     if gene not in params:
         ba1 = _af(view.entries("BA1", ctx.moi))
         bs1 = next(
@@ -302,6 +344,12 @@ def specialise(ctx: AcmgContext) -> tuple[AcmgContext, View | None, str | None]:
                 pm2_af=pm2["threshold_lo"] if pm2 else None,
                 pm2_max_ac=pm2["max_allele_count"] if pm2 else None,
                 source=view.label,
+                ba1_stat=_stat(ba1, has_faf),
+                bs1_stat=_stat(bs1, has_faf),
+                pm2_stat=_stat(pm2, has_faf),
+                ba1_op=_op(ba1),
+                bs1_op=_op(bs1),
+                pm2_op=_op(pm2),
             )
     protein: dict = {}
     for code in ("PP2", "BP1"):
@@ -407,7 +455,7 @@ def _bands(r, view: View, ctx: AcmgContext):
 FAF = "faf95_grpmax"
 
 
-def _faf_only(r, view: View):
+def _faf_only(r, view: View, ctx: AcmgContext):
     """A spec's BA1 / BS1 cut-offs are filtering allele frequencies: met on
     another statistic (gnomAD gives no FAF for a variant seen once or twice,
     and the rule falls back to the group-max AF of one small group) is
@@ -415,7 +463,11 @@ def _faf_only(r, view: View):
     i = r.inputs or {}
     if r.met != MET or view.label not in str(i.get("threshold_from") or ""):
         return r
-    if i.get("benign_statistic_from") == FAF:
+    if r.code == "BA1":
+        cut = _af(view.entries("BA1", ctx.moi))
+    else:
+        cut = _strong(view, ctx)
+    if (_stat(cut) or FAF) != FAF or i.get("benign_statistic_from") == FAF:
         return r
     return _change(r, view, NOT_MET, None, "no_faf",
                    f"the spec's {r.code} cut-off is a filtering AF and gnomAD "
@@ -423,16 +475,45 @@ def _faf_only(r, view: View):
                    f"{i.get('benign_statistic')})")  # fmt: skip
 
 
+def _bs1_entries(view: View, ctx: AcmgContext) -> list[dict]:
+    return [e for e in view.entries("BS1", ctx.moi) if e["metric"] == "benign_af"]
+
+
+def _strong(view: View, ctx: AcmgContext) -> dict | None:
+    """The spec's BS1 band above Supporting (the one BS1's rule reads)."""
+    return next(
+        (e for e in _bs1_entries(view, ctx) if e["strength"] != "Supporting"), None
+    )
+
+
+def _inside_hi(stat: float, band: dict) -> bool:
+    """`stat` within the band's upper bound (none: no bound). The bound
+    itself is inside unless the text excludes it (threshold_hi_op <)."""
+    hi = band.get("threshold_hi")
+    return hi is None or _OPS[band.get("threshold_hi_op") or "<="](stat, float(hi))
+
+
+def _above_hi(r, view: View, band: dict | None):
+    """BS1 met at a statistic at or above the band's upper bound is withdrawn."""
+    stat = (r.inputs or {}).get("benign_statistic")
+    if r.met != MET or band is None or stat is None or _inside_hi(float(stat), band):
+        return r
+    op = ">=" if band.get("threshold_hi_op") == "<" else ">"
+    return _change(r, view, NOT_MET, None, "above_upper_bound",
+                   f"benign statistic {stat:g} {op} {band['threshold_hi']:g}, "
+                   f"the upper bound of the spec's BS1_{r.strength}")  # fmt: skip
+
+
 def _bs1(r, view: View, ctx: AcmgContext, allow_supporting: bool = True):
-    entries = [e for e in view.entries("BS1", ctx.moi) if e["metric"] == "benign_af"]
-    strong = next((e for e in entries if e["strength"] != "Supporting"), None)
+    entries = _bs1_entries(view, ctx)
+    strong = _strong(view, ctx)
     sup = next((e for e in entries if e["strength"] == "Supporting"), None)
     if r.met == MET and strong is not None:
         s = STRENGTH[strong["strength"]]
         own = view.label in str((r.inputs or {}).get("threshold_from") or "")
         if own and s != r.strength:
-            return _change(r, view, MET, s, "strength", f"BS1 applied at {s}")
-        return r
+            r = _change(r, view, MET, s, "strength", f"BS1 applied at {s}")
+        return _above_hi(r, view, strong) if own else r
     if r.met != NOT_MET or sup is None or not allow_supporting:
         return r
     i = r.inputs or {}
@@ -440,13 +521,15 @@ def _bs1(r, view: View, ctx: AcmgContext, allow_supporting: bool = True):
     gnomad = i.get("gnomad") or {}
     from cli.acmg_population import BA1_MIN_AN
 
-    if stat is None or i.get("benign_statistic_from") != FAF:
+    if stat is None or i.get("benign_statistic_from") != (_stat(sup) or FAF):
         return r
     if (gnomad.get("an") or 0) < BA1_MIN_AN:
         return r
     if gnomad.get("filters") not in (None, "PASS"):
         return r
-    if _OPS[sup["op"]](float(stat), float(sup["threshold_lo"])):
+    if _OPS[sup["op"]](float(stat), float(sup["threshold_lo"])) and _inside_hi(
+        float(stat), sup
+    ):
         return _change(r, view, MET, SUPPORTING, "bs1_supporting",
                        f"benign statistic {stat:g} {sup['op']} "
                        f"{sup['threshold_lo']:g}: BS1_Supporting")  # fmt: skip
@@ -485,17 +568,28 @@ def adjust(records: list, ctx: AcmgContext, view: View | None) -> list:
         return records
     # PM2 as the spec leaves it (a spec may not use PM2 at all)
     pm2_met = any(r.code == "PM2" and _structured(r, view).met == MET for r in records)
+    # BA1 as the spec leaves it: BA1 met keeps BS1 not_met
+    ba1_met = any(
+        r.code == "BA1" and _structured(_faf_only(r, view, ctx), view).met == MET
+        for r in records
+    )
     out = []
     for r in records:
         if r.code in ("BA1", "BS1"):
-            r = _faf_only(r, view)
+            r = _faf_only(r, view, ctx)
         if r.code in ("PP3", "BP4"):
             r = _bands(r, view, ctx)
         elif r.code == "BS1":
             # a spec whose BS1 Supporting band reaches below its PM2 cut-off
             # (PTEN v3.2) never gives both: PM2 met keeps BS1 not_met
-            r = _bs1(r, view, ctx, allow_supporting=not pm2_met)
-        out.append(_structured(r, view))
+            r = _bs1(r, view, ctx, allow_supporting=not pm2_met and not ba1_met)
+            if ba1_met and r.met == MET:
+                r = _change(r, view, NOT_MET, None, "ba1_met",
+                            "BA1 is met; BS1 is not applied beside it")  # fmt: skip
+        # a PVS1 strength read from the spec's own text (cli/acmg_pvs1.py)
+        # is not capped again by the registry's strength fields
+        spec_pvs1 = r.code == "PVS1" and "cspec_pvs1" in (r.inputs or {})
+        out.append(r if spec_pvs1 else _structured(r, view))
     return out
 
 

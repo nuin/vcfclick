@@ -40,12 +40,16 @@ def load_settings(
     evidence_file: str | None = None,
     phenotype_assessment: str | None = None,
     acmg_generic: bool = False,
+    splice_location_only: bool = False,
+    lb_two_supporting: bool = False,
 ) -> AcmgSettings:
     """Settings of a run: the BA1 exception list (module constant plus the
     store's acmg_ba1_exceptions), the user's gene file, the phenotype fit of
     the de novo criteria, the external segregation counts and the reference
     FASTA of PVS1 (raises annotations.fasta.FastaError when unindexed), and
-    the store's ClinGen CSpec tables unless `acmg_generic` (cli/acmg_cspec.py)."""
+    the store's ClinGen CSpec tables unless `acmg_generic` (cli/acmg_cspec.py).
+    `splice_location_only` and `lb_two_supporting` are the opt-in departures
+    of docs/ACMG.md (cli/acmg_splice.py, cli/acmg_points.combine)."""
     from annotations.acmg_ba1 import exception_map
     from annotations.db import read_connection
 
@@ -90,6 +94,10 @@ def load_settings(
         inputs["evidence_file"] = str(evidence_file)
     if phenotype_assessment:
         inputs["phenotype_assessment"] = phenotype_assessment
+    if splice_location_only:
+        inputs["splice_location_only"] = True
+    if lb_two_supporting:
+        inputs["lb_two_supporting"] = True
     if acmg_generic:
         inputs["acmg_generic"] = True
     else:
@@ -157,6 +165,13 @@ def settings_summary(settings: AcmgSettings) -> dict:
         # --acmg-generic; null when the store has none loaded
         "acmg_generic": bool(settings.inputs.get("acmg_generic", False)),
         "cspec": settings_block(settings),
+        # opt-in departures (docs/ACMG.md): written only when on, so a run
+        # without them keeps its document byte for byte
+        **{
+            k: True
+            for k in ("splice_location_only", "lb_two_supporting")
+            if settings.inputs.get(k)
+        },
     }
 
 
@@ -177,7 +192,11 @@ def classify(ctx: AcmgContext) -> dict:
         ctx, lambda c: [r for r in evaluate(c) if r.code not in skip]
     )
     records = apply_caps(records)
-    out = {"criteria": [r.to_dict() for r in records], **combine(records)}
+    lb2 = bool(ctx.settings.inputs.get("lb_two_supporting"))
+    out = {
+        "criteria": [r.to_dict() for r in records],
+        **combine(records, lb_two_supporting=lb2),
+    }
     if ctx.settings.inputs.get("cspec_index") is not None:
         # the specification applied to this variant (schema 1.7), or why none
         out["cspec"] = spec
@@ -225,7 +244,12 @@ def add_to_document(
     doc["acmg"] = {
         "banner": BANNER,
         "points_source": TAVTIGIAN_2020,
-        "classes": "P >= 10, LP 6..9, VUS 0..5, LB -1..-6, B <= -7; BA1 forces B",
+        "classes": (
+            "P >= 10, LP 6..9, VUS -1..5, LB -2..-6, B <= -7; BA1 forces B "
+            "(--acmg-lb-two-supporting)"
+            if settings.inputs.get("lb_two_supporting")
+            else "P >= 10, LP 6..9, VUS 0..5, LB -1..-6, B <= -7; BA1 forces B"
+        ),
         "settings": settings_summary(settings),
         "counts": _class_counts(results),
         "disagree_with_2015": sum(1 for x in results if not x["acmg2015"]["agrees"]),
@@ -499,7 +523,10 @@ def benchmark_classifier(inp) -> dict:
     out of the run: the baseline of docs/BENCHMARK.md's "without" figures.
     VCFCLICK_ACMG_GENERIC=1 ignores the store's ClinGen CSpec tables
     (--acmg-generic); the spec of a record is picked by its gene, MONDO id
-    and mode of inheritance, never its expert panel."""
+    and mode of inheritance, never its expert panel.
+    VCFCLICK_ACMG_SPLICE_LOCATION_ONLY=1 (--acmg-splice-location-only) and
+    VCFCLICK_ACMG_LB_TWO_SUPPORTING=1 (--acmg-lb-two-supporting) turn on the
+    opt-in departures of docs/ACMG.md."""
     import dataclasses
     import os
 
@@ -520,6 +547,8 @@ def benchmark_classifier(inp) -> dict:
         fasta=str(fasta) if fasta else None,
         predictor=predictor,
         acmg_generic=_flag("VCFCLICK_ACMG_GENERIC"),
+        splice_location_only=_flag("VCFCLICK_ACMG_SPLICE_LOCATION_ONLY"),
+        lb_two_supporting=_flag("VCFCLICK_ACMG_LB_TWO_SUPPORTING"),
     )
     route = os.environ.get("VCFCLICK_ACMG_PVS1_CLINVAR_MECHANISM", "1")
     if route not in ("0", "1"):
