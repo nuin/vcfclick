@@ -1045,7 +1045,13 @@ def annotations_load_cspec(
     """
     import tempfile
 
-    from annotations.cspec import ATTRIBUTION, CSpecError, fetch_snapshot, load
+    from annotations.cspec import (
+        ATTRIBUTION,
+        CSpecError,
+        fetch_snapshot,
+        load,
+        pvs1_model_check,
+    )
 
     if snapshot and save:
         raise click.UsageError("--save is for a fetched snapshot; not with --dir")
@@ -1079,6 +1085,21 @@ def annotations_load_cspec(
             f"stale    {counts['stale']} curated thresholds: their specification "
             "text changed; they are kept as 'auto' and not applied"
         )
+    check = pvs1_model_check()
+    if check is not None:
+        click.echo(
+            f"pvs1     {check['on_store_models']} of {check['rules']} PVS1 strength "
+            "rules are on a MANE Select model of the store"
+        )
+        if check["missing"]:
+            shown = ", ".join(f"{r} ({t})" for r, t in check["missing"][:5])
+            more = ", ..." if len(check["missing"]) > 5 else ""
+            click.echo(
+                f"warning: {len(check['missing'])} PVS1 strength rules name a "
+                f"transcript the store lacks: {shown}{more}. They apply nothing; "
+                "the rules name GENCODE v45 MANE Select models",
+                err=True,
+            )
     click.echo(f"source   {ATTRIBUTION} (CC0 1.0)")
 
 

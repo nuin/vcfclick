@@ -273,9 +273,14 @@ def _write_report(truth, records, predictions, split, out: Path, csq_summary) ->
     banner = predictions.get("banner")
     if banner:
         report["banner"] = banner
+    warnings = predictions.get("warnings") or []
+    if warnings:
+        report["warnings"] = list(warnings)
     (out / "report.json").write_text(json.dumps(report, indent=1) + "\n")
     table = criteria_table(report)
     (out / "criteria.tsv").write_text(table)
+    for w in warnings:
+        click.echo(f"warning: {w}", err=True)
     if banner:
         click.echo(banner)
     click.echo(

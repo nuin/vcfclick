@@ -597,6 +597,174 @@ def test_db_evidence_acmg_fasta(backend, vcfclick_home, tmp_path, monkeypatch):
     assert r.returncode != 0 and "need --acmg" in r.stderr
 
 
+def _genea_store(tmp_path, monkeypatch):
+    """GENEA (ENST1.1, MANE Select, HI 3) in an annotation store at
+    tmp_path, and its FASTA; GN901's PVS1 made applicable at Very Strong
+    and Strong in the tests.test_acmg_cspec snapshot."""
+    import dataclasses
+
+    import duckdb
+
+    import tests.test_acmg_cspec as tc
+    from annotations.loaders.gencode_transcripts import load
+
+    store = tmp_path / "ann.duckdb"
+    monkeypatch.setenv("VCFCLICK_ANNOTATIONS_DB", str(store))
+    g = dataclasses.replace(gene_a("-"), name="GENEA", tx="ENST1.1")
+    gff = tmp_path / "g.gff3"
+    gff.write_text("##gff-version 3\n" + g.gff3())
+    load(gff, replace=True)
+    conn = duckdb.connect(str(store))
+    conn.execute("INSERT INTO gene_dosage (gene_symbol, hi_score) VALUES ('GENEA', 3)")
+    # the variant's gene, which selects GN901
+    conn.execute(
+        "INSERT INTO refseq_genes VALUES ('GENEA', ?, 1, ?, '-', 'id', "
+        "'protein_coding')",
+        [CONTIG, len(g.seq)],
+    )
+    conn.close()
+    fa = tmp_path / "ref.fa"
+    write_fasta(fa, g.seq)
+    text = "PVS1: loss of function is the mechanism"
+    monkeypatch.setitem(tc.TEXT, ("PVS1", "Very Strong"), text)
+    monkeypatch.setitem(tc.TEXT, ("PVS1", "Strong"), text)
+    monkeypatch.setattr(tc, "NOT_APPLICABLE", {("PM2", "Moderate")})
+    return store, g, fa
+
+
+def _genea_snapshot(tmp_path, mane):
+    """A snapshot whose GN901 PVS1 rule (NF1 -> Strong) names `mane`."""
+    import tests.test_acmg_cspec as tc
+
+    e = tc._entry("GN901", "PVS1", "Strong", "pvs1_strength", "leaf", None,
+                  "loss of function",
+                  pvs1={"leaves": ["NF1"], "outcome": "Strong",
+                        **tc.TX, "mane_select": mane})  # fmt: skip
+    return tc.snapshot(tmp_path / mane, [e])
+
+
+@pytest.mark.parametrize("backend", ("chdb", "duckdb"))
+def test_db_evidence_warns_when_spec_pvs1_rules_are_skipped(
+    backend, vcfclick_home, tmp_path, monkeypatch
+):
+    """GN901's PVS1 rule (NF1 -> Strong) on the store's MANE Select model
+    ENST1.1: applied, no warning. The rule on ENST1.2 (another GENCODE
+    release): `load-cspec` warns, the tree's Very Strong stays, the record
+    says why and the run warns once. A row without mane_select (stored
+    before #143): the same, with the reload reason."""
+    import duckdb
+
+    from cli.acmg_pvs1 import RELOAD, STALE_REASON
+
+    store, g, fa = _genea_store(tmp_path, monkeypatch)
+    fs = g.deletion(40)
+    vcf = _cohort(tmp_path, g, [fs])
+    ped = tmp_path / "t.ped"
+    ped.write_text("f\tCHILD\tFATHER\tMOTHER\t1\t2\nf\tFATHER\t0\t0\t1\t1\n"
+                   "f\tMOTHER\t0\t0\t2\t1\n")  # fmt: skip
+    run_cli(vcfclick_home, backend, "db", "create", "t")
+    run_cli(vcfclick_home, backend, "db", "ingest", "t", str(vcf), "--serial")
+    run_cli(vcfclick_home, backend, "db", "ped", "t", str(ped))
+
+    def load_cspec(mane):
+        snap, cur = _genea_snapshot(tmp_path, mane)
+        return run_cli(vcfclick_home, "duckdb", "annotations", "load-cspec",
+                       "--dir", str(snap), "--curated", str(cur))  # fmt: skip
+
+    def evidence(fmt="json"):
+        return run_cli(
+            vcfclick_home, backend, "db", "evidence", "t", "--proband", "CHILD",
+            "--variant", f"{CONTIG}:{fs.pos}:{fs.ref}:{fs.alt}", "--acmg",
+            "--fasta", str(fa), "--format", fmt,
+        )  # fmt: skip
+
+    def pvs1(r):
+        doc = json.loads(r.stdout)
+        (rec,) = [
+            c for c in doc["variants"][0]["acmg"]["criteria"] if c["code"] == "PVS1"
+        ]
+        return doc, rec
+
+    out = load_cspec("ENST1.1")
+    assert (
+        "pvs1     1 of 1 PVS1 strength rules are on a MANE Select model" in out.stdout
+    )
+    assert "warning" not in out.stderr
+    r = evidence()
+    doc, rec = pvs1(r)
+    assert (rec["met"], rec["strength"]) == (MET, "Strong"), rec["reason"]
+    assert rec["inputs"]["cspec_pvs1"]["rule_id"].startswith("GN901:PVS1")
+    assert "cspec_pvs1_skipped" not in rec["inputs"]
+    assert "cspec_pvs1_skipped" not in doc["acmg"]
+    assert not any("CSpec PVS1" in n for n in doc["notes"])
+    assert "CSpec PVS1" not in r.stderr
+
+    out = load_cspec("ENST1.2")
+    assert "pvs1     0 of 1 PVS1 strength rules" in out.stdout
+    assert "GN901:PVS1:Strong:0 (ENST1.2)" in out.stderr
+    r = evidence()
+    doc, rec = pvs1(r)
+    assert (rec["met"], rec["strength"]) == (MET, "Very Strong")
+    assert "cspec_pvs1" not in rec["inputs"]
+    s = rec["inputs"]["cspec_pvs1_skipped"]
+    assert s["reason"] == "rules on ENST1.2, NM_1.1, store model ENST1.1"
+    assert doc["acmg"]["cspec_pvs1_skipped"]["transcript_mismatch"] == 1
+    (note,) = [n for n in doc["notes"] if "CSpec PVS1" in n]
+    assert "not applied to 1 variant(s)" in note and RELOAD in note
+    assert r.stderr.count("CSpec PVS1") == 1
+    table = evidence("table")
+    assert table.stderr.count("CSpec PVS1") == 1 and "GN901" in table.stderr
+
+    # a row stored before the rules named their transcript
+    conn = duckdb.connect(str(store))
+    ((rid, text),) = conn.execute(
+        "SELECT rule_id, region_spec FROM cspec_rules WHERE metric = 'pvs1_strength'"
+    ).fetchall()
+    p = json.loads(text)
+    del p["mane_select"], p["mane_refseq"]
+    conn.execute("UPDATE cspec_rules SET region_spec = ? WHERE rule_id = ?",
+                 [json.dumps(p), rid])  # fmt: skip
+    conn.close()
+    r = evidence()
+    doc, rec = pvs1(r)
+    assert rec["strength"] == "Very Strong"
+    assert rec["inputs"]["cspec_pvs1_skipped"]["reason"] == STALE_REASON
+    assert doc["acmg"]["cspec_pvs1_skipped"]["stale_rules"] == 1
+    assert "rules stored before the transcript check" in r.stderr
+
+
+def test_benchmark_predictions_warn_when_spec_pvs1_rules_are_skipped(
+    tmp_path, monkeypatch
+):
+    """The `vcfclick-acmg` classifier: a top-level `warnings` entry and
+    `cspec_pvs1_skipped` counts only when a rule was skipped; the scorer
+    reads the warning back."""
+    from annotations import cspec as cs
+    from benchmark.acmg_score import parse_predictions
+    from cli.acmg_analysis import benchmark_predictions, load_settings
+
+    _store, g, fa = _genea_store(tmp_path, monkeypatch)
+    fs = g.deletion(40)
+    recs = [{"record_id": "a", "gene": "GENEA", "moi": "AD",
+             "variant": f"{CONTIG}:{fs.pos}:{fs.ref}:{fs.alt}"}]  # fmt: skip
+
+    def run(mane):
+        cs.load(*_genea_snapshot(tmp_path, mane))
+        doc = benchmark_predictions(recs, load_settings(fasta=str(fa)))
+        return doc, doc["predictions"][0]
+
+    doc, p = run("ENST1.1")
+    assert p["strengths"]["PVS1"] == "Strong"
+    assert "warnings" not in doc and "cspec_pvs1_skipped" not in doc
+    assert parse_predictions(doc)["warnings"] == []
+    doc, p = run("ENST1.2")
+    assert p["strengths"]["PVS1"] == "Very Strong"
+    (line,) = doc["warnings"]
+    assert "GN901" in line and "rules on ENST1.2, NM_1.1, store model ENST1.1" in line
+    assert doc["cspec_pvs1_skipped"]["transcript_mismatch"] == 1
+    assert parse_predictions(doc)["warnings"] == [line]
+
+
 def test_db_evidence_ss1_with_a_spliceai_score_counts_pvs1_once(
     vcfclick_home, tmp_path, monkeypatch
 ):
@@ -1164,6 +1332,68 @@ def test_a_stored_rule_without_its_transcript_applies_nothing(tmp_path):
         r["region_spec"] = json.dumps(p)
     rec = _spec_run(g, g.nonsense(140), view, tmp_path=tmp_path)
     assert (rec.strength, "cspec_pvs1" in rec.inputs) == ("Strong", False)
+    from cli.acmg_pvs1 import STALE_REASON
+
+    s = rec.inputs["cspec_pvs1_skipped"]
+    assert (s["skipped"], s["kind"], s["reason"]) == (True, "stale_rules", STALE_REASON)
+    assert (s["spec_id"], s["rules"], s["store_transcript"]) == ("GN990", 1, "SYN1-201")
+    assert "rule_transcripts" not in s
+
+
+def test_a_rule_on_another_transcript_version_is_marked_skipped(tmp_path):
+    """The store's MANE Select model is SYN1-201.2 (another GENCODE
+    release), the rule names SYN1-201: the tree's strength, and why."""
+    g = gene_a("+")
+    rule = {"leaves": NF_ESC, "variant_types": ["nonsense"], "exons": [7],
+            "outcome": "Very Strong", "mane_refseq": "NM_9.1"}  # fmt: skip
+    rec = _spec_run(g, g.nonsense(140), _spec_view(rule), tmp_path=tmp_path,
+                    tx="SYN1-201.2")  # fmt: skip
+    assert (rec.strength, "cspec_pvs1" in rec.inputs) == ("Strong", False)
+    s = rec.inputs["cspec_pvs1_skipped"]
+    assert s["kind"] == "transcript_mismatch"
+    assert s["rule_transcripts"] == ["NM_9.1", "SYN1-201"]
+    assert s["reason"] == "rules on NM_9.1, SYN1-201, store model SYN1-201.2"
+
+
+def test_no_skip_marker_where_no_rule_could_have_applied(tmp_path):
+    """A matching store, a leaf no rule covers, a non-MANE model and a gene
+    without the spec: no `cspec_pvs1_skipped`."""
+    g = gene_a("+")
+    rule = {"leaves": NF_ESC, "exons": [7], "outcome": "Very Strong"}
+    rec = _spec_run(g, g.nonsense(140), _spec_view(rule), tmp_path=tmp_path)
+    assert "cspec_pvs1" in rec.inputs and "cspec_pvs1_skipped" not in rec.inputs
+    # the rule's exon does not match: the rule was read on its model
+    other = {"leaves": NF_ESC, "exons": [6], "outcome": "Very Strong"}
+    rec = _spec_run(g, g.nonsense(140), _spec_view(other), tmp_path=tmp_path)
+    assert "cspec_pvs1_skipped" not in rec.inputs
+    nf1 = {"leaves": ["NF1"], "outcome": "Strong"}
+    for kw in ({"tx": "SYN1-201.2"}, {"mane": False, "tx": "SYN1-201.2"}):
+        rec = _spec_run(g, g.nonsense(140), _spec_view(nf1), tmp_path=tmp_path, **kw)
+        assert "cspec_pvs1_skipped" not in rec.inputs, kw
+    rec = _spec_run(g, g.nonsense(140), _spec_view(rule, gene="SYN2"),
+                    tmp_path=tmp_path, tx="SYN1-201.2")  # fmt: skip
+    assert "cspec_pvs1_skipped" not in rec.inputs
+
+
+def test_skipped_warning_counts_the_run():
+    from cli.acmg_pvs1 import RELOAD, skipped_warning
+
+    def rec(**h):
+        return {"code": "PVS1", "inputs": {"cspec_pvs1_skipped": h}}
+
+    stale = rec(kind="stale_rules", spec_id="GN1", store_transcript="ENST1.1")
+    other = rec(kind="transcript_mismatch", spec_id="GN2",
+                store_transcript="ENST2.4", rule_transcripts=["ENST2.5"])  # fmt: skip
+    assert skipped_warning([None, {"code": "PVS1", "inputs": {}}]) is None
+    summary, line = skipped_warning([stale, other, other, None])
+    assert summary == {"variants": 3, "stale_rules": 1, "transcript_mismatch": 2,
+                       "specs": ["GN1", "GN2"], "reload": RELOAD}  # fmt: skip
+    assert "not applied to 3 variant(s)" in line
+    assert "1 with rules stored before the transcript check" in line
+    assert (
+        "2 on another transcript model (rules on ENST2.5, store model ENST2.4)" in line
+    )
+    assert f"`{RELOAD}`" in line and "GENCODE v45" in line
 
 
 @pytest.mark.parametrize(

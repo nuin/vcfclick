@@ -621,6 +621,34 @@ def test_cli_classifier_command_and_score(vcfclick_home, tmp_path, truth_dir):
         "-o", str(again),
     )  # fmt: skip
     assert json.loads((again / "report.json").read_text()) == report
+    assert "warnings" not in report
+
+
+@pytest.mark.usefixtures("needs_bcftools")
+def test_cli_run_prints_the_classifier_warnings(vcfclick_home, tmp_path, truth_dir):
+    """A predictions document's `warnings` (vcfclick-acmg: CSpec PVS1 rules
+    it did not read) reach stderr once each and the report."""
+    script = tmp_path / "clf.py"
+    script.write_text(
+        "import json, sys\n"
+        "recs = json.load(open(sys.argv[1]))\n"
+        "preds = [{'record_id': r['record_id'], 'classification': 'B',\n"
+        "          'criteria': {}} for r in recs]\n"
+        "json.dump({'schema': 'vcfclick.acmg-predictions/1', 'classifier': 'cmd',\n"
+        "           'warnings': ['CSpec PVS1 strength rules of GN1 were not'],\n"
+        "           'predictions': preds}, open(sys.argv[2], 'w'))\n"
+    )
+    out = tmp_path / "out"
+    r = run_cli(
+        vcfclick_home, "duckdb", "benchmark-acmg", "run", "--truth", str(truth_dir),
+        "--classifier-cmd", f"{sys.executable} {script} {{records}} {{out}}",
+        "--split", "heldout", "-o", str(out),
+    )  # fmt: skip
+    assert r.stderr.count("warning: CSpec PVS1 strength rules of GN1") == 1
+    report = json.loads((out / "report.json").read_text())
+    assert report["warnings"] == ["CSpec PVS1 strength rules of GN1 were not"]
+    with pytest.raises(PredictionError, match="warnings"):
+        parse_predictions({"predictions": [], "warnings": "x"})
 
 
 @pytest.mark.usefixtures("needs_bcftools")

@@ -70,9 +70,12 @@ def read_predictions(path: Path) -> dict:
 
 def parse_predictions(doc) -> dict:
     """{"classifier": str|None, "banner": str|None, "by_id": {record_id:
-    {...}}, "ignored": Counter}. `banner` is the document's research-preview
-    banner, which the report repeats."""
+    {...}}, "ignored": Counter, "warnings": [str]}. `banner` is the
+    document's research-preview banner, which the report repeats;
+    `warnings` are the classifier's run warnings, which the report keeps
+    and `benchmark-acmg` prints to stderr."""
     banner = None
+    warnings: list[str] = []
     if isinstance(doc, dict):
         schema = doc.get("schema", PREDICTIONS_SCHEMA)
         if schema != PREDICTIONS_SCHEMA:
@@ -82,6 +85,11 @@ def parse_predictions(doc) -> dict:
         banner = doc.get("banner")
         if banner is not None and not isinstance(banner, str):
             raise PredictionError("`banner` must be a string")
+        warnings = doc.get("warnings") or []
+        if not isinstance(warnings, list) or not all(
+            isinstance(w, str) for w in warnings
+        ):
+            raise PredictionError("`warnings` must be a list of strings")
     else:
         items, classifier = doc, None
     if not isinstance(items, list):
@@ -131,6 +139,7 @@ def parse_predictions(doc) -> dict:
         "banner": banner,
         "by_id": by_id,
         "ignored": ignored,
+        "warnings": warnings,
     }
 
 

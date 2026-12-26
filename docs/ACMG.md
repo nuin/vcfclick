@@ -955,6 +955,27 @@ of the gene or in the rule's own text, whole accession and version)
 loads as `auto` and applies nothing. A stored rule without `mane_select`
 (a store loaded before these keys) applies nothing until `annotations
 load-cspec` reloads it. Rules for two different MANE models never tie.
+
+The shipped rules name GENCODE v45 MANE Select models, id and version.
+A store whose transcripts come from another GENCODE release can carry
+another version of the same model (ENST00000269305.9 in place of .8),
+and a rule on it applies nothing. Either case is reported. When a rule
+of the variant's spec covers the tree's leaf on the store's MANE Select
+model and none is on that model, the PVS1 record keeps the tree's
+strength and `inputs.cspec_pvs1_skipped` says why: `skipped: true`,
+`spec_id`, `version`, `rules` (how many covered the leaf),
+`store_transcript`, `kind` and `reason`. `kind` is `stale_rules` ("rules
+stored before the transcript check; rerun annotations load-cspec") or
+`transcript_mismatch` ("rules on <ids>, store model <id>", with
+`rule_transcripts`). The run then warns once: `db evidence --acmg` adds a
+line to `notes` (printed to stderr) and `acmg.cspec_pvs1_skipped` (counts:
+`variants`, `stale_rules`, `transcript_mismatch`, `specs`, `reload`); the
+`vcfclick-acmg` benchmark classifier adds `warnings` and
+`cspec_pvs1_skipped` to its predictions, and `benchmark-acmg run` prints
+the warning to stderr and keeps it in `report.json`. A run with nothing
+skipped has none of these keys. `annotations load-cspec` with transcripts
+loaded prints how many PVS1 strength rules are on a MANE Select model of
+the store and warns with the rule ids of the others.
 Rules are tried most specific first: the number of variant keys set
 (`exons`, `codons`, `variant_types`, `readthrough`), then of transcript
 guards (`exon_count`, `protein_length`), then the lower `rule_id`. The
