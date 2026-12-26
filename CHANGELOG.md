@@ -13,11 +13,16 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   `$VCFCLICK_HOME/cases` whose affected, unrelated proband carries the
   variant with a genotype that fits the mode of inheritance and HPO terms
   at a normalised Resnik best-match average of 0.6 or more, one count per
-  individual. Points only from a CSpec `probands` rule (a curated entry
-  may require PM2); without one PS4 is `not_evaluable` with the count.
-  An evidence-file PS4 row wins. Inputs list counted and excluded case
-  ids with reasons, never sample ids. `reanalyze` traces a PS4 change to
-  `ps4_case_store` (docs/ACMG.md). Off, output is byte-identical.
+  individual and variant. Unrelatedness must be established (declared
+  family ids that differ, PED family ids read for parentless samples, or
+  KING on the same cohort); a KING refusal excludes the cohort's cases.
+  Points only from a CSpec `probands` rule (a curated entry may require
+  PM2, and an internal frequency that withdraws PM2 withdraws PS4);
+  without one PS4 is `not_evaluable` with the count. An evidence-file
+  PS4 row wins. Inputs list counted and excluded case ids with reasons,
+  never sample ids. `reanalyze` traces a PS4 change, including a stored
+  case that gains or loses the variant, to `ps4_case_store`
+  (docs/ACMG.md). Off, output is byte-identical.
 - ORACLE arm of the ACMG benchmark, an upper bound and never a result:
   `benchmark-acmg run --classifier vcfclick-acmg --case-evidence-oracle`
   gives each ERepo record its curated PP4, PM3, PS4, PS3, PP1, PS2, PM6,

@@ -123,7 +123,7 @@ CRITERION_SOURCES: dict[str, tuple[str, ...]] = {
     "BS4": (),
     "PS3": (),
     "BS3": (),
-    "PS4": (CASE_STORE,),
+    "PS4": (CASE_STORE, *_POP),  # a spec rule can require PM2
     "PP4": PHENOTYPE,
 }
 
@@ -350,6 +350,15 @@ def apply_internal(evidence: dict, block: dict) -> None:
         if changed and pm2 is not None and pm2.met == "met":
             by["PM2"] = _set(pm2, "not_met", None, freq, block, "internal AF above BS1")
             changed.append("PM2")
+            # a case-store PS4 whose spec requires PM2 falls with it
+            ps4 = by.get("PS4")
+            if ps4 is not None:
+                from cli.acmg_case_store import withdraw_for_pm2
+
+                withdrawn = withdraw_for_pm2(ps4)
+                if withdrawn is not None:
+                    by["PS4"] = withdrawn
+                    changed.append("PS4")
         if not changed:
             continue
         records = [by[r.code] for r in records]

@@ -15,6 +15,7 @@ import dataclasses
 import hashlib
 import json
 import os
+import shutil
 from pathlib import Path
 from unittest import mock
 
@@ -57,9 +58,11 @@ def stored_case(
     ingest: str = "x1",
     phase: dict | None = None,
     partner=None,
+    pos: int = 1000,
 ) -> Path:
-    """A minimal case file whose latest run ranks VARIANT for `proband`."""
-    variants = [{"chrom": "chr1", "pos": 1000, "ref": "A", "alt": "G", "gt": gt}]
+    """A minimal case file whose latest run ranks VARIANT (another variant
+    with `pos`) for `proband`."""
+    variants = [{"chrom": "chr1", "pos": pos, "ref": "A", "alt": "G", "gt": gt}]
     if partner is not None:
         variants.append({"chrom": "chr1", "pos": partner, "ref": "C", "alt": "T",
                          "gt": 1})  # fmt: skip
@@ -147,12 +150,14 @@ def _session():
                           "hp_release": "synth"})()  # fmt: skip
 
 
-def _build(home, monkeypatch, *, terms=(SEIZURE,), kinship=None, case=None):
+def _build(home, monkeypatch, *, terms=(SEIZURE,), kinship=None, case=None,
+           kin_error=None, ped=None):  # fmt: skip
     monkeypatch.setenv("VCFCLICK_HOME", str(home))
     monkeypatch.setattr("cli.rank_analysis.family_of", lambda *a: _Fam())
     monkeypatch.setattr(acs, "_phenotype", lambda t: (_session(), None) if t else
                         (None, "this proband has no HPO terms"))  # fmt: skip
-    monkeypatch.setattr(acs, "_kinship", lambda *a: dict(kinship or {}))
+    monkeypatch.setattr(acs, "_kinship", lambda *a: (dict(kinship or {}), kin_error))
+    monkeypatch.setattr(acs, "_pedigree", lambda *a: dict(ped or {}))
     return acs.build(None, db="t", ingest_id="g1", proband="CHILD", terms=terms,
                      case=case)  # fmt: skip
 
@@ -180,8 +185,10 @@ def test_the_scan_excludes_with_reasons_and_counts_an_individual_once(
                             "STRANGER": ("unrelated", 0.01)})  # fmt: skip
     st = {k: (v["status"], v.get("reason")) for k, v in block["cases"].items()}
     assert "t/self" not in st  # this run's own case file is not read
+    # both cases of P1 are eligible; which one counts is decided per variant
     assert st["other/a1"] == ("eligible", None)
-    assert st["other/a2"] == ("excluded", "same individual as other/a1")
+    assert st["other/a2"] == ("eligible", None)
+    assert block["cases"]["other/a2"]["individual"] == "other/a1"
     assert st["other/u1"] == ("excluded", "proband not affected")
     assert st["other/m1"][0] == "excluded" and "below the floor" in st["other/m1"][1]
     assert st["other/n1"] == ("excluded", "no HPO terms to compare")
@@ -578,3 +585,283 @@ def test_benchmark_refuses_the_case_store_variable(monkeypatch):
     monkeypatch.setenv("VCFCLICK_ACMG_PS4_CASE_STORE", "1")
     with pytest.raises(ValueError, match="no proband"):
         benchmark_classifier(SimpleNamespace(records=[], db=None))
+
+
+# ───────────────────────────── review fixes ─────────────────────────────
+
+
+def _counted(block, moi="AD"):
+    rec = acs.ps4_record(_ctx(block, BANDS, moi=moi), block)
+    return rec, rec.inputs["case_store"]
+
+
+def test_an_individual_counts_through_whichever_case_carries_the_variant(
+    tmp_path, monkeypatch
+):
+    home = tmp_path / "home"
+    # P1: the first case ranks another variant, the second ranks VARIANT
+    stored_case(home, "other", "a1", "P1", family="F1", pos=2000)
+    stored_case(home, "other", "a2", "P1", family="F1")
+    # P2: the first case's terms fall below the floor, the second's match
+    stored_case(home, "other", "b1", "P2", family="F2", terms=(CATARACT,))
+    stored_case(home, "other", "b2", "P2", family="F2")
+    # P3: two eligible carrier cases count once
+    stored_case(home, "other", "c1", "P3", family="F3")
+    stored_case(home, "other", "c2", "P3", family="F3")
+    block = _build(home, monkeypatch)
+    rec, cs_in = _counted(block)
+    assert [r["case"] for r in cs_in["counted"]] == ["other/a2", "other/b2", "other/c1"]
+    excluded = {r["case"]: r["reason"] for r in cs_in["excluded"]}
+    assert excluded["other/c2"] == "same individual as other/c1"
+    assert "below the floor" in excluded["other/b1"]
+    assert "other/a1" not in excluded  # it does not carry the variant
+    assert (rec.met, rec.strength) == (MET, MODERATE)
+
+
+def test_a_counting_genotype_is_preferred_within_an_individual():
+    block = _block(("o/x1", 1, False), ("o/x2", 2, False))
+    for cid in ("o/x1", "o/x2"):
+        block["cases"][cid]["individual"] = "o/x1"
+    _, cs_in = _counted(block, moi="AR")
+    assert [r["case"] for r in cs_in["counted"]] == ["o/x2"]
+    assert cs_in["not_counted"] == []
+    assert cs_in["excluded"] == [{"case": "o/x1", "reason": "same individual as o/x2"}]
+
+
+@pytest.mark.parametrize(
+    "gt, moi, chrom, counts",
+    [(None, "AD", "chr1", False), (0, "AD", "chr1", False), (1, "AD", "chr1", True),
+     (2, "AD", "chr1", False), (2, "XLD", "chrX", True), (None, "AR", "chr1", False),
+     (2, "AR", "chr1", True), (1, "AR", "chr1", False)],
+)  # fmt: skip
+def test_the_genotype_must_fit_the_mode_of_inheritance(gt, moi, chrom, counts):
+    block = _block(("o/c1", gt, False))
+    if chrom != "chr1":
+        block["carriers"] = {("X", 1000, "A", "G"): block["carriers"][KEY]}
+    inputs = {acs.KEY: block, "cspec_view": _view(BANDS)}
+    ctx = AcmgContext(key=(chrom, 1000, "A", "G"), genes=("GENEA",), moi=moi,
+                      settings=AcmgSettings(inputs=inputs))  # fmt: skip
+    cs_in = acs.ps4_record(ctx, block).inputs["case_store"]
+    assert cs_in["count"] == (1 if counts else 0)
+    if not counts:
+        assert cs_in["not_counted"][0]["case"] == "o/c1"
+
+
+def test_a_kinship_refusal_excludes_every_case_of_this_cohort(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    stored_case(home, "t", "k1", "COUSIN", ingest="g1", family="FAM9")
+    stored_case(home, "other", "o1", "P1", family="F1")
+    block = _build(home, monkeypatch, kin_error="KING kinship refused on this cohort")
+    assert block["cases"]["t/k1"]["status"] == "excluded"
+    assert block["cases"]["t/k1"]["reason"] == (
+        "unrelatedness not established: KING kinship refused on this cohort"
+    )
+    assert block["cases"]["other/o1"]["status"] == "eligible"
+    assert block["kinship_error"] == "KING kinship refused on this cohort"
+    rec = acs.ps4_record(_ctx(block, BANDS), block)
+    assert rec.inputs["case_store"]["kinship_error"] == block["kinship_error"]
+
+
+def test_kinship_failures_other_than_a_refusal_are_raised(monkeypatch):
+    import click
+
+    def boom(*a, **k):
+        raise RuntimeError("storage failed")
+
+    monkeypatch.setattr("cli.relatedness_analysis.relatedness", boom)
+    with pytest.raises(RuntimeError):
+        acs._kinship(None, "g1", "CHILD", ["X"])
+
+    def refuse(*a, **k):
+        raise click.ClickException("unknown sample id(s): 'SECRET'")
+
+    monkeypatch.setattr("cli.relatedness_analysis.relatedness", refuse)
+    kin, why = acs._kinship(None, "g1", "CHILD", ["X"])
+    assert kin == {} and "SECRET" not in why
+
+
+def test_unrelatedness_must_be_established(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    # same cohort, no family id anywhere, KING cannot classify
+    stored_case(home, "t", "nofam", "LONER", ingest="g1")
+    # same cohort, KING never scored the sample
+    stored_case(home, "t", "gone", "GONE", ingest="g1", family="FAM7")
+    # same cohort, no family id, KING says unrelated
+    stored_case(home, "t", "kingok", "FAR", ingest="g1")
+    # another cohort without a family id
+    stored_case(home, "other", "o1", "P1")
+    # the PED family id of a parentless sample is read: same family
+    stored_case(home, "t", "pedfam", "AUNT", ingest="g1")
+    block = _build(
+        home, monkeypatch,
+        kinship={"LONER": ("insufficient-data", None), "FAR": ("unrelated", 0.01),
+                 "AUNT": ("insufficient-data", None)},
+        ped={"AUNT": ("FAM1", "affected"), "CHILD": (None, "affected")},
+    )  # fmt: skip
+    st = {k: (v["status"], v.get("reason")) for k, v in block["cases"].items()}
+    assert st["t/nofam"][0] == "excluded" and "not classifiable" in st["t/nofam"][1]
+    assert st["t/gone"][0] == "excluded" and "did not score" in st["t/gone"][1]
+    assert st["t/kingok"] == ("eligible", None)
+    assert block["cases"]["t/kingok"]["unrelated_by"] == (
+        "a family id is not declared; KING kinship 0.01 (unrelated) on this cohort"
+    )
+    assert st["other/o1"][0] == "excluded"
+    assert "kinship is not read across cohorts" in st["other/o1"][1]
+    assert st["t/pedfam"] == ("excluded", "same family id as this proband")
+
+
+def test_an_unaffected_stored_proband_by_ped_is_excluded(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    stored_case(home, "t", "u", "UNAFF", ingest="g1", family="FAM5")
+    block = _build(home, monkeypatch, ped={"UNAFF": ("FAM5", "unaffected")},
+                   kinship={"UNAFF": ("unrelated", 0.0)})  # fmt: skip
+    assert block["cases"]["t/u"]["reason"] == "proband not affected"
+
+
+def test_an_unaffected_index_proband_leaves_ps4_not_evaluable(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    stored_case(home, "other", "o1", "P1", family="F1")
+    stored_case(home, "other", "o2", "P2", family="F2")
+    block = _build(home, monkeypatch, ped={"CHILD": ("FAM1", "unaffected")})
+    rec = acs.ps4_record(_ctx(block, BANDS), block)
+    assert rec.met == NOT_EVALUABLE
+    assert rec.reason == acs.INDEX_UNAFFECTED
+    assert rec.inputs["case_store"]["count"] == 2
+
+
+def test_a_malformed_case_names_no_sample(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    d = stored_case(home, "other", "dup", "SECRET1")
+    doc = json.loads((d / "case.json").read_text())
+    doc["samples"].append(dict(doc["samples"][0]))
+    (d / "case.json").write_text(json.dumps(doc))
+    block = _build(home, monkeypatch)
+    assert block["cases"]["other/dup"] == {"status": "excluded",
+                                           "reason": acs.UNREADABLE}  # fmt: skip
+    assert "SECRET1" not in json.dumps(acs.run_block(block))
+
+
+def test_reanalyze_sees_a_stored_case_that_stops_carrying_the_variant():
+    from cli import case_reanalysis as cr
+
+    before = _block(("o/c1", 1, False), ("o/c2", 1, False))
+    after = _block(("o/c1", 1, False), ("o/c2", 1, False))
+    after["carriers"][KEY] = after["carriers"][KEY][:1]  # o/c2 no longer ranks it
+    assert before["cases"] == after["cases"]
+
+    def run(b):
+        return {"inputs": {acs.KEY: True}, acs.KEY: acs.run_block(b)}
+
+    assert run(before)[acs.KEY]["cases"]["o/c2"]["carries"] == {
+        "1:1000:A:G": {"gt": 1, "trans": False}
+    }
+    changes = cr.input_changes(run(before), run(after))
+    store = [c for c in changes if c["input"] == "case_store_cases"]
+    assert store and store[0]["changed"] == ["o/c2"]
+    assert cr.CASE_STORE in cr._differing([], changes)
+    # a gt change is seen too
+    gt = _block(("o/c1", 1, False), ("o/c2", 2, False))
+    store = [c for c in cr.input_changes(run(before), run(gt))
+             if c["input"] == "case_store_cases"]  # fmt: skip
+    assert store[0]["changed"] == ["o/c2"]
+
+
+def test_a_withdrawn_pm2_withdraws_a_case_store_ps4_that_requires_it():
+    from cli import case_reanalysis as cr
+    from cli.acmg_criteria import CriterionRecord
+
+    def rec(code, direction, met, strength, points, inputs):
+        return CriterionRecord(code=code, direction=direction, met=met,
+                               strength=strength, points=points, inputs=inputs,
+                               missing_input=None, rule="r", source="s",
+                               reason="r").to_dict()  # fmt: skip
+
+    criteria = [
+        rec("BS1", "benign", NOT_MET, None, 0, {"threshold": 0.001}),
+        rec("PM2", "pathogenic", MET, "Supporting", 1, {}),
+        rec("PS4", "pathogenic", MET, MODERATE, 2,
+            {"case_store": {"count": 2, "pm2": MET}}),
+    ]  # fmt: skip
+    ev = {"variants": [{"chrom": "chr1", "pos": 1000, "ref": "A", "alt": "G",
+                        "acmg": {"criteria": criteria}}]}  # fmt: skip
+    block = {"evaluable": True, "individuals": 2000, "ingest_ids": ["g1"],
+             "applied": [],
+             "variants": {cr.key_text(VARIANT): {"af": 0.01, "ac": 40, "an": 4000}}}  # fmt: skip
+    cr.apply_internal(ev, block)
+    by = {c["code"]: c for c in ev["variants"][0]["acmg"]["criteria"]}
+    assert by["PM2"]["met"] == NOT_MET
+    assert (by["PS4"]["met"], by["PS4"]["points"]) == (NOT_MET, 0)
+    assert by["PS4"]["inputs"]["case_store"]["pm2"] == NOT_MET
+    assert block["applied"][0]["criteria"] == ["BS1", "PM2", "PS4"]
+    # a PS4 whose spec does not require PM2 stays met
+    criteria[2] = rec("PS4", "pathogenic", MET, MODERATE, 2,
+                      {"case_store": {"count": 2}})  # fmt: skip
+    ev["variants"][0]["acmg"] = {"criteria": criteria}
+    block["applied"] = []
+    cr.apply_internal(ev, block)
+    by = {c["code"]: c for c in ev["variants"][0]["acmg"]["criteria"]}
+    assert by["PS4"]["met"] == MET
+
+
+KINSHIP_CODE = """
+import json, sys
+from cli import acmg_case_store as acs
+from tests.test_acmg_case_store import _session
+from storage import get_session
+acs._phenotype = lambda t: (_session(), None)
+sess = get_session()
+kin, err = acs._kinship(sess, "i1", "C1", ["C2", "U2"])
+block = acs.build(sess, db="r", ingest_id="i1", proband="C1", terms=["HP:0001250"])
+print(json.dumps({"kin": kin, "err": err, "cases": block["cases"]}))
+"""
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_kinship_runs_on_a_real_cohort(tmp_path, run_python, backend):
+    """`_kinship` and `build` against `db relatedness` on the genome-scale
+    fixture of tests/test_relatedness.py: C2 (C1's full sibling, declared in
+    another family without parents) is excluded by KING; U2 counts on it."""
+    home = tmp_path / "home"
+    home.mkdir()
+    ped = tmp_path / "split.ped"
+    ped.write_text(
+        "famA\tF\t0\t0\t1\t1\nfamA\tM\t0\t0\t2\t1\nfamA\tC1\tF\tM\t1\t2\n"
+        "famB\tC2\t0\t0\t2\t2\nfamC\tU2\t0\t0\t1\t2\n"
+    )
+    run_cli(home, backend, "db", "create", "r")
+    run_cli(home, backend, "db", "ingest", "r", str(FIXTURES / "related.vcf"),
+            "--ingest-id", "i1", "--serial")  # fmt: skip
+    run_cli(home, backend, "db", "ped", "r", str(ped))
+    stored_case(home, "r", "c2", "C2", ingest="i1", family=None)
+    stored_case(home, "r", "u2", "U2", ingest="i1", family=None)
+    out = run_python(home, KINSHIP_CODE, VCFCLICK_BACKEND=backend,
+                     VCFCLICK_DB_NAME="r")  # fmt: skip
+    got = json.loads(out.strip().splitlines()[-1])
+    assert got["err"] is None
+    assert got["kin"]["C2"][0] == "full-siblings"
+    assert got["kin"]["U2"][0] == "unrelated"
+    assert got["cases"]["r/c2"]["status"] == "excluded"
+    assert "(full-siblings): second degree or closer" in got["cases"]["r/c2"]["reason"]
+    assert got["cases"]["r/u2"]["status"] == "eligible"
+    # the family ids come from the PED (the stored runs declare none)
+    assert got["cases"]["r/u2"]["unrelated_by"].startswith("family ids differ; KING")
+
+
+def test_db_evidence_and_db_case_read_the_same_ps4(trio):
+    home = trio[0]
+    ev = _ps4(_evidence(trio, "--acmg-ps4-case-store"))
+    _cli(trio, "db", "case", "create", "t", "same", "--proband", "CHILD", "--hpo",
+         SEIZURE, "--acmg-ps4-case-store")  # fmt: skip
+    path = home / "cases" / "t" / "same" / "case.json"
+    try:
+        run = json.loads(path.read_text())["runs"][-1]
+    finally:
+        path.unlink()
+        shutil.rmtree(path.parent)
+    rec = next(r for r in run["evidence"]["variants"]
+               if (r["pos"], r["alt"]) == (1000, "G"))  # fmt: skip
+    case = next(c for c in rec["acmg"]["criteria"] if c["code"] == "PS4")
+    assert (case["met"], case["strength"]) == (ev["met"], ev["strength"])
+    a, b = ev["inputs"]["case_store"], case["inputs"]["case_store"]
+    for k in ("count", "counted", "not_counted", "moi", "spec_rule", "hpo_floor"):
+        assert a[k] == b[k], k

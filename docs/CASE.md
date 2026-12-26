@@ -69,7 +69,7 @@ different proband or ingestion is refused.
 | `provenance` | `vcfclick_version`, `schema_version` (the case document version), `annotation_releases`, `written_at` |
 | `proband`, `mode`, `hpo` | the latest run's inputs; `hpo.terms` holds each resolved term with its weight, plus `excluded`, `unknown`, `term_check` and `hpo_release` |
 | `created_at` | time of run 1 |
-| `runs` | one entry per run: `run`, `at`, `inputs`, `versions` (vcfclick, case, rank and evidence document versions), `annotation_sources` (source, release, licence, redistribution, file_sha256, loader_version, loaded_at), `hpo`, `rank` (the `db rank` JSON), `evidence` (records with `acmg.criteria`), `clinvar_plp` (the proband's calls with a P/LP ClinVar record: `release`, `calls`, `variants`), with `--internal-frequency` an `internal_frequency` block, and with `--acmg-ps4-case-store` a `ps4_case_store` block (`hpo_floor`, `similarity_method`, `hpo_release`, `phenotype_unavailable`, and `cases`: each other stored case read, by case id, with `status`, `reason`, `similarity` and `unrelated_by`; no sample id); a run saved by `reanalyze --save` also has `reanalysis` (`compared_with`, `counts`) |
+| `runs` | one entry per run: `run`, `at`, `inputs`, `versions` (vcfclick, case, rank and evidence document versions), `annotation_sources` (source, release, licence, redistribution, file_sha256, loader_version, loaded_at), `hpo`, `rank` (the `db rank` JSON), `evidence` (records with `acmg.criteria`), `clinvar_plp` (the proband's calls with a P/LP ClinVar record: `release`, `calls`, `variants`), with `--internal-frequency` an `internal_frequency` block, and with `--acmg-ps4-case-store` a `ps4_case_store` block (`hpo_floor`, `similarity_method`, `hpo_release`, `phenotype_unavailable`, `index_unaffected`, `kinship_error`, and `cases`: each other stored case read, by case id, with `status`, `reason`, `individual` (the first case id of its sample), `similarity`, `unrelated_by` and `carries` (each ranked variant with its `gt` and confirmed `trans`); no sample id); a run saved by `reanalyze --save` also has `reanalysis` (`compared_with`, `counts`) |
 | `finalized` | `null`, or `at`, `curator` and the log `seq` of the finalize entry |
 
 The cohort has no schema version number; `versions` records the case, rank
@@ -370,7 +370,9 @@ Every change carries `traced_to`, the source releases that explain it:
    `ps4_case_store` explains a PS4 change when the
    `--acmg-ps4-case-store` flag differs, or when both runs read the
    store and its `cases` block differs (a case added, removed or read
-   otherwise).
+   otherwise, or a stored case that gains or loses a variant or changes
+   its genotype or phase). With `--internal-frequency`, a PS4 whose spec
+   requires PM2 is withdrawn when the internal frequency withdraws PM2.
 
 A change with an empty `traced_to` has `untraced: true`: the result moved
 and no differing release explains it (a store reloaded with other data
