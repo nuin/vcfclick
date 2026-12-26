@@ -1535,7 +1535,7 @@ def test_vcfclick_acmg_reproduces_the_documented_pvs1_run(tmp_path):
     assert agreement["heldout_without_m9b"] < agreement["heldout"]
 
 
-CSPEC_EXPECTED = FIX / "vcfclick_acmg_cspec_7ec24a0f7d61.json"
+CSPEC_EXPECTED = FIX / "vcfclick_acmg_cspec_aac5c4c1ddb6.json"
 CSPEC_ENV = (
     "VCFCLICK_ACMG_TRUTH_DIR",
     "VCFCLICK_ACMG_CSPEC_STORE",
@@ -1595,7 +1595,7 @@ def cspec_block(predictions: dict, report: dict, truth: dict) -> dict:
 @pytest.mark.timeout(2400)
 def test_vcfclick_acmg_reproduces_the_documented_cspec_run(tmp_path):
     """The ClinGen CSpec section of docs/BENCHMARK.md: `run-cspec` on truth
-    7ec24a0f7d61, dev and held-out, with the store's specifications (cspec)
+    aac5c4c1ddb6, dev and held-out, with the store's specifications (cspec)
     and with VCFCLICK_ACMG_GENERIC=1 (generic), leak-free flags on, against
     the open-only store `acmg_benchmark_store.sh open-store` builds
     (VCFCLICK_ACMG_CSPEC_STORE), GENCODE v45 and the GRCh38 primary

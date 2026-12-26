@@ -859,6 +859,28 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- CSpec PVS1 strength rules now carry the transcript their spec numbers
+  on (`spec_transcript`) and the MANE Select model they run on
+  (`mane_select`, `mane_refseq`; docs/ACMG.md#clingen-vcep-specifications-cspec).
+  Their exons and codons had been guarded only by the MANE model's exon
+  count and protein length. Of 152 rules from 43 specs, 141 stand (31
+  specs on MANE Select, 9 on another version with the same exons and
+  coding sequence, NF1's numberless start-codon rule), 8 are renumbered
+  onto MANE Select (SLC9A6 GN033: exons 3, 10 to 4, 11, codons +10;
+  UBE3A GN037: codons +20, exons 7, 8 to 9, 10) and 3 are dropped (GN033
+  "up to p.A563" and its initiation-codon rule, GN037's initiation-codon
+  rule). Two read-through rules the specs state are added (GN033
+  Moderate, GN037 Very Strong): 151 rules ship. The loader refuses a
+  rule without the transcript keys, or on
+  another transcript without a `transcript_note`; a rule whose spec
+  transcript the snapshot no longer names loads stale; a store whose MANE
+  Select id or version differs applies none. Reload with `annotations
+  load-cspec`. docs/BENCHMARK.md's CSpec table and its golden
+  (`vcfclick_acmg_cspec_aac5c4c1ddb6.json`) move to truth aac5c4c1ddb6
+  with default settings: ERepo 3-class held-out 0.5621, dev 0.5912
+  (was 0.5516 / 0.5376 before the curated rules); every opt-in on is a
+  separate labelled row (0.5851 / 0.6182).
+
 - PVS1: an insertion between an exon's edge base and the intron next to
   it is read in the exon (a frameshift), no longer `not_evaluable` for a
   REF mismatch. On chrM the stop codons follow translation table 2 (TGA

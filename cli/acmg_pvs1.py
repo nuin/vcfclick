@@ -23,7 +23,10 @@ A selected CSpec (cli/acmg_cspec.py) whose PVS1 text states a strength for
 a leaf, an exon or a codon range (curated rows of metric `pvs1_strength`,
 annotations/cspec_curated.json) replaces the tree's strength for the
 variants it covers on the MANE Select transcript; `inputs.cspec_pvs1` names
-the rule and the tree's own outcome.
+the rule and the tree's own outcome. Each rule names the transcript its
+spec numbers on and the MANE Select model (GENCODE id, version included)
+its exons and codons were read or mapped onto; on any other model it
+applies nothing.
 """
 
 from __future__ import annotations
@@ -372,8 +375,18 @@ def _exon_of_cds(tx, offset: int) -> int | None:
     return None if i is None else i + 1
 
 
+def on_model(p: dict, tx) -> bool:
+    """Whether `tx` is the MANE Select model a rule's numbers were read or
+    mapped onto (`mane_select`, or its RefSeq match for a RefSeq store,
+    version included). A rule that names none, a row of a store loaded
+    before the rules named their transcript, applies nowhere until
+    `annotations load-cspec` reloads it."""
+    want = {p.get("mane_select"), p.get("mane_refseq")} - {None}
+    return tx.transcript_id in want
+
+
 def _matches(p: dict, facts: dict, tx, leaf: str) -> bool:
-    if leaf not in p["leaves"]:
+    if leaf not in p["leaves"] or not on_model(p, tx):
         return False
     if p.get("variant_types") and facts["variant_type"] not in p["variant_types"]:
         return False
@@ -535,7 +548,10 @@ def pvs1(ctx: AcmgContext):
             "outcome": out,
             "tree": {"met": res.met, "strength": res.strength},
             "quote": rule["quote"],
+            "spec_transcript": rule.get("spec_transcript"),
         }
+        if rule.get("renumbered_from"):
+            inputs["cspec_pvs1"]["renumbered_from"] = rule["renumbered_from"]
         tree = res.strength if res.met == MET else res.met
         rec = record(
             ctx,

@@ -971,8 +971,21 @@ curated row. An entry's `pvs1` block names:
 | `readthrough` | optional: `true` for a frameshift whose new frame passes the reference stop codon (CDKL5: full PVS1), `false` for a truncation; without the FASTA it is unknown and matches neither |
 | `exon_count`, `protein_length` | the MANE Select transcript the numbers were read against; a store whose transcript differs applies nothing |
 | `outcome` | `Very Strong`, `Strong`, `Moderate`, `Supporting` or `not_met` |
+| `spec_transcript` | required: the transcript the spec numbers exons and codons on (its `preferredTranscript`, or the one its PVS1 text names) |
+| `mane_select`, `mane_refseq` | required / optional: the MANE Select model the rule's numbers are on (GENCODE id, version included) and its MANE RefSeq match |
+| `transcript_note` | required when `spec_transcript` is neither MANE id: how its numbers carry over (identical exon structure and coding sequence, or the exact map applied) |
+| `renumbered_from` | the spec's own `exons` / `codons` where the rule's were mapped onto MANE Select |
 
-The rule runs on the MANE Select transcript of the spec's own gene only.
+The rule runs on the MANE Select transcript of the spec's own gene only,
+and only when the store's transcript id (with its version) is the rule's
+`mane_select` or `mane_refseq`. The loader refuses a rule without
+`spec_transcript` and `mane_select`, and one whose spec transcript is
+another transcript or version with no `transcript_note`. A rule whose
+`spec_transcript` the snapshot no longer names (as the spec's transcript
+of the gene or in the rule's own text, whole accession and version)
+loads as `auto` and applies nothing. A stored rule without `mane_select`
+(a store loaded before these keys) applies nothing until `annotations
+load-cspec` reloads it. Rules for two different MANE models never tie.
 Rules are tried most specific first: the number of variant keys set
 (`exons`, `codons`, `variant_types`, `readthrough`), then of transcript
 guards (`exon_count`, `protein_length`), then the lower `rule_id`. The
@@ -985,17 +998,49 @@ give one outcome, that outcome applies and `matched.possible_leaves`
 lists them, else the record stays `not_evaluable`. The record keeps the tree's leaf and path, and
 `inputs.cspec_pvs1` gives `spec_id`, `version`, `rule_id`, `matched` (the
 leaf, exon, codons and read-through read), `outcome`, `tree` (the tree's
-`met` and `strength`) and `quote`; the spec is in its `source` and reason.
+`met` and `strength`), `quote`, `spec_transcript` and, for a mapped
+rule, `renumbered_from`; the spec is in its `source` and reason.
 The RPGR rule (GN106) covers NF3 only: an ORF15 truncation the tree puts
 at NF4 (LoF frequent in the exon), NF5 or NF6 keeps the tree's outcome,
 since the spec's text ties full PVS1 to disrupting glutamylation and
 gives no ORF15 boundary. The
-registry's strength fields do not cap it again. 152 rules from 43
-specifications are read (those whose text gives a leaf, exon or codon
+registry's strength fields do not cap it again. 151 rules from 43
+specifications ship (those whose text gives a leaf, exon or codon
 strength in words); a spec that refers only to an attached decision tree
 gives none. MECP2 (GN036) is left out: its codons are on NM_004992.4,
 and the store's MANE Select transcript is a 498-residue isoform. A store
 loaded before these entries needs `annotations load-cspec` again.
+
+Each rule's transcript was checked against MANE Select (GENCODE v45,
+MANE v1.3 RefSeq match), from the RefSeq records of both:
+
+- 31 specs number on the MANE Select transcript itself (CEP290: its
+  GENCODE id).
+- 9 name another version of it (TP53, GAA, DICER1, TCF4, FOXG1, IDUA,
+  KCNQ1; GCK, whose PVS1 text uses NM_000162.3; FBN1, unversioned, leaf
+  rules only). Each has the same exons and coding sequence (NM_000162.3,
+  a record without exon features, matches the MANE spliced sequence on
+  GRCh38 across all 9 junctions), so the numbers stand.
+- 3 name another transcript. SLC9A6 (GN033, NM_006359.2, 669 residues;
+  MANE NM_001379110.1, 679): exons 3 and 10 are MANE exons 4 and 11,
+  codons 564-601 and 602-669 are 574-611 and 612-679; "up to p.A563"
+  (spec codons 1-52 are not on MANE, MANE codons 91-123 and 488-517 are
+  not on the spec's) and the initiation-codon rule (MANE's start codon
+  is 5' of the spec's) are dropped. UBE3A (GN037, NM_130838.2, 852;
+  MANE NM_130839.5, 872): codon c is MANE codon c + 20 and exons 7 and 8
+  are 9 and 10; the initiation-codon rule is dropped. NF1 (GN109,
+  NM_000267.3): its one rule (initiation codon) names no number, and both
+  transcripts share the start codon.
+- Both remapped specs also state a strength for a frameshift that reads
+  through the stop codon (SLC9A6 Moderate, UBE3A full PVS1), which the
+  earlier curation left out; the two rules are added, and the truncation
+  bands they would tie with (GN033 Strong, GN037 Strong and Moderate)
+  carry `readthrough: false`. Without the FASTA a frameshift's
+  read-through is unknown, so neither applies to it.
+
+A map is kept only when every codon of a range lands on consecutive MANE
+codons with an identical coding sequence, and an exon has an identical
+MANE exon; otherwise the rule is dropped and the tree decides.
 
 When a spec was applied to any variant, the evidence document lists the
 `cspec` source (release: the snapshot's access date) and its attribution
