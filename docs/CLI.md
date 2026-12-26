@@ -1920,6 +1920,12 @@ ClinGen VCEP specification of the variant's gene when `annotations
 load-cspec` loaded them (`--acmg-generic` ignores them), the
 Tavtigian point sum and class and the ACMG
 2015 table as a cross-check, under a research-preview banner. Read-only.
+When a spec's PVS1 strength rules were not read because they are not on
+the store's MANE Select model (stored before the transcript check, or
+another GENCODE version), PVS1 keeps the tree's strength, the record
+carries `inputs.cspec_pvs1_skipped`, and the run adds one note (stderr)
+and `acmg.cspec_pvs1_skipped` counts
+([ACMG.md](ACMG.md#clingen-vcep-specifications-cspec)).
 See [EVIDENCE.md](EVIDENCE.md) and [ACMG.md](ACMG.md).
 
 ```bash
@@ -3553,6 +3559,10 @@ vcfclick benchmark-rank score --cases cases.jsonl --store store.duckdb \
 Score ACMG criteria against ClinGen Evidence Repository curations and ClinVar
 3- and 4-star records, and write synthetic pedigrees for the family criteria.
 See [BENCHMARK.md](BENCHMARK.md#acmg-criteria-benchmark-acmg).
+`run` and `score` print each `warnings` entry of the predictions document
+to stderr and keep them in `report.json` (`vcfclick-acmg` adds one when
+CSpec PVS1 strength rules were skipped; see
+[ACMG.md](ACMG.md#clingen-vcep-specifications-cspec)).
 
 ```bash
 vcfclick benchmark-acmg truth --erepo erepo.tsv --clinvar clinvar.vcf.gz --fasta GRCh38.fa.gz -o truth/
@@ -4396,7 +4406,10 @@ each checked against the text it was read from. `db evidence --acmg` then
 applies the specification of a variant's gene; `--acmg-generic` ignores
 them. A snapshot whose text no longer matches a curated entry is refused
 and the store is left as it was; `--allow-stale` loads it, those entries
-as `auto` (not applied). CC0 1.0, attribution requested. See
+as `auto` (not applied). With transcripts loaded it prints how many PVS1
+strength rules are on a MANE Select model of the store (the rules name
+GENCODE v45 models, version included) and warns on stderr with the ids
+of the others, which apply nothing. CC0 1.0, attribution requested. See
 [ACMG.md](ACMG.md#clingen-vcep-specifications-cspec).
 
 ```bash

@@ -380,7 +380,8 @@ def on_model(p: dict, tx) -> bool:
     mapped onto (`mane_select`, or its RefSeq match for a RefSeq store,
     version included). A rule that names none, a row of a store loaded
     before the rules named their transcript, applies nowhere until
-    `annotations load-cspec` reloads it."""
+    `annotations load-cspec` reloads it; `spec_skipped` records either case
+    in `inputs.cspec_pvs1_skipped`."""
     want = {p.get("mane_select"), p.get("mane_refseq")} - {None}
     return tx.transcript_id in want
 
@@ -413,17 +414,11 @@ def _matches(p: dict, facts: dict, tx, leaf: str) -> bool:
     return True
 
 
-def spec_rule(ctx: AcmgContext, res, tx):
-    """(curated rule, the facts it matched, the View) of the selected spec
-    for this tree result, or None. A rule naming more of the variant's
-    facts (exons, codons, variant types, read-through) wins, then one with
-    more transcript guards (exon count, protein length), then the lower
-    rule id; annotations/cspec.py refuses two rules of one spec that tie
-    on rank, can match one variant and differ in outcome. With possible
-    leaves, each leaf picks its rule this way, and all must agree."""
+def _spec_rules(ctx: AcmgContext, res, tx):
+    """(View, facts, [(row, parsed region_spec)]) of the selected spec's
+    PVS1 strength rules for this tree result, or None: no spec, a spec of
+    another gene, no such rules, or no leaf for the rules to read."""
     import json
-
-    from annotations.cspec import pvs1_rank
 
     view = ctx.settings.inputs.get("cspec_view")
     # the spec is for the variant's gene; a transcript of an overlapping
@@ -436,10 +431,115 @@ def spec_rule(ctx: AcmgContext, res, tx):
     facts = _facts_of(res, tx)
     if facts["leaf"] is None and not facts.get("possible_leaves"):
         return None
-    rules = []
-    for e in rows:
-        p = json.loads(e["region_spec"] or "{}")
-        rules.append((pvs1_rank(p), p.get("rule_id") or e["rule_id"], p))
+    return view, facts, [(e, json.loads(e["region_spec"] or "{}")) for e in rows]
+
+
+RELOAD = "vcfclick annotations load-cspec"
+STALE_REASON = "rules stored before the transcript check; rerun annotations load-cspec"
+
+
+def spec_skipped(ctx: AcmgContext, res, tx) -> dict | None:
+    """Why the selected spec's PVS1 strength rules were not read for this
+    variant, or None. Called when no rule on `tx` (the store's MANE Select
+    model) matched; set when a rule covering the tree's leaf (any possible
+    leaf counts) is off that model: rows stored before the rules named their transcript
+    (no mane_select / mane_refseq), or rules on another id or version (a
+    store built on a GENCODE release other than v45)."""
+    got = _spec_rules(ctx, res, tx)
+    if got is None:
+        return None
+    view, facts, parsed = got
+    leaves = set(facts.get("possible_leaves") or [facts["leaf"]])
+    # called when no rule on the model matched: any covering rule off the
+    # model might have, so the fallback is reported (a spec's shipped rules
+    # name one model, so a v45 store has none off it)
+    covering = [
+        p
+        for _e, p in parsed
+        if leaves & set(p.get("leaves") or ()) and not on_model(p, tx)
+    ]
+    if not covering:
+        return None
+    named = sorted(
+        {t for p in covering for t in (p.get("mane_select"), p.get("mane_refseq")) if t}
+    )
+    out = {
+        "skipped": True,
+        "spec_id": view.spec.spec_id,
+        "version": view.spec.version,
+        "rules": len(covering),
+        "store_transcript": tx.transcript_id,
+    }
+    if named:
+        out["kind"] = "transcript_mismatch"
+        out["rule_transcripts"] = named
+        out["reason"] = f"rules on {', '.join(named)}, store model {tx.transcript_id}"
+    else:
+        out["kind"] = "stale_rules"
+        out["reason"] = STALE_REASON
+    return out
+
+
+def skipped_warning(pvs1_records) -> tuple[dict, str] | None:
+    """(summary, warning line) over a run's PVS1 record dicts (None entries
+    allowed), or None when no spec rule was skipped."""
+    hits = [
+        h
+        for h in (
+            (r or {}).get("inputs", {}).get("cspec_pvs1_skipped") for r in pvs1_records
+        )
+        if h
+    ]
+    if not hits:
+        return None
+    stale = sum(1 for h in hits if h["kind"] == "stale_rules")
+    other = len(hits) - stale
+    pairs = sorted(
+        {
+            (", ".join(h["rule_transcripts"]), h["store_transcript"])
+            for h in hits
+            if h["kind"] == "transcript_mismatch"
+        }
+    )
+    specs = sorted({h["spec_id"] for h in hits})
+    summary = {
+        "variants": len(hits),
+        "stale_rules": stale,
+        "transcript_mismatch": other,
+        "specs": specs,
+        "reload": RELOAD,
+    }
+    parts = []
+    if stale:
+        parts.append(f"{stale} with rules stored before the transcript check")
+    if other:
+        shown = "; ".join(f"rules on {a}, store model {b}" for a, b in pairs[:3])
+        more = "; ..." if len(pairs) > 3 else ""
+        parts.append(f"{other} on another transcript model ({shown}{more})")
+    line = (
+        f"CSpec PVS1 strength rules of {', '.join(specs)} were not applied to "
+        f"{len(hits)} variant(s): {'; '.join(parts)}; PVS1 kept the decision-tree "
+        "strength. The rules name GENCODE v45 MANE Select models: load those "
+        f"transcripts, then rerun `{RELOAD}`"
+    )
+    return summary, line
+
+
+def spec_rule(ctx: AcmgContext, res, tx):
+    """(curated rule, the facts it matched, the View) of the selected spec
+    for this tree result, or None. A rule naming more of the variant's
+    facts (exons, codons, variant types, read-through) wins, then one with
+    more transcript guards (exon count, protein length), then the lower
+    rule id; annotations/cspec.py refuses two rules of one spec that tie
+    on rank, can match one variant and differ in outcome. With possible
+    leaves, each leaf picks its rule this way, and all must agree."""
+    from annotations.cspec import pvs1_rank
+
+    got = _spec_rules(ctx, res, tx)
+    if got is None:
+        return None
+    view, facts, parsed = got
+    rules = [(pvs1_rank(p), p.get("rule_id") or e["rule_id"], p) for e, p in parsed]
     rules.sort(key=lambda x: (-x[0][0], -x[0][1], x[1]))
 
     def first(leaf):
@@ -535,6 +635,10 @@ def pvs1(ctx: AcmgContext):
     }
     label = f"{res.leaf}: " if res.leaf else ""
     hit = spec_rule(ctx, res, tx) if tx.is_mane_select else None
+    if hit is None and tx.is_mane_select:
+        skipped = spec_skipped(ctx, res, tx)
+        if skipped is not None:
+            inputs["cspec_pvs1_skipped"] = skipped
     if hit is not None:
         rule, facts, view = hit
         out = rule["outcome"]

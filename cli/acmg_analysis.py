@@ -218,6 +218,16 @@ def classify(ctx: AcmgContext) -> dict:
     return out
 
 
+def _pvs1_skipped(results: Sequence[dict]):
+    """(summary, warning) of the CSpec PVS1 strength rules a run did not
+    read (cli/acmg_pvs1.py spec_skipped), or None."""
+    from cli.acmg_pvs1 import skipped_warning
+
+    return skipped_warning(
+        c for r in results for c in r["criteria"] if c["code"] == "PVS1"
+    )
+
+
 def _class_counts(results: Sequence[dict]) -> dict:
     c = Counter(r["class"] for r in results)
     return {k: c[k] for k in CLASSES}
@@ -269,6 +279,10 @@ def add_to_document(
         "counts": _class_counts(results),
         "disagree_with_2015": sum(1 for x in results if not x["acmg2015"]["agrees"]),
     }
+    skipped = _pvs1_skipped(results)
+    if skipped is not None:
+        doc["acmg"]["cspec_pvs1_skipped"], line = skipped
+        doc["notes"].append(line)
     user = settings.inputs.get("user_evidence")
     if user is not None:
         from cli.acmg_user_evidence import norm_key
@@ -422,12 +436,14 @@ def benchmark_predictions(
 
     from annotations.predictors import column_counts
     from benchmark.acmg_score import PREDICTIONS_SCHEMA
+    from cli.acmg_pvs1 import skipped_warning
 
     keys = [_key(r["variant"]) for r in records]
     entries = truth_consequences(db, keys) if db else None
     items = store_items(keys, predictor, entries)
     extra = prepare(None, list(dict.fromkeys(keys)))
     preds = []
+    pvs1_records = []
     for rec, key in zip(records, keys, strict=True):
         gene = rec.get("gene")
         date = (as_of or {}).get(rec["record_id"])
@@ -454,6 +470,7 @@ def benchmark_predictions(
             if c["code"] not in ("PP5", "BP6")
         }
         pvs1 = next((c for c in result["criteria"] if c["code"] == "PVS1"), None)
+        pvs1_records.append(pvs1)
         mech = next(
             (
                 n
@@ -492,7 +509,8 @@ def benchmark_predictions(
                 },
             }
         )
-    return {
+    skipped = skipped_warning(pvs1_records)
+    doc = {
         "schema": PREDICTIONS_SCHEMA,
         "classifier": "vcfclick-acmg",
         "banner": BANNER,
@@ -520,6 +538,11 @@ def benchmark_predictions(
         },
         "predictions": preds,
     }
+    if skipped is not None:
+        # only when a spec's PVS1 strength rules were not read
+        doc["cspec_pvs1_skipped"], line = skipped
+        doc["warnings"] = [line]
+    return doc
 
 
 def _oracle_settings(case_evidence: dict) -> dict:

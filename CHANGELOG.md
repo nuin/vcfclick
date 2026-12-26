@@ -878,6 +878,18 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- A CSpec PVS1 strength rule that is not on the store's MANE Select model
+  no longer falls back to the tree's strength without a sign. Two causes:
+  rows stored before the transcript check (no `mane_select`), and a store
+  whose GENCODE release is not v45 (another model version). The PVS1
+  record adds `inputs.cspec_pvs1_skipped` (`kind`, `reason`). `db evidence
+  --acmg` adds one note with counts and the reload command, plus
+  `acmg.cspec_pvs1_skipped`. The `vcfclick-acmg` benchmark classifier
+  adds `warnings`, which `benchmark-acmg run` / `score` print to stderr
+  and keep in `report.json`. `annotations load-cspec` prints how many
+  PVS1 strength rules are on a MANE Select model of the store and warns
+  on the others. A run with nothing skipped is unchanged
+  (docs/ACMG.md#clingen-vcep-specifications-cspec).
 - CSpec PVS1 strength rules now carry the transcript their spec numbers
   on (`spec_transcript`) and the MANE Select model they run on
   (`mane_select`, `mane_refseq`; docs/ACMG.md#clingen-vcep-specifications-cspec).
