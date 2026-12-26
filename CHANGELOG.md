@@ -8,6 +8,22 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- ORACLE arm of the ACMG benchmark, an upper bound and never a result:
+  `benchmark-acmg run --classifier vcfclick-acmg --case-evidence-oracle`
+  gives each ERepo record its curated PP4, PM3, PS4, PS3, PP1, PS2, PM6,
+  BS4, BS3, BP2 and BP5 as user evidence at the curated strength, through
+  the `--evidence-file` validation and rules. `records.json`,
+  `predictions.json` and `report.json` say `case_evidence: "oracle
+  (curated truth)"` and the console prints ORACLE. `run-cspec` takes
+  `oracle` as an eighth argument. ERepo 3-class agreement: dev 0.5909
+  default, 0.8213 ORACLE; held-out 0.5621 default, 0.7943 ORACLE
+  (docs/BENCHMARK.md). Off, output is byte-identical.
+- `--evidence-file` takes an optional `strength` column: a PS3, BS3 or
+  PS4 row asserts a strength in place of its values, a PP4 row beside its
+  assessment (over a CSpec PP4 strength), and rows of PM3, PS2, PM6, PP1,
+  BS4, BP2 and BP5 apply where the run leaves them `not_evaluable`
+  (docs/ACMG.md). A file without the column reads as before.
+
 - Dated expert-panel comparators in the leak-free benchmark
   (`VCFCLICK_ACMG_PROTEIN_EXCLUDE_EXPERT_PANEL=dated`, docs/BENCHMARK.md):
   a ClinVar expert-panel PS1 / PM5 comparator stays when its
