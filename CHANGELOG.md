@@ -6,6 +6,81 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-26
+
+### Highlights
+
+- ACMG/AMP classification: `db evidence --acmg` evaluates the criteria
+  (PVS1 decision tree, protein, splice, population, family, predictor
+  and user-evidence criteria) with ClinGen VCEP specifications
+  (`annotations load-cspec`), scored by `benchmark-acmg` against ClinVar
+  expert-panel truth.
+- PVS1 strengths and AF thresholds read from the ClinGen specifications
+  (151 PVS1 rules from 43 specs, 34 added curated AF entries).
+- Cases: `db case create|show|list|tag|finalize|report|reanalyze` save a
+  run, rerun it against newer annotations and report it; `--summary`
+  writes a model-drafted summary.
+- `db rank`: one ranked list of a proband's candidates, with HPO
+  phenotype similarity (`annotations load-hpo-ontology`, gene-disease
+  sources).
+- Read-backed phase for compound het, X-linked and PM3 evidence
+  (docs/PHASE.md).
+- Mosaic de novo model, chrX mosaic and `--lineage` for `db trio`.
+- `db compare`: label 2 to 32 samples at variant, gene and phenotype
+  level.
+- `vcfclick liftover`: GRCh37 VCF to GRCh38.
+- `benchmark-rank`, `benchmark-acmg` and `benchmark-emedgene` for ranking,
+  ACMG and head-to-head comparisons on public truth.
+- `db trio` presets: `--funnel`, `--near-miss`, `preset diff`, the
+  `mosaic-screen` built-in, and read-only presets on the web UI and the
+  MCP server.
+- `db ingest --csq-gff` runs `bcftools csq` on an unannotated VCF.
+- Annotation store: source and licence table (`annotations sources`),
+  gnomAD and ClinVar widening, ClinGen dosage, gene constraint and
+  gene-disease loaders. `db push` strips restricted annotation keys.
+
+### Upgrading
+
+- Run `vcfclick annotations load-cspec --dir SNAPSHOT` again. The curated
+  CSpec rows (PVS1 strength, AF thresholds) live in the store and apply
+  only after a reload.
+- The PVS1 strength rules name GENCODE v45 MANE Select models. A store
+  built on another GENCODE release, or rows stored before the transcript
+  check, skip those rules with a warning and keep the tree's strength
+  (#146).
+- Back up `$VCFCLICK_HOME/cases/.case_store_key` when using
+  `--acmg-ps4-case-store`. The key (32 random bytes, mode 0600) makes the
+  case digests; a new key changes every digest.
+- Every new ACMG option is opt-in, and output with them off is
+  unchanged. The ACMG engine and `db case`, `db rank`, `db compare` and
+  `liftover` are new in this release, so their defaults are new defaults.
+  The default-on behaviours of the ACMG engine are:
+  - #139: PVS1 takes the strength a ClinGen specification states.
+  - #140: BA1, BS1 and PM2 use the curated AF cut-offs, statistics and
+    operators; BS1 is `not_met` beside a met BA1 under a spec.
+  - #143: a PVS1 strength rule applies only on its MANE Select model
+    (GENCODE v45); the rule's spec transcript and exon numbering are
+    checked.
+  - An in-frame indel is no longer typed as nonsense for PVS1, and PM4 is
+    not combined with a met PVS1.
+  - BP4 is capped at Strong (-4).
+  - `annotations load-predictor` keeps the MANE Select score of an allele
+    scored on several transcripts when the store holds MANE Select
+    transcripts.
+- Default-on changes to commands that existed in 0.16.0:
+  - `db push` removes restricted annotation keys from the bundle
+    (`--include-restricted-annotations` keeps them).
+  - `annotations load-gnomad` splits multi-allelic records, merges exomes
+    and genomes into one table and keeps a PASS row over a filtered one.
+    Reload to get the new columns and rows.
+  - `BCSQ` entries on one transcript are stored as one row, and an entry
+    with no transcript has `canonical` NULL.
+  - `/api/trio` with a preset applies every gate the preset holds, as
+    `db trio` does. Without a preset the gates are unchanged; comphet
+    responses for phased probands add the phase fields.
+  - Annotation stores made by an older vcfclick gain columns on the next
+    load; existing rows are NULL until the source is loaded again.
+
 ### Added
 
 - `db case report` prints each case-store PS4 digest that this home's
@@ -112,7 +187,7 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   changes for variants of those specs once `annotations load-cspec` is
   rerun. ERepo dev 3-class agreement 0.5376 to 0.5472 (n 3,620).
 - PVS1 strengths from the ClinGen specifications
-  (docs/ACMG.md#clingen-vcep-specifications-cspec). 152 hand-read
+  (docs/ACMG.md#clingen-vcep-specifications-cspec). 151 hand-read
   `pvs1_strength` entries of `annotations/cspec_curated.json`, from 43
   specifications, give the strength a spec states for a tree leaf, exon,
   codon range or stop read-through on the MANE Select transcript (RPGR
@@ -2893,7 +2968,9 @@ Initial PyPI release.
 - GENCODE v45 gene-coordinates loader (`vcfclick annotations load`).
 - Apache 2.0 license.
 
-[Unreleased]: https://github.com/nuin/vcfclick/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/nuin/vcfclick/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/nuin/vcfclick/compare/v0.16.0...v0.17.0
+[0.16.0]: https://github.com/nuin/vcfclick/compare/v0.15.0...v0.16.0
 [0.7.0]: https://github.com/nuin/vcfclick/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/nuin/vcfclick/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/nuin/vcfclick/compare/v0.5.0...v0.5.1
