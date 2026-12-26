@@ -749,12 +749,17 @@ def test_reanalyze_sees_a_stored_case_that_stops_carrying_the_variant():
     after["carriers"][KEY] = after["carriers"][KEY][:1]  # o/c2 no longer ranks it
     assert before["cases"] == after["cases"]
 
+    # a variant this run did not rank is not kept in the run block
+    before["carriers"][("1", 5, "C", "T")] = [{"case": "o/c2", "gt": 2,
+                                               "trans": False, "models": []}]  # fmt: skip
+
     def run(b):
-        return {"inputs": {acs.KEY: True}, acs.KEY: acs.run_block(b)}
+        return {"inputs": {acs.KEY: True}, acs.KEY: acs.run_block(b, [VARIANT])}
 
     assert run(before)[acs.KEY]["cases"]["o/c2"]["carries"] == {
         "1:1000:A:G": {"gt": 1, "trans": False}
     }
+    assert "carries" not in acs.run_block(before)["cases"]["o/c2"]
     changes = cr.input_changes(run(before), run(after))
     store = [c for c in changes if c["input"] == "case_store_cases"]
     assert store and store[0]["changed"] == ["o/c2"]
@@ -865,3 +870,31 @@ def test_db_evidence_and_db_case_read_the_same_ps4(trio):
     a, b = ev["inputs"]["case_store"], case["inputs"]["case_store"]
     for k in ("count", "counted", "not_counted", "moi", "spec_rule", "hpo_floor"):
         assert a[k] == b[k], k
+
+
+def test_reanalyze_traces_stored_cases_that_stop_carrying_the_variant(trio):
+    """Two of the three counted cases re-rank without the variant: the case
+    ids and their status are unchanged, PS4 drops from Moderate, and the
+    change is traced to the case store."""
+    home = trio[0]
+    _cli(trio, "db", "case", "create", "t", "drop", "--proband", "CHILD", "--hpo",
+         SEIZURE, "--acmg-ps4-case-store")  # fmt: skip
+    try:
+        for i in (1, 2):
+            stored_case(home, "other", f"o{i}", f"P{i}", family=f"F{i}", pos=2000)
+        out = json.loads(
+            _cli(
+                trio, "db", "case", "reanalyze", "t", "drop", "--format", "json"
+            ).stdout
+        )
+    finally:
+        for i in (1, 2):
+            stored_case(home, "other", f"o{i}", f"P{i}", family=f"F{i}")
+        shutil.rmtree(home / "cases" / "t" / "drop")
+    acmg = [c for c in out["changes"] if c["kind"] == "acmg"]
+    assert acmg, out["changes"]
+    assert all(c["traced_to"] == ["ps4_case_store"] for c in acmg)
+    assert all(not c.get("untraced") for c in acmg)
+    store = [c for c in out["inputs_changed"] if c["input"] == "case_store_cases"]
+    assert store and store[0]["changed"] == ["other/o1", "other/o2"]
+    assert store[0]["added"] == [] and store[0]["removed"] == []

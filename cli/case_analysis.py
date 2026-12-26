@@ -288,7 +288,7 @@ def build_run(
     if store is not None:
         from cli.acmg_case_store import run_block
 
-        run[cr.CASE_STORE] = run_block(store)
+        run[cr.CASE_STORE] = run_block(store, keys)
     return run, ingest_id
 
 

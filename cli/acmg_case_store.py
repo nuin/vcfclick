@@ -411,13 +411,19 @@ def _unrelated(c: Mapping, kin: Mapping, kin_error: str | None) -> tuple[str, st
     )
 
 
-def run_block(block: Mapping) -> dict:
+def run_block(block: Mapping, keys: Sequence[Sequence] = ()) -> dict:
     """The `ps4_case_store` block a `db case` run keeps: the floor, the
-    similarity method and each stored case read with its status and the
-    variants it carries (gt, confirmed trans; no sample id). `db case
-    reanalyze` compares it between runs."""
+    similarity method and each stored case read with its status and which
+    of this run's variants (`keys`) it carries (gt, confirmed trans; no
+    sample id, no variant this run did not rank). `db case reanalyze`
+    compares it between runs."""
+    from cli.acmg_family import norm_key
+
+    own = {norm_key(k) for k in keys}
     carries: dict[str, dict] = {}
     for k, rows in block["carriers"].items():
+        if k not in own:
+            continue
         for e in rows:
             carries.setdefault(e["case"], {})[key_text(k)] = {
                 "gt": e.get("gt"),
