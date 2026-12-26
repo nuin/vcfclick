@@ -209,7 +209,15 @@ def build_run(
     kept: dict = {}
     settings = None
     if evidence_file is not None:
-        settings = with_evidence(acmg_run_settings(fasta), evidence_file)
+        from cli.acmg_user_evidence import EvidenceFileError
+        from cli.rank_analysis import RankError
+
+        try:
+            settings = with_evidence(acmg_run_settings(fasta), evidence_file)
+        except EvidenceFileError as e:
+            raise cs.CaseError(f"the stored evidence file: {e}") from None
+        except Exception as e:  # noqa: BLE001 - FastaError and friends, as run_rank
+            raise RankError(str(e)) from None
     rank = run_rank(
         proband,
         hpo=tuple(hpo),
