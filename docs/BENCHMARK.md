@@ -1762,7 +1762,7 @@ SpliceAI are NULL in a copy of the M9b store. Leak-free flags on
 off. CSpec snapshot accessed 2026-12-17 (`api_svis.json` sha256 `28e20daf36fec2cb27e38c6ba21a1d1ff3f42b7412458377eaf269200f122b4c`;
 131 Released specifications, 932 reviewed rows, 0 stale), loaded into the
 copy with `annotations load-cspec --dir SNAPSHOT`: the curated AF
-cut-offs, splice and protein rules and the 149 PVS1 strength rules
+cut-offs, splice and protein rules and the 151 PVS1 strength rules
 checked against each spec's transcript (docs/ACMG.md). The classifier
 picks a record's specification from its gene, MONDO id and mode of
 inheritance, never its expert panel. Developed on dev; held-out was run
@@ -1962,7 +1962,7 @@ predictions (substituted predictions, no engine run).
 
 PVS1 strengths from the specifications (docs/ACMG.md#clingen-vcep-specifications-cspec),
 dev only, CSpec arm, the same open-only store with the 152 `pvs1_strength`
-rows loaded (149 since the transcript check above) (`annotations load-cspec --dir SNAPSHOT` again), leak-free
+rows loaded (151 since the transcript check above) (`annotations load-cspec --dir SNAPSHOT` again), leak-free
 flags on: ERepo 3-class agreement 0.5376 to 0.5812 (2,104 of 3,620; 159
 records move into agreement, 1 out). RPGR's ORF15 (NF3 and SS3 / SS7 to
 full PVS1) gives 122 of them, HNF1A 17, RPE65 6, IDUA 5, CDKL5 4, FOXN1

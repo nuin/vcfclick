@@ -1202,3 +1202,33 @@ def test_the_shipped_ube3a_in_frame_exons_are_mane_exons_9_and_10(tmp_path):
         assert s["renumbered_from"] == {"exons": [7, 8]}
     rec = _spec_run(g, g.intronic(6, "donor", 1), view, tmp_path=tmp_path, tx=tx)
     assert "cspec_pvs1" not in rec.inputs
+
+
+@pytest.mark.parametrize(
+    "spec,gene,lens,codon,through,stopped",
+    [
+        # SLC9A6: "Any frameshift variant that results in a read-through of
+        # the stop codon" is Moderate; a frameshift meeting a new stop in
+        # MANE codons 574-611 is Strong
+        ("GN033", "SLC9A6", "slc9a6", 605, "Moderate", "Strong"),
+        # UBE3A: read-through is full PVS1; a truncation at 862-870 is Strong
+        ("GN037", "UBE3A", "ube3a", 865, "Very Strong", "Strong"),
+    ],
+)  # fmt: skip
+def test_the_shipped_readthrough_rules_beat_the_codon_bands(
+    spec, gene, lens, codon, through, stopped, tmp_path
+):
+    if lens == "slc9a6":
+        lens = [300] + [99] * 16 + [300]
+        lens[-1] += 3 * 679 + 3 - sum(lens)
+    else:
+        lens = UBE3A_LIKE
+    view, tx = _shipped_view(spec, gene=gene), _shipped_tx(spec)
+    g = Gene(lens, name=gene)
+    rec = _spec_run(g, g.deletion(3 * (codon - 1) + 1), view, tmp_path=tmp_path, tx=tx)
+    assert rec.strength == through, rec.reason
+    assert rec.inputs["cspec_pvs1"]["matched"]["readthrough"] is True
+    stop = Gene(lens, name=gene, markers=(3 * (codon + 3) + 1,))
+    rec = _spec_run(stop, stop.deletion(3 * (codon - 1) + 1), view,
+                    tmp_path=tmp_path, tx=tx)  # fmt: skip
+    assert rec.strength == stopped, rec.reason

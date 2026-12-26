@@ -853,7 +853,9 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   onto MANE Select (SLC9A6 GN033: exons 3, 10 to 4, 11, codons +10;
   UBE3A GN037: codons +20, exons 7, 8 to 9, 10) and 3 are dropped (GN033
   "up to p.A563" and its initiation-codon rule, GN037's initiation-codon
-  rule). The loader refuses a rule without the transcript keys, or on
+  rule). Two read-through rules the specs state are added (GN033
+  Moderate, GN037 Very Strong): 151 rules ship. The loader refuses a
+  rule without the transcript keys, or on
   another transcript without a `transcript_note`; a rule whose spec
   transcript the snapshot no longer names loads stale; a store whose MANE
   Select id or version differs applies none. Reload with `annotations

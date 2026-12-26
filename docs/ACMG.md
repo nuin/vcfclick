@@ -973,7 +973,7 @@ The RPGR rule (GN106) covers NF3 only: an ORF15 truncation the tree puts
 at NF4 (LoF frequent in the exon), NF5 or NF6 keeps the tree's outcome,
 since the spec's text ties full PVS1 to disrupting glutamylation and
 gives no ORF15 boundary. The
-registry's strength fields do not cap it again. 149 rules from 43
+registry's strength fields do not cap it again. 151 rules from 43
 specifications ship (those whose text gives a leaf, exon or codon
 strength in words); a spec that refers only to an attached decision tree
 gives none. MECP2 (GN036) is left out: its codons are on NM_004992.4,
@@ -1000,6 +1000,12 @@ MANE v1.3 RefSeq match), from the RefSeq records of both:
   are 9 and 10; the initiation-codon rule is dropped. NF1 (GN109,
   NM_000267.3): its one rule (initiation codon) names no number, and both
   transcripts share the start codon.
+- Both remapped specs also state a strength for a frameshift that reads
+  through the stop codon (SLC9A6 Moderate, UBE3A full PVS1), which the
+  earlier curation left out; the two rules are added, and the truncation
+  bands they would tie with (GN033 Strong, GN037 Strong and Moderate)
+  carry `readthrough: false`. Without the FASTA a frameshift's
+  read-through is unknown, so neither applies to it.
 
 A map is kept only when every codon of a range lands on consecutive MANE
 codons with an identical coding sequence, and an exon has an identical

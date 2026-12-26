@@ -9,6 +9,8 @@ import dataclasses
 import hashlib
 import json
 
+from pathlib import Path
+
 import pytest
 
 from annotations import cspec as cs
@@ -318,13 +320,14 @@ def test_a_pvs1_rule_on_another_transcript_loads_with_its_note():
 
 
 def test_shipped_pvs1_rules_name_their_transcripts():
-    """149 rules from 43 specs (152 read; 3 dropped where the spec's
-    transcript does not map onto MANE Select). Each names the spec's
+    """151 rules from 43 specs (152 read; 3 dropped where the spec's
+    transcript does not map onto MANE Select; 2 read-through rules added,
+    GN033 Moderate and GN037 Very Strong). Each names the spec's
     transcript and the GENCODE v45 MANE Select model; the 8 that were
     renumbered keep the spec's numbers and say how they were mapped."""
     entries = [e for e in cs.read_curated()["entries"]
                if e["metric"] == cs.PVS1_METRIC]  # fmt: skip
-    assert len(entries) == 149
+    assert len(entries) == 151
     assert len({e["spec_id"] for e in entries}) == 43
     for e in entries:
         cs.check_pvs1_transcript(e["rule_id"], e["pvs1"])
@@ -1483,3 +1486,26 @@ def test_a_loaded_pvs1_rule_reaches_the_view_only_when_reviewed(tmp_path):
     got = [json.loads(r["region_spec"])["rule_id"] for r in view.curated
            if r["metric"] == "pvs1_strength"]  # fmt: skip
     assert got == [ok["rule_id"]]
+
+
+def test_shipped_pvs1_rules_name_the_gencode_v45_mane_models():
+    """Each rule's MANE ids, exon count and protein length agree with a
+    table read from the GENCODE v45 GFF3 and the MANE v1.3 summary
+    (tests/fixtures/acmg/pvs1_mane_select_v45.tsv), so a mistyped id,
+    which would make the rule apply nowhere, fails here."""
+    path = Path(__file__).parent / "fixtures" / "acmg" / "pvs1_mane_select_v45.tsv"
+    lines = [x for x in path.read_text().splitlines() if not x.startswith("#")]
+    head, *rows = [x.split("\t") for x in lines]
+    mane = {r[1]: dict(zip(head, r, strict=True)) for r in rows}
+    genes: dict[str, set] = {}
+    for e in cs.read_curated()["entries"]:
+        if e["metric"] != cs.PVS1_METRIC:
+            continue
+        p = e["pvs1"]
+        m = mane.get(p["mane_select"])
+        assert m is not None, (e["rule_id"], p["mane_select"])
+        assert p["mane_refseq"] == m["refseq"], e["rule_id"]
+        for k in ("exon_count", "protein_length"):
+            assert p.get(k) in (None, int(m[k])), (e["rule_id"], k)
+        genes.setdefault(e["spec_id"], set()).add(m["gene"])
+    assert len(genes) == 43 and all(len(g) == 1 for g in genes.values())
