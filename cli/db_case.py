@@ -694,6 +694,7 @@ def _reanalyze(
         )
     if internal_frequency is None:
         internal_frequency = bool(inputs.get("internal_frequency"))
+    reused = evidence is None
     if evidence is None:
         evidence = inputs.get("evidence_file")
     if pp4 is None:
@@ -738,4 +739,4 @@ def _reanalyze(
         cs.write_case_file(case.dir / cs.CASE_FILE, doc)
         saved = doc["runs"][-1]["run"]
         new = doc["runs"][-1]
-    return cr.document(case, old, new, at, saved)
+    return cr.document(case, old, new, at, saved, evidence_reused=reused)

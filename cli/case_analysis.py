@@ -299,9 +299,11 @@ def build_run(
 
 
 def evidence_file_block(path: str) -> dict:
-    """The `--evidence-file` as a run stores it: path, sha256 and the rows
-    (line and cells) as read, after the same validation `db evidence` runs.
-    Raises EvidenceFileError."""
+    """The `--evidence-file` as a run stores it: the file name, sha256 and
+    the rows (line and cells) as read, after the same validation `db
+    evidence` runs. The name holds no directory, so a shared case.json or
+    report names no local path; the sha256 identifies the file. Raises
+    EvidenceFileError."""
     import hashlib
     from pathlib import Path
 
@@ -310,7 +312,7 @@ def evidence_file_block(path: str) -> dict:
     lines = read_evidence_lines(path)
     evidence_rows(lines)
     return {
-        "path": str(Path(path).resolve()),
+        "path": Path(path).name,
         "sha256": hashlib.sha256(Path(path).read_bytes()).hexdigest(),
         "rows": [{"line": n, "cells": row} for n, row in lines],
     }

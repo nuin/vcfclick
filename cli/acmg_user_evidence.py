@@ -778,11 +778,17 @@ def pp4(ctx: AcmgContext):
     rule = _rule(PP4_RULE, rows or [])
     inputs: dict = {"assertions": cands, "denovo_scaling": scaling}
     if computed is not None:
-        # an evidence-file row (the curator's) beats the computed PP4
+        # an evidence-file row (the curator's) or a CSpec PP4 specifier
+        # beats the computed PP4; superseded_by names the applied one when
+        # one applies, else the origin of the strongest claim
+        origins = {c["origin"] for c in cands}
         inputs["phenotype"] = {
             **computed["inputs"],
             "met": computed["met"],
             "superseded": True,
+            "superseded_by": (
+                "evidence_file" if "evidence_file" in origins else "cspec"
+            ),
         }
     usable = []
     for c in cands:
@@ -825,6 +831,8 @@ def pp4(ctx: AcmgContext):
     asserted = [c for c in usable if c.get("asserted")]
     best = max(asserted or usable, key=lambda c: _rank(c["strength"]))
     inputs["applied"] = best.get("line", "cspec")
+    if "phenotype" in inputs:
+        inputs["phenotype"]["superseded_by"] = best["origin"]
     cites = (
         _by(best)
         if best["origin"] == "evidence_file"

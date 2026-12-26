@@ -157,6 +157,17 @@ def test_an_evidence_file_row_beats_the_computed_pp4():
     assert r.met == "met" and r.inputs["applied"] == 2
     assert r.inputs["phenotype"]["met"] == "not_met"
     assert r.inputs["phenotype"]["superseded"] is True
+    assert r.inputs["phenotype"]["superseded_by"] == "evidence_file"
+
+
+def test_a_cspec_pp4_specifier_is_named_as_the_winner(monkeypatch):
+    def spec(ctx):
+        return {"strength": "Supporting", "assessment": "vcep-1", "source": "CSpec"}
+
+    monkeypatch.setattr(ue, "PP4_SPECIFIERS", [spec])
+    r = _pp4(_ev(SPECIFIC, ROWS))
+    assert r.met == "met" and r.inputs["applied"] == "cspec"
+    assert r.inputs["phenotype"]["superseded_by"] == "cspec"
 
 
 def test_off_the_record_is_the_legacy_one():
@@ -192,6 +203,15 @@ def test_a_cspec_that_does_not_use_pp4_makes_it_not_met():
     (r,) = adjust([ue.pp4(c)], c, view)
     assert r.met == "not_met" and "not used by this specification" in r.reason
     assert r.inputs["cspec"]["spec_id"] == "GN999"
+    # no HPO term can make PP4 apply: the spec's reason, no missing input
+    c = AcmgContext(
+        key=KEY, genes=("GENEA",), items=DENOVO,
+        settings=AcmgSettings(inputs={"pp4_phenotype": build(block={"observed": []}),
+                                      "cspec_view": view}),
+    )  # fmt: skip
+    r = ue.pp4(c)
+    assert r.met == "not_met" and r.missing_input is None
+    assert "not used by this specification" in r.reason
 
 
 def test_a_cspec_whose_pp4_conditions_the_engine_cannot_read_is_not_evaluable():
@@ -406,7 +426,7 @@ def test_db_case_evidence_file_is_stored_reported_and_reused(trio, stores):
           "--evidence-file", str(first))  # fmt: skip
     run = _case_file(trio, "e1")["runs"][-1]
     block = run["inputs"]["evidence_file"]
-    assert block["path"] == str(first.resolve()) and len(block["sha256"]) == 64
+    assert block["path"] == "ev1.tsv" and len(block["sha256"]) == 64
     assert [r["line"] for r in block["rows"]] == [2, 3]
     ps3 = _crit(_record(run), "PS3")
     assert (ps3["met"], ps3["strength"]) == ("met", "Strong")
@@ -438,13 +458,92 @@ def test_db_case_evidence_file_is_stored_reported_and_reused(trio, stores):
               "--evidence-file", str(second)).stdout
     )  # fmt: skip
     ef = new["evidence_file"]
-    assert ef["reused"] is False and ef["rerun"]["path"] == str(second.resolve())
+    assert ef["reused"] is False and ef["rerun"]["path"] == "ev2.tsv"
     assert {"variant": VARIANT, "code": "PS3", "old": {"met": "met", "strength": "Strong"},
             "new": {"met": "met", "strength": "Moderate"}} in ef["criteria_changed"]  # fmt: skip
     assert any(i["input"] == "evidence_file" for i in new["inputs_changed"])
     acmg = [c for c in new["changes"] if c["kind"] == "acmg"]
     assert acmg and all("evidence_file" in c["traced_to"] for c in acmg)
     assert new["counts"]["untraced"] == 0
+
+    # a new file with the stored file's bytes is taken up, not "reused"
+    copy = _ev_file(tmp, "copy1.tsv", 20)
+    same = json.loads(
+        _case(trio, store, "reanalyze", "t", "e1", "--format", "json",
+              "--evidence-file", str(copy)).stdout
+    )  # fmt: skip
+    ef = same["evidence_file"]
+    assert ef["reused"] is False and ef["rerun"]["path"] == "copy1.tsv"
+    assert ef["rerun"]["sha256"] == ef["compared"]["sha256"]
+    text = _case(trio, store, "reanalyze", "t", "e1", "--evidence-file", str(copy))
+    assert "reused from run" not in text.stdout and "copy1.tsv" in text.stdout
+
+
+def test_db_case_reanalyze_keeps_or_switches_the_pp4_option(trio, stores):
+    store = stores["specific"]
+    _case(trio, store, "create", "t", "q1", "--proband", "CHILD", "--hpo", HPO,
+          "--acmg-pp4-phenotype")  # fmt: skip
+    bare = json.loads(
+        _case(trio, store, "reanalyze", "t", "q1", "--format", "json", "--save").stdout
+    )
+    assert not any(i["input"] == "pp4_phenotype" for i in bare["inputs_changed"])
+    run = _case_file(trio, "q1")["runs"][-1]
+    assert run["inputs"]["pp4_phenotype"] is True
+    assert _crit(_record(run), "PP4")["met"] == "met"
+
+    off = json.loads(
+        _case(trio, store, "reanalyze", "t", "q1", "--format", "json", "--save",
+              "--no-acmg-pp4-phenotype").stdout
+    )  # fmt: skip
+    assert {"input": "pp4_phenotype", "old": True, "new": False} in off[
+        "inputs_changed"
+    ]
+    run = _case_file(trio, "q1")["runs"][-1]
+    assert "pp4_phenotype" not in run["inputs"]
+    assert _crit(_record(run), "PP4")["met"] == "not_evaluable"
+    acmg = [c for c in off["changes"] if c["kind"] == "acmg"]
+    # a run flag that differs traces to "inputs" (case_reanalysis.INPUTS)
+    assert acmg and all("inputs" in c["traced_to"] for c in acmg)
+    assert off["counts"]["untraced"] == 0
+
+
+def test_the_case_report_names_the_computed_pp4_and_the_curator_row_wins(trio, stores):
+    store, tmp = stores["specific"], trio[2]
+    _case(trio, store, "create", "t", "r1", "--proband", "CHILD", "--hpo", HPO,
+          "--acmg-pp4-phenotype")  # fmt: skip
+    md = _case(trio, store, "report", "t", "r1", "--format", "md").stdout
+    assert f"phenotype similarity ({RULE_VERSION}): GENEA {D1} log10 LR" in md
+
+    f = tmp / "pp4row.tsv"
+    f.write_text(
+        "variant\tcriterion\tpmids\tassessor\tdate\tphenotype_assessment\tnote\n"
+        f"{VARIANT}\tPP4\t31892350\tdr B\t2026-01-03\tclinic-9\tsyndromic\n"
+    )
+    _case(trio, store, "create", "t", "r2", "--proband", "CHILD", "--hpo", HPO,
+          "--acmg-pp4-phenotype", "--evidence-file", str(f))  # fmt: skip
+    pp4 = _crit(_record(_case_file(trio, "r2")["runs"][-1]), "PP4")
+    assert pp4["met"] == "met" and pp4["inputs"]["applied"] == 2
+    ph = pp4["inputs"]["phenotype"]
+    assert ph["superseded"] is True and ph["superseded_by"] == "evidence_file"
+    assert ph["met"] == "met" and ph["gene"] == "GENEA"
+    html = _case(trio, store, "report", "t", "r2", "--format", "html").stdout
+    assert "Asserted evidence" in html and "pp4row.tsv" in html
+    assert "dr B 2026-01-03, PMID 31892350, syndromic" in html
+
+
+def test_a_case_with_hpo_weights_scores_pp4_apart_from_db_evidence(trio, stores):
+    """db evidence takes no --hpo-weight / --hpo-exclude; a case made with
+    one scores its terms with them, so the two PP4 records differ
+    (docs/ACMG.md)."""
+    store = stores["specific"]
+    _case(trio, store, "create", "t", "w1", "--proband", "CHILD", "--hpo", HPO,
+          "--hpo-weight", f"{D1_TERMS[0]}=0.1", "--acmg-pp4-phenotype")  # fmt: skip
+    case = _crit(_record(_case_file(trio, "w1")["runs"][-1]), "PP4")
+    ev = _crit(
+        _evidence(trio, store, "--hpo", HPO, "--acmg-pp4-phenotype")["variants"][0],
+        "PP4",
+    )
+    assert case["inputs"]["genes"][0]["log10_lr"] < ev["inputs"]["genes"][0]["log10_lr"]
 
 
 def test_a_bad_evidence_file_is_refused_with_its_line(trio, stores):

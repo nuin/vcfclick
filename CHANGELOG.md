@@ -21,7 +21,8 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   PM6 scaled by the phenotype fit blocks it. Off, output is unchanged.
 - `db case create` and `db case reanalyze` take `--evidence-file` (the
   `db evidence` format and validation, `strength` column included). The
-  run stores path, sha256 and rows; `reanalyze` reuses the stored rows
+  run stores the file name (no directory), sha256 and rows; `reanalyze`
+  reuses the stored rows
   and says so, or compares a new file and lists the criteria that
   changed (`evidence_file` block, traced to `evidence_file`). The report
   lists the rows as asserted (docs/CASE.md). Without the option the case

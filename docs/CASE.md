@@ -405,12 +405,14 @@ BP5; the rank leaves the family criteria and PP4 out). A file variant no
 ranked variant matches is listed in the evidence document's
 `acmg.unmatched_evidence` with a note, a trio's and a singleton's alike.
 
-The run stores the file as `inputs.evidence_file`: `path` (resolved),
-`sha256` of the bytes and `rows` (`line` and `cells`, each row as read).
+The run stores the file as `inputs.evidence_file`: `path` (the file
+name, no directory, so a shared case names no local path), `sha256` of
+the bytes and `rows` (`line` and `cells`, each row as read).
 `report` and `reanalyze` read the stored rows, never the path, so a moved
 or edited file changes nothing. `reanalyze` without `--evidence-file`
 reuses the compared run's rows and says so (`evidence file: reused from
-run N`). With a new file it records the new rows, lists
+run N`, `reused: true`). A file passed with `--evidence-file` is never
+`reused`, even with the stored file's bytes. With a new file it records the new rows, lists
 `inputs_changed` `evidence_file` (old and new path, sha256 and row
 count), traces every change it explains to `evidence_file`, and lists in
 `evidence_file.criteria_changed` each criterion whose state or strength

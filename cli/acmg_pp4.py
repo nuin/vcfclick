@@ -238,13 +238,10 @@ def evaluate(ctx) -> dict | None:
     if ev is None:
         return None
     base = {"rule_version": RULE_VERSION, "terms": list(ev.terms)}
-    if ev.hits is None or not ev.terms:
-        return {
-            "met": NOT_EVALUABLE, "inputs": base, "missing": NO_TERMS,
-            "reason": "the proband has no scored HPO term",
-        }  # fmt: skip
     view = ctx.settings.inputs.get("cspec_view")
     spec_pp4 = (view.criteria.get("PP4") if view is not None else None) or None
+    # a spec that does not use PP4 decides before the HPO terms: no term
+    # can make PP4 apply
     if spec_pp4 and not spec_pp4.get("applicable"):
         return {
             "met": NOT_MET,
@@ -252,6 +249,11 @@ def evaluate(ctx) -> dict | None:
             "missing": None,
             "reason": f"{view.label}: PP4 is not used by this specification",
         }
+    if ev.hits is None or not ev.terms:
+        return {
+            "met": NOT_EVALUABLE, "inputs": base, "missing": NO_TERMS,
+            "reason": "the proband has no scored HPO term",
+        }  # fmt: skip
     if spec_pp4:
         return {
             "met": NOT_EVALUABLE,

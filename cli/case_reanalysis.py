@@ -814,7 +814,17 @@ def _assertions(old, new, oe, ne, differing: set[str]) -> list[dict]:
 # ───────────────────────────── the document ─────────────────────────────
 
 
-def document(case, old: Mapping, new: Mapping, at: str, saved: int | None) -> dict:
+def document(
+    case,
+    old: Mapping,
+    new: Mapping,
+    at: str,
+    saved: int | None,
+    evidence_reused: bool | None = None,
+) -> dict:
+    """The reanalysis document. `evidence_reused` says whether the rerun
+    took the compared run's stored evidence file (no --evidence-file);
+    None reads it from equal sha256."""
     from cli.rank_analysis import BANNER
 
     diff = compare(old, new)
@@ -835,12 +845,12 @@ def document(case, old: Mapping, new: Mapping, at: str, saved: int | None) -> di
         "rules": {"top": TOP, "move_more_than": MOVE},
         **diff,
         "internal_frequency": new.get(INTERNAL),
-        **_evidence_block(old, new),
+        **_evidence_block(old, new, evidence_reused),
         "notes": notes,
     }
 
 
-def _evidence_block(old: Mapping, new: Mapping) -> dict:
+def _evidence_block(old: Mapping, new: Mapping, reused: bool | None = None) -> dict:
     """{"evidence_file": ...} when either run has an evidence file, else
     nothing: the stored file of each run, whether the rerun reused the
     compared run's, and every criterion whose state or strength changed in
@@ -864,6 +874,9 @@ def _evidence_block(old: Mapping, new: Mapping) -> dict:
                 }
             )  # fmt: skip
     same = om is not None and nm is not None and om["sha256"] == nm["sha256"]
+    # a new --evidence-file with the stored file's bytes is not a reuse
+    if reused is not None:
+        same = same and reused
     return {
         "evidence_file": {
             "compared": om,

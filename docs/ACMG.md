@@ -851,7 +851,10 @@ ratio of each gene's best disease for the terms (`annotations/phenosim.py`,
 `rank_analysis.hpo_ranking`), with the gene-disease rows `db rank` reads
 (`rank_analysis.gene_knowledge`). `db evidence` scores the `--hpo` terms;
 `db case` reads its own rank's scoring (terms, weights and excluded
-terms), so the two give one record for the same terms.
+terms), so the two give one record for the same terms. `db evidence`
+takes no `--hpo-exclude` or `--hpo-weight`: a case made with either
+scores its terms differently, and its PP4 record (log10 LR, and so
+possibly `met`) differs from the `db evidence --hpo` one.
 
 PP4_Supporting when every condition holds for one of the variant's genes:
 
@@ -887,9 +890,11 @@ Precedence:
 
 - An evidence-file PP4 row (the curator's) beats the computed PP4, met or
   not. The record is the row's; `inputs.phenotype` keeps the computed
-  reading with `superseded: true`.
+  reading with `superseded: true` and `superseded_by` (`evidence_file`,
+  or `cspec` when a registered CSpec PP4 specifier is the claim applied).
 - A CSpec applied to the variant decides first. A spec that does not use
-  PP4 makes it `not_met` with the spec's reason. A spec that uses PP4
+  PP4 makes it `not_met` with the spec's reason, with or without HPO
+  terms. A spec that uses PP4
   gives its conditions in free text the engine does not read: the
   computed PP4 is `not_evaluable` (`missing_input` names the CSpec), and
   an evidence-file row applies at the spec's strength as above.
