@@ -857,7 +857,11 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   another transcript without a `transcript_note`; a rule whose spec
   transcript the snapshot no longer names loads stale; a store whose MANE
   Select id or version differs applies none. Reload with `annotations
-  load-cspec`.
+  load-cspec`. docs/BENCHMARK.md's CSpec table and its golden
+  (`vcfclick_acmg_cspec_aac5c4c1ddb6.json`) move to truth aac5c4c1ddb6
+  with default settings: ERepo 3-class held-out 0.5621, dev 0.5912
+  (was 0.5516 / 0.5376 before the curated rules); every opt-in on is a
+  separate labelled row (0.5851 / 0.6182).
 
 - PVS1: an insertion between an exon's edge base and the intron next to
   it is read in the exon (a frameshift), no longer `not_evaluable` for a
