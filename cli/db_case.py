@@ -449,6 +449,13 @@ def case_finalize(name: str, case_name: str, curator: str) -> None:
     help="Allow an endpoint that is not loopback (127.0.0.0/8, ::1, "
     "localhost). The case facts then leave this machine; a warning is printed.",
 )
+@click.option(
+    "--case-digests",
+    is_flag=True,
+    help="Print the other stored cases a case-store PS4 counted as their "
+    "digests, as the case file holds them. Default: their case ids, read "
+    "from this home's key (docs/CASE.md).",
+)
 def case_report(
     name: str,
     case_name: str,
@@ -459,6 +466,7 @@ def case_report(
     endpoint: str | None,
     llm_model: str | None,
     allow_remote_endpoint: bool,
+    case_digests: bool,
 ) -> None:
     """The case report from template text: banner, proband, HPO terms, top
     candidates, ACMG criteria tables, curator classifications, the log,
@@ -503,6 +511,12 @@ def case_report(
             llm_model,
             allow_remote_endpoint,
         )
+    if not case_digests:
+        # this machine's copy names the cases; --save and the summary
+        # record keep the digests the case file holds
+        from cli.acmg_case_store import name_digests
+
+        text = name_digests(text, html=out_format == "html")
     if output is not None:
         write_text_atomic(output, text)
         if record is not None:

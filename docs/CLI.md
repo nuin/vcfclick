@@ -2621,7 +2621,7 @@ tag DB CASE VARIANT --tag candidate|reported|secondary_finding|excluded
        [--criterion CODE=met|not_met|STRENGTH ...] [--class P|LP|VUS|LB|B]
        [--note TEXT] --curator NAME
 finalize DB CASE --curator NAME
-report DB CASE [--format md|html|json] [-o FILE] [--save]
+report DB CASE [--format md|html|json] [-o FILE] [--save] [--case-digests]
        [--summary [--endpoint URL] [--model NAME] [--allow-remote-endpoint]]
 reanalyze DB CASE [--store PATH] [--format text|json] [--save]
        [--internal-frequency/--no-internal-frequency] [--fasta FILE]
