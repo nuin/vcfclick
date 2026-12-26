@@ -1754,52 +1754,66 @@ from 70 to 45; the PVS1 tables above are the runs after it.
 
 #### ClinGen CSpec (M9d)
 
-Run on 2026-12-17 at commit a120d63, open-only: AlphaMissense is the
-primary predictor, and REVEL, BayesDel, CADD and SpliceAI are NULL in a
-copy of the M9b store. Leak-free flags on
+Run on 2026-12-25 at commit 4fe957b, truth aac5c4c1ddb6, open-only:
+AlphaMissense is the primary predictor, and REVEL, BayesDel, CADD and
+SpliceAI are NULL in a copy of the M9b store. Leak-free flags on
 (`VCFCLICK_ACMG_PVS1_EXCLUDE_EXPERT_PANEL=1`,
-`VCFCLICK_ACMG_PROTEIN_EXCLUDE_EXPERT_PANEL=1`). CSpec snapshot accessed
-2026-12-17 (`api_svis.json` sha256 `28e20daf36fec2cb27e38c6ba21a1d1ff3f42b7412458377eaf269200f122b4c`;
-131 Released specifications, 655 reviewed thresholds, 0 stale). The
-classifier picks a record's specification from its gene, MONDO id and
-mode of inheritance, never its expert panel. Developed on dev; held-out
-was run once, both arms, after the code was frozen. The figures below are
-of that 655-entry curation file. The file now holds 689 entries (eight
-new specifications, AF statistics and comparisons, BS1 upper bounds;
-docs/ACMG.md): a store loaded from it moves ERepo dev 3-class agreement
-on truth aac5c4c1ddb6 from 0.5376 to 0.5472 (n 3,620). The golden test
-below pins the 655-entry run: against a store rebuilt from the 689-entry
-file it fails until the held-out rerun regenerates it
-(`VCFCLICK_UPDATE_GOLDENS=1`).
+`VCFCLICK_ACMG_PROTEIN_EXCLUDE_EXPERT_PANEL=1`), every opt-in departure
+off. CSpec snapshot accessed 2026-12-17 (`api_svis.json` sha256 `28e20daf36fec2cb27e38c6ba21a1d1ff3f42b7412458377eaf269200f122b4c`;
+131 Released specifications, 934 reviewed rows, 0 stale), loaded into the
+copy with `annotations load-cspec --dir SNAPSHOT`: the curated AF
+cut-offs, splice and protein rules and the 151 PVS1 strength rules
+checked against each spec's transcript (docs/ACMG.md). The classifier
+picks a record's specification from its gene, MONDO id and mode of
+inheritance, never its expert panel. Developed on dev; held-out was run
+twice: once at 258d659, then after the two read-through rules (4fe957b), dev first; both runs give the same predictions record by record. The previous pinned run (truth
+7ec24a0f7d61, 655 curated entries) gave held-out 0.5531, dev 0.5366; on
+truth aac5c4c1ddb6 before the curated AF, splice, protein and PVS1 rules
+it gave dev 0.5376, held-out 0.5516.
 
 Recipe (`scripts/acmg_benchmark_store.sh`): `load-pvs1` and
 `load-repeats` build the M9b store; `open-store M9B_STORE WORK SNAPSHOT`
 copies it, sets the REVEL, BayesDel, CADD and SpliceAI columns NULL,
 removes their source rows and runs `annotations load-cspec --dir
 SNAPSHOT`; `run-cspec TRUTH_DIR WORK SPLIT GFF3 FASTA cspec|generic` runs
-one arm with the leak-free flags. Each run's `predictions.json` records
-the store's predictor columns (`settings.predictor_columns`, rows with a
-score): AlphaMissense 71,034,269, REVEL, BayesDel, CADD and SpliceAI 0.
+one arm with the leak-free flags; `benchmark-acmg score` scores its
+predictions. Each run's `predictions.json` records the store's predictor
+columns (`settings.predictor_columns`, rows with a score): AlphaMissense
+71,034,269, REVEL, BayesDel, CADD and SpliceAI 0.
 
-Rerun after the review fixes (PM2 read after the spec's changes before
-BS1 Supporting; the PM1 residue from the spec gene's transcript; the
-stale-curation gate), on a store rebuilt with the recipe: dev first, both
-arms, identical to the a120d63 predictions record by record; then
-held-out a second time, both arms, through the golden test. Every figure
-below is unchanged. `test_vcfclick_acmg_reproduces_the_documented_cspec_run`
+`test_vcfclick_acmg_reproduces_the_documented_cspec_run`
 (tests/test_benchmark_acmg.py; private data: `VCFCLICK_ACMG_TRUTH_DIR`,
 `VCFCLICK_ACMG_CSPEC_STORE`, `VCFCLICK_ACMG_PVS1_GFF`,
-`VCFCLICK_ACMG_PVS1_FASTA`) pins them in
-`tests/fixtures/acmg/vcfclick_acmg_cspec_7ec24a0f7d61.json`, and
+`VCFCLICK_ACMG_PVS1_FASTA`) reruns both arms on both splits and pins
+them in `tests/fixtures/acmg/vcfclick_acmg_cspec_aac5c4c1ddb6.json`; its
+CSpec arm reproduces the `run-cspec` figures.
 `test_benchmark_doc_prints_the_pinned_cspec_run` checks this section
 against that file.
 
 ERepo 3-class agreement (P/LP, VUS, LB/B, from points):
 
-| | Held-out (n 10,609) | Dev (n 3,550) |
+| | Held-out (n 10,703) | Dev (n 3,620) |
 |---|---|---|
-| CSpec | 0.5531 | 0.5366 |
-| `--acmg-generic` | 0.5015 | 0.4896 |
+| CSpec | 0.5621 | 0.5912 |
+| `--acmg-generic` | 0.5005 | 0.4914 |
+| CSpec, every opt-in on (not the default; see below) | 0.5851 | 0.6182 |
+
+5-class agreement (P, LP, VUS, LB, B), CSpec arm: held-out 0.4176, dev
+0.4050; every opt-in on: 0.4377, 0.4315.
+
+The opt-in row is the integration run of 2026-12-25 on truth
+aac5c4c1ddb6, before the PVS1 transcript check, with
+`VCFCLICK_ACMG_SPLICE_LOCATION_ONLY=1`,
+`VCFCLICK_ACMG_LB_TWO_SUPPORTING=1`,
+`VCFCLICK_ACMG_PROTEIN_EXCLUDE_EXPERT_PANEL=dated` and
+`VCFCLICK_ACMG_SPLICE_PS1=1`. Its dated arm keeps expert-panel
+comparators that ClinVar dates before the record's approval, which
+lets in a comparator the same panel curated days before, in the same
+batch (see below), so its held-out figure is not leak-free. It is not
+pinned by the golden test.
+
+The PVS1 transcript check moves 2 dev records (UBE3A; dev 0.5909 to
+0.5912 against the same store loaded from the unchecked file).
 
 The target was 0.80; it is not met. Expert B/LB records at 6 points or
 more, held-out: 1 with CSpec, 2 generic (target 0). PM2 and BS1 never
@@ -1827,54 +1841,56 @@ or B, net +20. On top of the location route it moves 164: 70 VUS, 81 LB
 or B, net -11.
 
 Per expert panel, held-out, every panel with at least 30 held-out
-variants (42). Five drop; each drop blocks a merge until it is resolved:
+variants (42). Four drop; each drop blocks a merge until it is resolved:
 
 | VCEP | n | CSpec | generic | delta |
 |---|---:|---:|---:|---:|
-| Myeloid Malignancy VCEP | 1680 | 0.6476 | 0.5476 | +0.1000 |
-| Phenylketonuria VCEP | 820 | 0.4463 | 0.4378 | +0.0085 |
-| Monogenic Diabetes VCEP | 751 | 0.3782 | 0.3728 | +0.0053 |
-| Severe Combined Immunodeficiency Disease VCEP | 476 | 0.6345 | 0.5399 | +0.0945 |
-| Lysosomal Diseases VCEP | 412 | 0.5777 | 0.5704 | +0.0073 |
-| Glaucoma VCEP | 409 | 0.6381 | 0.6333 | +0.0049 |
-| Platelet Disorders VCEP | 401 | 0.5686 | 0.5312 | +0.0374 |
-| RASopathy VCEP | 380 | 0.5211 | 0.3868 | +0.1342 |
-| Cerebral Creatine Deficiency Syndromes VCEP | 368 | 0.6087 | 0.5163 | +0.0924 |
+| Myeloid Malignancy VCEP | 1680 | 0.6488 | 0.5482 | +0.1006 |
+| Phenylketonuria VCEP | 826 | 0.4479 | 0.4334 | +0.0145 |
+| Monogenic Diabetes VCEP | 751 | 0.4567 | 0.3728 | +0.0839 |
+| Severe Combined Immunodeficiency Disease VCEP | 491 | 0.6558 | 0.5316 | +0.1242 |
+| Lysosomal Diseases VCEP | 414 | 0.6039 | 0.5725 | +0.0314 |
+| Glaucoma VCEP | 409 | 0.6626 | 0.6333 | +0.0293 |
+| Platelet Disorders VCEP | 409 | 0.5501 | 0.5281 | +0.0220 |
+| RASopathy VCEP | 383 | 0.5117 | 0.3838 | +0.1279 |
+| Cerebral Creatine Deficiency Syndromes VCEP | 368 | 0.6060 | 0.5163 | +0.0897 |
 | Malignant Hyperthermia Susceptibility VCEP | 341 | 0.6598 | 0.6598 | +0.0000 |
-| Rett and Angelman-like Disorders VCEP | 333 | 0.6216 | 0.3904 | +0.2312 |
-| CDH1 VCEP | 329 | 0.6170 | 0.6261 | -0.0091 **drop** |
+| Rett and Angelman-like Disorders VCEP | 333 | 0.6306 | 0.3904 | +0.2402 |
+| CDH1 VCEP | 329 | 0.5836 | 0.6261 | -0.0426 **drop** |
 | Limb Girdle Muscular Dystrophy VCEP | 324 | 0.5062 | 0.4691 | +0.0370 |
-| ACADVL VCEP | 304 | 0.6513 | 0.6184 | +0.0329 |
+| ACADVL VCEP | 304 | 0.6546 | 0.6217 | +0.0329 |
 | PTEN VCEP | 235 | 0.4809 | 0.5277 | -0.0468 **drop** |
-| Mitochondrial Diseases VCEP | 230 | 0.5739 | 0.5739 | +0.0000 |
+| Mitochondrial Diseases VCEP | 230 | 0.5783 | 0.5739 | +0.0043 |
 | Cardiomyopathy VCEP | 211 | 0.6540 | 0.4929 | +0.1611 |
-| Hearing Loss VCEP | 192 | 0.4479 | 0.4115 | +0.0365 |
-| Hereditary Breast, Ovarian and Pancreatic Cancer VCEP | 190 | 0.6368 | 0.6263 | +0.0105 |
+| Hereditary Breast, Ovarian and Pancreatic Cancer VCEP | 209 | 0.6220 | 0.6077 | +0.0144 |
+| ABCA4 VCEP | 197 | 0.5025 | 0.4924 | +0.0102 |
+| Hearing Loss VCEP | 193 | 0.4456 | 0.4093 | +0.0363 |
 | TP53 VCEP | 189 | 0.4603 | 0.4921 | -0.0317 **drop** |
-| ABCA4 VCEP | 183 | 0.5137 | 0.5027 | +0.0109 |
 | Coagulation Factor Deficiency VCEP | 181 | 0.3536 | 0.3149 | +0.0387 |
-| X-linked Inherited Retinal Disease VCEP | 178 | 0.4888 | 0.4270 | +0.0618 |
+| X-linked Inherited Retinal Disease VCEP | 178 | 0.5281 | 0.4270 | +0.1011 |
 | InSiGHT Hereditary Colorectal Cancer/Polyposis VCEP | 138 | 0.5000 | 0.4493 | +0.0507 |
-| Leber Congenital Amaurosis/early onset Retinal Dystrophy VCEP | 137 | 0.6058 | 0.5839 | +0.0219 |
+| Leber Congenital Amaurosis/early onset Retinal Dystrophy VCEP | 137 | 0.6788 | 0.5839 | +0.0949 |
 | FBN1 VCEP | 114 | 0.2895 | 0.4912 | -0.2018 **drop** |
-| Urea Cycle Disorders VCEP | 110 | 0.7091 | 0.6818 | +0.0273 |
+| Congenital Myopathies VCEP | 110 | 0.4727 | 0.3909 | +0.0818 |
+| Urea Cycle Disorders VCEP | 110 | 0.7000 | 0.6818 | +0.0182 |
 | ENIGMA BRCA1 and BRCA2 VCEP | 109 | 0.3119 | 0.2752 | +0.0367 |
 | Thrombosis VCEP | 105 | 0.5619 | 0.4952 | +0.0667 |
-| Antibody Deficiencies VCEP | 102 | 0.5392 | 0.4804 | +0.0588 |
-| Congenital Myopathies VCEP | 101 | 0.4653 | 0.3861 | +0.0792 |
+| Antibody Deficiencies VCEP | 102 | 0.5294 | 0.4804 | +0.0490 |
 | Galactosemia VCEP | 82 | 0.5122 | 0.5122 | +0.0000 |
-| Leukodystrophy and Leukoencephalopathy VCEP | 78 | 0.7692 | 0.4231 | +0.3462 |
+| Leukodystrophy and Leukoencephalopathy VCEP | 80 | 0.7625 | 0.4250 | +0.3375 |
+| Hereditary Hemorrhagic Telangiectasia VCEP | 74 | 0.5270 | 0.4865 | +0.0405 |
 | Ocular Anterior Segment Disorder VCEP | 63 | 0.5238 | 0.3968 | +0.1270 |
-| Hereditary Hemorrhagic Telangiectasia VCEP | 60 | 0.4667 | 0.4500 | +0.0167 |
 | Epilepsy Sodium Channel VCEP | 52 | 0.3654 | 0.2308 | +0.1346 |
 | Brain Malformations VCEP | 43 | 0.4186 | 0.2791 | +0.1395 |
-| Hemoglobinopathy VCEP | 42 | 0.5238 | 0.4762 | +0.0476 |
+| Hemoglobinopathy VCEP | 43 | 0.5349 | 0.4884 | +0.0465 |
 | Peroxisomal Disorders VCEP | 42 | 0.5000 | 0.3333 | +0.1667 |
-| VHL VCEP | 39 | 0.4872 | 0.4359 | +0.0513 |
-| Potassium Channel Arrhythmia VCEP | 37 | 0.5946 | 0.6216 | -0.0270 **drop** |
+| VHL VCEP | 39 | 0.6410 | 0.4359 | +0.2051 |
+| Potassium Channel Arrhythmia VCEP | 37 | 0.5946 | 0.5946 | +0.0000 |
 | Neurofibromatosis and Schwannomatosis VCEP | 34 | 0.4706 | 0.3824 | +0.0882 |
 
-What the drops are (from the saved predictions; nothing was rerun):
+What the drops were on truth 7ec24a0f7d61 (from its saved predictions;
+not re-read on aac5c4c1ddb6, where CDH1, PTEN, TP53 and FBN1 drop again
+and KCNQ1 no longer does):
 
 - FBN1 (24 broken, 1 fixed), PTEN (41 / 30), TP53 (13 / 7), KCNQ1 (2 /
   1): the specification lists PP3 at Supporting (TP53: up to Moderate),
@@ -1946,7 +1962,7 @@ predictions (substituted predictions, no engine run).
 
 PVS1 strengths from the specifications (docs/ACMG.md#clingen-vcep-specifications-cspec),
 dev only, CSpec arm, the same open-only store with the 152 `pvs1_strength`
-rows loaded (`annotations load-cspec --dir SNAPSHOT` again), leak-free
+rows loaded (151 since the transcript check above) (`annotations load-cspec --dir SNAPSHOT` again), leak-free
 flags on: ERepo 3-class agreement 0.5376 to 0.5812 (2,104 of 3,620; 159
 records move into agreement, 1 out). RPGR's ORF15 (NF3 and SS3 / SS7 to
 full PVS1) gives 122 of them, HNF1A 17, RPE65 6, IDUA 5, CDKL5 4, FOXN1
@@ -1958,5 +1974,5 @@ RPGR rule as NF3 to NF6 (every ORF15 truncation) gives 0.5840: 10 more
 RPGR records at NF4 (LoF frequent in the exon). The spec's text ties
 full PVS1 to disrupting glutamylation and gives no ORF15 boundary, so
 that reading is left out. The CDKL5 read-through and PIK3R1 exon 1-7
-rules move no dev record. Held-out
-was not run; the pinned figures above predate these rules.
+rules move no dev record. The pinned figures above include these
+rules.
