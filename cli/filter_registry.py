@@ -269,6 +269,9 @@ NEVER_PRESET: dict[str, str] = {
     "internal_frequency": _EVIDENCE
     + " (it reads this database's own allele counts for BA1 and BS1; a choice "
     "of evidence source, per case)",
+    "acmg_ps4_case_store": _EVIDENCE
+    + " (PS4 counts the other cases of the case store; a choice of evidence "
+    "source, per run)",
 }
 
 
