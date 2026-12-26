@@ -6,8 +6,8 @@ class (P, LP, VUS, LB, B), with the ACMG 2015 combining table beside it.
 
 **Research preview, not for clinical use.** Every table and JSON document
 carries this banner. vcfclick evaluates only the criteria listed below; the
-others (PS3 and BS3 from the literature, PS4 and PP4 without an evidence
-file) are absent, so the class
+others (PS3 and BS3 from the literature, PS4 without an evidence file,
+PP4 without an evidence file or `--acmg-pp4-phenotype`) are absent, so the class
 is not a variant classification.
 
 ```bash
@@ -20,6 +20,7 @@ vcfclick db evidence fam1 --proband CHILD --acmg --acmg-segregation-file seg.tsv
 vcfclick db evidence fam1 --proband CHILD --acmg --fasta GRCh38.fa.gz
 vcfclick db evidence fam1 --proband CHILD --acmg --acmg-predictor revel
 vcfclick db evidence fam1 --proband CHILD --acmg --evidence-file evidence.tsv
+vcfclick db evidence fam1 --proband CHILD --acmg --hpo HP:0001250 --acmg-pp4-phenotype
 ```
 
 ## Points and class
@@ -835,6 +836,74 @@ from 19.1% to under 20% gets +1 from the table and the lower-limit note.
 printed (PMC10806742) and checks each cut. The paper has no gene-count bands:
 its scale is diagnostic yield, and locus heterogeneity enters only through
 yield (the Bardet-Biedl example).
+
+### PP4 from the phenotype
+
+`--acmg-pp4-phenotype` (`db evidence --acmg`, `db case create` and
+`reanalyze`; benchmark `VCFCLICK_ACMG_PP4_PHENOTYPE=1`, whose records
+carry no HPO terms, so PP4 stays `not_evaluable`) computes PP4 from the
+proband's HPO terms (`cli/acmg_pp4.py`). Off by default; without it the
+document is unchanged byte for byte. Richards 2015 Table 3 PP4:
+"Patient's phenotype or family history is highly specific for a disease
+with a single genetic etiology". The score is the one `db rank` uses
+([RANK.md](RANK.md), [PHENOTYPE.md](PHENOTYPE.md)): the log10 likelihood
+ratio of each gene's best disease for the terms (`annotations/phenosim.py`,
+`rank_analysis.hpo_ranking`), with the gene-disease rows `db rank` reads
+(`rank_analysis.gene_knowledge`). `db evidence` scores the `--hpo` terms;
+`db case` reads its own rank's scoring (terms, weights and excluded
+terms), so the two give one record for the same terms. `db evidence`
+takes no `--hpo-exclude` or `--hpo-weight`: a case made with either
+scores its terms differently, and its PP4 record (log10 LR, and so
+possibly `met`) differs from the `db evidence --hpo` one.
+
+PP4_Supporting when every condition holds for one of the variant's genes:
+
+| # | Condition | Value | Not met |
+|---|---|---|---|
+| 1 | the proband has HPO terms the scorer used | - | `not_evaluable`, `missing_input` "the proband's HPO terms (--hpo)" |
+| 2a | the gene's best disease is linked to it: a validity loaded for the link is Definitive, Strong or Moderate; a link with no validity (HPO or Orphanet annotation) counts. The link is every gene_disease row of the gene with the disease's own id or a MONDO id it is an exactMatch of (`disease_xref`), so a GenCC or ClinGen validity and mode on the MONDO row count beside the hpoa row | `VALIDITY` | `failed: validity` |
+| 2b | no gene scores higher | rank 1 or tied | `failed: not_top` |
+| 2c | its log10 LR reaches the floor | `FLOOR_LOG10_LR` 2.0 | `failed: floor` |
+| 3 | single aetiology: at most N genes, this one included, score within the margin of it | `MAX_GENES` 1, `MARGIN_LOG10` 1.0 | `failed: heterogeneous` |
+| 4 | the variant's inheritance model fits the disease's mode (`rank_analysis.moi_fit`), when both are known | - | `failed: moi` |
+
+The floor and margin come from the Kass and Raftery 1995 Bayes-factor
+scale (JASA 90:773): a log10 ratio above 2 is "decisive", 1 to 2
+"strong". A competing gene within 10-fold of this one cannot be excluded,
+and N = 1 reads "single genetic etiology" as one gene, so a disease of two
+genes (both score alike) never meets PP4. The constants were set before
+any test ran and are not fit to benchmark truth; `rule_version`
+(`pp4-phenotype-1`) changes with them. A gene with a Limited validity and
+an HPO annotation fails 2a: a loaded validity decides over the annotation.
+The variant's model is the `db trio` model its INH items list, else (a
+singleton case) the rank's model of the candidates holding it.
+
+The record's `inputs` hold `rule_version`, `terms`, and per gene
+`disease_id`, `disease_name`, `log10_lr`, `rank_among_genes`,
+`genes_scored`, `competing_genes` (up to 10), `competing_count`, `link`,
+`models`, `disease_moi` and `failed`; a met record adds `gene`,
+`disease_id`, `log10_lr`, `rank_among_genes` and `competing_genes` of the
+gene that met it. `acmg.settings.pp4_phenotype` holds the rule version,
+the constants, the terms and the HPO release.
+
+Precedence:
+
+- An evidence-file PP4 row (the curator's) beats the computed PP4, met or
+  not. The record is the row's; `inputs.phenotype` keeps the computed
+  reading with `superseded: true` and `superseded_by` (`evidence_file`,
+  or `cspec` when a registered CSpec PP4 specifier is the claim applied).
+- A CSpec applied to the variant decides first. A spec that does not use
+  PP4 makes it `not_met` with the spec's reason, with or without HPO
+  terms. A spec that uses PP4
+  gives its conditions in free text the engine does not read: the
+  computed PP4 is `not_evaluable` (`missing_input` names the CSpec), and
+  an evidence-file row applies at the spec's strength as above.
+- The one-assessment rule: the computed PP4 reads the proband's own
+  phenotype, so PS2 or PM6 met with `--acmg-phenotype-fit` makes it
+  `not_met` (`inputs.blocked_by`) whatever `--acmg-phenotype-assessment`
+  names.
+- `db rank` leaves PP4 out of its ACMG feature (`ACMG_FAMILY`), so the
+  option never changes the ranked list.
 
 ### ClinGen VCEP specifications (CSpec)
 

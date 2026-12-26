@@ -311,6 +311,13 @@ def read_evidence_file(path: str | Path) -> dict[Key, list[dict]]:
     PS3 / BS3 / PS4 row in place of its values, on a PP4 row beside its
     assessment; the rows of PM3, PS2, PM6, PP1, BS4, BP2 and BP5 carry only
     a strength (blank: the 2015 default)."""
+    return evidence_rows(read_evidence_lines(path))
+
+
+def read_evidence_lines(path: str | Path) -> list[tuple[int, dict]]:
+    """The (line number, {column: value}) rows of an evidence file, its
+    header checked; `evidence_rows` validates them. `db case` stores these
+    with a run and validates them again on every rerun."""
     with open(path, newline="") as fh:
         lines = [
             (n, ln)
@@ -331,9 +338,7 @@ def read_evidence_file(path: str | Path) -> dict[Key, list[dict]]:
     unknown = [c for c in cols if c not in REQUIRED + OPTIONAL]
     if unknown:
         raise EvidenceFileError(f"{path}: unknown column(s) {', '.join(unknown)}")
-    return evidence_rows(
-        (n, row) for (n, _), row in zip(lines[1:], reader, strict=False)
-    )
+    return [(n, row) for (n, _), row in zip(lines[1:], reader, strict=False)]
 
 
 def evidence_rows(rows, *, require_pmids: bool = True) -> dict[Key, list[dict]]:
@@ -755,6 +760,10 @@ def _pp4_candidates(ctx: AcmgContext, rows: list[dict]) -> list[dict]:
 def pp4(ctx: AcmgContext):
     rows = _rows(ctx, ("PP4",))
     cands = _pp4_candidates(ctx, rows or [])
+    # --acmg-pp4-phenotype (cli/acmg_pp4.py): None when the run did not ask
+    computed = _computed_pp4(ctx)
+    if not cands and computed is not None:
+        return _phenotype_record(ctx, computed)
     if not cands:
         missing = (
             NO_FILE
@@ -768,6 +777,19 @@ def pp4(ctx: AcmgContext):
     scaling = _denovo_scaling(ctx)
     rule = _rule(PP4_RULE, rows or [])
     inputs: dict = {"assertions": cands, "denovo_scaling": scaling}
+    if computed is not None:
+        # an evidence-file row (the curator's) or a CSpec PP4 specifier
+        # beats the computed PP4; superseded_by names the applied one when
+        # one applies, else the origin of the strongest claim
+        origins = {c["origin"] for c in cands}
+        inputs["phenotype"] = {
+            **computed["inputs"],
+            "met": computed["met"],
+            "superseded": True,
+            "superseded_by": (
+                "evidence_file" if "evidence_file" in origins else "cspec"
+            ),
+        }
     usable = []
     for c in cands:
         # an unnamed assessment on either side counts as the same one
@@ -809,6 +831,8 @@ def pp4(ctx: AcmgContext):
     asserted = [c for c in usable if c.get("asserted")]
     best = max(asserted or usable, key=lambda c: _rank(c["strength"]))
     inputs["applied"] = best.get("line", "cspec")
+    if "phenotype" in inputs:
+        inputs["phenotype"]["superseded_by"] = best["origin"]
     cites = (
         _by(best)
         if best["origin"] == "evidence_file"
@@ -826,6 +850,42 @@ def pp4(ctx: AcmgContext):
             f"PP4 {best['strength']}"
         ),
     )
+
+
+def _computed_pp4(ctx: AcmgContext) -> dict | None:
+    if ctx.settings.inputs.get("pp4_phenotype") is None:
+        return None
+    from cli.acmg_pp4 import evaluate
+
+    return evaluate(ctx)
+
+
+def _phenotype_record(ctx: AcmgContext, got: dict):
+    """The computed PP4 record. It reads the proband's own phenotype, so a
+    PS2 / PM6 already scaled by the phenotype fit blocks it whatever the
+    assessment id (one phenotype assessment counts once)."""
+    import dataclasses
+
+    from cli.acmg_pp4 import RULE, SOURCE
+
+    inputs = dict(got["inputs"])
+    met, strength, reason = got["met"], got.get("strength"), got["reason"]
+    scaling = _denovo_scaling(ctx) if met == MET else None
+    if scaling is not None:
+        inputs["denovo_scaling"] = scaling
+        inputs["blocked_by"] = scaling["code"]
+        met, strength = NOT_MET, None
+        reason = (
+            f"not applied: {scaling['code']} {scaling['strength']} already scaled "
+            f"by the phenotype fit {scaling['phenotype_fit']!r}, and the computed "
+            f"PP4 reads the same proband's phenotype; one phenotype assessment "
+            f"counts once ({PLAN_RULE})"
+        )
+    rec = record(
+        ctx, "PP4", met, strength, inputs=inputs, missing=got.get("missing"),
+        rule=RULE, reason=reason,
+    )  # fmt: skip
+    return dataclasses.replace(rec, source=SOURCE)
 
 
 # ─────────────── asserted case-level criteria (merge step) ───────────────
@@ -913,6 +973,7 @@ __all__ = [
     "functional_reading",
     "merge_asserted",
     "read_evidence_file",
+    "read_evidence_lines",
     "register_pp4_specifier",
     "register_ps4_scale",
 ]
