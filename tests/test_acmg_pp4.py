@@ -191,7 +191,7 @@ def test_a_cspec_that_does_not_use_pp4_makes_it_not_met():
     load_rules()
     (r,) = adjust([ue.pp4(c)], c, view)
     assert r.met == "not_met" and "not used by this specification" in r.reason
-    assert r.inputs["cspec"] == view.label
+    assert r.inputs["cspec"]["spec_id"] == "GN999"
 
 
 def test_a_cspec_whose_pp4_conditions_the_engine_cannot_read_is_not_evaluable():
@@ -416,7 +416,11 @@ def test_db_case_evidence_file_is_stored_reported_and_reused(trio, stores):
     assert "Asserted evidence (evidence file" in md and "met (asserted)" in md
     assert "lab A 2026-01-02, PMID 31892348, MAVE" in md
     js = json.loads(_case(trio, store, "report", "t", "e1", "--format", "json").stdout)
-    assert [r["status"] for r in js["asserted_evidence"]["rows"]] == ["asserted"] * 2
+    rows = js["asserted_evidence"]["rows"]
+    assert [(r["variant"], r["status"]) for r in rows] == [
+        (VARIANT, "asserted"),
+        ("chr9:1:A:G", "not used (no ranked variant)"),
+    ]
 
     # the stored rows are reread even when the file is gone
     first.unlink()
@@ -462,3 +466,53 @@ def test_the_benchmark_flag_writes_the_settings_key_and_leaves_pp4_unread(
     assert "pp4_phenotype" not in settings_summary(load_settings())
     c = AcmgContext(key=KEY, genes=("GENEA",), items=DENOVO, settings=on)
     assert ue.pp4(c).met == "not_evaluable"
+
+
+def test_validity_and_mode_on_a_mondo_row_reach_the_hpoa_disease():
+    """GenCC / ClinGen rows sit under a MONDO id, the phenotype on the hpoa
+    ORPHA row: PP4 reads both through the exactMatch."""
+    rows = {"GENEA": [_row("ORPHA:1", moi=None, validity=None, source="hpoa"),
+                      _row("MONDO:1", moi="AR", validity="Limited")]}  # fmt: skip
+    knowledge = GeneKnowledge(rows=rows, aliases={}, xref={"MONDO:1": {"ORPHA:1"}})
+    ev = build(
+        hits=PhenotypeHits(hit=SPECIFIC, empty=-6.0, aliases={}),
+        block={"observed": ["HP:1"]},
+        knowledge=knowledge,
+    )
+    assert _pp4(ev).inputs["genes"][0]["failed"] == "validity"
+    rows["GENEA"][1]["validity"] = "Definitive"
+    assert _pp4(ev).inputs["genes"][0]["failed"] == "moi"
+    rows["GENEA"][1]["moi"] = "AD"
+    assert _pp4(ev).met == "met"
+
+
+@pytest.fixture(scope="module", params=BACKENDS)
+def solo(request, stores, tmp_path_factory):
+    tmp = tmp_path_factory.mktemp(f"pp4-solo-{request.param}")
+    home = tmp / "home"
+    home.mkdir()
+    vcf = bgzip_vcf(FIXTURES / "rank_singleton.vcf", tmp / "s.vcf.gz")
+    with _env(stores["specific"]):
+        run_cli(home, request.param, "db", "create", "t")
+        run_cli(home, request.param, "db", "ingest", "t", str(vcf), "--ingest-id",
+                "g1", "--serial")  # fmt: skip
+    return home, request.param, tmp
+
+
+def test_a_singleton_case_reads_the_rank_model_and_its_evidence_file(solo, stores):
+    ev = _ev_file(solo[2], "solo.tsv", 20)
+    _case(solo, stores["specific"], "create", "t", "s1", "--proband", "SOLO",
+          "--hpo", HPO, "--acmg-pp4-phenotype", "--evidence-file", str(ev))  # fmt: skip
+    run = _case_file(solo, "s1")["runs"][-1]
+    rec = _record(run)
+    pp4 = _crit(rec, "PP4")
+    assert pp4["met"] == "met" and pp4["inputs"]["genes"][0]["models"] == ["het"]
+    ps3 = _crit(rec, "PS3")
+    assert (ps3["met"], ps3["strength"]) == ("met", "Strong")
+    assert run["evidence"]["acmg"]["unmatched_evidence"][0]["variant"] == "9:1:A:G"
+    assert any("--evidence-file" in n for n in run["evidence"]["notes"])
+    # on the recessive store the singleton's het call does not fit
+    _case(solo, stores["ar"], "create", "t", "s2", "--proband", "SOLO", "--hpo",
+          HPO, "--acmg-pp4-phenotype")  # fmt: skip
+    pp4 = _crit(_record(_case_file(solo, "s2")["runs"][-1]), "PP4")
+    assert pp4["met"] == "not_met" and pp4["inputs"]["genes"][0]["failed"] == "moi"

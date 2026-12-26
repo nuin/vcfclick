@@ -363,7 +363,8 @@ def _unmatched_note(evidence: dict, settings, keys: Sequence[Key]) -> None:
         return
     seen = {norm_key(k) for k in keys}
     unmatched = sorted(k for k in user if k not in seen)
-    evidence["unmatched_evidence"] = [
+    # where a trio run's `db evidence` document keeps it
+    evidence.setdefault("acmg", {})["unmatched_evidence"] = [
         {"variant": key_text(k), "lines": [e["line"] for e in user[k]]}
         for k in unmatched
     ]

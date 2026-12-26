@@ -403,7 +403,7 @@ The rows reach the run's evidence records through the rules `db evidence`
 runs, and the rank's ACMG feature reads them too (PS3, BS3, PS4, BP2 and
 BP5; the rank leaves the family criteria and PP4 out). A file variant no
 ranked variant matches is listed in the evidence document's
-`unmatched_evidence` with a note.
+`acmg.unmatched_evidence` with a note, a trio's and a singleton's alike.
 
 The run stores the file as `inputs.evidence_file`: `path` (resolved),
 `sha256` of the bytes and `rows` (`line` and `cells`, each row as read).
@@ -420,7 +420,8 @@ The `evidence_file` block (`compared`, `rerun`, `reused`,
 
 The report lists every stored row under "Asserted evidence" (line,
 variant, criterion, strength, assessor, date, PMIDs, note, status
-`asserted`; JSON `asserted_evidence`). A criterion a row decided reads
+`asserted`, or `not used (no ranked variant)`; JSON `asserted_evidence`),
+each row as the engine validated it. A criterion a row decided reads
 `met (asserted)` in the criteria table, and its evidence column names the
 assessor, date, PMIDs and note.
 

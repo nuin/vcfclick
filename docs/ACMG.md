@@ -858,7 +858,7 @@ PP4_Supporting when every condition holds for one of the variant's genes:
 | # | Condition | Value | Not met |
 |---|---|---|---|
 | 1 | the proband has HPO terms the scorer used | - | `not_evaluable`, `missing_input` "the proband's HPO terms (--hpo)" |
-| 2a | the gene's best disease is linked to it: a validity loaded for the link is Definitive, Strong or Moderate; a link with no validity (HPO or Orphanet annotation) counts | `VALIDITY` | `failed: validity` |
+| 2a | the gene's best disease is linked to it: a validity loaded for the link is Definitive, Strong or Moderate; a link with no validity (HPO or Orphanet annotation) counts. The link is every gene_disease row of the gene with the disease's own id or a MONDO id it is an exactMatch of (`disease_xref`), so a GenCC or ClinGen validity and mode on the MONDO row count beside the hpoa row | `VALIDITY` | `failed: validity` |
 | 2b | no gene scores higher | rank 1 or tied | `failed: not_top` |
 | 2c | its log10 LR reaches the floor | `FLOOR_LOG10_LR` 2.0 | `failed: floor` |
 | 3 | single aetiology: at most N genes, this one included, score within the margin of it | `MAX_GENES` 1, `MARGIN_LOG10` 1.0 | `failed: heterogeneous` |

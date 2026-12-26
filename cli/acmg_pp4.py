@@ -162,7 +162,7 @@ def _gene(gene: str, ev: PhenotypeEvidence, models: list[str]) -> dict:
     if disease is None:
         return {**out, "met": NOT_MET, "failed": "no_disease",
                 "why": f"{gene} has no disease the proband's terms score"}  # fmt: skip
-    links = ev.knowledge.links(gene, disease) if ev.knowledge is not None else []
+    links = _links(ev, gene, disease)
     name = next((r["disease_name"] for r in links if r.get("disease_name")), None)
     higher = [g for v, g in ev.scored if v > lr]
     near = [g for v, g in ev.scored if v >= lr - MARGIN_LOG10 and g != _canon(gene, ev)]
@@ -204,6 +204,28 @@ def _gene(gene: str, ev: PhenotypeEvidence, models: list[str]) -> dict:
             f"{len(ev.scored)} genes, no other gene within {MARGIN_LOG10:g} log10"}  # fmt: skip
 
 
+def _links(ev: PhenotypeEvidence, gene: str, disease: str) -> list[dict]:
+    """Every gene_disease row of `gene` that reaches `disease`: its own id
+    and the ids (MONDO) it is an exactMatch of. `GeneKnowledge.links` stops
+    at the direct rows; the validity and mode sit on the MONDO rows of
+    GenCC and ClinGen, the phenotype on the hpoa OMIM / ORPHA row, and PP4
+    reads both."""
+    k = ev.knowledge
+    if k is None:
+        return []
+    return [
+        {**r, "via": None if r["disease_id"] == disease else r["disease_id"]}
+        for r in k.of(gene)
+        if r["disease_id"] == disease or disease in k.xref.get(r["disease_id"], ())
+    ]
+
+
+def _spec(view, action: str) -> dict:
+    """`inputs.cspec` as `cli/acmg_cspec._change` writes it."""
+    return {"spec_id": view.spec.spec_id, "version": view.spec.version,
+            "action": action, "from": None}  # fmt: skip
+
+
 def _canon(gene: str, ev: PhenotypeEvidence) -> str:
     key = gene.strip().upper()
     return ev.hits.aliases.get(key, key)
@@ -226,14 +248,14 @@ def evaluate(ctx) -> dict | None:
     if spec_pp4 and not spec_pp4.get("applicable"):
         return {
             "met": NOT_MET,
-            "inputs": {**base, "cspec": view.label},
+            "inputs": {**base, "cspec": _spec(view, "not_applicable")},
             "missing": None,
             "reason": f"{view.label}: PP4 is not used by this specification",
         }
     if spec_pp4:
         return {
             "met": NOT_EVALUABLE,
-            "inputs": {**base, "cspec": view.label},
+            "inputs": {**base, "cspec": _spec(view, "conditions_not_read")},
             "missing": CSPEC_MISSING,
             "reason": f"{view.label} defines PP4 with conditions the engine "
             "cannot read; an evidence-file PP4 row applies at the spec's strength",

@@ -285,27 +285,40 @@ def report_model(case: cs.Case) -> dict:
 
 def _asserted_evidence(run: Mapping) -> dict:
     """{"asserted_evidence": ...} for a run with --evidence-file, else
-    nothing: the file's path and sha256 and every row as read."""
+    nothing: the file's path and sha256 and every row as the engine read it
+    (`evidence_rows`). A row of a variant the run holds no evidence record
+    for is `not used`."""
+    from cli.acmg_user_evidence import evidence_rows, norm_key
+
     ev = (run.get("inputs") or {}).get("evidence_file")
     if not ev:
         return {}
-    rows = []
-    for r in ev.get("rows") or []:
-        c = r.get("cells") or {}
-        pmids = [p.strip() for p in (c.get("pmids") or "").split(",") if p.strip()]
-        rows.append(
-            {
-                "line": r.get("line"),
-                "variant": c.get("variant"),
-                "criterion": (c.get("criterion") or "").strip().upper(),
-                "strength": c.get("strength") or None,
-                "assessor": c.get("assessor"),
-                "date": c.get("date"),
-                "pmids": pmids,
-                "note": c.get("note") or None,
-                "status": "asserted",
-            }
-        )
+    by_key = evidence_rows((r["line"], dict(r["cells"])) for r in ev.get("rows") or [])
+    # the variant as the file spells it
+    spelled = {
+        r["line"]: (r["cells"].get("variant") or "").strip()
+        for r in ev.get("rows") or []
+    }
+    held = {
+        norm_key((r["chrom"], r["pos"], r["ref"], r["alt"]))
+        for r in (run.get("evidence") or {}).get("variants", [])
+    }
+    rows = [
+        {
+            "line": e["line"],
+            "variant": spelled.get(e["line"]) or key_text(k),
+            "criterion": e["criterion"],
+            "strength": e.get("strength"),
+            "assessor": e["assessor"],
+            "date": e["date"],
+            "pmids": list(e["pmids"]),
+            "note": e.get("note"),
+            "status": "asserted" if k in held else "not used (no ranked variant)",
+        }
+        for k, entries in by_key.items()
+        for e in entries
+    ]
+    rows.sort(key=lambda r: r["line"])
     return {
         "asserted_evidence": {
             "path": ev.get("path"),
