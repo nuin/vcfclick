@@ -875,7 +875,11 @@ cohort, assumed unrelated` (another database, a family id not declared),
 or `family ids differ` / `a family id is not declared`, then `another
 cohort, kinship not read`, `KING kinship K (REL) on this cohort` or `KING
 kinship not classifiable on this cohort` (too few genome-wide markers;
-only with both family ids declared). No reason names a database. A gt=2 call on an autosome counts
+only with both family ids declared). No reason names a database. A
+`db case` run and the MCP and web case views keep a `reason` or
+`unrelated_by` only when it matches one of these fixed forms
+(`acmg_case_store.allowed_text`); any other text becomes `redacted`, and
+`phenotype not compared: ...` loses its detail. A gt=2 call on an autosome counts
 as homozygous or hemizygous for a recessive gene: the stored case holds
 no sex. When the PED calls this proband `unaffected`, PS4 is
 `not_evaluable` (`this proband is not affected (PED)`) with the count.
