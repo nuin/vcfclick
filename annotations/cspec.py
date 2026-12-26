@@ -744,24 +744,24 @@ def pvs1_model_check() -> dict | None:
     store has no transcripts or no such rules."""
     from annotations.db import read_connection
 
+    # read_connection gives a table an older store lacks as an empty one
     conn = read_connection()
     try:
-        try:
-            ids = {
-                str(r[0])
-                for r in conn.execute(
-                    "SELECT transcript_id FROM transcripts WHERE is_canonical"
-                ).fetchall()
-            }
-            specs = conn.execute(
-                "SELECT rule_id, region_spec FROM cspec_rules "
-                "WHERE metric = 'pvs1_strength' ORDER BY rule_id"
+        loaded = conn.execute("SELECT 1 FROM transcripts LIMIT 1").fetchone()
+        ids = {
+            str(r[0])
+            for r in conn.execute(
+                "SELECT transcript_id FROM transcripts WHERE is_canonical"
             ).fetchall()
-        except Exception:  # noqa: BLE001 - a table an older store lacks
-            return None
+        }
+        specs = conn.execute(
+            "SELECT rule_id, region_spec FROM cspec_rules "
+            "WHERE metric = 'pvs1_strength' ORDER BY rule_id"
+        ).fetchall()
     finally:
         conn.close()
-    if not ids or not specs:
+    # transcripts without any MANE Select tag: every rule is off the store
+    if loaded is None or not specs:
         return None
     missing = []
     for rule_id, text in specs:

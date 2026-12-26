@@ -597,7 +597,7 @@ def test_db_evidence_acmg_fasta(backend, vcfclick_home, tmp_path, monkeypatch):
     assert r.returncode != 0 and "need --acmg" in r.stderr
 
 
-def _genea_store(tmp_path, monkeypatch):
+def _genea_store(tmp_path, monkeypatch, mane=True):
     """GENEA (ENST1.1, MANE Select, HI 3) in an annotation store at
     tmp_path, and its FASTA; GN901's PVS1 made applicable at Very Strong
     and Strong in the tests.test_acmg_cspec snapshot."""
@@ -612,7 +612,7 @@ def _genea_store(tmp_path, monkeypatch):
     monkeypatch.setenv("VCFCLICK_ANNOTATIONS_DB", str(store))
     g = dataclasses.replace(gene_a("-"), name="GENEA", tx="ENST1.1")
     gff = tmp_path / "g.gff3"
-    gff.write_text("##gff-version 3\n" + g.gff3())
+    gff.write_text("##gff-version 3\n" + g.gff3(mane=mane))
     load(gff, replace=True)
     conn = duckdb.connect(str(store))
     conn.execute("INSERT INTO gene_dosage (gene_symbol, hi_score) VALUES ('GENEA', 3)")
@@ -1353,6 +1353,43 @@ def test_a_rule_on_another_transcript_version_is_marked_skipped(tmp_path):
     assert s["kind"] == "transcript_mismatch"
     assert s["rule_transcripts"] == ["NM_9.1", "SYN1-201"]
     assert s["reason"] == "rules on NM_9.1, SYN1-201, store model SYN1-201.2"
+
+
+def test_a_rule_off_the_model_is_reported_beside_one_on_it(tmp_path):
+    """An on-model exon-6 rule does not match a nonsense in exon 7; an
+    exon-7 rule on another version might have: reported."""
+    g = gene_a("+")
+    on = {"leaves": NF_ESC, "exons": [6], "outcome": "Very Strong"}
+    off = {"leaves": NF_ESC, "exons": [7], "outcome": "Very Strong",
+           "mane_select": "SYN1-201.3"}  # fmt: skip
+    rec = _spec_run(g, g.nonsense(140), _spec_view(on, off), tmp_path=tmp_path)
+    assert (rec.strength, "cspec_pvs1" in rec.inputs) == ("Strong", False)
+    s = rec.inputs["cspec_pvs1_skipped"]
+    assert (s["rules"], s["rule_transcripts"]) == (1, ["SYN1-201.3"])
+    # an on-model rule that matches applies; the off-model one is not reported
+    on7 = {"leaves": NF_ESC, "exons": [7], "outcome": "Moderate"}
+    rec = _spec_run(g, g.nonsense(140), _spec_view(on7, off), tmp_path=tmp_path)
+    assert "cspec_pvs1" in rec.inputs and "cspec_pvs1_skipped" not in rec.inputs
+
+
+def test_pvs1_model_check_counts_rules_on_store_models(tmp_path, monkeypatch):
+    """`annotations load-cspec`'s count: on the MANE Select model, on
+    another version, and on a store with transcripts but no MANE tag."""
+    from annotations import cspec as cs
+
+    assert cs.pvs1_model_check() is None  # nothing loaded
+    _genea_store(tmp_path, monkeypatch)
+    cs.load(*_genea_snapshot(tmp_path, "ENST1.1"))
+    assert cs.pvs1_model_check() == {"rules": 1, "on_store_models": 1, "missing": []}
+    cs.load(*_genea_snapshot(tmp_path, "ENST1.2"))
+    got = cs.pvs1_model_check()
+    assert got["on_store_models"] == 0
+    assert got["missing"] == [("GN901:PVS1:Strong:0", "ENST1.2")]
+    bare = tmp_path / "bare"
+    bare.mkdir()
+    _genea_store(bare, monkeypatch, mane=False)
+    cs.load(*_genea_snapshot(bare, "ENST1.1"))
+    assert cs.pvs1_model_check()["on_store_models"] == 0
 
 
 def test_no_skip_marker_where_no_rule_could_have_applied(tmp_path):

@@ -647,8 +647,18 @@ def test_cli_run_prints_the_classifier_warnings(vcfclick_home, tmp_path, truth_d
     assert r.stderr.count("warning: CSpec PVS1 strength rules of GN1") == 1
     report = json.loads((out / "report.json").read_text())
     assert report["warnings"] == ["CSpec PVS1 strength rules of GN1 were not"]
-    with pytest.raises(PredictionError, match="warnings"):
-        parse_predictions({"predictions": [], "warnings": "x"})
+    again = run_cli(
+        vcfclick_home, "duckdb", "benchmark-acmg", "score", "--truth", str(truth_dir),
+        "--predictions", str(out / "predictions.json"), "--split", "heldout",
+        "-o", str(tmp_path / "again"),
+    )  # fmt: skip
+    assert again.stderr.count("warning: CSpec PVS1 strength rules of GN1") == 1
+    report = json.loads((tmp_path / "again" / "report.json").read_text())
+    assert report["warnings"] == ["CSpec PVS1 strength rules of GN1 were not"]
+    for bad in ("x", False, 0, "", {}, [1]):
+        with pytest.raises(PredictionError, match="warnings"):
+            parse_predictions({"predictions": [], "warnings": bad})
+    assert parse_predictions({"predictions": [], "warnings": None})["warnings"] == []
 
 
 @pytest.mark.usefixtures("needs_bcftools")

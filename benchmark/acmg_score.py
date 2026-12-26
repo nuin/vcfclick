@@ -85,7 +85,8 @@ def parse_predictions(doc) -> dict:
         banner = doc.get("banner")
         if banner is not None and not isinstance(banner, str):
             raise PredictionError("`banner` must be a string")
-        warnings = doc.get("warnings") or []
+        warnings = doc.get("warnings")
+        warnings = [] if warnings is None else warnings
         if not isinstance(warnings, list) or not all(
             isinstance(w, str) for w in warnings
         ):

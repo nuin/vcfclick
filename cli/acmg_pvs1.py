@@ -440,9 +440,9 @@ STALE_REASON = "rules stored before the transcript check; rerun annotations load
 
 def spec_skipped(ctx: AcmgContext, res, tx) -> dict | None:
     """Why the selected spec's PVS1 strength rules were not read for this
-    variant, or None. Set only when a rule covers the tree's leaf (any
-    possible leaf counts) and none of those rules is on `tx`, the store's
-    MANE Select model: rows stored before the rules named their transcript
+    variant, or None. Called when no rule on `tx` (the store's MANE Select
+    model) matched; set when a rule covering the tree's leaf (any possible
+    leaf counts) is off that model: rows stored before the rules named their transcript
     (no mane_select / mane_refseq), or rules on another id or version (a
     store built on a GENCODE release other than v45)."""
     got = _spec_rules(ctx, res, tx)
@@ -450,8 +450,15 @@ def spec_skipped(ctx: AcmgContext, res, tx) -> dict | None:
         return None
     view, facts, parsed = got
     leaves = set(facts.get("possible_leaves") or [facts["leaf"]])
-    covering = [p for _e, p in parsed if leaves & set(p.get("leaves") or ())]
-    if not covering or any(on_model(p, tx) for p in covering):
+    # called when no rule on the model matched: any covering rule off the
+    # model might have, so the fallback is reported (a spec's shipped rules
+    # name one model, so a v45 store has none off it)
+    covering = [
+        p
+        for _e, p in parsed
+        if leaves & set(p.get("leaves") or ()) and not on_model(p, tx)
+    ]
+    if not covering:
         return None
     named = sorted(
         {t for p in covering for t in (p.get("mane_select"), p.get("mane_refseq")) if t}
