@@ -6,7 +6,9 @@ best disease log10 LR), leave-publication-out per (disease, pmid), as
 floor and the (genes+1)-th score is below top - margin. A fire is causal when
 no gene outscores the case gene and the case gene holds the top score. The
 validity and mode-of-inheritance gates of cli/acmg_pp4.py are not applied;
-they only remove fires. Method and results: docs/BENCHMARK.md, "PP4 from the
+they only remove fires. A gene with no scored disease is no competitor, as in
+cli/acmg_pp4.py. Case terms go through the term resolver first, as in
+`benchmark-rank hpo-only` (`--no-map-terms` skips it). Method and results: docs/BENCHMARK.md, "PP4 from the
 phenotype".
 
     python3 scripts/pp4_phenotype_sweep.py --store annotations.duckdb \
@@ -34,21 +36,36 @@ def _ints(text: str) -> list[int]:
     return [int(x) for x in text.split(",") if x.strip()]
 
 
-def case_scores(store: Path, cases: Path, split: str) -> list[dict]:
+def case_scores(
+    store: Path, cases: Path, split: str, map_terms: bool = True
+) -> list[dict]:
     """Per case: the KEEP highest gene scores and whether the case gene tops."""
+    import duckdb
+
     from benchmark.rank import hpo_only as ho
+    from cli.benchmark_rank import _map_case_terms
 
     world = ho.World.from_store(store)
+    chosen = [c for c in ho.read_hpo_cases(cases) if c.split == split]
+    if map_terms:
+        conn = duckdb.connect(str(store), read_only=True)
+        try:
+            _map_case_terms(chosen, conn)
+        finally:
+            conn.close()
     groups: dict[tuple[str, str], list] = {}
-    for c in ho.read_hpo_cases(cases):
-        if c.split == split:
-            groups.setdefault((c.disease, c.pmid), []).append(c)
+    for c in chosen:
+        groups.setdefault((c.disease, c.pmid), []).append(c)
     out = []
     for (disease, pmid), members in sorted(groups.items()):
         view, _ = world.reduced_view(disease, pmid)
         for c in members:
             gene = world.gene_of(c.gene)
             s = ho.score_genes(world, view, c.hpo)["lr"][0]
+            pairs = world.pairs(view)
+            has = np.zeros(len(s), dtype=bool)
+            has[pairs[0]] = True
+            s = np.where(has, s, -np.inf)
             top = np.sort(s)[::-1][:KEEP].tolist()
             causal = (
                 gene is not None
@@ -102,11 +119,16 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--margins", type=_floats, default=[1, 2, 4, 5, 6, 8, 10])
     p.add_argument("--floors", type=_floats, default=[2.0])
     p.add_argument("--genes", type=_ints, default=[1], help="MAX_GENES values")
+    p.add_argument(
+        "--no-map-terms",
+        action="store_true",
+        help="score the raw case terms (the earlier numbers)",
+    )
     p.add_argument("-o", "--output", type=Path, help="write the results as JSON")
     a = p.parse_args(argv)
     if max(a.genes) >= KEEP:
         p.error(f"--genes must stay below {KEEP}")
-    rows = case_scores(a.store, a.cases, a.split)
+    rows = case_scores(a.store, a.cases, a.split, not a.no_map_terms)
     res = sweep(rows, a.margins, a.floors, a.genes)
     if a.output:
         doc = {"split": a.split, "results": res}

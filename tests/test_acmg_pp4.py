@@ -107,6 +107,10 @@ def test_a_competitor_within_the_margin_blocks_pp4_and_one_beyond_does_not():
     assert r.met == "not_met"
     assert r.inputs["genes"][0]["failed"] == "heterogeneous"
     assert r.inputs["genes"][0]["competing_genes"] == ["GENEB"]
+    edge = {**SPECIFIC, "GENEB": (4.0 - MARGIN_LOG10, 0.0, "ORPHA:2", ())}
+    r = _pp4(_ev(edge, ROWS))
+    assert r.met == "not_met"
+    assert r.inputs["genes"][0]["failed"] == "heterogeneous"
     outside = {**SPECIFIC, "GENEB": (4.0 - 6.1, 0.0, "ORPHA:2", ())}
     assert _pp4(_ev(outside, ROWS)).met == "met"
 

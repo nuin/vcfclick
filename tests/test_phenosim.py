@@ -952,15 +952,17 @@ def test_pp4_sweep_counts_by_hand():
         {"top": [9.0, 2.0, 1.0], "causal_top": True},  # 7 clear of the second
         {"top": [9.0, 5.0, 1.0], "causal_top": False},  # 4 clear
         {"top": [1.5, -3.0, -4.0], "causal_top": True},  # under the floor
+        {"top": [9.0, 3.0, 1.0], "causal_top": False},  # exactly 6 clear
     ]
     res = {(r["floor"], r["margin"]): r for r in sw.sweep(rows, [3.0, 6.0], [2.0], [1])}
-    assert (res[2.0, 3.0]["fires"], res[2.0, 3.0]["causal"]) == (2, 1)
-    assert res[2.0, 3.0]["precision_pct"] == 50.0
+    assert (res[2.0, 3.0]["fires"], res[2.0, 3.0]["causal"]) == (3, 1)
+    assert res[2.0, 3.0]["precision_pct"] == 33.3
+    # the competitor exactly at top - margin does not clear it
     assert (res[2.0, 6.0]["fires"], res[2.0, 6.0]["causal"]) == (1, 1)
-    assert res[2.0, 6.0]["fire_pct"] == 33.3
+    assert res[2.0, 6.0]["fire_pct"] == 25.0
     # two genes allowed: the third score must sit below top - margin
     two = sw.sweep(rows, [5.0], [2.0], [2])[0]
-    assert two["fires"] == 2
+    assert two["fires"] == 3
 
 
 def test_pp4_sweep_runs_on_the_phenosim_fixtures(built, tmp_path):

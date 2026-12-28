@@ -729,7 +729,12 @@ best disease's log10 LR, with leave-publication-out per (disease, pmid)
 through `World.reduced_view`. PP4 fires on a case when the top gene score is
 at least the floor (2.0) and the (genes+1)-th score is below the top score
 minus the margin; `--genes` is `MAX_GENES`. A fire is causal when no gene
-scores above the case's gene and that gene holds the top score.
+scores above the case's gene and that gene holds the top score. A gene
+with no scored disease is no competitor, as in `cli/acmg_pp4.py`. Case terms
+go through the term resolver (`annotations/hpo_check.py`) first, as in
+`benchmark-rank hpo-only`; `--no-map-terms` skips it. Both changes left every
+figure below unchanged (the store holds no alt_id map; the resolver dropped
+a handful of terms absent from hp.obo).
 
 ### Data
 
@@ -766,14 +771,17 @@ Held-out, one confirmation run (one gene allowed, floor 2.0; 3,716 cases):
 - Allowing two or three genes within margin 1 does not help on train:
   3,327 fires, 669 causal (20.1%) for two genes, 3,858 and 737 (19.1%) for
   three. `MAX_GENES` stays 1.
-- Margin 6 was picked on train, where precision peaks near 8 (52.0%) and
-  the fire count falls 14-fold from margin 1 to 8 (2,189 to 152). Held-out ran once.
+- Margin 6 was picked on train as the largest margin that keeps at least
+  250 fires (258, 49.2%). Margin 8 has the highest train precision (52.0%)
+  but 152 fires, and margin 10 drops to 47.3% on 74 fires. Held-out ran
+  only margins 1 and 6, so margin 8 was not tested there.
 
 ### Caveats
 
 - The validity and mode-of-inheritance gates of `cli/acmg_pp4.py` are not
-  applied here. They only remove fires, so the fire counts above are upper
-  bounds for the shipped rule; its precision can move either way.
+  applied here. They only remove fires, so the fire counts are upper
+  bounds on those two gates for the shipped rule; its precision can move
+  either way.
 - A real case fires only on a gene that holds a candidate variant. Here
   every gene is eligible, so the fire rates above do not carry over to a
   case's variant list.
