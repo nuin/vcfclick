@@ -989,6 +989,11 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- The PP4-from-phenotype margin (`--acmg-pp4-phenotype`) goes from 1.0 to
+  6.0 log10, rule `pp4-phenotype-2` (was `pp4-phenotype-1`). On
+  held-out Phenopacket Store cases the gene PP4 fires on is the causal gene
+  in 34.0% of fires, up from 15.1% (docs/BENCHMARK.md, "PP4 from the
+  phenotype"). Opt-in flag: default output is unchanged.
 - The `db segregate` member-state SQL now lives in `cli/sample_states.py`
   and `cli/sample_verdict.py`, shared with `db compare`; its SQL text is
   unchanged. A preset whose `applies_to` names `case` reads as `compare`,

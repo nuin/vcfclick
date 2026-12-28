@@ -19,9 +19,17 @@ PP4_Supporting when all four hold for one of the variant's genes:
 4. the variant's inheritance model fits the disease's mode
    (`rank_analysis.moi_fit`) when both are known.
 
-The constants come from the Kass and Raftery 1995 Bayes-factor scale (JASA
-90:773): log10 above 2 is "decisive", 1 to 2 "strong". They were set
-before any fixture ran and are never fit to benchmark truth.
+The floor is on the Kass and Raftery 1995 Bayes-factor scale (JASA 90:773):
+log10 above 2 is "decisive". The sweep found it nearly inert on this score
+scale: raising it from 2 to 6 moves precision by under 0.5 points at every
+margin, because the median top score is 9.17. The margin is measured. It was
+chosen on the train split of the Phenopacket Store literature cases (HPO-only
+`lr` scores, leave-publication-out) and checked once on the held-out split.
+With one gene allowed, margin 1 fired on 2,189 train cases (20.4% causal)
+and margin 6 on 258 (49.2% causal). On held-out, margin 1 gave 15.1% causal
+and margin 6 34.0%. The drop of 15 points from train to held-out says the
+margin is partly fit to train. Tables, method and caveats: docs/BENCHMARK.md,
+section "PP4 from the phenotype"; `scripts/pp4_phenotype_sweep.py` repeats it.
 
 The rule computes; it never registers PP4. `cli/acmg_user_evidence.pp4`
 calls `evaluate` and keeps the one-assessment rule, the evidence-file
@@ -37,9 +45,11 @@ from cli.evidence import MET, NOT_EVALUABLE, NOT_MET
 
 Key = tuple[str, int, str, str]
 
-RULE_VERSION = "pp4-phenotype-1"
-FLOOR_LOG10_LR = 2.0  # Kass and Raftery 1995: decisive
-MARGIN_LOG10 = 1.0  # a competing gene within 10-fold is not excluded
+RULE_VERSION = "pp4-phenotype-2"
+FLOOR_LOG10_LR = 2.0  # Kass and Raftery 1995: decisive; the sweep found it inert
+# a competing gene within 10**6 is not excluded: set on the train split (precision
+# 20.4% at 1.0, 49.2% at 6.0), checked once on held-out (15.1% and 34.0%)
+MARGIN_LOG10 = 6.0
 MAX_GENES = 1  # single genetic aetiology: this gene alone within the margin
 VALIDITY = ("Definitive", "Strong", "Moderate")
 SOURCE = (

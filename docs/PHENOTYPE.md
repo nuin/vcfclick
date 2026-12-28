@@ -418,7 +418,7 @@ LIRICAL v2.4.2 `lrForExcludedTerm`; the paper states only the first line:
   `annotations build-disease-ic`.
 - ACMG PP4 (`--acmg-pp4-phenotype` on `db evidence --acmg` and `db
   case`) reads these gene log10 LRs: the gene's best disease must top
-  every gene at log10 LR 2.0 or more with no other gene within 1.0
+  every gene at log10 LR 2.0 or more with no other gene within 6.0
   ([ACMG.md](ACMG.md#pp4-from-the-phenotype)).
 
 Benchmark: [BENCHMARK.md](BENCHMARK.md#hpo-only-ranking).

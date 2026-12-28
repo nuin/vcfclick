@@ -53,8 +53,8 @@ def _ev(hit, rows, terms=("HP:1", "HP:2"), models=None):
 
 SPECIFIC = {
     "GENEA": (4.0, 0.0, "ORPHA:1", ("HP:1", "HP:2")),
-    "GENEB": (1.5, 0.0, "ORPHA:2", ("HP:1",)),
-    "GENEC": (-2.0, 0.0, "ORPHA:3", ()),
+    "GENEB": (-3.0, 0.0, "ORPHA:2", ("HP:1",)),
+    "GENEC": (-4.0, 0.0, "ORPHA:3", ()),
     "GENED": (-6.0, 0.0, None, ()),
 }
 ROWS = {"GENEA": [_row("ORPHA:1")], "GENEB": [_row("ORPHA:2")]}
@@ -98,6 +98,17 @@ def test_genes_tied_on_the_phenotype_are_not_a_single_aetiology():
     # a gene MARGIN_LOG10 below or further is no competitor
     near = {**SPECIFIC, "GENEB": (4.0 - MARGIN_LOG10 - 0.01, 0.0, "ORPHA:2", ())}
     assert _pp4(_ev(near, ROWS)).met == "met"
+
+
+def test_a_competitor_within_the_margin_blocks_pp4_and_one_beyond_does_not():
+    assert MARGIN_LOG10 == 6.0
+    inside = {**SPECIFIC, "GENEB": (4.0 - 5.9, 0.0, "ORPHA:2", ())}
+    r = _pp4(_ev(inside, ROWS))
+    assert r.met == "not_met"
+    assert r.inputs["genes"][0]["failed"] == "heterogeneous"
+    assert r.inputs["genes"][0]["competing_genes"] == ["GENEB"]
+    outside = {**SPECIFIC, "GENEB": (4.0 - 6.1, 0.0, "ORPHA:2", ())}
+    assert _pp4(_ev(outside, ROWS)).met == "met"
 
 
 def test_a_gene_not_on_top_or_below_the_floor_is_not_met():

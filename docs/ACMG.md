@@ -975,16 +975,22 @@ PP4_Supporting when every condition holds for one of the variant's genes:
 | 2a | the gene's best disease is linked to it: a validity loaded for the link is Definitive, Strong or Moderate; a link with no validity (HPO or Orphanet annotation) counts. The link is every gene_disease row of the gene with the disease's own id or a MONDO id it is an exactMatch of (`disease_xref`), so a GenCC or ClinGen validity and mode on the MONDO row count beside the hpoa row | `VALIDITY` | `failed: validity` |
 | 2b | no gene scores higher | rank 1 or tied | `failed: not_top` |
 | 2c | its log10 LR reaches the floor | `FLOOR_LOG10_LR` 2.0 | `failed: floor` |
-| 3 | single aetiology: at most N genes, this one included, score within the margin of it | `MAX_GENES` 1, `MARGIN_LOG10` 1.0 | `failed: heterogeneous` |
+| 3 | single aetiology: at most N genes, this one included, score within the margin of it | `MAX_GENES` 1, `MARGIN_LOG10` 6.0 | `failed: heterogeneous` |
 | 4 | the variant's inheritance model fits the disease's mode (`rank_analysis.moi_fit`), when both are known | - | `failed: moi` |
 
-The floor and margin come from the Kass and Raftery 1995 Bayes-factor
-scale (JASA 90:773): a log10 ratio above 2 is "decisive", 1 to 2
-"strong". A competing gene within 10-fold of this one cannot be excluded,
-and N = 1 reads "single genetic etiology" as one gene, so a disease of two
-genes (both score alike) never meets PP4. The constants were set before
-any test ran and are not fit to benchmark truth; `rule_version`
-(`pp4-phenotype-1`) changes with them. A gene with a Limited validity and
+The floor is on the Kass and Raftery 1995 Bayes-factor scale (JASA
+90:773): a log10 ratio above 2 is "decisive". The sweep found it nearly
+inert on this score scale: floors 2 to 6 move precision by under 0.5
+points at every margin. The margin is measured: chosen on the train split
+of the Phenopacket Store literature cases, checked once on held-out. With
+one gene allowed, margin 1.0 fired on 2,189 train cases (20.4% causal) and
+margin 6.0 on 258 (49.2%); on held-out, margin 1.0 gave 15.1% and margin
+6.0 34.0%, so the margin is partly fit to train. N = 1 reads "single genetic
+etiology" as one gene, so a disease of two genes (both score alike) never
+meets PP4. Tables, method and caveats:
+[BENCHMARK.md](BENCHMARK.md#pp4-from-the-phenotype). `rule_version`
+(`pp4-phenotype-2`; `pp4-phenotype-1` used margin 1.0) changes with the
+constants. A gene with a Limited validity and
 an HPO annotation fails 2a: a loaded validity decides over the annotation.
 The variant's model is the `db trio` model its INH items list, else (a
 singleton case) the rank's model of the candidates holding it.

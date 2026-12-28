@@ -707,6 +707,83 @@ Train (the dev split):
   score takes one. Summing over diseases outright (`lr` ranked by the
   tie-break alone) reached 30.65 on train, still +2.6.
 
+## PP4 from the phenotype
+
+How often `--acmg-pp4-phenotype` ([ACMG.md](ACMG.md#pp4-from-the-phenotype))
+fires on literature cases, and how often the gene it fires on is the case's
+causal gene. It sets `MARGIN_LOG10` in `cli/acmg_pp4.py` to 6.0 (rule
+`pp4-phenotype-2`; `pp4-phenotype-1` used 1.0). Code:
+`scripts/pp4_phenotype_sweep.py`.
+
+```bash
+python3 scripts/pp4_phenotype_sweep.py --store store.duckdb --cases cases.jsonl \
+    --split train --margins 1,2,4,5,6,8,10 --floors 2 --genes 1 -o train.json
+python3 scripts/pp4_phenotype_sweep.py --store store.duckdb --cases cases.jsonl \
+    --split held_out --margins 1,6 --floors 2 --genes 1 -o held_out.json
+```
+
+### Method
+
+The scores are those of the HPO-only `lr` method above: each gene scores its
+best disease's log10 LR, with leave-publication-out per (disease, pmid)
+through `World.reduced_view`. PP4 fires on a case when the top gene score is
+at least the floor (2.0) and the (genes+1)-th score is below the top score
+minus the margin; `--genes` is `MAX_GENES`. A fire is causal when no gene
+scores above the case's gene and that gene holds the top score.
+
+### Data
+
+Data: hpoa and genes_to_disease v2026-12-09, hp.obo v2026-12-09, GenCC
+2026-12-17, ClinGen validity 2026-12-14, Orphadata 2026-06-23, MONDO SSSOM
+2026-12-17; 6,591 genes. Cases: the Phenopacket Store file of the HPO-only
+section, frozen gene split, 5,885 train and 3,716 held-out. Public
+literature cases, no patient data. In the store the case's causal gene tops
+every gene in 1,121 of 5,885 train cases and 516 of 3,716 held-out cases.
+
+### Results (2026-12-27)
+
+Train, the sweep (one gene allowed, floor 2.0; 5,885 cases):
+
+| margin (log10) | fires | causal | precision |
+|---|---|---|---|
+| 1 | 2,189 | 447 | 20.4% |
+| 2 | 1,337 | 355 | 26.6% |
+| 4 | 572 | 213 | 37.2% |
+| 5 | 367 | 165 | 45.0% |
+| 6 | 258 | 127 | 49.2% |
+| 8 | 152 | 79 | 52.0% |
+| 10 | 74 | 35 | 47.3% |
+
+Held-out, one confirmation run (one gene allowed, floor 2.0; 3,716 cases):
+
+| margin (log10) | fires | fire rate | causal | precision |
+|---|---|---|---|---|
+| 1 | 1,399 | 37.6% | 211 | 15.1% |
+| 6 | 159 | 4.3% | 54 | 34.0% |
+
+- The floor is nearly inert. Moving it from 2 to 6 changes precision by
+  under 0.5 points at every margin; the median top score is 9.17.
+- Allowing two or three genes within margin 1 does not help on train:
+  3,327 fires, 669 causal (20.1%) for two genes, 3,858 and 737 (19.1%) for
+  three. `MAX_GENES` stays 1.
+- Margin 6 was picked on train, where precision peaks near 8 (52.0%) and
+  the fire count falls 14-fold from margin 1 to 8 (2,189 to 152). Held-out ran once.
+
+### Caveats
+
+- The validity and mode-of-inheritance gates of `cli/acmg_pp4.py` are not
+  applied here. They only remove fires, so the fire counts above are upper
+  bounds for the shipped rule; its precision can move either way.
+- A real case fires only on a gene that holds a candidate variant. Here
+  every gene is eligible, so the fire rates above do not carry over to a
+  case's variant list.
+- The leave-out is partial, as in the HPO-only section: rows of other
+  diseases citing the same publication, and the ORPHA, MONDO or DECIPHER
+  twin of an OMIM disease, stay.
+- Precision fell 15 points from train to held-out at margin 6 (49.2% to
+  34.0%), and 5 points at margin 1 (20.4% to 15.1%). The margin is partly
+  fit to train, so 34.0% is the figure to quote.
+
 ## db rank (M11)
 
 How high `db rank` ([RANK.md](RANK.md)) puts the causal gene of a spiked
