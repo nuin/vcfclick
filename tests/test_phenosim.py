@@ -25,6 +25,7 @@ import json
 import math
 import os
 import random
+from pathlib import Path
 from unittest import mock
 
 import numpy as np
@@ -930,3 +931,49 @@ def test_trio_disease_method_drops_a_non_phenotype_term(trio_world):
     doc = json.loads(r.stdout)["phenotype"]
     assert doc["terms"] == [GDD] and doc["unknown_terms"] == []
     assert [c["status"] for c in doc["term_check"]] == ["not_phenotype"]
+
+
+# ───────────────────────────── PP4 sweep script ─────────────────────────────
+
+
+def _sweep_module():
+    import importlib.util
+
+    path = Path(__file__).resolve().parent.parent / "scripts" / "pp4_phenotype_sweep.py"
+    spec = importlib.util.spec_from_file_location("pp4_phenotype_sweep", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_pp4_sweep_counts_by_hand():
+    sw = _sweep_module()
+    rows = [
+        {"top": [9.0, 2.0, 1.0], "causal_top": True},  # 7 clear of the second
+        {"top": [9.0, 5.0, 1.0], "causal_top": False},  # 4 clear
+        {"top": [1.5, -3.0, -4.0], "causal_top": True},  # under the floor
+        {"top": [9.0, 3.0, 1.0], "causal_top": False},  # exactly 6 clear
+    ]
+    res = {(r["floor"], r["margin"]): r for r in sw.sweep(rows, [3.0, 6.0], [2.0], [1])}
+    assert (res[2.0, 3.0]["fires"], res[2.0, 3.0]["causal"]) == (3, 1)
+    assert res[2.0, 3.0]["precision_pct"] == 33.3
+    # the competitor exactly at top - margin does not clear it
+    assert (res[2.0, 6.0]["fires"], res[2.0, 6.0]["causal"]) == (1, 1)
+    assert res[2.0, 6.0]["fire_pct"] == 25.0
+    # two genes allowed: the third score must sit below top - margin
+    two = sw.sweep(rows, [5.0], [2.0], [2])[0]
+    assert two["fires"] == 3
+
+
+def test_pp4_sweep_runs_on_the_phenosim_fixtures(built, tmp_path):
+    sw = _sweep_module()
+    out = tmp_path / "sweep.json"
+    args = ["--store", str(built), "--cases", str(SYN / "cases.jsonl")]
+    rc = sw.main([*args, "--split", "held_out", "--margins", "1,6", "-o", str(out)])
+    assert rc == 0
+    doc = json.loads(out.read_text())
+    assert doc["split"] == "held_out"
+    assert [r["margin"] for r in doc["results"]] == [1.0, 6.0]
+    assert all(r["cases"] == 2 and r["floor"] == 2.0 for r in doc["results"])
+    # a wider margin never fires on more cases
+    assert doc["results"][1]["fires"] <= doc["results"][0]["fires"]

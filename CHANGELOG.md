@@ -41,9 +41,13 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   (benchmark `VCFCLICK_ACMG_PP4_PHENOTYPE=1`; settings key
   `pp4_phenotype`). PP4_Supporting when the gene's best disease, by the
   `db rank` disease similarity, tops every gene at log10 LR >= 2.0, no
-  other gene scores within 1.0, the gene-disease link has validity
+  other gene scores within 6.0, the gene-disease link has validity
   Moderate or better where loaded, and the inheritance fits the
-  disease's mode (rule `pp4-phenotype-1`, docs/ACMG.md). An
+  disease's mode (rule `pp4-phenotype-2`, docs/ACMG.md). On held-out
+  Phenopacket Store cases the gene PP4 fires on is the causal gene in
+  34.0% of fires, up from 15.1% at margin 1.0, and fires on 159 of the
+  held-out cases (4.3%), down from 1,399 (37.6%) (docs/BENCHMARK.md, "PP4
+  from the phenotype"). An
   evidence-file PP4 row wins; a CSpec that does not use PP4 makes it
   not_met, one that uses it makes the computed PP4 not_evaluable; PS2 or
   PM6 scaled by the phenotype fit blocks it. Off, output is unchanged.
