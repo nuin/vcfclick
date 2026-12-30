@@ -45,7 +45,7 @@ The server exposes:
 `acmg_pvs1_exclude_expert_panel`, `acmg_generic`, `acmg_splice_location_only`,
 `acmg_lb_two_supporting`, `acmg_phenotype_assessment`, `acmg_pp4_phenotype`,
 `acmg_ps4_case_store`) and `evidence`, a list of inline records (at most 200
-records and 65536 bytes). It reads no path: there is no evidence-file,
+records and 65536 bytes; `limit` defaults to 1000, as in `db evidence`). It reads no path: there is no evidence-file,
 gene-file, segregation-file or FASTA parameter, and `@FILE` HPO terms are
 refused. A PS4 case-store result holds case digests only. See
 [ACMG.md](ACMG.md#remote-front-ends).

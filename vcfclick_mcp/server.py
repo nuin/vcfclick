@@ -697,7 +697,7 @@ def variant_evidence(
     variant: str | None = None,
     hpo: list[str] | None = None,
     build: str = "auto",
-    limit: int = 200,
+    limit: int = 1000,
     acmg: bool = False,
     acmg_predictor: str | None = None,
     acmg_allow_pp5_bp6: bool = False,

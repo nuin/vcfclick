@@ -17,7 +17,11 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   `acmg_ps4_case_store` and `evidence` (inline records of an
   `--evidence-file`, at most 200 records and 65536 bytes) and return the
   JSON of `db evidence --format json`. No path is read remotely; a PS4
-  case-store result holds case digests only. `db evidence` builds its
+  case-store result holds case digests only (its reasons carry no
+  similarity or kinship value). `limit` defaults to 1000, as in
+  `db evidence`. An unreadable annotation store gives a generic error
+  with no path. At most 500 HPO terms after the split on commas.
+  `db evidence` builds its
   settings through the same code (`cli/evidence_request.py`); its output
   is unchanged.
 

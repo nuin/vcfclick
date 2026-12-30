@@ -11,10 +11,14 @@ case store as digests only.
 from __future__ import annotations
 
 import json
+import logging
 import os
+import re
 from collections.abc import Sequence
 
 import click
+
+_log = logging.getLogger(__name__)
 
 # A remote call may carry this much inline evidence (the rows of an
 # --evidence-file): a count and a size, so one request cannot hold the
@@ -23,6 +27,11 @@ REMOTE_MAX_EVIDENCE_RECORDS = 200
 REMOTE_MAX_EVIDENCE_BYTES = 65_536
 REMOTE_MAX_ASSESSMENT_CHARS = 200
 REMOTE_MAX_LIMIT = 10_000
+REMOTE_DEFAULT_LIMIT = 1000  # the `db evidence` default
+PHENOTYPE_UNAVAILABLE_REMOTE = "the annotation store cannot be read"
+_PATH = re.compile(r"(?:/[\w.@+~-]+){2,}")
+_NUMBER = re.compile(r"-?\d[\d.]*(?:e[+-]?\d+)?")
+_KINSHIP = re.compile(r"(KING kinship) \S+ \([^)]*\)")
 REMOTE_PREDICTORS = ("alphamissense", "revel", "bayesdel", "cadd")
 
 
@@ -109,7 +118,19 @@ def with_case_store(
     )
     if remote:
         block = acs.pseudonymise(block)
+        if block.get("phenotype_unavailable"):
+            # the store's error text names its absolute path
+            block = {**block, "phenotype_unavailable": PHENOTYPE_UNAVAILABLE_REMOTE}
     return acs.with_block(settings, block)
+
+
+def _coarse_reason(text):
+    """`text` without the numbers and relation labels of another case's
+    HPO similarity and KING kinship."""
+    if not isinstance(text, str) or text.startswith("same individual as "):
+        return text
+    text = _KINSHIP.sub(r"\1", text)
+    return _NUMBER.sub("", text).replace("  ", " ")
 
 
 def remote_problem(
@@ -169,7 +190,11 @@ def _case_digests_only(doc: dict) -> dict:
                 continue
             for part in ("counted", "not_counted", "excluded"):
                 store[part] = [
-                    {k: r[k] for k in ("case", "reason") if k in r}
+                    {
+                        k: _coarse_reason(r[k]) if k == "reason" else r[k]
+                        for k in ("case", "reason")
+                        if k in r
+                    }
                     for r in store.get(part) or []
                 ]
     return out
@@ -181,7 +206,7 @@ def remote_evidence(
     variant: str | None = None,
     hpo: Sequence[str] | None = None,
     build: str = "auto",
-    limit: int = 200,
+    limit: int = REMOTE_DEFAULT_LIMIT,
     acmg: bool = False,
     acmg_predictor: str | None = None,
     acmg_allow_pp5_bp6: bool = False,
@@ -288,7 +313,10 @@ def remote_evidence(
             acmg=settings,
         )
     except click.ClickException as err:  # includes UsageError and BadParameter
-        return {"error": err.format_message()}
+        return {"error": _PATH.sub("<path>", err.format_message())}
+    except Exception:  # a locked or unreadable store: its message names a path
+        _log.exception("evidence failed")
+        return {"error": "evidence failed (details in the vcfclick log)"}
     if acmg_ps4_case_store:
         doc = _case_digests_only(doc)
     return doc
