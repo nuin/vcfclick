@@ -294,18 +294,14 @@ def db_evidence(
     if acmg:
         from annotations.fasta import FastaError
 
-        from cli.acmg_analysis import load_settings
         from cli.acmg_family import SegregationFileError
         from cli.acmg_population import GeneFileError
         from cli.acmg_user_evidence import EvidenceFileError
+        from cli.evidence_request import acmg_settings
 
-        pp4 = None
-        if acmg_pp4_phenotype:
-            from cli.acmg_pp4 import build
-
-            pp4 = build(hpo)
         try:
-            settings = load_settings(
+            settings = acmg_settings(
+                hpo=hpo,
                 allow_pp5_bp6=acmg_allow_pp5_bp6,
                 gene_file=acmg_gene_file,
                 phenotype_fit=acmg_phenotype_fit,
@@ -318,7 +314,7 @@ def db_evidence(
                 acmg_generic=acmg_generic,
                 splice_location_only=acmg_splice_location_only,
                 lb_two_supporting=acmg_lb_two_supporting,
-                pp4_phenotype=pp4,
+                pp4_phenotype=acmg_pp4_phenotype,
             )
         except FastaError as err:
             raise click.BadParameter(str(err), param_hint="--fasta") from None
@@ -332,7 +328,9 @@ def db_evidence(
             ) from None
     _set_db(name)
     if acmg_ps4_case_store:
-        settings = _with_case_store(settings, name, proband, hpo)
+        from cli.evidence_request import with_case_store
+
+        settings = with_case_store(settings, name, proband, hpo)
     doc = evidence_document(
         proband,
         variant=variant,
@@ -383,26 +381,3 @@ def db_evidence(
             click.echo(line)
     for line in doc["attribution"]:
         click.echo(line)
-
-
-def _with_case_store(settings, name: str, proband: str, hpo: tuple[str, ...]):
-    """`settings` with the case-store block of --acmg-ps4-case-store: the
-    other stored cases read against this proband and its --hpo terms."""
-    from cli import acmg_case_store as acs
-    from cli.trio_analysis import _sole_ingest_id
-    from storage import get_session
-
-    terms: list[str] = []
-    if hpo:
-        from cli.annotations import hpo_query
-
-        terms = hpo_query(tuple(hpo), (), ())[0]
-    ingest_id = _sole_ingest_id(None)
-    if ingest_id is None:
-        raise click.ClickException(
-            "--acmg-ps4-case-store needs a database of one ingestion, as `db case` does"
-        )
-    block = acs.build(
-        get_session(), db=name, ingest_id=ingest_id, proband=proband, terms=terms
-    )
-    return acs.with_block(settings, block)

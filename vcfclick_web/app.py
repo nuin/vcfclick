@@ -22,7 +22,7 @@ from types import SimpleNamespace
 import click
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from ingest._arrow import (
     CONSEQUENCES_ARROW_SCHEMA,
@@ -153,6 +153,32 @@ class RankBody(BaseModel):
     stat_min_ac: int | None = None
     close_bp: int | None = None
     phaser_pedigree_aware: bool | None = None
+
+
+class EvidenceBody(BaseModel):
+    """`db evidence` inputs (the MCP variant_evidence fields). Only the
+    fields below: a file path (evidence_file, acmg_gene_file,
+    acmg_segregation_file, fasta) is an unknown field and refused (422)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    proband: str
+    variant: str | None = None
+    hpo: list[str] = []
+    build: str = "auto"
+    limit: int = 200
+    acmg: bool = False
+    acmg_predictor: str | None = None
+    acmg_allow_pp5_bp6: bool = False
+    acmg_phenotype_fit: str | None = None
+    acmg_pvs1_exclude_expert_panel: bool = False
+    acmg_generic: bool = False
+    acmg_splice_location_only: bool = False
+    acmg_lb_two_supporting: bool = False
+    acmg_phenotype_assessment: str | None = None
+    acmg_pp4_phenotype: bool = False
+    acmg_ps4_case_store: bool = False
+    evidence: list[dict] | None = None
 
 
 class CombineBody(BaseModel):
@@ -819,6 +845,42 @@ def rank(body: RankBody) -> dict:
     except Exception:
         _log.exception("rank failed")
         return {"error": "rank failed (details in the vcfclick web log)"}
+
+
+@app.post("/api/evidence")
+def evidence(body: EvidenceBody) -> dict:
+    """`db evidence --format json` of a proband (cli/evidence_request.
+    remote_evidence) on a read-only session, as the MCP variant_evidence
+    tool: the ACMG options that need no file, `evidence` as inline records
+    (at most 200 records, 65536 bytes), no path read, the PS4 case store as
+    case digests only. Research preview, not clinical: show the ACMG
+    `banner` and `attribution` with the result."""
+    from cli.evidence_request import remote_evidence
+
+    try:
+        return remote_evidence(
+            body.proband,
+            variant=body.variant,
+            hpo=body.hpo,
+            build=body.build,
+            limit=body.limit,
+            acmg=body.acmg,
+            acmg_predictor=body.acmg_predictor,
+            acmg_allow_pp5_bp6=body.acmg_allow_pp5_bp6,
+            acmg_phenotype_fit=body.acmg_phenotype_fit,
+            acmg_pvs1_exclude_expert_panel=body.acmg_pvs1_exclude_expert_panel,
+            acmg_generic=body.acmg_generic,
+            acmg_splice_location_only=body.acmg_splice_location_only,
+            acmg_lb_two_supporting=body.acmg_lb_two_supporting,
+            acmg_phenotype_assessment=body.acmg_phenotype_assessment,
+            acmg_pp4_phenotype=body.acmg_pp4_phenotype,
+            acmg_ps4_case_store=body.acmg_ps4_case_store,
+            evidence=body.evidence,
+            surface="the web",
+        )
+    except Exception:
+        _log.exception("evidence failed")
+        return {"error": "evidence failed (details in the vcfclick web log)"}
 
 
 def _segregation_envelope(doc: dict) -> dict:
