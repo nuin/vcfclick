@@ -341,6 +341,53 @@ def read_evidence_lines(path: str | Path) -> list[tuple[int, dict]]:
     return [(n, row) for (n, _), row in zip(lines[1:], reader, strict=False)]
 
 
+def inline_evidence_lines(records) -> list[tuple[int, dict]]:
+    """The (line number, {column: value}) rows of inline evidence records,
+    the rows `read_evidence_lines` returns for a file, with the same header
+    check per record: each record is an object holding the file's columns
+    (`pmids` a string or a list), every required one and no unknown one.
+    The first record is line 2, where the file's header is line 1, so the
+    records and the same rows in a file give one document. Raises
+    EvidenceFileError naming `record N`."""
+    if not isinstance(records, (list, tuple)):
+        raise EvidenceFileError("evidence must be a list of records")
+    known = REQUIRED + OPTIONAL
+    out: list[tuple[int, dict]] = []
+    for n, rec in enumerate(records, start=1):
+        if not isinstance(rec, dict):
+            raise EvidenceFileError(f"record {n}: not an object of columns")
+        unknown = [str(c) for c in rec if c not in known]
+        if unknown:
+            raise EvidenceFileError(
+                f"record {n}: unknown column(s) {', '.join(unknown)}"
+            )
+        missing = [c for c in REQUIRED if c not in rec]
+        if missing:
+            raise EvidenceFileError(f"record {n}: lacks column(s) {', '.join(missing)}")
+        row: dict = {}
+        for col, v in rec.items():
+            if col == "pmids" and isinstance(v, (list, tuple)):
+                v = ",".join(str(x) for x in v)
+            if v is None:
+                v = ""
+            elif isinstance(v, bool) or not isinstance(v, (str, int, float)):
+                raise EvidenceFileError(f"record {n}: {col} must be text or a number")
+            row[col] = str(v)
+        out.append((n + 1, row))
+    return out
+
+
+def inline_evidence_rows(records) -> dict[Key, list[dict]]:
+    """`read_evidence_file` for inline records: the same validation
+    (`evidence_rows`), its errors naming `record N` where a file names
+    `line N+1` (the file's header is line 1). Raises EvidenceFileError."""
+    try:
+        return evidence_rows(inline_evidence_lines(records))
+    except EvidenceFileError as err:
+        text = re.sub(r"^line (\d+):", lambda m: f"record {int(m[1]) - 1}:", str(err))
+        raise EvidenceFileError(text) from None
+
+
 def evidence_rows(rows, *, require_pmids: bool = True) -> dict[Key, list[dict]]:
     """Validate (line number, {column: value}) rows of the evidence-file
     format into rows by variant key, as `read_evidence_file` does.

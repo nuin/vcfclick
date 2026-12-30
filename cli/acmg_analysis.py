@@ -43,6 +43,7 @@ def load_settings(
     splice_location_only: bool = False,
     lb_two_supporting: bool = False,
     pp4_phenotype=None,
+    user_evidence: dict | None = None,
 ) -> AcmgSettings:
     """Settings of a run: the BA1 exception list (module constant plus the
     store's acmg_ba1_exceptions), the user's gene file, the phenotype fit of
@@ -52,7 +53,9 @@ def load_settings(
     `splice_location_only` and `lb_two_supporting` are the opt-in departures
     of docs/ACMG.md (cli/acmg_splice.py, cli/acmg_points.combine).
     `pp4_phenotype` (cli/acmg_pp4.PhenotypeEvidence) turns on PP4 from the
-    proband's phenotype (`--acmg-pp4-phenotype`)."""
+    proband's phenotype (`--acmg-pp4-phenotype`). `user_evidence` is evidence
+    rows already validated (cli/acmg_user_evidence.inline_evidence_rows)
+    for a caller with no file; it replaces `evidence_file`."""
     from annotations.acmg_ba1 import exception_map
     from annotations.db import read_connection
 
@@ -90,7 +93,10 @@ def load_settings(
     if predictor not in PRIMARY:
         raise ValueError(f"predictor must be one of {', '.join(PRIMARY)}")
     inputs["predictor"] = predictor
-    if evidence_file:
+    if user_evidence is not None:
+        inputs["user_evidence"] = user_evidence
+        inputs["evidence_file"] = "(inline records)"
+    elif evidence_file:
         from cli.acmg_user_evidence import read_evidence_file
 
         inputs["user_evidence"] = read_evidence_file(evidence_file)

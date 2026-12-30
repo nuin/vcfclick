@@ -308,6 +308,10 @@ SQL; there is no write route. The MCP tool `case_show(name)` returns the
 same JSON with the latest run only (`all_runs` for every run; without
 `name`, the list). The web UI's nav links to `/cases`.
 
+`variant_evidence(acmg_ps4_case_store=true)` and `POST /api/evidence` count
+the stored cases for PS4 the way `db evidence` does, and return digests of
+the other cases only ([ACMG.md](ACMG.md#remote-front-ends)).
+
 ## `db case reanalyze`
 
 ```bash

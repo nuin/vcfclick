@@ -697,30 +697,73 @@ def variant_evidence(
     variant: str | None = None,
     hpo: list[str] | None = None,
     build: str = "auto",
-    limit: int = 200,
+    limit: int = 1000,
+    acmg: bool = False,
+    acmg_predictor: str | None = None,
+    acmg_allow_pp5_bp6: bool = False,
+    acmg_phenotype_fit: str | None = None,
+    acmg_pvs1_exclude_expert_panel: bool = False,
+    acmg_generic: bool = False,
+    acmg_splice_location_only: bool = False,
+    acmg_lb_two_supporting: bool = False,
+    acmg_phenotype_assessment: str | None = None,
+    acmg_pp4_phenotype: bool = False,
+    acmg_ps4_case_store: bool = False,
+    evidence: list[dict] | None = None,
 ) -> dict:
     """Evidence items for a proband's `db trio` candidates (default gates), or
     for one `variant` given as CHROM:POS:REF:ALT. Each variant gets one item
     per code (INH_DENOVO ... PHENOTYPE, see docs/EVIDENCE.md), each `met`,
     `not_met` or `not_evaluable` (with `missing_input`), with its source
-    table, release and licence. Decides no ACMG criterion. `hpo` is the
-    proband's HPO terms, for the PHENOTYPE item. `attribution` lists the
-    notices of the sources read: show them with any result. Reads only. Same
-    JSON as `vcfclick db evidence --format json`."""
-    import click
+    table, release and licence. `hpo` is the proband's HPO terms (inline,
+    never @FILE), for the PHENOTYPE item. `attribution` lists the notices of
+    the sources read: show them with any result. Reads only. Same JSON as
+    `vcfclick db evidence --format json`.
 
-    from cli.evidence_analysis import evidence_document
+    Without `acmg` no ACMG criterion is decided. With `acmg=true` the
+    document gains the criterion records, the Tavtigian points and class
+    and a research-preview banner (docs/ACMG.md; show the banner). The ACMG
+    options are those of `db evidence` that need no file:
+    `acmg_predictor` (alphamissense, revel, bayesdel or cadd),
+    `acmg_allow_pp5_bp6`, `acmg_phenotype_fit` (highly_specific, consistent,
+    consistent_heterogeneous or not_consistent), `acmg_pvs1_exclude_expert_
+    panel`, `acmg_generic`, `acmg_splice_location_only`,
+    `acmg_lb_two_supporting`, `acmg_phenotype_assessment` (an id),
+    `acmg_pp4_phenotype` (PP4 from `hpo`) and `acmg_ps4_case_store`.
+    `evidence` is a list of records, each an object with the columns of an
+    `--evidence-file` (variant, criterion, pmids, assessor, date, then the
+    value columns of the criterion; `pmids` a string or a list), validated as
+    the file is; a bad record is an `error` naming it (`record N`). At most
+    200 records and 65536 bytes of JSON. A path is never read: there is no
+    evidence-file, gene-file, segregation-file or FASTA parameter, and
+    without a FASTA the PVS1 nodes and PS1/PM5 that need one are
+    `not_evaluable` with their missing input.
 
-    try:
-        return evidence_document(
-            proband,
-            variant=variant,
-            hpo=tuple(hpo or ()),
-            build=build,
-            limit=min(max(limit, 1), 10000),
-        )
-    except click.ClickException as e:  # includes UsageError and BadParameter
-        return {"error": e.format_message()}
+    `acmg_ps4_case_store` counts the other cases saved on this machine; the
+    result holds their digests only (never an id, name, genotype or other
+    per-case detail), and no digest is resolved to a name here."""
+    from cli.evidence_request import remote_evidence
+
+    return remote_evidence(
+        proband,
+        variant=variant,
+        hpo=hpo,
+        build=build,
+        limit=limit,
+        acmg=acmg,
+        acmg_predictor=acmg_predictor,
+        acmg_allow_pp5_bp6=acmg_allow_pp5_bp6,
+        acmg_phenotype_fit=acmg_phenotype_fit,
+        acmg_pvs1_exclude_expert_panel=acmg_pvs1_exclude_expert_panel,
+        acmg_generic=acmg_generic,
+        acmg_splice_location_only=acmg_splice_location_only,
+        acmg_lb_two_supporting=acmg_lb_two_supporting,
+        acmg_phenotype_assessment=acmg_phenotype_assessment,
+        acmg_pp4_phenotype=acmg_pp4_phenotype,
+        acmg_ps4_case_store=acmg_ps4_case_store,
+        evidence=evidence,
+        surface="MCP",
+    )
 
 
 def _rank_input_problem(

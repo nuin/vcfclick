@@ -21,8 +21,9 @@ vcfclick db evidence fam1 --proband CHILD --variant chr1:1000:A:G
 vcfclick db evidence fam1 --proband CHILD --hpo HP:0001250,HP:0001263
 ```
 
-The MCP tool `variant_evidence` returns the same JSON
-([MCP.md](MCP.md)).
+The MCP tool `variant_evidence` and the web route `POST /api/evidence`
+return the same JSON, with the ACMG options of `db evidence` that need no
+file ([ACMG.md](ACMG.md#remote-front-ends)).
 
 ## Which variants
 

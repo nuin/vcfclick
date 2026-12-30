@@ -1286,6 +1286,37 @@ Every writer connection to the store writes the table. A reader also uses
 the list in `annotations/acmg_ba1.py`, so a store without the table never
 lets BA1 call one of these benign.
 
+## Remote front-ends
+
+The MCP tool `variant_evidence` and `POST /api/evidence` ([WEB.md](WEB.md))
+return the JSON of `db evidence --format json` for the same inputs. They
+take `acmg`, `acmg_predictor`, `acmg_allow_pp5_bp6`, `acmg_phenotype_fit`,
+`acmg_pvs1_exclude_expert_panel`, `acmg_generic`,
+`acmg_splice_location_only`, `acmg_lb_two_supporting`,
+`acmg_phenotype_assessment`, `acmg_pp4_phenotype` and `acmg_ps4_case_store`
+as the flags of the same names, and `evidence`. An ACMG option without
+`acmg` is an `error`, as the CLI refuses it.
+
+- `evidence` is a list of objects with the columns of an `--evidence-file`
+  (`pmids` a string or a list), validated by the code that reads the file.
+  At most 200 records and 65536 bytes of JSON. A bad record is an
+  `error` naming it (`record 2: no PMID; ...`). The document names the
+  source `(inline records)`, and each record is the file line below its
+  number (record 1 is line 2), so the same rows in a file give the same
+  document apart from that name.
+- No remote caller makes the server read a file. There is no parameter for
+  the evidence file, the gene file, the segregation file or the reference
+  FASTA, HPO terms are never `@FILE`, and the web route refuses an unknown
+  body field. Without a FASTA the PVS1 nodes and PS1 / PM5 that read it are
+  `not_evaluable` with their missing input, as a CLI run without `--fasta`.
+- `acmg_ps4_case_store` reads the other cases on the machine, but the
+  result holds their digests only: each counted, not counted and excluded
+  row keeps `case` (a digest) and an allowlisted `reason`, nothing else (no
+  case id or name, genotype, similarity or database name). A digest is
+  never resolved to a name remotely; only `db case report` on the terminal
+  does that. The home's digest key is made on the first use, as for `db
+  case`.
+
 ## Gene file
 
 `--acmg-gene-file` is tab-separated with a header naming `gene` and any of:

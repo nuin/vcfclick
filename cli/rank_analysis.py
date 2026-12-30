@@ -2084,7 +2084,10 @@ def remote_input_problem(
     takes `@FILE` term lists and a preset path; a remote caller may not, so
     no file content can come back in its result."""
     for terms in (hpo, hpo_exclude):
-        if len(terms or ()) > REMOTE_MAX_TERMS:
+        # a list entry may hold many terms: `_hpo_terms` splits on commas
+        # and whitespace
+        n = sum(len(str(t).replace(",", " ").split()) for t in terms or ())
+        if n > REMOTE_MAX_TERMS:
             return f"at most {REMOTE_MAX_TERMS} hpo terms per list"
     problem = remote_max_gene_variants_problem(max_gene_variants)
     if problem:

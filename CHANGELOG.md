@@ -6,6 +6,25 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- ACMG options through the remote front-ends: the MCP tool
+  `variant_evidence` and the new web route `POST /api/evidence` take
+  `acmg`, `acmg_predictor`, `acmg_allow_pp5_bp6`, `acmg_phenotype_fit`,
+  `acmg_pvs1_exclude_expert_panel`, `acmg_generic`,
+  `acmg_splice_location_only`, `acmg_lb_two_supporting`,
+  `acmg_phenotype_assessment`, `acmg_pp4_phenotype`,
+  `acmg_ps4_case_store` and `evidence` (inline records of an
+  `--evidence-file`, at most 200 records and 65536 bytes) and return the
+  JSON of `db evidence --format json`. No path is read remotely; a PS4
+  case-store result holds case digests only (its reasons carry no
+  similarity or kinship value). `limit` defaults to 1000, as in
+  `db evidence`. An unreadable annotation store gives a generic error
+  with no path. At most 500 HPO terms after the split on commas.
+  `db evidence` builds its
+  settings through the same code (`cli/evidence_request.py`); its output
+  is unchanged.
+
 ## [0.17.0] - 2026-12-26
 
 ### Highlights
