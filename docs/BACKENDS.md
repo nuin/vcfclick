@@ -274,7 +274,7 @@ between machines, and migrating between backends.
 ## Ingest Time
 
 Measured on a 16-core Mac (macOS 27) on 1000 Genomes chr22, one run each,
-with the code in the Unreleased changelog. Dataset B has 100 samples and
+with the code in the 0.15.0 changelog. Dataset B has 100 samples and
 625,481 records and was ingested with `--keep-reference`. Dataset A has
 3,202 samples and 2,204,789 records and was ingested with default flags.
 Parse is the VCF to Parquet step in the worker processes; import is the
@@ -300,7 +300,7 @@ start was 3.8 (A chDB 8 workers), 10.4 (A DuckDB 8), 23.2 (A chDB 4),
   16 GB machine imports on 4 threads (8.5 GB peak on A). Set
   `VCFCLICK_CHDB_INSERT_THREADS` to choose it; `1` is the single-thread
   import of earlier releases.
-- Before the Unreleased changes, A took 620 s (4 workers) and 319 s
+- Before the 0.15.0 changes, A took 620 s (4 workers) and 319 s
   (8 workers) on DuckDB and 609 s (4) and 492 s (8) on chDB. B took
   63 s on DuckDB and 87 s on chDB. Earlier still, B took 110 s on
   DuckDB and 149 s on chDB on a quiet machine. An earlier benchmark

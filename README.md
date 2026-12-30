@@ -281,10 +281,9 @@ the MCP tools.
   binary formats; [BACKENDS.md](docs/BACKENDS.md#duckdb) lists them.
 - The natural-language layer is meant to produce visible SQL, not to
   hide SQL from the user.
-- vcfclick computes no variant consequences. It reads the CSQ, ANN or
-  BCSQ fields that VEP, SnpEff or bcftools csq write; run one of them
-  before ingest ([recipe](docs/CONSEQUENCES.md)).
-- ACMG/AMP classification is out of scope for this research preview.
+- `--csq-gff` with `--fasta` computes BCSQ at ingest. VEP, SnpEff or
+  bcftools csq output is still read ([recipe](docs/CONSEQUENCES.md)).
+- ACMG/AMP classification is a research-preview aid, not a clinical call.
 - Structural variants are out of scope: the analyses model SNVs and indels.
 - The MCP server runs over stdio only ([MCP](docs/MCP.md)).
 - The interface is the CLI and its JSON output; there is no supported
