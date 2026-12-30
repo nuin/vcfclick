@@ -605,8 +605,27 @@ _ALLOWED = [
         rf"{_FAMILY}; another cohort, kinship not read",
         rf"{_FAMILY}; KING kinship {_NUM} \(({_REL})\) on this cohort",
         rf"{_FAMILY} only; KING kinship not classifiable on this cohort",
+        # the number-free forms `coarse_reason` gives the remote views
+        re.escape("HPO similarity below the floor"),
+        re.escape("KING kinship: second degree or closer"),
+        rf"{_FAMILY}; KING kinship on this cohort",
     )
 ]
+_NUMBER = re.compile(r"-?\d[\d.]*(?:e[+-]?\d+)?")
+_KINSHIP = re.compile(r"(KING kinship) \S+ \([^)]*\)")
+
+
+def coarse_reason(text):
+    """`text` without the numbers and relation labels of another case's
+    HPO similarity and KING kinship (`HPO similarity 0.12 below the floor
+    0.6` is `HPO similarity below the floor`). The MCP and web views
+    (`redact_run`) and the remote evidence call show these forms; the
+    case file and the terminal keep the numbers. A `same individual as`
+    digest and None pass unchanged."""
+    if not isinstance(text, str) or text.startswith(_SAME_AS):
+        return text
+    text = _KINSHIP.sub(r"\1", text)
+    return " ".join(_NUMBER.sub("", text).split())
 
 
 def allowed_text(text):
@@ -640,7 +659,9 @@ def _redact_store(store: Mapping, d) -> tuple[dict, set[str]]:
                 r["reason"] = _SAME_AS + d(other)
             for f in ("reason", "unrelated_by"):
                 if f in r:
-                    r[f] = allowed_text(r[f])
+                    r[f] = coarse_reason(allowed_text(r[f]))
+            # another case's HPO similarity is per-case detail
+            r.pop("similarity", None)
             rows.append(r)
         out[part] = rows
     return out, raw
@@ -648,9 +669,11 @@ def _redact_store(store: Mapping, d) -> tuple[dict, set[str]]:
 
 def redact_run(run: Mapping) -> dict:
     """A run for the MCP and web case views: the case-store block without
-    its per-case detail, and every PS4 case-store id a digest. An id that
-    is not a digest already becomes its digest under the home's key, or
-    `redacted` when the home has no key. Reads only; makes no key."""
+    its per-case detail, every PS4 case-store id a digest, no row's
+    similarity and each reason and `unrelated_by` in its number-free form
+    (`coarse_reason`). An id that is not a digest already becomes its
+    digest under the home's key, or `redacted` when the home has no key.
+    Reads only; makes no key."""
     if not isinstance(run, Mapping):
         return run
     run = dict(run)
@@ -930,6 +953,7 @@ __all__ = [
     "HPO_FLOOR",
     "KEY",
     "build",
+    "coarse_reason",
     "pseudonymise",
     "ps4_record",
     "redact_case_doc",

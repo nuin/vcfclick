@@ -717,8 +717,12 @@ def variant_evidence(
     `not_met` or `not_evaluable` (with `missing_input`), with its source
     table, release and licence. `hpo` is the proband's HPO terms (inline,
     never @FILE), for the PHENOTYPE item. `attribution` lists the notices of
-    the sources read: show them with any result. Reads only. Same JSON as
-    `vcfclick db evidence --format json`.
+    the sources read: show them with any result. Reads the cohort and
+    writes nothing, except that the first `acmg_ps4_case_store` call
+    creates the per-home key file $VCFCLICK_HOME/cases/.case_store_key
+    (mode 0600). Same JSON as `vcfclick db evidence --format json`, except
+    `acmg.settings.evidence_file`: `(inline records)` for inline
+    `evidence`, the file path on the CLI.
 
     Without `acmg` no ACMG criterion is decided. With `acmg=true` the
     document gains the criterion records, the Tavtigian points and class
