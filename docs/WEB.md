@@ -126,7 +126,8 @@ Stop the server with `Ctrl-C`.
   `attribution`.
 - **Evidence** — `POST /api/evidence` runs [`db evidence`](EVIDENCE.md)
   on a read-only session and returns the same JSON as `db evidence
-  --format json`. Body fields: `proband`, `variant`, `hpo`, `build`,
+  --format json`, except `acmg.settings.evidence_file`: `(inline
+  records)` for inline `evidence`, the file path on the CLI. Body fields: `proband`, `variant`, `hpo`, `build`,
   `limit` (capped at 10000), `acmg`, `acmg_predictor`,
   `acmg_allow_pp5_bp6`, `acmg_phenotype_fit`,
   `acmg_pvs1_exclude_expert_panel`, `acmg_generic`,
@@ -136,7 +137,15 @@ Stop the server with `Ctrl-C`.
   the MCP tool's ([ACMG.md](ACMG.md#remote-front-ends)): no file is read
   (a body field `evidence_file`, `acmg_gene_file`,
   `acmg_segregation_file` or `fasta` is refused with 422), at most 500
-  HPO terms, none as `@FILE`, and the PS4 case store as digests only.
+  HPO terms, none as `@FILE`, and the PS4 case store as digests only,
+  with no similarity or kinship number in its reasons. `proband` and
+  `acmg_phenotype_fit` are at most 256 characters, `variant` at most
+  20000, one `hpo` entry at most 6000, `acmg_phenotype_assessment` at most 200 and
+  `evidence` at most 200 records: a longer field is refused with 422. A
+  body whose Content-Length is over 262144 bytes is refused with 413
+  before it is parsed. The first `acmg_ps4_case_store` call creates the
+  per-home key file `$VCFCLICK_HOME/cases/.case_store_key` (mode 0600),
+  as `db case` does; nothing else is written.
   An error is `{"error": message}`. Research preview, not clinical: show
   the ACMG `banner` and `attribution`.
 - **Cases** — `/cases` lists the saved cases of the database and

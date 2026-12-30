@@ -12,6 +12,7 @@ import re
 
 import pytest
 
+from cli import acmg_case_store as acs
 from cli import evidence_request as er
 from cli.evidence_request import remote_problem
 from cli.rank_analysis import REMOTE_MAX_TERMS
@@ -188,9 +189,9 @@ def test_ps4_reasons_carry_no_other_case_numbers(trio):
 
 
 def test_coarse_reason():
-    out = er._coarse_reason("HPO similarity 0.2345 below the floor 0.6")
+    out = acs.coarse_reason("HPO similarity 0.2345 below the floor 0.6")
     assert not re.search(r"\d", out) and "below the floor" in out
-    out = er._coarse_reason("KING kinship 0.25 (parent-child): second degree or closer")
+    out = acs.coarse_reason("KING kinship 0.25 (parent-child): second degree or closer")
     assert not re.search(r"\d|parent", out) and "second degree or closer" in out
 
 

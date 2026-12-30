@@ -15,6 +15,7 @@ import dataclasses
 import hashlib
 import json
 import os
+import re
 import shutil
 from pathlib import Path
 from unittest import mock
@@ -1067,6 +1068,95 @@ def test_mcp_and_web_case_views_name_no_other_case(trio, monkeypatch):
     shown = json.loads(texts[0])["case"]["runs"][-1]
     assert "cases" not in shown[acs.KEY] and "n_cases" in shown[acs.KEY]
     assert digest in texts[0]
+
+
+# similarity and kinship values no stored case of the fixture has
+_SIM, _KIN, _FAR_KIN, _ROW_SIM = "0.4321", "0.2468", "0.0135", 0.9753
+
+
+def test_mcp_and_web_case_views_hold_no_similarity_or_kinship(trio, monkeypatch):
+    """A below-floor case and a KING-related case: the MCP and web views
+    give their reasons in the number-free form of a remote evidence call
+    and no row similarity; the case file and `db case show --format json`
+    on the terminal keep the numbers."""
+    home = trio[0]
+    _cli(trio, "db", "case", "create", "t", "nums", "--proband", "CHILD", "--hpo",
+         SEIZURE, "--acmg-ps4-case-store")  # fmt: skip
+    path = home / "cases" / "t" / "nums" / "case.json"
+    doc = json.loads(path.read_text())
+    run = doc["runs"][-1]
+    below = f"HPO similarity {_SIM} below the floor 0.6"
+    close = f"KING kinship {_KIN} (second-degree): second degree or closer"
+    far = f"family ids differ; KING kinship {_FAR_KIN} (unrelated) on this cohort"
+    edited = 0
+    for rec in run["evidence"]["variants"]:
+        for c in rec["acmg"]["criteria"]:
+            store = (c.get("inputs") or {}).get("case_store")
+            if isinstance(store, dict) and store["counted"]:
+                store["counted"][0]["unrelated_by"] = far
+                store["counted"][0]["similarity"] = _ROW_SIM
+                store["excluded"] += [
+                    {"case": "a" * 16, "reason": below},
+                    {"case": "b" * 16, "reason": close},
+                ]
+                edited += 1
+    assert edited
+    path.write_text(json.dumps(doc))
+    monkeypatch.setenv("VCFCLICK_HOME", str(home))
+    monkeypatch.setenv("VCFCLICK_DB_NAME", "t")
+    texts = {}
+    try:
+        from cli import case_store as cs
+        from cli.db_case import redacted_document, show_document
+
+        texts["redacted"] = json.dumps(redacted_document(cs.load("t", "nums")))
+        terminal = json.dumps(show_document(cs.load("t", "nums")))
+        from fastapi.testclient import TestClient
+
+        from vcfclick_mcp.server import case_show
+        from vcfclick_web.app import app
+
+        texts["mcp"] = json.dumps(case_show("nums", all_runs=True))
+        client = TestClient(app)
+        texts["api"] = client.get("/api/cases/nums").text
+        texts["html"] = client.get("/cases/nums").text
+    finally:
+        shutil.rmtree(path.parent)
+    assert set(texts) == {"redacted", "mcp", "api", "html"}
+    numbered = re.compile(
+        r"(HPO similarity|KING kinship) -?\d|\((second-degree|third-degree|"
+        r"unrelated|parent-child|full-siblings|duplicate)\)"
+    )
+    for where, text in texts.items():
+        for number in (_SIM, _KIN, _FAR_KIN, str(_ROW_SIM)):
+            assert number not in text, (where, number)
+        assert not numbered.search(text), (where, numbered.search(text))
+        assert '"similarity":' not in text, where
+    assert numbered.search(terminal)
+    for where in ("redacted", "mcp", "api"):
+        for coarse in ("HPO similarity below the floor",
+                       "KING kinship: second degree or closer",
+                       "family ids differ; KING kinship on this cohort"):  # fmt: skip
+            assert coarse in texts[where], (where, coarse)
+    # the terminal `db case show --format json` keeps every number
+    for text in (below, close, far, str(_ROW_SIM)):
+        assert text in terminal, text
+
+
+def test_coarse_reasons_stay_on_the_allowlist():
+    """A coarse reason passes `allowed_text` unchanged, so a view
+    redacted twice keeps it."""
+    for raw in (
+        "HPO similarity 0.4321 below the floor 0.6",
+        "KING kinship 0.25 (parent-child): second degree or closer",
+        "a family id is not declared; KING kinship 0.01 (third-degree) on this cohort",
+    ):
+        coarse = acs.coarse_reason(raw)
+        assert not re.search(r"\d", coarse), coarse
+        assert acs.allowed_text(coarse) == coarse
+    assert acs.coarse_reason("same individual as 0123456789abcdef") == (
+        "same individual as 0123456789abcdef"
+    )
 
 
 @pytest.mark.parametrize("backend", BACKENDS)

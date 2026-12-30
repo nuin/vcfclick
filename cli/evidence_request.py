@@ -28,10 +28,18 @@ REMOTE_MAX_EVIDENCE_BYTES = 65_536
 REMOTE_MAX_ASSESSMENT_CHARS = 200
 REMOTE_MAX_LIMIT = 10_000
 REMOTE_DEFAULT_LIMIT = 1000  # the `db evidence` default
+# a proband id or a phenotype fit name
+REMOTE_MAX_ID_CHARS = 256
+# a variant (CHROM:POS:REF:ALT): no allele length is bounded at ingest, so
+# room for long indels
+REMOTE_MAX_VARIANT_CHARS = 20_000
+# one HPO list entry, which may hold many comma- or space-separated terms
+REMOTE_MAX_HPO_ENTRY_CHARS = 6000
+# a web request body (POST /api/evidence), checked from Content-Length
+# before it is parsed: room for the capped fields above
+REMOTE_MAX_BODY_BYTES = 262_144
 PHENOTYPE_UNAVAILABLE_REMOTE = "the annotation store cannot be read"
 _PATH = re.compile(r"(?:/[\w.@+~-]+){2,}")
-_NUMBER = re.compile(r"-?\d[\d.]*(?:e[+-]?\d+)?")
-_KINSHIP = re.compile(r"(KING kinship) \S+ \([^)]*\)")
 REMOTE_PREDICTORS = ("alphamissense", "revel", "bayesdel", "cadd")
 
 
@@ -124,15 +132,6 @@ def with_case_store(
     return acs.with_block(settings, block)
 
 
-def _coarse_reason(text):
-    """`text` without the numbers and relation labels of another case's
-    HPO similarity and KING kinship."""
-    if not isinstance(text, str) or text.startswith("same individual as "):
-        return text
-    text = _KINSHIP.sub(r"\1", text)
-    return _NUMBER.sub("", text).replace("  ", " ")
-
-
 def remote_problem(
     hpo: Sequence[str] | None,
     evidence: object,
@@ -140,16 +139,30 @@ def remote_problem(
     *,
     phenotype_assessment: str | None = None,
     limit: int | None = None,
+    proband: str | None = None,
+    variant: str | None = None,
+    phenotype_fit: str | None = None,
 ) -> str | None:
     """Why a remote caller's evidence input would read a local file or
     cost more than a remote call may, or None: `@FILE` HPO terms (the rank
     rules, cli/rank_analysis.remote_input_problem), more than
     REMOTE_MAX_EVIDENCE_RECORDS inline records or REMOTE_MAX_EVIDENCE_BYTES
-    of their JSON, an overlong assessment id. File options (a path for the
+    of their JSON, an overlong assessment id, proband or phenotype fit
+    (REMOTE_MAX_ID_CHARS), variant (REMOTE_MAX_VARIANT_CHARS) or HPO list entry
+    (REMOTE_MAX_HPO_ENTRY_CHARS). File options (a path for the
     evidence, gene, segregation or FASTA file) are not parameters of the
     remote surfaces at all."""
     from cli.rank_analysis import remote_input_problem
 
+    for field, value, cap in (
+        ("proband", proband, REMOTE_MAX_ID_CHARS),
+        ("variant", variant, REMOTE_MAX_VARIANT_CHARS),
+        ("acmg_phenotype_fit", phenotype_fit, REMOTE_MAX_ID_CHARS),
+    ):
+        if isinstance(value, str) and len(value) > cap:
+            return f"{field} is at most {cap} characters"
+    if any(len(str(t)) > REMOTE_MAX_HPO_ENTRY_CHARS for t in hpo or ()):
+        return f"an hpo entry is at most {REMOTE_MAX_HPO_ENTRY_CHARS} characters"
     problem = remote_input_problem(hpo, None, None, surface)
     if problem:
         return problem
@@ -177,9 +190,9 @@ def _case_digests_only(doc: dict) -> dict:
     id, name, genotype, similarity or other per-case detail. The block is
     pseudonymised already (`with_case_store(remote=True)`); this applies
     the redaction `db case` serves to the MCP and web views
-    (acmg_case_store.redact_run) and then drops everything but the digest
-    (and an allowlisted reason) from the counted, not_counted and excluded
-    rows."""
+    (acmg_case_store.redact_run: allowlisted, number-free reasons) and
+    then drops everything but the digest and the reason from the counted,
+    not_counted and excluded rows."""
     from cli import acmg_case_store as acs
 
     out = acs.redact_run({"evidence": doc})["evidence"]
@@ -190,11 +203,7 @@ def _case_digests_only(doc: dict) -> dict:
                 continue
             for part in ("counted", "not_counted", "excluded"):
                 store[part] = [
-                    {
-                        k: _coarse_reason(r[k]) if k == "reason" else r[k]
-                        for k in ("case", "reason")
-                        if k in r
-                    }
+                    {k: r[k] for k in ("case", "reason") if k in r}
                     for r in store.get(part) or []
                 ]
     return out
@@ -225,8 +234,12 @@ def remote_evidence(
     (the MCP tool, the web route): the same code builds it, with no file
     read (no FASTA, gene file or segregation file: PVS1 nodes and PS1/PM5
     that need the FASTA are not_evaluable with their missing input), the
-    caps of `remote_problem`, and the PS4 case store as digests only. An
-    error is `{"error": message}`."""
+    caps of `remote_problem`, and the PS4 case store as digests only. The
+    first PS4 call creates the per-home key file
+    $VCFCLICK_HOME/cases/.case_store_key (mode 0600, as `db case` does);
+    nothing else is written. Inline `evidence` sets
+    `acmg.settings.evidence_file` to `(inline records)`. An error is
+    `{"error": message}`."""
     from annotations.fasta import FastaError
 
     from cli.acmg_family import SegregationFileError
@@ -241,6 +254,9 @@ def remote_evidence(
         evidence,
         surface,
         phenotype_assessment=acmg_phenotype_assessment,
+        proband=proband,
+        variant=variant,
+        phenotype_fit=acmg_phenotype_fit,
     )
     if problem:
         return {"error": problem}

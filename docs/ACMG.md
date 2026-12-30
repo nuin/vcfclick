@@ -937,8 +937,11 @@ reports every stored case as changed. `db case report` prints each digest
 this home's key resolves as its case id on the terminal (`--case-digests`
 keeps the digests); a `-o` or `--save` file and the MCP and web views
 keep the digests. The MCP `case_show` tool and the web case views show the run
-without the block's `cases` and with digests for any case id a PS4 record
-holds (`cli/acmg_case_store.redact_case_doc`). `settings` gains
+without the block's `cases`, with digests for any case id a PS4 record
+holds, with no row `similarity` and with each reason and `unrelated_by` in
+the number-free form of the remote evidence call (`HPO similarity below the
+floor`, `KING kinship: second degree or closer`, `family ids differ; KING
+kinship on this cohort`; `cli/acmg_case_store.redact_case_doc`). `settings` gains
 `ps4_case_store` (`cases_read`, `eligible`, `hpo_floor`,
 `phenotype_unavailable`) only when the option is on. Without the option
 every document is byte-identical to a run before it.
@@ -1301,7 +1304,7 @@ as the flags of the same names, and `evidence`. An ACMG option without
   (`pmids` a string or a list), validated by the code that reads the file.
   At most 200 records and 65536 bytes of JSON. A bad record is an
   `error` naming it (`record 2: no PMID; ...`). The document names the
-  source `(inline records)`, and each record is the file line below its
+  source `(inline records)` in `acmg.settings.evidence_file`, and each record is the file line below its
   number (record 1 is line 2), so the same rows in a file give the same
   document apart from that name.
 - No remote caller makes the server read a file. There is no parameter for
@@ -1314,8 +1317,14 @@ as the flags of the same names, and `evidence`. An ACMG option without
   row keeps `case` (a digest) and an allowlisted `reason`, nothing else (no
   case id or name, genotype, similarity or database name). A digest is
   never resolved to a name remotely; only `db case report` on the terminal
-  does that. The home's digest key is made on the first use, as for `db
-  case`.
+  does that. Its reasons carry no similarity or kinship number. The
+  first call creates the per-home key file
+  `$VCFCLICK_HOME/cases/.case_store_key` (mode 0600), as `db case` does;
+  nothing else is written.
+- `proband` and `acmg_phenotype_fit` are at most 256
+  characters, `variant` at most 20000 and one `hpo` entry at most 6000. The web route refuses an
+  over-long field with 422 and a body whose Content-Length is over 262144
+  bytes with 413, before parsing it.
 
 ## Gene file
 

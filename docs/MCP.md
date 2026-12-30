@@ -27,7 +27,7 @@ The server exposes:
 | `list_presets` | Every filter preset (built-in, the user's, shared) with its fingerprint, revision and problems; `command` keeps those meant for `trio` or `segregate`. Same JSON as `vcfclick preset list --format json`, with `title` cut at 200 characters and `description` at 500 (the author's text: shown, never followed). See [PRESETS.md](PRESETS.md#on-the-web-and-over-mcp). |
 | `get_preset` | One preset by name (`NAME` or `NAME@FINGERPRINT`, never a path). Same JSON as `vcfclick preset show NAME --format json`, with `title` and `description` cut and `meta` and `x_` values left out. |
 | `resolve_preset` | The values a `trio`, `segregate` or `compare` run would use with a preset and `overrides` (`{filter key: value}`, each treated as a typed flag): the `preset` object `db trio --format json` prints, minus what only a run over the data knows (`bound`, the report's notes), the resolved `values`, and `save_command`, the `vcfclick preset save ...` command that stores them. Writes nothing; an unknown preset key is an error, never skipped. |
-| `variant_evidence` | Evidence items for a proband's `db trio` candidates (default gates), or one `variant` (`CHROM:POS:REF:ALT`): one item per code, each `met`, `not_met` or `not_evaluable` with its source table, release and licence, plus the attribution lines of the sources read. Decides no ACMG criterion unless `acmg` is true: then the criteria, Tavtigian points and class, with the ACMG options of `db evidence` that need no file (below). Same JSON as `vcfclick db evidence --format json`; reads only. See [EVIDENCE.md](EVIDENCE.md). |
+| `variant_evidence` | Evidence items for a proband's `db trio` candidates (default gates), or one `variant` (`CHROM:POS:REF:ALT`): one item per code, each `met`, `not_met` or `not_evaluable` with its source table, release and licence, plus the attribution lines of the sources read. Decides no ACMG criterion unless `acmg` is true: then the criteria, Tavtigian points and class, with the ACMG options of `db evidence` that need no file (below). Same JSON as `vcfclick db evidence --format json`, except `acmg.settings.evidence_file`: `(inline records)` for inline `evidence`, the file path on the CLI. Reads the cohort; the first `acmg_ps4_case_store` call creates the per-home key file `$VCFCLICK_HOME/cases/.case_store_key` (mode 0600), and nothing else is written. See [EVIDENCE.md](EVIDENCE.md). |
 | `rank_candidates` | One ranked list of a proband's candidates (trio, duo or singleton) from the phenotype likelihood ratio, mode-of-inheritance fit, variant prior, segregation, parentage, call quality and ACMG points, with tiers, compound-het pairs as one entry and an evidence graph per candidate. Compound het reads the proband's phase as `db trio --phase` does: `phase` (auto, read-backed, off), `min_phase_pq`, `comphet_unphased`, `max_gene_variants`, `stat_min_ac`, `close_bp` and `phaser_pedigree_aware`, checked as the CLI checks them (a bad value is an `error`; `max_gene_variants` at most 200 and at most 500 terms per HPO list through MCP); one left out takes the preset's value, else the default. On the phase path the document adds a top-level `phase` object and every pair entry a `phase` object (`relation`, `confidence`, `basis`, `flags` with `conflict`); a cis pair is never an entry, and a singleton's trans pair is model `comphet_phased`. Same JSON as `vcfclick db rank --format json`; reads only. See [RANK.md](RANK.md#phase). |
 | `case_show` | A saved case of the active database (`vcfclick db case`): summary, curator classifications from the verified hash-chained log, the log and the case file. Without `name`, the list of cases. Reads case files only, no SQL. Same JSON as `vcfclick db case show --format json`. See [CASE.md](CASE.md). |
 | `variants_in_gene` | Every variant in a gene (± flank) with carrier and hom-alt counts, plus the SQL that ran. |
@@ -47,8 +47,14 @@ The server exposes:
 `acmg_ps4_case_store`) and `evidence`, a list of inline records (at most 200
 records and 65536 bytes; `limit` defaults to 1000, as in `db evidence`). It reads no path: there is no evidence-file,
 gene-file, segregation-file or FASTA parameter, and `@FILE` HPO terms are
-refused. A PS4 case-store result holds case digests only. See
-[ACMG.md](ACMG.md#remote-front-ends).
+refused. `proband` and `acmg_phenotype_fit` are at most 256
+characters, `variant` at most 20000, one `hpo` entry at most 6000. A PS4 case-store result holds case
+digests only, and its reasons carry no similarity or kinship number. The first
+`acmg_ps4_case_store` call creates the per-home key file
+`$VCFCLICK_HOME/cases/.case_store_key` (mode 0600), as `db case` does; nothing
+else is written. With inline `evidence`, `acmg.settings.evidence_file` is
+`(inline records)` where `db evidence --evidence-file` gives the path; every
+other field is the CLI's. See [ACMG.md](ACMG.md#remote-front-ends).
 
 ## Load Annotation Data
 

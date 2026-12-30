@@ -18,11 +18,22 @@ import os
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Annotated
 
 import click
-from fastapi import FastAPI
-from fastapi.responses import HTMLResponse
-from pydantic import BaseModel, ConfigDict
+from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse, JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
+
+from cli.evidence_request import (
+    REMOTE_MAX_ASSESSMENT_CHARS,
+    REMOTE_MAX_BODY_BYTES,
+    REMOTE_MAX_EVIDENCE_RECORDS,
+    REMOTE_MAX_HPO_ENTRY_CHARS,
+    REMOTE_MAX_ID_CHARS,
+    REMOTE_MAX_VARIANT_CHARS,
+)
+from cli.rank_analysis import REMOTE_MAX_TERMS
 
 from ingest._arrow import (
     CONSEQUENCES_ARROW_SCHEMA,
@@ -155,30 +166,37 @@ class RankBody(BaseModel):
     phaser_pedigree_aware: bool | None = None
 
 
+_HpoEntry = Field(max_length=REMOTE_MAX_HPO_ENTRY_CHARS)
+
+
 class EvidenceBody(BaseModel):
     """`db evidence` inputs (the MCP variant_evidence fields). Only the
     fields below: a file path (evidence_file, acmg_gene_file,
-    acmg_segregation_file, fasta) is an unknown field and refused (422)."""
+    acmg_segregation_file, fasta) is an unknown field and refused (422).
+    The lengths are the remote caps of cli/evidence_request.py: a longer
+    field is refused (422) before any read."""
 
     model_config = ConfigDict(extra="forbid")
 
-    proband: str
-    variant: str | None = None
-    hpo: list[str] = []
+    proband: str = Field(max_length=REMOTE_MAX_ID_CHARS)
+    variant: str | None = Field(None, max_length=REMOTE_MAX_VARIANT_CHARS)
+    hpo: list[Annotated[str, _HpoEntry]] = Field([], max_length=REMOTE_MAX_TERMS)
     build: str = "auto"
     limit: int = 1000
     acmg: bool = False
     acmg_predictor: str | None = None
     acmg_allow_pp5_bp6: bool = False
-    acmg_phenotype_fit: str | None = None
+    acmg_phenotype_fit: str | None = Field(None, max_length=REMOTE_MAX_ID_CHARS)
     acmg_pvs1_exclude_expert_panel: bool = False
     acmg_generic: bool = False
     acmg_splice_location_only: bool = False
     acmg_lb_two_supporting: bool = False
-    acmg_phenotype_assessment: str | None = None
+    acmg_phenotype_assessment: str | None = Field(
+        None, max_length=REMOTE_MAX_ASSESSMENT_CHARS
+    )
     acmg_pp4_phenotype: bool = False
     acmg_ps4_case_store: bool = False
-    evidence: list[dict] | None = None
+    evidence: list[dict] | None = Field(None, max_length=REMOTE_MAX_EVIDENCE_RECORDS)
 
 
 class CombineBody(BaseModel):
@@ -190,6 +208,25 @@ class CombineBody(BaseModel):
 
 
 app = FastAPI(title="vcfclick web", docs_url=None, redoc_url=None)
+
+# routes whose body is refused from its Content-Length before it is parsed
+_BODY_CAPS = {"/api/evidence": REMOTE_MAX_BODY_BYTES}
+
+
+@app.middleware("http")
+async def _body_cap(request: Request, call_next):
+    """413 for a POST to a route of `_BODY_CAPS` whose Content-Length is
+    over the cap, before the body is read or parsed. A body sent without
+    Content-Length (chunked) is parsed and meets the field caps."""
+    cap = _BODY_CAPS.get(request.url.path)
+    if cap is not None and request.method == "POST":
+        length = request.headers.get("content-length")
+        if length is not None and (not length.isdigit() or int(length) > cap):
+            return JSONResponse(
+                {"error": f"the request body is at most {cap} bytes"},
+                status_code=413,
+            )
+    return await call_next(request)
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -853,7 +890,9 @@ def evidence(body: EvidenceBody) -> dict:
     remote_evidence) on a read-only session, as the MCP variant_evidence
     tool: the ACMG options that need no file, `evidence` as inline records
     (at most 200 records, 65536 bytes), no path read, the PS4 case store as
-    case digests only. Research preview, not clinical: show the ACMG
+    case digests only. The first PS4 call creates the per-home key file
+    $VCFCLICK_HOME/cases/.case_store_key (mode 0600); nothing else is
+    written. Research preview, not clinical: show the ACMG
     `banner` and `attribution` with the result."""
     from cli.evidence_request import remote_evidence
 

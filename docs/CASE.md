@@ -306,7 +306,11 @@ case that cannot be read is listed with its `error`.
 the database it was started on. They read the case files only and run no
 SQL; there is no write route. The MCP tool `case_show(name)` returns the
 same JSON with the latest run only (`all_runs` for every run; without
-`name`, the list). The web UI's nav links to `/cases`.
+`name`, the list). These views give each PS4 case-store reason and
+`unrelated_by` without numbers (`HPO similarity below the floor`, `KING
+kinship: second degree or closer`, `family ids differ; KING kinship on
+this cohort`) and drop each row's `similarity`; the case file and the
+terminal `db case show` keep them. The web UI's nav links to `/cases`.
 
 `variant_evidence(acmg_ps4_case_store=true)` and `POST /api/evidence` count
 the stored cases for PS4 the way `db evidence` does, and return digests of
@@ -509,8 +513,9 @@ mode 0600, made on the first run with the option, never printed), cut to
 home; removing the key file changes every digest, and `reanalyze` then
 reports every case as added and removed. `db evidence
 --acmg-ps4-case-store` prints `<db>/<case>` ids, since it writes nothing.
-The MCP `case_show` tool and the web case views drop the block's `cases`
-and show digests for any case id a PS4 record holds. The `db rank` list
+The MCP `case_show` tool and the web case views drop the block's `cases`,
+show digests for any case id a PS4 record holds and give its reasons
+without similarity or kinship numbers. The `db rank` list
 is not changed.
 
 ## Not yet

@@ -16,14 +16,31 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   `acmg_phenotype_assessment`, `acmg_pp4_phenotype`,
   `acmg_ps4_case_store` and `evidence` (inline records of an
   `--evidence-file`, at most 200 records and 65536 bytes) and return the
-  JSON of `db evidence --format json`. No path is read remotely; a PS4
+  JSON of `db evidence --format json`, except that inline `evidence`
+  sets `acmg.settings.evidence_file` to `(inline records)` where the CLI
+  gives the file path. No path is read remotely; a PS4
   case-store result holds case digests only (its reasons carry no
-  similarity or kinship value). `limit` defaults to 1000, as in
-  `db evidence`. An unreadable annotation store gives a generic error
-  with no path. At most 500 HPO terms after the split on commas.
+  similarity or kinship value). The first `acmg_ps4_case_store` call
+  creates the per-home key file `$VCFCLICK_HOME/cases/.case_store_key`
+  (mode 0600), as `db case` does; nothing else is written. `limit`
+  defaults to 1000, as in `db evidence`. An unreadable annotation store
+  gives a generic error with no path. At most 500 HPO terms after the
+  split on commas, 256 characters for `proband` and
+  `acmg_phenotype_fit`, 20000 for `variant` and 6000 for one HPO entry. The web route refuses
+  an over-long field with 422 and a body whose Content-Length is over
+  262144 bytes with 413, before parsing it.
   `db evidence` builds its
   settings through the same code (`cli/evidence_request.py`); its output
   is unchanged.
+
+### Changed
+
+- The MCP `case_show` tool and the web case views (`/cases/<case>`,
+  `/api/cases/<case>`) give PS4 case-store reasons without numbers
+  (`HPO similarity below the floor`, `KING kinship: second degree or
+  closer`, `family ids differ; KING kinship on this cohort`) and drop
+  each row's `similarity`, as the remote evidence call does. The case
+  file, `db case show` and `db case report` keep the numbers.
 
 ## [0.17.0] - 2026-12-26
 
