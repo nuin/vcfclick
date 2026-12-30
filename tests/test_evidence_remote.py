@@ -25,6 +25,7 @@ from cli.evidence_request import (
     REMOTE_MAX_EVIDENCE_RECORDS,
     REMOTE_MAX_HPO_ENTRY_CHARS,
     REMOTE_MAX_ID_CHARS,
+    REMOTE_MAX_VARIANT_CHARS,
 )
 from cli.rank_analysis import REMOTE_MAX_TERMS
 from tests.conftest import run_cli
@@ -350,7 +351,7 @@ def test_remote_input_is_refused_before_any_read(args, word):
 
 LONG = [
     ("proband", "P" * (REMOTE_MAX_ID_CHARS + 1)),
-    ("variant", "chr1:1:A:" + "G" * REMOTE_MAX_ID_CHARS),
+    ("variant", "chr1:1:A:" + "G" * REMOTE_MAX_VARIANT_CHARS),
     ("acmg_phenotype_fit", "x" * (REMOTE_MAX_ID_CHARS + 1)),
     ("hpo", ["HP:0001250," * (REMOTE_MAX_HPO_ENTRY_CHARS // 11 + 1)]),
     ("acmg_phenotype_assessment", "x" * (REMOTE_MAX_ASSESSMENT_CHARS + 1)),
@@ -378,7 +379,8 @@ def test_the_web_body_model_holds_the_remote_caps():
             if hasattr(m, "max_length")
         )
 
-    assert cap("proband") == cap("variant") == REMOTE_MAX_ID_CHARS
+    assert cap("proband") == REMOTE_MAX_ID_CHARS
+    assert cap("variant") == REMOTE_MAX_VARIANT_CHARS
     assert cap("acmg_phenotype_fit") == REMOTE_MAX_ID_CHARS
     assert cap("acmg_phenotype_assessment") == REMOTE_MAX_ASSESSMENT_CHARS
     assert cap("evidence") == REMOTE_MAX_EVIDENCE_RECORDS

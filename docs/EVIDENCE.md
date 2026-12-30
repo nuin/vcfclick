@@ -23,7 +23,9 @@ vcfclick db evidence fam1 --proband CHILD --hpo HP:0001250,HP:0001263
 
 The MCP tool `variant_evidence` and the web route `POST /api/evidence`
 return the same JSON, with the ACMG options of `db evidence` that need no
-file ([ACMG.md](ACMG.md#remote-front-ends)).
+file ([ACMG.md](ACMG.md#remote-front-ends)). With inline `evidence`,
+`acmg.settings.evidence_file` is `(inline records)` where the CLI gives the
+file path.
 
 ## Which variants
 

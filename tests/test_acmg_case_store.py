@@ -1111,34 +1111,33 @@ def test_mcp_and_web_case_views_hold_no_similarity_or_kinship(trio, monkeypatch)
 
         texts["redacted"] = json.dumps(redacted_document(cs.load("t", "nums")))
         terminal = json.dumps(show_document(cs.load("t", "nums")))
-        try:
-            from vcfclick_mcp.server import case_show
-        except ImportError:
-            pass
-        else:
-            texts["mcp"] = json.dumps(case_show("nums", all_runs=True))
-        try:
-            from fastapi.testclient import TestClient
+        from fastapi.testclient import TestClient
 
-            from vcfclick_web.app import app
-        except ImportError:
-            pass
-        else:
-            client = TestClient(app)
-            texts["api"] = client.get("/api/cases/nums").text
-            texts["html"] = client.get("/cases/nums").text
+        from vcfclick_mcp.server import case_show
+        from vcfclick_web.app import app
+
+        texts["mcp"] = json.dumps(case_show("nums", all_runs=True))
+        client = TestClient(app)
+        texts["api"] = client.get("/api/cases/nums").text
+        texts["html"] = client.get("/cases/nums").text
     finally:
         shutil.rmtree(path.parent)
+    assert set(texts) == {"redacted", "mcp", "api", "html"}
+    numbered = re.compile(
+        r"(HPO similarity|KING kinship) -?\d|\((second-degree|third-degree|"
+        r"unrelated|parent-child|full-siblings|duplicate)\)"
+    )
     for where, text in texts.items():
         for number in (_SIM, _KIN, _FAR_KIN, str(_ROW_SIM)):
             assert number not in text, (where, number)
-        assert "second-degree)" not in text and '"similarity":' not in text, where
+        assert not numbered.search(text), (where, numbered.search(text))
+        assert '"similarity":' not in text, where
+    assert numbered.search(terminal)
     for where in ("redacted", "mcp", "api"):
-        if where in texts:
-            for coarse in ("HPO similarity below the floor",
-                           "KING kinship: second degree or closer",
-                           "family ids differ; KING kinship on this cohort"):  # fmt: skip
-                assert coarse in texts[where], (where, coarse)
+        for coarse in ("HPO similarity below the floor",
+                       "KING kinship: second degree or closer",
+                       "family ids differ; KING kinship on this cohort"):  # fmt: skip
+            assert coarse in texts[where], (where, coarse)
     # the terminal `db case show --format json` keeps every number
     for text in (below, close, far, str(_ROW_SIM)):
         assert text in terminal, text

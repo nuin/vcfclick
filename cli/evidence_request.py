@@ -28,8 +28,11 @@ REMOTE_MAX_EVIDENCE_BYTES = 65_536
 REMOTE_MAX_ASSESSMENT_CHARS = 200
 REMOTE_MAX_LIMIT = 10_000
 REMOTE_DEFAULT_LIMIT = 1000  # the `db evidence` default
-# a proband id, a variant (CHROM:POS:REF:ALT) or a phenotype fit name
+# a proband id or a phenotype fit name
 REMOTE_MAX_ID_CHARS = 256
+# a variant (CHROM:POS:REF:ALT): no allele length is bounded at ingest, so
+# room for long indels
+REMOTE_MAX_VARIANT_CHARS = 20_000
 # one HPO list entry, which may hold many comma- or space-separated terms
 REMOTE_MAX_HPO_ENTRY_CHARS = 6000
 # a web request body (POST /api/evidence), checked from Content-Length
@@ -144,20 +147,20 @@ def remote_problem(
     cost more than a remote call may, or None: `@FILE` HPO terms (the rank
     rules, cli/rank_analysis.remote_input_problem), more than
     REMOTE_MAX_EVIDENCE_RECORDS inline records or REMOTE_MAX_EVIDENCE_BYTES
-    of their JSON, an overlong assessment id, proband, variant, phenotype
-    fit (REMOTE_MAX_ID_CHARS) or HPO list entry
+    of their JSON, an overlong assessment id, proband or phenotype fit
+    (REMOTE_MAX_ID_CHARS), variant (REMOTE_MAX_VARIANT_CHARS) or HPO list entry
     (REMOTE_MAX_HPO_ENTRY_CHARS). File options (a path for the
     evidence, gene, segregation or FASTA file) are not parameters of the
     remote surfaces at all."""
     from cli.rank_analysis import remote_input_problem
 
-    for field, value in (
-        ("proband", proband),
-        ("variant", variant),
-        ("acmg_phenotype_fit", phenotype_fit),
+    for field, value, cap in (
+        ("proband", proband, REMOTE_MAX_ID_CHARS),
+        ("variant", variant, REMOTE_MAX_VARIANT_CHARS),
+        ("acmg_phenotype_fit", phenotype_fit, REMOTE_MAX_ID_CHARS),
     ):
-        if isinstance(value, str) and len(value) > REMOTE_MAX_ID_CHARS:
-            return f"{field} is at most {REMOTE_MAX_ID_CHARS} characters"
+        if isinstance(value, str) and len(value) > cap:
+            return f"{field} is at most {cap} characters"
     if any(len(str(t)) > REMOTE_MAX_HPO_ENTRY_CHARS for t in hpo or ()):
         return f"an hpo entry is at most {REMOTE_MAX_HPO_ENTRY_CHARS} characters"
     problem = remote_input_problem(hpo, None, None, surface)

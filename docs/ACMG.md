@@ -1321,8 +1321,8 @@ as the flags of the same names, and `evidence`. An ACMG option without
   first call creates the per-home key file
   `$VCFCLICK_HOME/cases/.case_store_key` (mode 0600), as `db case` does;
   nothing else is written.
-- `proband`, `variant` and `acmg_phenotype_fit` are at most 256
-  characters and one `hpo` entry at most 6000. The web route refuses an
+- `proband` and `acmg_phenotype_fit` are at most 256
+  characters, `variant` at most 20000 and one `hpo` entry at most 6000. The web route refuses an
   over-long field with 422 and a body whose Content-Length is over 262144
   bytes with 413, before parsing it.
 

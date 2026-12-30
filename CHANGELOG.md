@@ -25,13 +25,16 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   (mode 0600), as `db case` does; nothing else is written. `limit`
   defaults to 1000, as in `db evidence`. An unreadable annotation store
   gives a generic error with no path. At most 500 HPO terms after the
-  split on commas, 256 characters for `proband`, `variant` and
-  `acmg_phenotype_fit` and 6000 for one HPO entry. The web route refuses
+  split on commas, 256 characters for `proband` and
+  `acmg_phenotype_fit`, 20000 for `variant` and 6000 for one HPO entry. The web route refuses
   an over-long field with 422 and a body whose Content-Length is over
   262144 bytes with 413, before parsing it.
   `db evidence` builds its
   settings through the same code (`cli/evidence_request.py`); its output
   is unchanged.
+
+### Changed
+
 - The MCP `case_show` tool and the web case views (`/cases/<case>`,
   `/api/cases/<case>`) give PS4 case-store reasons without numbers
   (`HPO similarity below the floor`, `KING kinship: second degree or

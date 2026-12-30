@@ -31,6 +31,7 @@ from cli.evidence_request import (
     REMOTE_MAX_EVIDENCE_RECORDS,
     REMOTE_MAX_HPO_ENTRY_CHARS,
     REMOTE_MAX_ID_CHARS,
+    REMOTE_MAX_VARIANT_CHARS,
 )
 from cli.rank_analysis import REMOTE_MAX_TERMS
 
@@ -165,7 +166,6 @@ class RankBody(BaseModel):
     phaser_pedigree_aware: bool | None = None
 
 
-_Id = Field(max_length=REMOTE_MAX_ID_CHARS)
 _HpoEntry = Field(max_length=REMOTE_MAX_HPO_ENTRY_CHARS)
 
 
@@ -179,7 +179,7 @@ class EvidenceBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     proband: str = Field(max_length=REMOTE_MAX_ID_CHARS)
-    variant: str | None = Field(None, max_length=REMOTE_MAX_ID_CHARS)
+    variant: str | None = Field(None, max_length=REMOTE_MAX_VARIANT_CHARS)
     hpo: list[Annotated[str, _HpoEntry]] = Field([], max_length=REMOTE_MAX_TERMS)
     build: str = "auto"
     limit: int = 1000

@@ -47,8 +47,8 @@ The server exposes:
 `acmg_ps4_case_store`) and `evidence`, a list of inline records (at most 200
 records and 65536 bytes; `limit` defaults to 1000, as in `db evidence`). It reads no path: there is no evidence-file,
 gene-file, segregation-file or FASTA parameter, and `@FILE` HPO terms are
-refused. `proband`, `variant` and `acmg_phenotype_fit` are at most 256
-characters, one `hpo` entry at most 6000. A PS4 case-store result holds case
+refused. `proband` and `acmg_phenotype_fit` are at most 256
+characters, `variant` at most 20000, one `hpo` entry at most 6000. A PS4 case-store result holds case
 digests only, and its reasons carry no similarity or kinship number. The first
 `acmg_ps4_case_store` call creates the per-home key file
 `$VCFCLICK_HOME/cases/.case_store_key` (mode 0600), as `db case` does; nothing
