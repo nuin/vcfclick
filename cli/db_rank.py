@@ -44,12 +44,14 @@ from cli.main import _set_db, db
 )
 @click.option(
     "--mode",
-    type=click.Choice(["focused", "discovery"]),
+    type=click.Choice(["focused", "discovery", "carrier"]),
     default="focused",
     show_default=True,
     help="focused: genes with a gene-disease validity of Moderate or better "
     "(ClinGen, GenCC) or an HPO / Orphanet link. discovery: every gene; a gene "
-    "with no known disease is labelled unknown_disease_gene.",
+    "with no known disease is labelled unknown_disease_gene. carrier: "
+    "heterozygous rare P/LP or LoF variants in recessive / X-linked genes, "
+    "independent of phenotype.",
 )
 @click.option(
     "--preset",
@@ -90,6 +92,14 @@ from cli.main import _set_db, db
     help="List at most this many candidates (tiers: 1-10 most_likely, 11-50 "
     "candidates, beyond that other).",
 )
+@click.option(
+    "--secondary-findings",
+    "secondary_findings",
+    is_flag=True,
+    help="Opt-in: screen the proband's non-reference calls across the 81 ACMG "
+    "SF v3.2 genes (Miller 2023), independent of phenotype, and attach a "
+    "`secondary_findings` section.",
+)
 # the `db trio` phase options (docs/PHASE.md): not typed, a key takes the
 # --preset's value, else the registry default
 @key_options(RANK_KEYS)
@@ -105,6 +115,7 @@ def db_rank(
     fasta: str | None,
     out_format: str,
     limit: int,
+    secondary_findings: bool,
     **phase,
 ) -> None:
     """Rank a proband's candidate variants: phenotype likelihood ratio, mode of
@@ -131,6 +142,7 @@ def db_rank(
         fasta=fasta,
         cache_path=db_path(name) / CACHE_FILE,
         phase=phase,
+        secondary_findings=secondary_findings,
     )
     for note in doc["notes"]:
         click.echo(f"note: {note}", err=True)

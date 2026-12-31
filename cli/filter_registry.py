@@ -257,8 +257,11 @@ NEVER_PRESET: dict[str, str] = {
     "acmg_pp4_phenotype": _EVIDENCE
     + " (PP4 computed from one patient's HPO terms; a choice of evidence source)",
     # `db rank` (M11)
-    "mode": _OUTPUT + " (focused or discovery: which genes `db rank` lists)",
+    "mode": _OUTPUT
+    + " (focused, discovery or carrier: which candidates `db rank` lists)",
     "weights": _ENVIRONMENT + " (a `db rank` weights file read from a user path)",
+    "secondary_findings": _EVIDENCE
+    + " (opt-in ACMG SF v3.2 secondary-findings screen; separate from primary-indication filtering)",
     # `db case` (M12)
     "store": _ENVIRONMENT + " (the annotation store `db case reanalyze` reruns on)",
     "save": _OUTPUT + " (it writes the result into the case store)",
@@ -1287,6 +1290,21 @@ register(
         help="List only shared rows at this status or better: consistent "
         "(stored proof), consistent_inferred (reference inferred from absence), "
         "compatible (an unresolved sample; the default lists all).",
+    )
+)
+register(
+    FilterKey(
+        "clinvar_exclude",
+        "clinvar_exclude",
+        "--clinvar-exclude/--no-clinvar-exclude",
+        "bool",
+        False,
+        "Cs3",
+        ("compare",),
+        widening=False,
+        help="Drop variants whose ClinVar significance is Benign or Likely "
+        "benign (not conflicting, at least 1 review star). Needs ClinVar "
+        "(`annotations load-clinvar`); never drops --view flagged.",
     )
 )
 

@@ -51,19 +51,24 @@ MOI_REASONS: tuple[str, ...] = (
 )
 
 
+# the HPO scoring methods `db compare --view phenotype` supports
+HPO_METHODS: tuple[str, ...] = ("ic", "resnik", "disease")
+
+
 @dataclass
 class PhenotypeInput:
     """The phenotype part of a request."""
 
     typed: tuple[str, ...] = ()  # --hpo values and @FILE of --hpo-file
     min_score: float | None = None
+    method: str = "ic"
     # (sample, HPO ids, problem or None) from the compare file, every
     # sample that has the key (sample_terms_of)
     sample_terms: tuple[tuple[str, tuple[str, ...], str | None], ...] = ()
 
     @property
     def asked(self) -> bool:
-        return bool(self.typed) or self.min_score is not None
+        return bool(self.typed) or self.min_score is not None or self.method != "ic"
 
 
 @dataclass
@@ -105,31 +110,63 @@ def has_sample_terms(inp: PhenotypeInput, design: ca.Design) -> bool:
     return any(t for s, t, _ in inp.sample_terms if s in affected)
 
 
-def hpo_loaded() -> bool:
-    """True when the annotation store has HPO gene data."""
+def hpo_loaded(method: str = "ic") -> bool:
+    """True when the annotation store has the HPO data `method` reads."""
     from annotations.db import AnnotationStoreUnavailable, read_connection
 
+    table = "disease_terms" if method == "disease" else "hpo_gene_terms"
     try:
         conn = read_connection()
     except AnnotationStoreUnavailable:
         return False
     try:
-        return (
-            conn.execute("SELECT 1 FROM hpo_gene_terms LIMIT 1").fetchone() is not None
-        )
+        return conn.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone() is not None
     except Exception:  # noqa: BLE001 - a store without the table
         return False
     finally:
         conn.close()
 
 
-def _load(values: Sequence[str], min_score: float | None, quiet: bool = False):
+def _load(
+    values: Sequence[str],
+    min_score: float | None,
+    method: str = "ic",
+    quiet: bool = False,
+):
     # db trio first: importing cli.trio_phenotype registers its candidate
     # decorator, which must stay after db trio's other ones
     import cli.db_trio  # noqa: F401
-    from cli.trio_phenotype import load_phenotype
+    from cli.trio_phenotype import load_disease_phenotype, load_phenotype
 
-    return load_phenotype(tuple(values), min_score, "ic", quiet=quiet)
+    if method == "disease":
+        ph = load_disease_phenotype(tuple(values), quiet=quiet)
+        ph.min_score = min_score
+        return ph
+    return load_phenotype(tuple(values), min_score, method, quiet=quiet)
+
+
+def _is_disease(phenotype) -> bool:
+    return getattr(phenotype, "method", "ic") == "disease"
+
+
+def _empty_hit(phenotype) -> tuple:
+    from cli.trio_phenotype import NO_MATCH
+
+    if _is_disease(phenotype) and getattr(phenotype, "ranking", None) is not None:
+        return phenotype.ranking.empty_hit()
+    return NO_MATCH
+
+
+def _hit_better(hit: tuple, best: tuple, disease: bool) -> bool:
+    if disease:
+        return (hit[0], hit[4]) > (best[0], best[4])
+    return hit[0] > best[0]
+
+
+def _hit_matched(hit: tuple, disease: bool) -> bool:
+    if disease:
+        return hit[2] is not None and round(hit[0], 6) > 0
+    return round(hit[0], 6) > 0
 
 
 def query(inp: PhenotypeInput, design: ca.Design) -> tuple[list[str], str]:
@@ -145,18 +182,19 @@ def query(inp: PhenotypeInput, design: ca.Design) -> tuple[list[str], str]:
 
 
 def _best_gene(phenotype, index, chrom: str, pos: int) -> tuple[str | None, tuple]:
-    """(gene, (score, terms)): the best-scoring gene at the site, the first
-    symbol on a tie (cli/trio_phenotype.Phenotype._site); with no match the
-    first gene there, or None."""
-    from cli.trio_phenotype import NO_MATCH
-
+    """(gene, hit): the best-scoring gene at the site, the first symbol on a
+    tie (cli/trio_phenotype.Phenotype._site); with no match the first gene
+    there, or None."""
+    disease = _is_disease(phenotype)
+    empty = _empty_hit(phenotype)
     symbols = sorted({g.gene_symbol for g in index.at(chrom, pos)})
-    best, best_hit = (symbols[0] if symbols else None), NO_MATCH
+    best: str | None = symbols[0] if symbols else None
+    best_hit: tuple | None = None
     for s in symbols:
         hit = phenotype.gene(s)
-        if hit[0] > best_hit[0]:
+        if best_hit is None or _hit_better(hit, best_hit, disease):
             best, best_hit = s, hit
-    return best, best_hit
+    return best, (best_hit if best_hit is not None else empty)
 
 
 def moi_compatible(
@@ -214,9 +252,17 @@ def _knowledge():
 
 
 def phenotype_view(
-    sess, req, plan, links, gnomad_on: bool, rarity_on: bool, genes_loaded: bool
+    sess,
+    req,
+    plan,
+    links,
+    gnomad_on: bool,
+    rarity_on: bool,
+    genes_loaded: bool,
+    clinvar_blb: dict | None = None,
 ) -> tuple[dict, dict | None]:
     """(the `phenotype` view, the top-level `hpo` block or None)."""
+    from cli import compare_clinvar as cc
     from cli.compare_run import (
         SUMMARY_ROWS,
         CompareError,
@@ -229,12 +275,18 @@ def phenotype_view(
 
     inp: PhenotypeInput = req.phenotype
     design = plan.design
-    if not hpo_loaded():
-        return _blocked_view(
-            "needs_hpo",
-            "load HPO gene data: `vcfclick annotations load-hpo "
-            "phenotype_to_genes.txt`",
-        ), None
+    method = inp.method or "ic"
+    if method not in HPO_METHODS:
+        raise CompareError(f"--hpo-method must be one of {', '.join(HPO_METHODS)}")
+    if not hpo_loaded(method):
+        hint = (
+            "load HPO disease data and ontology: `vcfclick annotations "
+            "load-gene-disease` and `vcfclick annotations load-hpo-ontology hp.obo`"
+            if method == "disease"
+            else "load HPO gene data: `vcfclick annotations load-hpo "
+            "phenotype_to_genes.txt`"
+        )
+        return _blocked_view("needs_hpo", hint), None
     values, source = query(inp, design)
     if not values:
         return _blocked_view(
@@ -255,9 +307,26 @@ def phenotype_view(
     try:
         # terms from the compare file: the `hpo` block reports unknown_terms
         # and term_check, and stderr notes would name an --hpo nobody typed
-        phenotype = _load(values, inp.min_score, quiet=source == "compare_file")
+        phenotype = _load(
+            values, inp.min_score, method=method, quiet=source == "compare_file"
+        )
     except click.ClickException as e:
-        return _blocked_view("needs_hpo_terms", e.message), None
+        msg = e.message
+        reason = (
+            "needs_hpo"
+            if any(
+                tok in msg
+                for tok in (
+                    "load-hpo",
+                    "load-gene-disease",
+                    "disease_ic",
+                    "hp.obo",
+                    "annotation store",
+                )
+            )
+            else "needs_hpo_terms"
+        )
+        return _blocked_view(reason, msg), None
     ctx = _Ctx(phenotype)
     per_sample_doc = []
     cache: dict[tuple[str, ...], Any] = {}
@@ -279,7 +348,7 @@ def phenotype_view(
             try:
                 # quiet: the entry reports unknown_terms itself, and the
                 # stderr notes would name --hpo once per term set
-                cache[terms] = _load(terms, None, quiet=True)
+                cache[terms] = _load(terms, None, method=method, quiet=True)
             except click.ClickException as e:
                 cache[terms] = e.message
         loaded = cache[terms]
@@ -326,9 +395,12 @@ def phenotype_view(
         ]
         kept = {k[4] for k in _gnomad_filter(keys, req.values["gnomad_max_af"])}
         rows = [r for i, r in enumerate(rows) if i in kept]
+    if clinvar_blb and rows:
+        rows = cc.filter_benign(rows, clinvar_blb)
     from annotations.db import GeneIndex
 
     index = GeneIndex()
+    disease = _is_disease(phenotype)
     n = len(design.members)
     scored = []
     for r in rows:
@@ -361,9 +433,10 @@ def phenotype_view(
     order = sorted(
         range(len(scored)),
         key=lambda k: (
-            round(scored[k][2][0], 6) <= 0,
+            not _hit_matched(scored[k][2], disease),
             moi[k]["compatible"] is False,
             -round(scored[k][2][0], 6),
+            -(scored[k][2][4] if disease else 0.0),
         ),
     )
     limit = SUMMARY_ROWS if req.view == "summary" else req.limit
@@ -386,7 +459,7 @@ def phenotype_view(
             {
                 "sample": sample,
                 "carries": states[col[sample]] in sv.CARRIES,
-                **ph.keys(ph.gene(gene) if gene else ((0.0, ()))),
+                **ph.keys(ph.gene(gene) if gene else _empty_hit(ph)),
             }
             for sample, ph in ctx.per_sample
         ]
@@ -399,7 +472,7 @@ def phenotype_view(
     ]
     hpo = {
         **phenotype.document(),
-        "method": "ic",
+        "method": method,
         "source": source,
         "per_sample": per_sample_doc,
     }
@@ -409,7 +482,7 @@ def phenotype_view(
         "blocked_reason": None,
         "by_class": by_class,
         "n_rows_scored": n_rows,
-        "n_matched": sum(1 for x in scored if x[2][0] > 0),
+        "n_matched": sum(1 for x in scored if _hit_matched(x[2], disease)),
         "n_below_min": n_rows - len(scored),
         "n_moi_incompatible": sum(1 for m in moi if m["compatible"] is False),
         "listed": len(outs),

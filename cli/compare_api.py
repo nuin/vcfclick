@@ -53,10 +53,11 @@ def compare_api(
     allow_unresolved_genes: bool = False,
     hpo_terms: Sequence[str] | None = None,
     hpo_min_score: float | None = None,
+    hpo_method: str = "ic",
 ) -> dict:
     """The `db compare --format json` document."""
     from cli import compare_analysis as ca
-    from cli.compare_phenotype import PhenotypeInput
+    from cli.compare_phenotype import HPO_METHODS, PhenotypeInput
     from cli.compare_run import (
         CompareRequest,
         echo_blocks,
@@ -74,6 +75,7 @@ def compare_api(
         (absent, ca.ABSENT_CHOICES, "absent"),
         (view, ca.VIEW_CHOICES, "view"),
         (sort, ("rank", "position"), "sort"),
+        (hpo_method, HPO_METHODS, "hpo_method"),
     ):
         if value not in choices:
             raise click.ClickException(f"{what} must be one of {', '.join(choices)}")
@@ -88,8 +90,14 @@ def compare_api(
     terms = _names(hpo_terms)
     if any(t.lstrip().startswith("@") for t in terms):
         raise click.ClickException("hpo_terms takes HPO ids, never a file (@...)")
-    if hpo_min_score is not None and not 0.0 <= float(hpo_min_score) <= 1.0:
-        raise click.ClickException("hpo_min_score must be between 0 and 1")
+    if (
+        hpo_min_score is not None
+        and hpo_method != "disease"
+        and not 0.0 <= float(hpo_min_score) <= 1.0
+    ):
+        raise click.ClickException(
+            "hpo_min_score must be between 0 and 1 for ic and resnik"
+        )
     req_filters = resolve_request("compare", preset, dict(filters or {}))
     ingest_id = resolve_ingest(None, None)
     sess = get_readonly_session()
@@ -119,6 +127,7 @@ def compare_api(
         phenotype=PhenotypeInput(
             typed=terms,
             min_score=None if hpo_min_score is None else float(hpo_min_score),
+            method=hpo_method,
         ),
     )
     echo_blocks(

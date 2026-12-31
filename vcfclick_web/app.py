@@ -143,6 +143,7 @@ class CompareBody(BaseModel):
     # HPO ids for view=phenotype; sent in the request body, never the URL
     hpo_terms: list[str] = []
     hpo_min_score: float | None = None
+    hpo_method: str = "ic"
 
 
 class RankBody(BaseModel):
@@ -157,6 +158,7 @@ class RankBody(BaseModel):
     mode: str = "focused"
     preset: str | None = None
     limit: int = 50
+    secondary_findings: bool = False
     phase: str | None = None
     min_phase_pq: int | None = None
     comphet_unphased: bool | None = None
@@ -867,6 +869,7 @@ def rank(body: RankBody) -> dict:
             preset=body.preset,
             limit=min(max(body.limit, 1), 1000),
             readonly=True,
+            secondary_findings=body.secondary_findings,
             phase={
                 "phase": body.phase,
                 "min_phase_pq": body.min_phase_pq,

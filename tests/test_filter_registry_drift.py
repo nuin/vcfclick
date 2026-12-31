@@ -166,6 +166,7 @@ CASE_OPTIONS = {
         "mode",
         "preset",
         "proband",
+        "secondary_findings",
     },  # fmt: skip
     "finalize": {"curator"},
     "list": {"out_format"},
@@ -177,6 +178,7 @@ CASE_OPTIONS = {
         "internal_frequency",
         "out_format",
         "save",
+        "secondary_findings",
         "store",
     },
     "report": {

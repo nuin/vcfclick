@@ -22,11 +22,14 @@ instead, at most --max-sql-rows of them, and are matched in Python.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 
 # a flagged view lists at most this many loci (truncated beyond)
 MAX_FLAGGED = 2000
 DEFAULT_RESCUE_STARS = 2  # unvalidated constant
+DEFAULT_EXCLUDE_STARS = 1
+_BLB = frozenset({"Benign", "Likely_benign"})
 
 
 def record_stars(stars: int | None, review_status: str | None) -> int:
@@ -35,6 +38,72 @@ def record_stars(stars: int | None, review_status: str | None) -> int:
     if stars is not None:
         return int(stars)
     return stars_of(review_status) or 0
+
+
+def is_blb(clin_sig: str | None) -> bool:
+    """A ClinVar significance that asserts benign or likely benign and nothing
+    else: `Benign`, `Likely_benign`, `Benign/Likely_benign`, with an optional
+    `|`-joined secondary term. Conflicting interpretations are not B/LB."""
+    if not clin_sig:
+        return False
+    base = clin_sig.split("|")[0]
+    parts = [p for p in re.split(r"[/]", base) if p]
+    return bool(parts) and all(p in _BLB for p in parts)
+
+
+def excludable_benign(
+    clin_sig: str | None,
+    review_status: str | None,
+    stars: int | None,
+    conflict: bool | None,
+    min_stars: int = DEFAULT_EXCLUDE_STARS,
+) -> bool:
+    if conflict or "conflicting" in (clin_sig or "").lower():
+        return False
+    if not is_blb(clin_sig):
+        return False
+    return record_stars(stars, review_status) >= int(min_stars)
+
+
+def blb_loci(
+    min_stars: int = DEFAULT_EXCLUDE_STARS,
+) -> dict[tuple[str, int, str, str], dict]:
+    """{(canonical chrom, pos, ref, alt): {clin_sig, stars, clinvar_id}} of
+    every non-conflicting ClinVar Benign / Likely benign record with at least
+    `min_stars` review stars."""
+    from annotations.db import read_connection
+    from storage.contigs import canonical_chrom
+
+    conn = read_connection()
+    try:
+        rows = conn.execute(
+            "SELECT chrom, pos, ref, alt, clin_sig, review_status, stars, "
+            "conflict, clinvar_id FROM clinvar_variants "
+            "WHERE lower(clin_sig) LIKE '%benign%'"
+        ).fetchall()
+    finally:
+        conn.close()
+    out: dict[tuple[str, int, str, str], dict] = {}
+    for chrom, pos, ref, alt, sig, status, stars, conflict, cid in rows:
+        if not excludable_benign(sig, status, stars, conflict, min_stars):
+            continue
+        out[(canonical_chrom(chrom), int(pos), ref, alt)] = {
+            "clin_sig": sig,
+            "stars": record_stars(stars, status),
+            "clinvar_id": cid,
+        }
+    return out
+
+
+def filter_benign(rows: Sequence[dict], loci: dict) -> list[dict]:
+    """Return `rows` without those matching a benign ClinVar record in `loci`."""
+    if not loci or not rows:
+        return list(rows)
+    return [
+        r
+        for r in rows
+        if clinvar_of((r["chrom"], int(r["pos"]), r["ref"], r["alt"]), loci) is None
+    ]
 
 
 def rescuable(

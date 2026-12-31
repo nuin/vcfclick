@@ -208,14 +208,16 @@ A P/LP record can be wrong for this phenotype, and a local release may be out of
 
 `--view phenotype` lists the rows of every class but `other` (`shared`,
 `excluded_by_unaffected`, `near_shared`, `private`, `partial`), each with
-its `compare_class`, ranked by the phenotype match of its gene. The score
-is the one `db trio --hpo` uses ([PHENOTYPE.md](PHENOTYPE.md)): the
-information content of the query terms the gene is annotated to over that
-of all the query terms, 0..1, after the term check of `annotations
-hpo-check` (an alt_id or replaced term is mapped, an obsolete or unknown
-one dropped, with a warning). A row takes the best score of the genes at
-its position. Each row gains `phenotype_score`, `phenotype_terms`,
-`phenotype_gene`, `moi_compatible` and `per_sample`.
+its `compare_class`, ranked by the phenotype match of its gene. `--hpo-method`
+selects `ic` (default: gene information-content ratio, 0..1), `resnik`
+(ontology-aware Resnik similarity, 0..1; needs `annotations load-hpo-ontology`),
+or `disease` (disease log10 likelihood ratio from `annotations/phenosim.py`;
+needs `annotations load-gene-disease` and `load-hpo-ontology`, adding
+`best_disease`, `matched_terms`, `unmatched_terms` per row), matching
+`db trio --hpo` ([PHENOTYPE.md](PHENOTYPE.md)) after `annotations hpo-check`.
+A row takes the best score of the genes at its position. Each row gains
+`phenotype_score`, `phenotype_terms`, `phenotype_gene`, `moi_compatible` and
+`per_sample`.
 
 The query is `--hpo` (repeatable, comma lists, `@FILE`) and `--hpo-file
 FILE` (one term per line, `#` starts a comment) together. Without them it
@@ -241,8 +243,8 @@ incompatible one ranks after the compatible matches and before the rows
 with no match. It is never dropped (`n_moi_incompatible` counts them).
 
 The top-level `hpo` object has the query (`terms`, `unknown_terms`,
-`hpo_release`, `min_score`, `method` = `ic`, `term_check` when a term was
-mapped), `source` and `per_sample` (each sample's terms, `usable`,
+`hpo_release`, `min_score`, `method` = `ic` | `resnik` | `disease`,
+`term_check` when a term was mapped), `source` and `per_sample` (each sample's terms, `usable`,
 `problem`, `scored_terms`, `unknown_terms`; a sample's own terms print no
 stderr notes). The view is blocked, never refused: `needs_hpo` without HPO
 gene data (`annotations load-hpo`), `needs_hpo_terms` with no term or none
@@ -279,6 +281,11 @@ region scope (`--genes`, `--region`, ...), `--panel-mode filter|flag`,
   alt alleles outside the labelled samples (needs `variants.ac_called`).
 - `--panel-mode flag` keeps rows outside the gene or region scope and
   marks them `in_scope: false`.
+- `--clinvar-exclude` drops variants whose ClinVar significance is Benign or
+  Likely benign (non-conflicting, at least 1 review star) from `shared`,
+  `different`, `genes`, and `phenotype` views (and records `clinvar_exclude`
+  in `--explain`). Never drops `--view flagged`. Without ClinVar loaded,
+  warns `clinvar_not_loaded` (refused under `--require-bound-gates`).
 - With no INFO/AF gate, gnomAD or `--max-other-alleles` in force, the
   document warns `no_population_frequency_filter`; `--require-bound-gates`
   refuses instead.
@@ -382,14 +389,13 @@ hom-alt call. `exclusions[].n_total` counts the excluded sites a sample voids;
 
 `POST /api/compare` ([WEB.md](WEB.md)) and the MCP `compare` tool
 ([MCP.md](MCP.md)) return the same JSON from plain arguments, read-only.
-`filters` holds filter keys as typed flags (`{"min_gq": 30}`). `hpo_terms`
-(HPO ids only; an `@FILE` value is refused) and `hpo_min_score` drive the
+`filters` holds filter keys as typed flags (`{"min_gq": 30, "clinvar_exclude": true}`). `hpo_terms`
+(HPO ids only; an `@FILE` value is refused), `hpo_min_score` and `hpo_method`
+(`ic`, `resnik`, `disease`) drive the
 phenotype view. They do not read or write compare files and accept no SQL.
 Sample ids and HPO terms sent to the MCP tool pass through the LLM client.
 
 ## Limits
 
-No de novo, inheritance or penetrance claim. No ClinVar benign exclusion
-(`--clinvar-exclude`) yet. The phenotype view scores with the ic method
-only (no `--hpo-method resnik|disease` here). Structural variants, CNVs,
+No de novo, inheritance or penetrance claim. Structural variants, CNVs,
 repeat expansions and heteroplasmy are not analysed.

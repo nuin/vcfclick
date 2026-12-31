@@ -153,12 +153,13 @@ def test_conflicts_are_flagged(world):
         flags = d[(gene, "comphet")]["phase"]["flags"]
         assert flags["conflict"] is True, gene
         assert flags["conflict_with"] == "read_backed_phase", gene
-    # T17 (trans only at possible, a conflict with transmission) needs
-    # --comphet-unphased, as `db trio` lists possible pairs
-    assert ("T17", "comphet") not in d
-    loose = pairs(doc(world, "ph", "--comphet-unphased"))
-    assert loose[("T17", "comphet")]["phase"]["confidence"] == "possible"
-    assert loose[("T17", "comphet")]["phase"]["flags"]["conflict"] is True
+    # T17 (trans at possible, a conflict with transmission) is listed even
+    # without --comphet-unphased, matching `db trio` (cli/comphet.reported)
+    assert ("T17", "comphet") in d
+    t17 = d[("T17", "comphet")]["phase"]
+    assert t17["confidence"] == "possible"
+    assert t17["flags"]["conflict"] is True
+    assert t17["flags"]["conflict_with"] == "transmission"
 
 
 def test_no_confirmed_ranked_pair_contradicts_the_planted_truth(world):
@@ -538,7 +539,5 @@ def test_a_preset_s_phase_keys_reach_rank_and_a_typed_flag_wins(world):
     )  # fmt: skip
     d = doc(world, "ph", "--preset", "rkph")
     assert d["phase"]["min_phase_pq"] == 20 and d["phase"]["unphased_listed"] is True
-    assert ("T17", "comphet") in pairs(d)  # possible, ranked with the preset's key
     typed = doc(world, "ph", "--preset", "rkph", "--no-comphet-unphased")
     assert typed["phase"]["unphased_listed"] is False
-    assert ("T17", "comphet") not in pairs(typed)

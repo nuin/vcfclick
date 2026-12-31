@@ -74,10 +74,8 @@ gene with no such pair has no `comphet` entry, and its variants stay the
 single-variant entries their models list. A pair transmission cannot
 resolve (a variant both parents carry, a de novo partner) is an entry when
 read-backed phase puts it in trans. A conflict between phase and
-transmission keeps the pair at confirmed or probable, with `flags.conflict`
-true. A conflict at possible (transmission says cis, read-backed phase
-says trans) is an entry only with `--comphet-unphased`, though `db trio`
-lists it either way. A gene whose pair list `db trio` cut at
+transmission keeps the pair listed with `flags.conflict` true (at
+confirmed, probable or possible — matching `db trio`). A gene whose pair list `db trio` cut at
 `--max-gene-variants` (`pairs_truncated`) gets a note: a pair beyond the cap
 is not ranked. A gene the
 transmission-only model lists whose pairs the phase path did not list
@@ -169,6 +167,35 @@ Ranks 1 to 10 are tier `most_likely`, 11 to 50 `candidates`, the rest
 Moderate, Strong or Definitive, or HPO (hpoa) or Orphanet links it to a
 disease. `--mode discovery` lists every gene; a gene with no disease row is
 marked `unknown_disease_gene: true`.
+
+`--mode carrier` screens the proband's rare heterozygous calls (`gt = 1`) in
+focused autosomal-recessive or X-linked genes (`AR`, `SD`, `XLR`, `XL`),
+independent of phenotype and of parental genotypes (so inherited recessive
+carriers in a trio are surfaced). It keeps variants with ClinVar Pathogenic /
+Likely pathogenic (>= 1 review star, non-conflicting), ACMG class P/LP, or
+high-impact LoF (excluding non-conflicting ClinVar Benign / Likely benign),
+labelled with `model: "carrier"` and `carrier_basis`.
+
+## Secondary findings (`--secondary-findings`)
+
+Opt-in `--secondary-findings` screens the proband's non-reference calls across
+the committed 81-gene **ACMG SF v3.2** list (Miller et al. 2023, *Genet Med*
+25:100866, PMID 37347242; `annotations/acmg_sf_v3_2.csv`), independent of HPO
+terms and without an AF ceiling (so high-AF reportable alleles such as *HFE*
+p.Cys282Tyr are screened). Qualifying variants (ClinVar P/LP >= 1 star
+non-conflicting and/or ACMG P/LP) follow ACMG SF v3.2 reporting rules:
+
+- `AD` / `XL` genes: het or hom-alt is reported.
+- `AR` genes (`ATP7B`, `BTD`, `CASQ2`, `GAA`, `HFE`, `MUTYH`, `RPE65`,
+  `TRDN`): hom-alt or two qualifying variants in the same gene
+  (`possible_biallelic`, phase confirmation needed) are reported; single hets
+  are excluded and counted in `recessive_carriers_excluded`.
+- `HFE`: homozygous p.Cys282Tyr (`chr6:26092913:G:A`) only.
+- `TTN`: truncating variants (`stop_gained`, `frameshift_variant`,
+  `splice_donor_variant`, `splice_acceptor_variant`) only.
+
+Off by default (the `secondary_findings` key is absent). Research preview, not
+for clinical use.
 
 ## Output
 

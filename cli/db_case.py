@@ -90,7 +90,7 @@ def db_case() -> None:
 )
 @click.option(
     "--mode",
-    type=click.Choice(["focused", "discovery"]),
+    type=click.Choice(["focused", "discovery", "carrier"]),
     default="focused",
     show_default=True,
 )
@@ -146,6 +146,14 @@ def db_case() -> None:
     help="Opt-in: compute PP4 from the --hpo terms, as `db evidence "
     "--acmg-pp4-phenotype` (docs/ACMG.md).",
 )
+@click.option(
+    "--secondary-findings",
+    "secondary_findings",
+    is_flag=True,
+    help="Opt-in: screen the proband across the 81 ACMG SF v3.2 genes "
+    "(Miller 2023) and include a secondary-findings section in the case and "
+    "its report.",
+)
 def case_create(
     name: str,
     case_name: str,
@@ -161,6 +169,7 @@ def case_create(
     acmg_ps4_case_store: bool,
     evidence_file: str | None,
     acmg_pp4_phenotype: bool,
+    secondary_findings: bool,
 ) -> None:
     """Rank the proband (`db rank`), collect the evidence and ACMG criteria
     of every ranked variant and save them as a case run. On an existing
@@ -193,6 +202,7 @@ def case_create(
             case_name=case_name,
             evidence_file=block,
             pp4_phenotype=acmg_pp4_phenotype,
+            secondary_findings=secondary_findings,
         )
         at = cs.now()
         if case is None:
@@ -668,6 +678,13 @@ def _report(case, out_format, summary, endpoint, llm_model, allow_remote):
     help="Compute PP4 from the run's HPO terms (docs/ACMG.md). Default: what "
     "the compared run did.",
 )
+@click.option(
+    "--secondary-findings/--no-secondary-findings",
+    "secondary_findings",
+    default=None,
+    help="Screen the 81 ACMG SF v3.2 genes, as `create`. Default: what the "
+    "compared run did.",
+)
 def case_reanalyze(
     name: str,
     case_name: str,
@@ -679,6 +696,7 @@ def case_reanalyze(
     acmg_ps4_case_store: bool | None,
     evidence_file: str | None,
     acmg_pp4_phenotype: bool | None,
+    secondary_findings: bool | None,
 ) -> None:
     """Rerun `db rank` and the evidence of the case's latest run, with that
     run's inputs, on the current annotation store, and list what changed:
@@ -696,6 +714,7 @@ def case_reanalyze(
         "evidence": _evidence_block(evidence_file),
         "pp4": acmg_pp4_phenotype,
         "ps4_case_store": acmg_ps4_case_store,
+        "secondary_findings": secondary_findings,
     }
     if store is not None:
         # read on every annotation connection of this process
@@ -729,7 +748,7 @@ def _evidence_block(path: str | None) -> dict | None:
 
 def _reanalyze(
     name: str, case, internal_frequency, fasta, *, save: bool, evidence=None,
-    pp4=None, ps4_case_store=None,
+    pp4=None, ps4_case_store=None, secondary_findings=None,
 ) -> dict:  # fmt: skip
     """The reanalysis document of `case`; with `save` the rerun is appended
     as a run (the caller holds the write lock). `evidence` is a new
@@ -757,6 +776,8 @@ def _reanalyze(
         evidence = inputs.get("evidence_file")
     if pp4 is None:
         pp4 = bool(inputs.get("pp4_phenotype"))
+    if secondary_findings is None:
+        secondary_findings = bool(inputs.get("secondary_findings"))
     hpo = old.get("hpo") or {}
     # a term the old hp.obo did not know is offered again: a newer release
     # may know it
@@ -783,6 +804,7 @@ def _reanalyze(
         case_name=case.name,
         evidence_file=evidence,
         pp4_phenotype=pp4,
+        secondary_findings=secondary_findings,
     )
     if case.doc.get("ingest_id") not in (None, ingest_id):
         raise cs.CaseError(

@@ -716,6 +716,21 @@ def run_compare(sess, req: CompareRequest) -> dict:
             "--gnomad-max-af was asked for and no gnomAD data is loaded: it was "
             "not applied (`vcfclick annotations load-gnomad`)",
         )
+    clinvar_exclude_requested = bool(values.get("clinvar_exclude", False))
+    clinvar_exclude_on = clinvar_exclude_requested and bool(status["clinvar"])
+    if clinvar_exclude_requested and not status["clinvar"]:
+        _warn(
+            req,
+            "clinvar_not_loaded",
+            "clinvar_exclude",
+            "--clinvar-exclude was asked for and no ClinVar data is loaded: it was "
+            "not applied (`vcfclick annotations load-clinvar`)",
+        )
+    clinvar_blb = None
+    if clinvar_exclude_on:
+        from cli import compare_clinvar as cc
+
+        clinvar_blb = cc.blb_loci()
     other_on = values.get("max_other_alleles") is not None and have_ac
     if not (af_applied or gnomad_on or other_on):
         _warn(
@@ -726,16 +741,18 @@ def run_compare(sess, req: CompareRequest) -> dict:
             "--max-other-alleles narrows the candidates, so common variants are "
             "listed",
         )
+    bound_warning_codes = (
+        "no_population_frequency_filter",
+        "gnomad_not_loaded",
+        "clinvar_not_loaded",
+    )
     if values.get("require_bound") and any(
-        w["code"] in ("no_population_frequency_filter", "gnomad_not_loaded")
-        for w in req.warnings
+        w["code"] in bound_warning_codes for w in req.warnings
     ):
         raise CompareError(
             "--require-bound-gates: "
             + "; ".join(
-                w["message"]
-                for w in req.warnings
-                if w["code"] in ("no_population_frequency_filter", "gnomad_not_loaded")
+                w["message"] for w in req.warnings if w["code"] in bound_warning_codes
             )
         )
     level = values.get("level", "variant")
@@ -777,12 +794,29 @@ def run_compare(sess, req: CompareRequest) -> dict:
     mask = carrier_mask(req.carrier_set, design) if req.carrier_set else None
     min_status = values.get("min_status", sv.COMPATIBLE)
     views, annotated, sort_degraded = _views(
-        sess, req, plan, agg, want, mask, links, gnomad_on, min_status, other_count
+        sess,
+        req,
+        plan,
+        agg,
+        want,
+        mask,
+        links,
+        gnomad_on,
+        min_status,
+        other_count,
+        clinvar_blb=clinvar_blb,
     )
     rarity_on = bool(af_applied or gnomad_on or other_on)
     if run_genes:
         views["genes"] = _genes_view(
-            sess, req, plan, links, gnomad_on, rarity_on, bool(status["genes"])
+            sess,
+            req,
+            plan,
+            links,
+            gnomad_on,
+            rarity_on,
+            bool(status["genes"]),
+            clinvar_blb=clinvar_blb,
         )
         if not views["genes"]["blocked"]:
             _warn(
@@ -801,7 +835,14 @@ def run_compare(sess, req: CompareRequest) -> dict:
         from cli.compare_phenotype import phenotype_view
 
         views["phenotype"], hpo_block = phenotype_view(
-            sess, req, plan, links, gnomad_on, rarity_on, bool(status["genes"])
+            sess,
+            req,
+            plan,
+            links,
+            gnomad_on,
+            rarity_on,
+            bool(status["genes"]),
+            clinvar_blb=clinvar_blb,
         )
     doc: dict[str, Any] = {
         "design": _design_json(req, design, agg, buckets, rels, graph),
@@ -936,10 +977,18 @@ def run_compare(sess, req: CompareRequest) -> dict:
     doc["views"] = views
     doc["steps"] = _steps(doc, req)
     if req.explain:
-        doc["explain"] = explain(sess, plan, req, scope, min_status)
+        doc["explain"] = explain(
+            sess, plan, req, scope, min_status, clinvar_blb=clinvar_blb
+        )
     if req.explain_genes:
         doc["explain_gene"] = explain_genes(
-            sess, plan, req, scope, min_status, bool(status["genes"])
+            sess,
+            plan,
+            req,
+            scope,
+            min_status,
+            bool(status["genes"]),
+            clinvar_blb=clinvar_blb,
         )
     sib = sibship(graph, design)
     doc["design"]["sibship"] = sib
@@ -1441,15 +1490,33 @@ def _fetch(sess, plan, classes, *, mask, limit, sort, min_status) -> list[dict]:
     return [decode_row(r, cols) for r in query_rows(sess, sql)]
 
 
-def _views(sess, req, plan, agg, want, mask, links, gnomad_on, min_status, other_count):
+def _views(
+    sess,
+    req,
+    plan,
+    agg,
+    want,
+    mask,
+    links,
+    gnomad_on,
+    min_status,
+    other_count,
+    *,
+    clinvar_blb: dict | None = None,
+):
     """The `views` object, the count after the annotation filters (None when
     none ran), and whether the sort had to fall back. Each listed view is its
     own statement with its own limit."""
+    from cli import compare_clinvar as cc
     from cli.trio_analysis import _gnomad_filter
     from cli.trio_output import decorate_rows, open_render
 
     limit = SUMMARY_ROWS if req.view == "summary" else req.limit
-    needs_python = gnomad_on or (plan.scope is not None and not plan.scope.exact_sql)
+    needs_python = (
+        gnomad_on
+        or clinvar_blb is not None
+        or (plan.scope is not None and not plan.scope.exact_sql)
+    )
     fetch_limit = req.max_sql_rows + 1 if needs_python else limit + 1
     sql_classes = tuple(c for c in want if c in ca.SQL_CLASSES)
     if req.carrier_set:
@@ -1493,6 +1560,8 @@ def _views(sess, req, plan, agg, want, mask, links, gnomad_on, min_status, other
             ]
             kept = {k[4] for k in _gnomad_filter(keys, req.values["gnomad_max_af"])}
             rows = [r for i, r in enumerate(rows) if i in kept]
+        if clinvar_blb and rows:
+            rows = cc.filter_benign(rows, clinvar_blb)
         if gnomad_on:
             annotated += len(rows)
         fetched[name] = (rows[:limit], len(rows) > limit)
@@ -1540,7 +1609,14 @@ def _views(sess, req, plan, agg, want, mask, links, gnomad_on, min_status, other
 # ───────────────────────────── explain ─────────────────────────────
 
 
-def _stages(r: dict, row: dict, plan: SqlPlan, scope, min_status) -> list[str]:
+def _stages(
+    r: dict,
+    row: dict,
+    plan: SqlPlan,
+    scope,
+    min_status,
+    clinvar_blb: dict | None = None,
+) -> list[str]:
     """Every funnel stage that removes the evaluated site `r` (its row_json
     `row`), in funnel order."""
     in_contig = {CC_AUTOSOME} | ({CC_X} if plan.x_in_scope else set())
@@ -1562,15 +1638,29 @@ def _stages(r: dict, row: dict, plan: SqlPlan, scope, min_status) -> list[str]:
         and not scope.contains(r["chrom"], int(r["pos"]))
     ):
         failing.append("scope")
+    if clinvar_blb:
+        from cli import compare_clinvar as cc
+
+        if (
+            cc.clinvar_of((r["chrom"], int(r["pos"]), r["ref"], r["alt"]), clinvar_blb)
+            is not None
+        ):
+            failing.append("clinvar_exclude")
     cls = row["compare_class"]
     if cls != "shared" or (ca.status_rank(row["status"]) > ca.status_rank(min_status)):
         failing.append("rules")
     return failing
 
 
-def _explained(r: dict, plan: SqlPlan, scope, min_status) -> dict:
+def _explained(
+    r: dict,
+    plan: SqlPlan,
+    scope,
+    min_status,
+    clinvar_blb: dict | None = None,
+) -> dict:
     row = row_json(r, plan.design, set(), scope)
-    failing = _stages(r, row, plan, scope, min_status)
+    failing = _stages(r, row, plan, scope, min_status, clinvar_blb=clinvar_blb)
     detail = "; ".join(
         f"{c['sample']}: {c['state']}"
         + (f" (GQ {c['gq']}, DP {c['dp']})" if c["gq"] is not None else "")
@@ -1588,7 +1678,15 @@ def _explained(r: dict, plan: SqlPlan, scope, min_status) -> dict:
     }
 
 
-def explain(sess, plan: SqlPlan, req: CompareRequest, scope, min_status) -> list[dict]:
+def explain(
+    sess,
+    plan: SqlPlan,
+    req: CompareRequest,
+    scope,
+    min_status,
+    *,
+    clinvar_blb: dict | None = None,
+) -> list[dict]:
     """Per locus: each labelled sample's state and call, the class and status
     the variant gets, and every funnel stage that removes it."""
     from storage import sql_quote_str
@@ -1628,7 +1726,7 @@ def explain(sess, plan: SqlPlan, req: CompareRequest, scope, min_status) -> list
                 }
             )
             continue
-        out.append(_explained(r, plan, scope, min_status))
+        out.append(_explained(r, plan, scope, min_status, clinvar_blb=clinvar_blb))
     return out
 
 
@@ -1658,8 +1756,19 @@ def _blocked_view(reason: str, hint: str) -> dict:
     }
 
 
-def _genes_view(sess, req, plan, links, gnomad_on, rarity_on, genes_loaded) -> dict:
+def _genes_view(
+    sess,
+    req,
+    plan,
+    links,
+    gnomad_on,
+    rarity_on,
+    genes_loaded,
+    *,
+    clinvar_blb: dict | None = None,
+) -> dict:
     """The `genes` view: gene-level hits (cli/compare_gene.py)."""
+    from cli import compare_clinvar as cc
     from cli.compare_gene import Site, gene_rows
     from cli.compare_sql import cand_sql
     from cli.trio_analysis import _gnomad_filter
@@ -1699,6 +1808,8 @@ def _genes_view(sess, req, plan, links, gnomad_on, rarity_on, genes_loaded) -> d
         ]
         kept = {k[4] for k in _gnomad_filter(keys, req.values["gnomad_max_af"])}
         rows = [r for i, r in enumerate(rows) if i in kept]
+    if clinvar_blb and rows:
+        rows = cc.filter_benign(rows, clinvar_blb)
     n = len(plan.design.members)
     sites = []
     for r in rows:
@@ -1760,7 +1871,16 @@ def _gene_extents(symbol: str) -> list[tuple[str, str, int, int]]:
     return [(str(a), str(b), int(c), int(d)) for a, b, c, d in rows]
 
 
-def explain_genes(sess, plan, req, scope, min_status, genes_loaded) -> list[dict]:
+def explain_genes(
+    sess,
+    plan,
+    req,
+    scope,
+    min_status,
+    genes_loaded,
+    *,
+    clinvar_blb: dict | None = None,
+) -> list[dict]:
     """--explain-gene: `explain` for every variant of a gene at which a
     labelled sample has a stored ALT call (at most EXPLAIN_GENE_MAX per locus,
     counted after that filter)."""
@@ -1806,7 +1926,7 @@ def explain_genes(sess, plan, req, scope, min_status, genes_loaded) -> list[dict
                     "end": end,
                     "truncated": len(rows) > EXPLAIN_GENE_MAX,
                     "variants": [
-                        _explained(r, plan, scope, min_status)
+                        _explained(r, plan, scope, min_status, clinvar_blb=clinvar_blb)
                         for r in rows[:EXPLAIN_GENE_MAX]
                     ],
                 }

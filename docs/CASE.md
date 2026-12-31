@@ -518,6 +518,7 @@ show digests for any case id a PS4 record holds and give its reasons
 without similarity or kinship numbers. The `db rank` list
 is not changed.
 
-## Not yet
+## See also
 
-The Case/Compare set-logic command is a later step.
+For parent-free set logic across 2 to 32 labelled samples, see
+[COMPARE.md](COMPARE.md) (`vcfclick db compare`).

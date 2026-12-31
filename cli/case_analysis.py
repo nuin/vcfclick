@@ -190,6 +190,7 @@ def build_run(
     case_name: str | None = None,
     evidence_file: Mapping | None = None,
     pp4_phenotype: bool = False,
+    secondary_findings: bool = False,
 ) -> tuple[dict, str]:
     """(run entry without its number and time, ingest_id) for `proband` on
     the active database `db`. With `internal_frequency` the run carries the
@@ -234,6 +235,7 @@ def build_run(
         cache_path=db_path(db) / CACHE_FILE,
         keep=kept,
         acmg_settings=settings,
+        secondary_findings=secondary_findings,
     )
     # PM3 reads the pair verdicts the rank judged (its preset's phase keys)
     phase_pairs = kept.get("phase_pairs")
@@ -296,6 +298,8 @@ def build_run(
         inputs["evidence_file"] = dict(evidence_file)
     if pp4_phenotype:
         inputs["pp4_phenotype"] = True
+    if secondary_findings:
+        inputs["secondary_findings"] = True
     run = {
         "inputs": inputs,
         "versions": {

@@ -191,9 +191,21 @@ def _labels(value) -> tuple[str, ...]:
     "--hpo-min",
     "--hpo-min-score",
     "hpo_min_score",
-    type=click.FloatRange(0.0, 1.0),
+    type=float,
     default=None,
-    help="With --view phenotype: drop rows whose gene scores below this (0..1).",
+    help="With --view phenotype: drop rows whose gene scores below this "
+    "(0..1 for ic/resnik, log10 LR for disease).",
+)
+@click.option(
+    "--hpo-method",
+    "hpo_method",
+    type=click.Choice(["ic", "resnik", "disease"]),
+    default="ic",
+    show_default=True,
+    help="With --view phenotype: ic (gene IC ratio, default), resnik "
+    "(ontology-aware Resnik, needs `annotations load-hpo-ontology`), or "
+    "disease (disease log10 LR, needs `annotations load-gene-disease` and "
+    "`load-hpo-ontology`).",
 )
 @click.option(
     "--class",
@@ -370,10 +382,19 @@ def db_compare(**kw) -> None:
 
     from cli.compare_phenotype import PhenotypeInput, sample_terms_of
 
+    hpo_method = kw["hpo_method"]
+    hpo_min_score = kw["hpo_min_score"]
+    if (
+        hpo_min_score is not None
+        and hpo_method != "disease"
+        and not 0.0 <= hpo_min_score <= 1.0
+    ):
+        raise click.UsageError("--hpo-min must be between 0 and 1 for ic and resnik")
     hpo_file = kw["hpo_file"]
     phenotype = PhenotypeInput(
         typed=tuple(kw["hpo"]) + ((f"@{hpo_file}",) if hpo_file else ()),
-        min_score=kw["hpo_min_score"],
+        min_score=hpo_min_score,
+        method=hpo_method,
         sample_terms=sample_terms_of(file_doc),
     )
     req = CompareRequest(

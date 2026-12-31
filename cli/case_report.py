@@ -288,6 +288,11 @@ def report_model(case: cs.Case) -> dict:
         ],
         "releases": run.get("annotation_sources", []),
         "attribution": attribution,
+        **(
+            {"secondary_findings": rank["secondary_findings"]}
+            if rank.get("secondary_findings") is not None
+            else {}
+        ),
         **_asserted_evidence(run),
     }
 
@@ -447,6 +452,41 @@ def _sections(m: Mapping) -> list[tuple[str, list[str], list[list]]]:
                     for r in t["criteria"]
                 ]
                 or [[t["note"] or "no criteria", None, None, None, None]],
+            )
+        )
+    sf = m.get("secondary_findings")
+    if sf is not None:
+        out.append(
+            (
+                f"Secondary findings ({sf.get('list_version', 'ACMG SF v3.2')})",
+                [
+                    "gene",
+                    "variant",
+                    "inheritance",
+                    "zygosity",
+                    "phenotype",
+                    "evidence basis",
+                    "ClinVar",
+                    "ACMG class",
+                    "consequence",
+                ],
+                [
+                    [
+                        f["gene"],
+                        f["variant"],
+                        f["inheritance"],
+                        f.get("zygosity_status"),
+                        f.get("phenotype"),
+                        f.get("evidence_basis"),
+                        (f.get("clinvar") or {}).get("clin_sig"),
+                        f.get("acmg_class"),
+                        f.get("consequence"),
+                    ]
+                    for f in sf.get("findings") or []
+                ]
+                or [
+                    ["none reportable", None, None, None, None, None, None, None, None]
+                ],
             )
         )
     ae = m.get("asserted_evidence")

@@ -1,0 +1,82 @@
+gene_symbol,category,phenotype,inheritance,variants_to_report,version_added
+APC,Cancer,Familial adenomatous polyposis,AD,All P and LP,v1.0
+BMPR1A,Cancer,Juvenile polyposis syndrome,AD,All P and LP,v2.0
+BRCA1,Cancer,Hereditary breast and/or ovarian cancer,AD,All P and LP,v1.0
+BRCA2,Cancer,Hereditary breast and/or ovarian cancer,AD,All P and LP,v1.0
+MAX,Cancer,Hereditary paraganglioma-pheochromocytoma syndrome,AD,All P and LP,v3.0
+MEN1,Cancer,Multiple endocrine neoplasia type 1,AD,All P and LP,v1.0
+MLH1,Cancer,Lynch syndrome,AD,All P and LP,v1.0
+MSH2,Cancer,Lynch syndrome,AD,All P and LP,v1.0
+MSH6,Cancer,Lynch syndrome,AD,All P and LP,v1.0
+MUTYH,Cancer,MUTYH-associated polyposis,AR,P and LP (2 variants),v1.0
+NF2,Cancer,Neurofibromatosis type 2,AD,All P and LP,v1.0
+PALB2,Cancer,Hereditary breast cancer,AD,All P and LP,v3.0
+PMS2,Cancer,Lynch syndrome,AD,All P and LP,v1.0
+PTEN,Cancer,PTEN hamartoma tumor syndrome,AD,All P and LP,v1.0
+RB1,Cancer,Retinoblastoma,AD,All P and LP,v1.0
+RET,Cancer,Multiple endocrine neoplasia type 2 / Familial medullary thyroid cancer,AD,All P and LP,v1.0
+SDHAF2,Cancer,Hereditary paraganglioma-pheochromocytoma syndrome,AD,All P and LP,v1.0
+SDHB,Cancer,Hereditary paraganglioma-pheochromocytoma syndrome,AD,All P and LP,v1.0
+SDHC,Cancer,Hereditary paraganglioma-pheochromocytoma syndrome,AD,All P and LP,v1.0
+SDHD,Cancer,Hereditary paraganglioma-pheochromocytoma syndrome,AD,All P and LP,v1.0
+SMAD4,Cancer,Juvenile polyposis syndrome / Hereditary hemorrhagic telangiectasia,AD,All P and LP,v2.0
+STK11,Cancer,Peutz-Jeghers syndrome,AD,All P and LP,v1.0
+TMEM127,Cancer,Hereditary paraganglioma-pheochromocytoma syndrome,AD,All P and LP,v3.0
+TP53,Cancer,Li-Fraumeni syndrome,AD,All P and LP,v1.0
+TSC1,Cancer,Tuberous sclerosis complex,AD,All P and LP,v1.0
+TSC2,Cancer,Tuberous sclerosis complex,AD,All P and LP,v1.0
+VHL,Cancer,Von Hippel-Lindau syndrome,AD,All P and LP,v1.0
+WT1,Cancer,WT1-related Wilms tumor,AD,All P and LP,v1.0
+ACTA2,Cardiovascular,Familial thoracic aortic aneurysm and dissection,AD,All P and LP,v1.0
+ACTC1,Cardiovascular,Hypertrophic cardiomyopathy / Dilated cardiomyopathy,AD,All P and LP,v1.0
+APOB,Cardiovascular,Familial hypercholesterolemia,AD,All P and LP,v1.0
+BAG3,Cardiovascular,Dilated cardiomyopathy,AD,All P and LP,v3.1
+CALM1,Cardiovascular,Long QT syndrome / CPVT (calmodulinopathy),AD,All P and LP,v3.2
+CALM2,Cardiovascular,Long QT syndrome / CPVT (calmodulinopathy),AD,All P and LP,v3.2
+CALM3,Cardiovascular,Long QT syndrome / CPVT (calmodulinopathy),AD,All P and LP,v3.2
+CASQ2,Cardiovascular,Catecholaminergic polymorphic ventricular tachycardia,AR,P and LP (2 variants),v3.0
+COL3A1,Cardiovascular,Vascular Ehlers-Danlos syndrome,AD,All P and LP,v1.0
+DES,Cardiovascular,Dilated cardiomyopathy / Desminopathy,AD,All P and LP,v3.1
+DSC2,Cardiovascular,Arrhythmogenic right ventricular cardiomyopathy,AD,All P and LP,v1.0
+DSG2,Cardiovascular,Arrhythmogenic right ventricular cardiomyopathy,AD,All P and LP,v1.0
+DSP,Cardiovascular,Arrhythmogenic right ventricular cardiomyopathy,AD,All P and LP,v1.0
+FBN1,Cardiovascular,Marfan syndrome,AD,All P and LP,v1.0
+FLNC,Cardiovascular,Dilated cardiomyopathy / Hypertrophic cardiomyopathy,AD,All P and LP,v3.0
+GLA,Cardiovascular,Fabry disease,XL,All P and LP,v1.0
+KCNH2,Cardiovascular,Long QT syndrome type 2,AD,All P and LP,v1.0
+KCNQ1,Cardiovascular,Long QT syndrome type 1,AD,All P and LP,v1.0
+LDLR,Cardiovascular,Familial hypercholesterolemia,AD,All P and LP,v1.0
+LMNA,Cardiovascular,Dilated cardiomyopathy / Laminopathy,AD,All P and LP,v1.0
+MYBPC3,Cardiovascular,Hypertrophic cardiomyopathy,AD,All P and LP,v1.0
+MYH11,Cardiovascular,Familial thoracic aortic aneurysm and dissection,AD,All P and LP,v1.0
+MYH7,Cardiovascular,Hypertrophic cardiomyopathy / Dilated cardiomyopathy,AD,All P and LP,v1.0
+MYL2,Cardiovascular,Hypertrophic cardiomyopathy,AD,All P and LP,v1.0
+MYL3,Cardiovascular,Hypertrophic cardiomyopathy,AD,All P and LP,v1.0
+PCSK9,Cardiovascular,Familial hypercholesterolemia,AD,All P and LP,v1.0
+PKP2,Cardiovascular,Arrhythmogenic right ventricular cardiomyopathy,AD,All P and LP,v1.0
+PRKAG2,Cardiovascular,Hypertrophic cardiomyopathy / Wolff-Parkinson-White syndrome,AD,All P and LP,v1.0
+RBM20,Cardiovascular,Dilated cardiomyopathy,AD,All P and LP,v3.1
+RYR2,Cardiovascular,Catecholaminergic polymorphic ventricular tachycardia,AD,All P and LP,v1.0
+SCN5A,Cardiovascular,Long QT syndrome type 3 / Brugada syndrome / DCM,AD,All P and LP,v1.0
+SMAD3,Cardiovascular,Loeys-Dietz syndrome,AD,All P and LP,v1.0
+TGFBR1,Cardiovascular,Loeys-Dietz syndrome,AD,All P and LP,v1.0
+TGFBR2,Cardiovascular,Loeys-Dietz syndrome,AD,All P and LP,v1.0
+TMEM43,Cardiovascular,Arrhythmogenic right ventricular cardiomyopathy,AD,All P and LP,v1.0
+TNNC1,Cardiovascular,Dilated cardiomyopathy / Hypertrophic cardiomyopathy,AD,All P and LP,v3.1
+TNNI3,Cardiovascular,Hypertrophic cardiomyopathy,AD,All P and LP,v1.0
+TNNT2,Cardiovascular,Hypertrophic cardiomyopathy / Dilated cardiomyopathy,AD,All P and LP,v1.0
+TPM1,Cardiovascular,Hypertrophic cardiomyopathy,AD,All P and LP,v1.0
+TRDN,Cardiovascular,Catecholaminergic polymorphic ventricular tachycardia / Triadin knockout,AR,P and LP (2 variants),v3.0
+TTN,Cardiovascular,Dilated cardiomyopathy,AD,P and LP truncating variants only,v3.0
+TTR,Cardiovascular,Hereditary transthyretin amyloidosis,AD,All P and LP,v3.1
+ATP7B,Inborn Errors of Metabolism,Wilson disease,AR,P and LP (2 variants),v2.0
+BTD,Inborn Errors of Metabolism,Biotinidase deficiency,AR,P and LP (2 variants),v3.0
+GAA,Inborn Errors of Metabolism,Pompe disease,AR,P and LP (2 variants),v3.0
+OTC,Inborn Errors of Metabolism,Ornithine transcarbamylase deficiency,XL,All P and LP,v2.0
+ACVRL1,Miscellaneous,Hereditary hemorrhagic telangiectasia,AD,All P and LP,v3.0
+CACNA1S,Miscellaneous,Malignant hyperthermia susceptibility,AD,All P and LP,v1.0
+ENG,Miscellaneous,Hereditary hemorrhagic telangiectasia,AD,All P and LP,v3.0
+HFE,Miscellaneous,Hereditary hemochromatosis,AR,p.Cys282Tyr homozygote only,v3.0
+HNF1A,Miscellaneous,Maturity-onset diabetes of the young type 3,AD,All P and LP,v3.0
+RPE65,Miscellaneous,RPE65-related retinopathy,AR,P and LP (2 variants),v3.0
+RYR1,Miscellaneous,Malignant hyperthermia susceptibility,AD,All P and LP,v1.0

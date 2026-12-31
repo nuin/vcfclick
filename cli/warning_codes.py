@@ -33,6 +33,8 @@ CODES: dict[str, str] = {
     "no_population_frequency_filter": WARNING,
     # --gnomad-max-af was asked for and no gnomAD data is loaded
     "gnomad_not_loaded": WARNING,
+    # --clinvar-exclude was asked for and no ClinVar data is loaded
+    "clinvar_not_loaded": WARNING,
     # gnomAD is loaded but has records on chromosomes that hold too little of
     # the cohort's variants (another naming, a slice elsewhere): it judges nothing
     "gnomad_no_coverage": WARNING,

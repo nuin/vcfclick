@@ -6,6 +6,41 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Opt-in **ACMG SF v3.2 secondary-findings screen** (`--secondary-findings`)
+  on `db rank`, `db case create`, `db case reanalyze`, MCP `rank_candidates`
+  and `POST /api/rank`: screens the proband's non-reference calls across the
+  committed 81-gene list (Miller et al. 2023, *Genet Med* 25:100866;
+  `annotations/acmg_sf_v3_2.csv`) with AD/XL/AR biallelic, *HFE* p.Cys282Tyr
+  homozygote-only, and *TTN* truncating-only reporting rules; rendered in
+  `db case report` (Markdown, HTML, JSON) when enabled (docs/RANK.md,
+  docs/CASE.md). Off by default.
+- **Carrier shortlist mode** (`--mode carrier`) on `db rank`, `db case create`,
+  MCP `rank_candidates` and `POST /api/rank`: lists heterozygous rare ClinVar
+  P/LP, ACMG P/LP or non-benign LoF variants in focused recessive / X-linked
+  genes (`AR`, `SD`, `XLR`, `XL`), independent of phenotype and parental
+  genotypes (docs/RANK.md).
+- `db compare --clinvar-exclude` (registered filter key, available via CLI,
+  presets, `POST /api/compare` and MCP `compare`): drops non-conflicting
+  ClinVar Benign / Likely benign variants (>= 1 star) from `shared`,
+  `different`, `genes` and `phenotype` views (and flags `clinvar_exclude` in
+  `--explain`) without affecting `--view flagged`; warns `clinvar_not_loaded`
+  when ClinVar is absent (docs/COMPARE.md).
+- `db compare --view phenotype --hpo-method ic|resnik|disease` (CLI,
+  `POST /api/compare` and MCP `compare`), matching `db trio --hpo-method`
+  (docs/COMPARE.md).
+
+### Changed
+
+- `db rank` phase conflict parity (T17): compound-het pairs flagged as a
+  `conflict` at `possible` confidence are now listed without
+  `--comphet-unphased`, matching `db trio` (`cli/comphet.reported`;
+  docs/RANK.md).
+- `.github/workflows/release.yml`: install `bcftools` alongside `tabix` and
+  set `VCFCLICK_REQUIRE_HTSLIB=1` and `FORCE_JAVASCRIPT_ACTIONS_TO_NODE24=true`
+  to match `.github/workflows/test.yml`.
+
 ## [0.17.0] - 2026-12-30
 
 ### Highlights

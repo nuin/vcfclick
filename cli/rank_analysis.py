@@ -43,9 +43,11 @@ BANNER = (
 )
 MOST_LIKELY = 10
 CANDIDATES = 40
-MODES = ("focused", "discovery")
+MODES = ("focused", "discovery", "carrier")
 FOCUSED_VALIDITY = frozenset({"Definitive", "Strong", "Moderate"})
 FOCUSED_SOURCES = frozenset({"hpoa", "orphanet"})
+CARRIER_MODEL = "carrier"
+CARRIER_MOI = frozenset({"AR", "SD", "XLR", "XL"})
 
 # The components and the features each records. A unit feature belongs to
 # the (variant, gene, model) unit; a member feature to one variant on one
@@ -104,6 +106,7 @@ MODEL_MOI: dict[str, frozenset[str]] = {
     "hom": frozenset({"AR", "SD", "XL", "XLR", "XLD"}),
     "comphet_unphased": frozenset({"AR", "SD"}),
     PHASED_SINGLETON_MODEL: frozenset({"AR", "SD"}),
+    CARRIER_MODEL: CARRIER_MOI,
 }
 # The segregation feature of each model. A phased singleton pair reads the
 # unphased pair's weight: rank_weights_v1 was fit with no phased singleton
@@ -485,6 +488,7 @@ def collect(
     gate_set_: GateSet,
     *,
     singleton: bool = False,
+    carrier: bool = False,
     limit: int = 100000,
     acmg_settings=None,
     parentage: str | None = "check",
@@ -492,8 +496,10 @@ def collect(
     facts_cache: dict | None = None,
 ) -> Collected:
     """The candidates of the proband and their facts. `singleton` ignores the
-    declared parents (the benchmark runs both modes on one database).
-    `facts_cache` ({key: Facts}) is shared between the modes of one proband."""
+    declared parents (the benchmark runs both modes on one database). `carrier`
+    collects the proband's rare heterozygous calls directly (independent of
+    parents) for `--mode carrier`. `facts_cache` ({key: Facts}) is shared
+    between the modes of one proband."""
     from cli.family_checks import trio_af_gate
 
     notes: list[str] = list(gate_set_.notes)
@@ -503,7 +509,11 @@ def collect(
     if message:
         notes.append(message)
     gates = gate_set_.gates(af_gate)
-    run_family = family if not singleton else Family(family.ingest_id, family.proband)
+    run_family = (
+        family
+        if not (singleton or carrier)
+        else Family(family.ingest_id, family.proband)
+    )
     rows: dict[str, list[Key]] = {}
     comphet: dict[tuple[str, str], dict[str, list[Key]]] = {}
     pair_rules: dict[tuple[str, str], PairRule] = {}
@@ -515,7 +525,18 @@ def collect(
     gt_of: dict[Key, int] = {}
     af_of: dict[Key, float | None] = {}
     posterior: dict[Key, float | None] = {}
-    if run_family.kind == "singleton":
+    if carrier:
+        mode = family.kind
+        for c, p, r, a, af, gt in _singleton_rows(
+            sess, run_family, gates, gate_set_.gnomad_max_af
+        ):
+            if int(gt) != 1:
+                continue
+            k = (c, int(p), r, a)
+            gt_of[k] = 1
+            af_of[k] = af
+            rows.setdefault(CARRIER_MODEL, []).append(k)
+    elif run_family.kind == "singleton":
         mode = "singleton"
         for c, p, r, a, af, gt in _singleton_rows(
             sess, run_family, gates, gate_set_.gnomad_max_af
@@ -558,7 +579,7 @@ def collect(
             f.gt = gt_of[k]
         if posterior.get(k) is not None:
             f.denovo_posterior = posterior[k]
-    if mode == "singleton":
+    if mode == "singleton" and not carrier:
         judged: dict = {}
         phased = singleton_phase_pairs(
             sess, run_family, gates, gate_set_, rows.get("het", []), facts, judged
@@ -584,7 +605,7 @@ def collect(
     finally:
         conn.close()
     return Collected(
-        run_family,
+        family if carrier else run_family,
         mode,
         facts,
         rows,
@@ -687,15 +708,16 @@ def trio_phase_pairs(doc: Mapping, pairs: dict, options) -> tuple[dict, dict]:
     daughter's non-PAR X, `models.xlinked.genes[].pairs`; cli/comphet.py).
 
     A gene's unit reads only a listed pair whose relation is trans, at
-    confirmed or probable (at possible too with --comphet-unphased): a pair
-    the verdict calls cis, or leaves unknown, is never read as a pair, and a
-    gene with no such pair has no pair unit (its variants stay the
-    single-variant candidates their models list). A conflict keeps its
-    `conflict` flag. A gene the transmission-only model lists whose pairs
-    the phase path did not list keeps its paternal and maternal sides, with
-    the gene's verdict. Returns (pairs, {(model, gene): PairRule}); a member
-    is on its transmission side, else on its trio origin (de_novo, either,
-    unknown)."""
+    confirmed or probable, or flagged as a conflict (matching `db trio`'s
+    `cli/comphet.reported`), plus possible non-conflict pairs with
+    --comphet-unphased: a pair the verdict calls cis, or leaves unknown, is
+    never read as a pair, and a gene with no such pair has no pair unit (its
+    variants stay the single-variant candidates their models list). A
+    conflict keeps its `conflict` flag. A gene the transmission-only model
+    lists whose pairs the phase path did not list keeps its paternal and
+    maternal sides, with the gene's verdict. Returns (pairs, {(model, gene):
+    PairRule}); a member is on its transmission side, else on its trio origin
+    (de_novo, either, unknown)."""
     out = dict(pairs)
     rules: dict = {}
     models = doc.get("models") or {}
@@ -720,7 +742,11 @@ def _phase_unit(entry: Mapping, pk, pairs: dict, out: dict, rules: dict, options
     for p in entry["pairs"]:
         if p["relation"] != "trans":
             continue
-        if p["confidence"] == "possible" and not options.comphet_unphased:
+        if (
+            p["confidence"] == "possible"
+            and not p["conflict"]
+            and not options.comphet_unphased
+        ):
             continue
         allowed[_pair_id(_key_of_id(p["a"]), _key_of_id(p["b"]))] = pair_phase(p)
     if not allowed:
@@ -1144,6 +1170,9 @@ class Unit:
     chosen: list[Key] = field(default_factory=list)
     # on the phase path: which pairs the unit may read (PairRule)
     pair_rule: Any = None
+    # --mode carrier: why the heterozygous recessive variant is listed
+    carrier_basis: tuple[str, ...] = ()
+    clinvar_carrier: dict | None = None
 
     @property
     def keys(self) -> list[Key]:
@@ -1697,6 +1726,97 @@ def attribution(
     return lines
 
 
+def _clinvar_carrier_status(keys: Sequence[Key]) -> tuple[dict[Key, dict], set[Key]]:
+    """Return (plp_by_key, blb_keys) for `keys` from ClinVar."""
+    from annotations.db import AnnotationStoreUnavailable, clinvar_many, read_connection
+    from cli.compare_clinvar import excludable_benign, record_stars, rescuable
+
+    if not keys:
+        return {}, set()
+    try:
+        conn = read_connection()
+    except AnnotationStoreUnavailable:
+        return {}, set()
+    try:
+        found = clinvar_many(keys, conn)
+    except Exception:  # noqa: BLE001 - store without clinvar
+        return {}, set()
+    finally:
+        conn.close()
+    plp: dict[Key, dict] = {}
+    blb: set[Key] = set()
+    for k, rec in found.items():
+        if rescuable(
+            rec.clin_sig, rec.review_status, rec.stars, rec.conflict, min_stars=1
+        ):
+            plp[k] = {
+                "clin_sig": rec.clin_sig,
+                "stars": record_stars(rec.stars, rec.review_status),
+                "clinvar_id": rec.clinvar_id,
+            }
+        elif excludable_benign(
+            rec.clin_sig, rec.review_status, rec.stars, rec.conflict, min_stars=1
+        ):
+            blb.add(k)
+    return plp, blb
+
+
+def filter_carrier_units(units: Sequence[Unit], col: Collected) -> list[Unit]:
+    """Keep and order carrier-mode units: heterozygous rare variants in
+    focused recessive / X-linked genes (AR, SD, XLR, XL) with ClinVar P/LP,
+    ACMG P/LP, or high-impact LoF (excluding non-conflicting ClinVar B/LB)."""
+    all_keys = sorted({m.key for u in units for m in u.members})
+    plp_map, blb_keys = _clinvar_carrier_status(all_keys)
+    kept: list[Unit] = []
+    for u in units:
+        if u.model != CARRIER_MODEL or not u.members:
+            continue
+        if not is_focused(u.disease_rows):
+            continue
+        modes = {
+            r["moi"]
+            for r in u.disease_rows
+            if r["moi"] not in (None, "unknown", "other")
+        }
+        if not (modes & CARRIER_MOI):
+            continue
+        m = u.members[0]
+        if m.key in blb_keys:
+            continue
+        f = col.facts[m.key]
+        cv = plp_map.get(m.key)
+        acmg_plp = (f.acmg or {}).get("class") in ("P", "LP")
+        is_lof = m.features.get("csq_lof", 0.0) > 0.0
+        basis: list[str] = []
+        if cv:
+            basis.append("clinvar_plp")
+        if acmg_plp:
+            basis.append("acmg_plp")
+        if is_lof:
+            basis.append("lof")
+        if not basis:
+            continue
+        u.carrier_basis = tuple(basis)
+        u.clinvar_carrier = cv
+        kept.append(u)
+
+    def _carrier_sort_key(u: Unit) -> tuple:
+        f = col.facts[u.chosen[0]]
+        pts = float((f.acmg or {}).get("points") or 0.0)
+        stars = int((u.clinvar_carrier or {}).get("stars") or 0)
+        has_plp = "clinvar_plp" in u.carrier_basis or "acmg_plp" in u.carrier_basis
+        return (
+            0 if has_plp else 1,
+            -stars,
+            -pts,
+            -u.score,
+            u.gene or "",
+            u.chosen,
+        )
+
+    return sorted(kept, key=_carrier_sort_key)
+
+
 def rank_document(
     col: Collected,
     units: list[Unit],
@@ -1706,11 +1826,14 @@ def rank_document(
     weights_doc: Mapping,
     limit: int,
     knowledge: GeneKnowledge,
+    secondary_findings: dict | None = None,
 ) -> dict:
     """The JSON document of `db rank`. `units` are scored and ordered."""
-    shown_units = [
-        u for u in units if mode == "discovery" or is_focused(u.disease_rows)
-    ]
+    shown_units = (
+        list(units)
+        if mode in ("discovery", "carrier")
+        else [u for u in units if is_focused(u.disease_rows)]
+    )
     share = shares(shown_units)
     candidates = []
     first_of: dict[float, int] = {}
@@ -1728,6 +1851,10 @@ def rank_document(
         extra = {}
         if col.phase is not None and u.model in PAIR_MODELS:
             extra["phase"] = pair_verdict(u)
+        if mode == "carrier":
+            extra["carrier_basis"] = list(u.carrier_basis)
+            if u.clinvar_carrier is not None:
+                extra["clinvar"] = u.clinvar_carrier
         candidates.append(
             {
                 "rank": n,
@@ -1812,6 +1939,8 @@ def rank_document(
     }
     if col.phase is not None:
         doc["phase"] = col.phase
+    if secondary_findings is not None:
+        doc["secondary_findings"] = secondary_findings
     return doc
 
 
@@ -1845,9 +1974,9 @@ def pm3_records(sess, col: Collected, keys: Sequence[Key], settings) -> dict:
 
 def listed_units(units: Sequence[Unit], mode: str, limit: int) -> list[Unit]:
     """The units rank_document lists, in order."""
-    return [u for u in units if mode == "discovery" or is_focused(u.disease_rows)][
-        :limit
-    ]
+    if mode in ("discovery", "carrier"):
+        return list(units)[:limit]
+    return [u for u in units if is_focused(u.disease_rows)][:limit]
 
 
 def pair_verdict(u: Unit) -> dict | None:
@@ -2118,6 +2247,7 @@ def run_rank(
     phase: Mapping[str, Any] | None = None,
     keep: dict | None = None,
     acmg_settings=None,
+    secondary_findings: bool = False,
 ) -> dict:
     """The `db rank` document of `proband` on the active database. `phase`
     holds the phase keys the caller typed or sent ({file key: value},
@@ -2126,8 +2256,9 @@ def run_rank(
     verdicts) and `phase` (the run's non-default or sent phase keys), and
     `hits`, `hpo_block` and `knowledge` (the phenotype scoring PP4 reads).
     `acmg_settings` replaces the rank's own ACMG settings (`db case
-    --evidence-file`: the rank reads the case's asserted rows). Raises
-    click.ClickException for a refusal."""
+    --evidence-file`: the rank reads the case's asserted rows).
+    `secondary_findings` adds the opt-in ACMG SF v3.2 screen
+    (cli/secondary_findings.py). Raises click.ClickException for a refusal."""
     from cli.rank_weights import WeightsError, load_weights
     from cli.trio_analysis import _sole_ingest_id
     from storage import get_readonly_session, get_session
@@ -2150,24 +2281,43 @@ def run_rank(
     sess = get_readonly_session() if readonly else get_session()
     family = family_of(sess, ingest_id, proband)
     gates = gate_set(preset or DEFAULT_PRESET, phase_sent)
-    hits, hpo_block = hpo_ranking(hpo, hpo_exclude, hpo_weight)
+    is_carrier = mode == "carrier"
+    hits, hpo_block = (
+        (None, {"observed": [], "excluded": [], "unknown": [], "weights": {}})
+        if is_carrier
+        else hpo_ranking(hpo, hpo_exclude, hpo_weight)
+    )
     try:
         settings = acmg_settings or acmg_run_settings(fasta)
     except Exception as e:  # noqa: BLE001 - FastaError and friends
         raise RankError(str(e)) from None
-    col = collect(sess, family, gates, acmg_settings=settings, cache_path=cache_path)
+    col = collect(
+        sess,
+        family,
+        gates,
+        carrier=is_carrier,
+        acmg_settings=settings,
+        cache_path=cache_path,
+    )
     knowledge = gene_knowledge()
     units = build_units(col, knowledge)
     add_phenotype(units, hits, knowledge)
-    if hits is None:
-        col.notes.append(
-            "no usable HPO term: the phenotype component is 0 for every candidate"
-        )
-    if hpo_block["unknown"]:
-        col.notes.append(
-            "HPO terms not in hp.obo or outside Phenotypic abnormality, ignored: "
-            + ", ".join(hpo_block["unknown"])
-        )
+    if is_carrier:
+        if hpo:
+            col.notes.append(
+                "carrier mode screens heterozygous recessive/X-linked variants "
+                "independent of phenotype; --hpo terms were not used"
+            )
+    else:
+        if hits is None:
+            col.notes.append(
+                "no usable HPO term: the phenotype component is 0 for every candidate"
+            )
+        if hpo_block["unknown"]:
+            col.notes.append(
+                "HPO terms not in hp.obo or outside Phenotypic abnormality, ignored: "
+                + ", ".join(hpo_block["unknown"])
+            )
     if not any(f.csq for f in col.facts.values()):
         col.notes.append(
             "no consequence entries (CSQ, ANN, BCSQ or --csq-gff at ingest): the "
@@ -2177,6 +2327,8 @@ def run_rank(
     if rarity:
         col.notes.append(rarity)
     ordered = score_units(units, weights_doc["weights"])
+    if is_carrier:
+        ordered = filter_carrier_units(ordered, col)
     if col.phase_pairs is not None:
         pm3_keys = {
             k
@@ -2185,6 +2337,13 @@ def run_rank(
             for k in u.chosen
         }
         col.pm3 = pm3_records(sess, col, sorted(pm3_keys), settings)
+    sf_doc = None
+    if secondary_findings:
+        from cli.secondary_findings import screen_secondary_findings
+
+        sf_doc = screen_secondary_findings(
+            sess, family, gates.gates(), acmg_settings=settings
+        )
     if keep is not None:
         from cli import filter_registry as fr
 
@@ -2205,4 +2364,5 @@ def run_rank(
         weights_doc=weights_doc,
         limit=limit,
         knowledge=knowledge,
+        secondary_findings=sf_doc,
     )

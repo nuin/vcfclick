@@ -328,6 +328,7 @@ def load_disease_phenotype(
     values: tuple[str, ...],
     excluded: tuple[str, ...] = (),
     weights: tuple[str, ...] = (),
+    quiet: bool = False,
 ) -> DiseasePhenotype:
     """--hpo-method disease: every gene's best disease for the query.
     Raises ClickException when the store lacks the HPO graph, the disease
@@ -357,19 +358,20 @@ def load_disease_phenotype(
     finally:
         conn.close()
     unknown = list(ranking.query.unknown)
-    if unknown:
+    if unknown and not quiet:
         click.echo(
             "note: --hpo terms not in hp.obo or outside Phenotypic abnormality, "
             f"ignored: {', '.join(unknown)}",
             err=True,
         )
-    if not genes_loaded:
+    if not genes_loaded and not quiet:
         click.echo(
             "note: no gene table loaded (`vcfclick annotations load`): variant "
             "candidates have no gene and score as a gene with no disease",
             err=True,
         )
-    click.echo(ps.attribution(session.hp_release), err=True)
+    if not quiet:
+        click.echo(ps.attribution(session.hp_release), err=True)
     return DiseasePhenotype(
         terms,
         unknown,

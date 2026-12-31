@@ -539,6 +539,7 @@ def compare(
     filters: dict | None = None,
     hpo_terms: list[str] | None = None,
     hpo_min_score: float | None = None,
+    hpo_method: str = "ic",
 ) -> dict:
     """Compare 2 to 32 labelled samples of one ingestion, with no proband and
     no parent logic: `affected` (at least one), `unaffected` (a carrier
@@ -597,6 +598,7 @@ def compare(
             filters=filters,
             hpo_terms=hpo_terms,
             hpo_min_score=hpo_min_score,
+            hpo_method=hpo_method,
         )
     except click.ClickException as e:
         return {"error": e.message}
@@ -794,6 +796,7 @@ def rank_candidates(
     mode: str = "focused",
     preset: str | None = None,
     limit: int = 50,
+    secondary_findings: bool = False,
     phase: str | None = None,
     min_phase_pq: int | None = None,
     comphet_unphased: bool | None = None,
@@ -853,6 +856,7 @@ def rank_candidates(
             preset=preset,
             limit=min(max(limit, 1), 1000),
             readonly=True,
+            secondary_findings=secondary_findings,
             phase={
                 "phase": phase,
                 "min_phase_pq": min_phase_pq,
