@@ -12,6 +12,10 @@ concurrency:
 permissions:
   contents: write  # for creating the GitHub Release
 
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  VCFCLICK_REQUIRE_HTSLIB: "1"
+
 jobs:
   publish:
     runs-on: ubuntu-latest
@@ -41,7 +45,7 @@ jobs:
       - name: Run tests
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends tabix
+          sudo apt-get install -y --no-install-recommends tabix bcftools
           uv sync --extra web --extra benchmark --group dev
           uv run pytest tests/ -q -m "not timing" -n auto
         timeout-minutes: 40
