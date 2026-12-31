@@ -6,43 +6,7 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-### Added
-
-- ACMG options through the remote front-ends: the MCP tool
-  `variant_evidence` and the new web route `POST /api/evidence` take
-  `acmg`, `acmg_predictor`, `acmg_allow_pp5_bp6`, `acmg_phenotype_fit`,
-  `acmg_pvs1_exclude_expert_panel`, `acmg_generic`,
-  `acmg_splice_location_only`, `acmg_lb_two_supporting`,
-  `acmg_phenotype_assessment`, `acmg_pp4_phenotype`,
-  `acmg_ps4_case_store` and `evidence` (inline records of an
-  `--evidence-file`, at most 200 records and 65536 bytes) and return the
-  JSON of `db evidence --format json`, except that inline `evidence`
-  sets `acmg.settings.evidence_file` to `(inline records)` where the CLI
-  gives the file path. No path is read remotely; a PS4
-  case-store result holds case digests only (its reasons carry no
-  similarity or kinship value). The first `acmg_ps4_case_store` call
-  creates the per-home key file `$VCFCLICK_HOME/cases/.case_store_key`
-  (mode 0600), as `db case` does; nothing else is written. `limit`
-  defaults to 1000, as in `db evidence`. An unreadable annotation store
-  gives a generic error with no path. At most 500 HPO terms after the
-  split on commas, 256 characters for `proband` and
-  `acmg_phenotype_fit`, 20000 for `variant` and 6000 for one HPO entry. The web route refuses
-  an over-long field with 422 and a body whose Content-Length is over
-  262144 bytes with 413, before parsing it.
-  `db evidence` builds its
-  settings through the same code (`cli/evidence_request.py`); its output
-  is unchanged.
-
-### Changed
-
-- The MCP `case_show` tool and the web case views (`/cases/<case>`,
-  `/api/cases/<case>`) give PS4 case-store reasons without numbers
-  (`HPO similarity below the floor`, `KING kinship: second degree or
-  closer`, `family ids differ; KING kinship on this cohort`) and drop
-  each row's `similarity`, as the remote evidence call does. The case
-  file, `db case show` and `db case report` keep the numbers.
-
-## [0.17.0] - 2026-12-26
+## [0.17.0] - 2026-12-30
 
 ### Highlights
 
@@ -74,6 +38,14 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 - Annotation store: source and licence table (`annotations sources`),
   gnomAD and ClinVar widening, ClinGen dosage, gene constraint and
   gene-disease loaders. `db push` strips restricted annotation keys.
+- `db evidence` ACMG options through the MCP `variant_evidence` tool and
+  the new web route `POST /api/evidence`; inline `evidence` records, no
+  path read remotely.
+- Remote case views (`case_show`, `/cases/<case>`, `/api/cases/<case>`)
+  give PS4 reasons without numbers.
+- PP4 from the phenotype requires a margin of 6.0 over the next gene.
+- Security: pyarrow 26.0.1 (Dependabot alert 26, Brotli decoder
+  out-of-bounds write).
 
 ### Upgrading
 
@@ -116,8 +88,41 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
     responses for phased probands add the phase fields.
   - Annotation stores made by an older vcfclick gain columns on the next
     load; existing rows are NULL until the source is loaded again.
+- `variant_evidence` (MCP) and `POST /api/evidence` (web) are new. An
+  `/api/evidence` field over its cap gets 422 and a body over 262144
+  bytes gets 413. Clients that parsed PS4 case-store reasons or a
+  `similarity` value from `case_show` or the case views no longer get
+  them; `db case show` and `db case report` keep the numbers.
+- `--acmg-pp4-phenotype` fires less often (margin 6.0 over the next
+  gene): 159 held-out cases (4.3%), down from 1,399 (37.6%).
+- Reinstall to get pyarrow 26.0.1.
 
 ### Added
+
+- ACMG options through the remote front-ends: the MCP tool
+  `variant_evidence` and the new web route `POST /api/evidence` take
+  `acmg`, `acmg_predictor`, `acmg_allow_pp5_bp6`, `acmg_phenotype_fit`,
+  `acmg_pvs1_exclude_expert_panel`, `acmg_generic`,
+  `acmg_splice_location_only`, `acmg_lb_two_supporting`,
+  `acmg_phenotype_assessment`, `acmg_pp4_phenotype`,
+  `acmg_ps4_case_store` and `evidence` (inline records of an
+  `--evidence-file`, at most 200 records and 65536 bytes) and return the
+  JSON of `db evidence --format json`, except that inline `evidence`
+  sets `acmg.settings.evidence_file` to `(inline records)` where the CLI
+  gives the file path. No path is read remotely; a PS4
+  case-store result holds case digests only (its reasons carry no
+  similarity or kinship value). The first `acmg_ps4_case_store` call
+  creates the per-home key file `$VCFCLICK_HOME/cases/.case_store_key`
+  (mode 0600), as `db case` does; nothing else is written. `limit`
+  defaults to 1000, as in `db evidence`. An unreadable annotation store
+  gives a generic error with no path. At most 500 HPO terms after the
+  split on commas, 256 characters for `proband` and
+  `acmg_phenotype_fit`, 20000 for `variant` and 6000 for one HPO entry. The web route refuses
+  an over-long field with 422 and a body whose Content-Length is over
+  262144 bytes with 413, before parsing it.
+  `db evidence` builds its
+  settings through the same code (`cli/evidence_request.py`); its output
+  is unchanged.
 
 - `db case report` prints each case-store PS4 digest that this home's
   key resolves as its `<db>/<case>` id; `--case-digests` keeps the
@@ -1150,6 +1155,19 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   Output is unchanged, text and JSON, on both backends. Only text runs gain
   speed (about 0.05 s on a 200k-site store); `--format json` runs, including
   the scoped-preset timing case, take the same time as before.
+
+- The MCP `case_show` tool and the web case views (`/cases/<case>`,
+  `/api/cases/<case>`) give PS4 case-store reasons without numbers
+  (`HPO similarity below the floor`, `KING kinship: second degree or
+  closer`, `family ids differ; KING kinship on this cohort`) and drop
+  each row's `similarity`, as the remote evidence call does. The case
+  file, `db case show` and `db case report` keep the numbers.
+
+### Security
+
+- pyarrow 24.0.0 to 26.0.1 in `uv.lock` (#150). It fixes Dependabot
+  alert 26, an out-of-bounds write in the Brotli decoder. Reinstall to
+  pick it up; the `pyarrow>=15.0.0` requirement is unchanged.
 
 ## [0.16.0]
 
@@ -3011,6 +3029,16 @@ Initial PyPI release.
 [Unreleased]: https://github.com/nuin/vcfclick/compare/v0.17.0...HEAD
 [0.17.0]: https://github.com/nuin/vcfclick/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/nuin/vcfclick/compare/v0.15.0...v0.16.0
+[0.15.0]: https://github.com/nuin/vcfclick/compare/v0.14.3...v0.15.0
+[0.14.3]: https://github.com/nuin/vcfclick/compare/v0.14.2...v0.14.3
+[0.14.2]: https://github.com/nuin/vcfclick/compare/v0.14.1...v0.14.2
+[0.14.1]: https://github.com/nuin/vcfclick/compare/v0.14.0...v0.14.1
+[0.14.0]: https://github.com/nuin/vcfclick/compare/v0.10.0...v0.14.0
+[0.10.0]: https://github.com/nuin/vcfclick/compare/v0.9.1...v0.10.0
+[0.9.1]: https://github.com/nuin/vcfclick/compare/v0.9.0...v0.9.1
+[0.9.0]: https://github.com/nuin/vcfclick/compare/v0.8.1...v0.9.0
+[0.8.1]: https://github.com/nuin/vcfclick/compare/v0.8.0...v0.8.1
+[0.8.0]: https://github.com/nuin/vcfclick/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/nuin/vcfclick/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/nuin/vcfclick/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/nuin/vcfclick/compare/v0.5.0...v0.5.1
