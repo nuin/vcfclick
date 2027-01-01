@@ -114,7 +114,12 @@ def test_spa_exposes_workbench_and_hides_csrf_in_readonly(monkeypatch):
     assert "renderPedigreeSvg" in r.text
     assert "runCaseReanalyze" in r.text
     assert "addUserEvidenceRow" in r.text
+    assert "hpoSuggest" in r.text
+    assert "toggleAnnotationsDrawer" in r.text
+    assert "selectCaseRun" in r.text
     assert "/api/literature" in r.text
+    assert "/api/hpo/search" in r.text
+    assert "/api/annotations/status" in r.text
     assert _CSRF_TOKEN not in r.text
     assert 'const CSRF_TOKEN = "";' in r.text
     assert "let CURATE_ENABLED = false;" in r.text
@@ -597,6 +602,13 @@ def test_case_reanalyze_preview_save_clinvar_diff_and_guards(curate_store, monke
     )
     assert len(cs.load(name, "re_c1").doc["runs"]) == 2
 
+    # GET /api/cases/{case} returns latest run by default, all runs with all_runs=true
+    one_run = client.get("/api/cases/re_c1").json()
+    assert len(one_run["case"]["runs"]) == 1
+    assert one_run["case"]["runs"][0]["run"] == 2
+    all_runs = client.get("/api/cases/re_c1", params={"all_runs": True}).json()
+    assert [r["run"] for r in all_runs["case"]["runs"]] == [1, 2]
+
     # Finalize and confirm save=True is refused (409) while dry-run still reads
     assert (
         client.post(
@@ -615,4 +627,57 @@ def test_case_reanalyze_preview_save_clinvar_diff_and_guards(curate_store, monke
     assert (
         client.post("/api/cases/re_c1/reanalyze", json={"save": False}).status_code
         == 200
+    )
+
+
+# ───────────────────────── HPO search & annotation status ─────────────────────────
+
+
+def test_hpo_search_and_annotations_status(curate_store):
+    from annotations.db import get_connection
+
+    # Empty HPO tables -> loaded: False
+    empty = client.get("/api/hpo/search", params={"q": "seizure"}).json()
+    assert empty["loaded"] is False and empty["terms"] == []
+
+    # Fallback to hpo_gene_terms when hpo_terms is empty
+    conn = get_connection()
+    conn.execute(
+        "INSERT INTO hpo_gene_terms VALUES "
+        "('HP:0001250', 'Seizure', 'GENEX', '1'), "
+        "('HP:0001250', 'Seizure', 'GENE2', '2'), "
+        "('HP:0002069', 'Bilateral tonic-clonic seizure', 'GENEX', '1')"
+    )
+    conn.close()
+
+    fb = client.get("/api/hpo/search", params={"q": "seiz"}).json()
+    assert fb["loaded"] is True and fb["source_table"] == "hpo_gene_terms"
+    assert [t["id"] for t in fb["terms"]] == ["HP:0001250", "HP:0002069"]
+
+    # Primary hpo_terms table takes precedence once loaded
+    conn = get_connection()
+    conn.execute(
+        "INSERT INTO hpo_terms VALUES "
+        "('HP:0001250', 'Seizure'), "
+        "('HP:0001252', 'Hypotonia'), "
+        "('HP:0002376', 'Developmental regression')"
+    )
+    conn.execute(
+        "INSERT OR REPLACE INTO annotation_sources "
+        "(source, release, license_spdx, redistribution, file_sha256, loader_version, loaded_at) "
+        "VALUES ('hpo_ontology', '2026-12-01', 'HPO', 'open', 'def', '1', CURRENT_TIMESTAMP)"
+    )
+    conn.close()
+
+    hit = client.get("/api/hpo/search", params={"q": "HP:0001252"}).json()
+    assert hit["source_table"] == "hpo_terms"
+    assert hit["terms"] == [{"id": "HP:0001252", "name": "Hypotonia"}]
+
+    # Annotations status lists sources and table counts
+    st = client.get("/api/annotations/status").json()
+    assert st["counts"]["refseq_genes"] == 1
+    assert st["counts"]["hpo_terms"] == 3
+    assert any(
+        s["source"] == "hpo_ontology" and s["release"] == "2026-12-01"
+        for s in st["sources"]
     )

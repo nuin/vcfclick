@@ -192,6 +192,13 @@ _PAGE = r"""<!doctype html>
   .lit-item { border:1px solid var(--line); border-radius:6px; padding:8px 10px; margin-bottom:6px; background:#fff; }
   .lit-item a { color:var(--pri); font-weight:600; text-decoration:none; }
   .lit-item a:hover { text-decoration:underline; }
+  .hpo-wrap { position:relative; }
+  .hpo-menu { position:absolute; left:0; right:0; top:100%; z-index:30; background:#fff; border:1px solid #cbd5e1; border-radius:6px; box-shadow:0 8px 20px rgba(15,23,42,.12); max-height:210px; overflow:auto; display:none; margin-top:2px; }
+  .hpo-menu.open { display:block; }
+  .hpo-opt { padding:6px 9px; font-size:12px; cursor:pointer; border-bottom:1px solid #f1f5f9; display:flex; gap:8px; align-items:baseline; }
+  .hpo-opt:hover { background:#eff6ff; }
+  .hpo-opt code { color:var(--pri); font-weight:600; flex-shrink:0; }
+  .kbd { font:10px ui-monospace,monospace; background:#e2e8f0; color:#334155; padding:1px 4px; border-radius:3px; }
 </style>
 </head>
 <body>
@@ -200,8 +207,10 @@ _PAGE = r"""<!doctype html>
   <span class="db" id="dbname">—</span>
   <span class="mode-pill" id="mode-pill">read-only</span>
   <button class="hdr-btn" onclick="$('schema-aside').classList.toggle('collapsed')">Schema</button>
+  <button class="hdr-btn" onclick="toggleAnnotationsDrawer()">Annotations</button>
   <span style="margin-left:auto; font-size:11.5px; color:#94a3b8">local workbench · localhost only · research preview, not clinical</span>
 </header>
+<div id="ann-drawer" style="display:none; padding:10px 18px; background:#fff; border-bottom:1px solid var(--line)"></div>
 <div class="layout">
   <aside id="schema-aside">
     <h2>Cohort Schema</h2>
@@ -237,7 +246,7 @@ _PAGE = r"""<!doctype html>
           <div style="max-width:90px"><label>limit</label><input id="nc-limit" type="number" value="50" min="1" max="1000" oninput="updateNewCaseCmd()" /></div>
         </div>
         <div class="row">
-          <div><label>HPO terms (comma separated)</label><input id="nc-hpo" placeholder="HP:0001250, HP:0001263" oninput="updateNewCaseCmd()" /></div>
+          <div class="hpo-wrap"><label>HPO terms (type name or HP ID)</label><input id="nc-hpo" autocomplete="off" placeholder="Seizure, HP:0001250" oninput="updateNewCaseCmd(); hpoSuggest('nc-hpo','nc-hpo-menu')" /><div class="hpo-menu" id="nc-hpo-menu"></div></div>
           <div style="max-width:200px"><label>preset (optional)</label><input id="nc-preset" placeholder="broad-first-pass" oninput="updateNewCaseCmd()" /></div>
         </div>
         <div class="toolbar">
@@ -261,7 +270,7 @@ _PAGE = r"""<!doctype html>
       <p class="hint">Research preview, not clinical: one ranked list per proband (<code>vcfclick db rank</code>). Click <strong>Inspect ACMG</strong> on any candidate to explore its evidence graph, ACMG matrix, and cached literature.</p>
       <div class="row">
         <div style="max-width:220px"><label>proband</label><select id="r-proband"></select></div>
-        <div><label>HPO terms (comma separated)</label><input id="r-hpo" placeholder="HP:0001250, HP:0001263" /></div>
+        <div class="hpo-wrap"><label>HPO terms (type name or HP ID)</label><input id="r-hpo" autocomplete="off" placeholder="Seizure, HP:0001250" oninput="hpoSuggest('r-hpo','r-hpo-menu')" /><div class="hpo-menu" id="r-hpo-menu"></div></div>
         <div style="max-width:130px"><label>mode</label>
           <select id="r-mode"><option>focused</option><option>discovery</option><option>carrier</option></select></div>
         <div style="max-width:140px"><label>phase</label>
@@ -281,7 +290,7 @@ _PAGE = r"""<!doctype html>
       <div class="row">
         <div style="max-width:200px"><label>proband</label><select id="e-proband"></select></div>
         <div style="max-width:260px"><label>variant (CHROM:POS:REF:ALT)</label><input id="e-var" placeholder="chr1:1000:A:G" /></div>
-        <div><label>HPO terms (optional, comma separated)</label><input id="e-hpo" placeholder="HP:0001250" /></div>
+        <div class="hpo-wrap"><label>HPO terms (type name or HP ID)</label><input id="e-hpo" autocomplete="off" placeholder="Seizure, HP:0001250" oninput="hpoSuggest('e-hpo','e-hpo-menu')" /><div class="hpo-menu" id="e-hpo-menu"></div></div>
       </div>
       <div class="toolbar">
         <label class="chk"><input id="e-acmg" type="checkbox" checked /> ACMG criteria</label>
@@ -344,7 +353,7 @@ _PAGE = r"""<!doctype html>
           <select id="cmp-view"><option>summary</option><option>shared</option><option>different</option><option>genes</option><option>flagged</option><option>phenotype</option></select></div>
         <div style="max-width:150px"><label>HPO method</label>
           <select id="cmp-hpom"><option value="ic">ic</option><option value="resnik">resnik</option><option value="disease">disease</option></select></div>
-        <div><label>HPO terms (for phenotype view)</label><input id="cmp-hpo" placeholder="HP:0001250, HP:0001263" /></div>
+        <div class="hpo-wrap"><label>HPO terms (type name or HP ID)</label><input id="cmp-hpo" autocomplete="off" placeholder="Seizure, HP:0001250" oninput="hpoSuggest('cmp-hpo','cmp-hpo-menu')" /><div class="hpo-menu" id="cmp-hpo-menu"></div></div>
         <div style="max-width:170px"><label>preset (optional)</label><input id="cmp-preset" placeholder="" /></div>
         <div style="max-width:90px"><label>limit</label><input id="cmp-limit" type="number" value="200" min="1" max="5000" /></div>
       </div>
@@ -638,6 +647,66 @@ async function loadAcmgCatalog(){
   if(!d.error) ACMG_CATALOG = d;
   return ACMG_CATALOG;
 }
+
+// ───────────────────── Annotations Status & HPO Autocomplete ─────────────────────
+
+async function toggleAnnotationsDrawer(){
+  const el = $('ann-drawer');
+  if(el.style.display !== 'none'){ el.style.display = 'none'; return; }
+  el.style.display = 'block';
+  el.innerHTML = '<div class="meta">loading annotation store status…</div>';
+  const d = await (await fetch('/api/annotations/status')).json();
+  if(d.error){ el.innerHTML = '<div class="err">'+esc(d.error)+'</div>'; return; }
+  const counts = d.counts || {};
+  let h = '<div class="toolbar" style="margin-top:0"><strong>Annotation Store Status</strong> <button class="sec sm" style="margin-left:auto" onclick="$(\'ann-drawer\').style.display=\'none\'">Close</button></div>';
+  h += '<div class="kpi-strip">' + Object.entries(counts).map(([k,v]) => '<div class="kpi"><div class="k-num">'+esc(v.toLocaleString ? v.toLocaleString() : v)+'</div><div class="k-lbl">'+esc(k)+'</div></div>').join('') + '</div>';
+  if(d.sources && d.sources.length){
+    h += renderTable(['source','release','license','redistribution','loaded at'], d.sources.map(s => [s.source, s.release, s.license_spdx, s.redistribution, s.loaded_at]));
+  } else {
+    h += '<div class="note">No annotation sources recorded yet. Run <code>vcfclick annotations setup --profile tertiary</code> to bootstrap open reference databases.</div>';
+  }
+  el.innerHTML = h;
+}
+
+let HPO_TIMER = null;
+function hpoSuggest(inputId, menuId){
+  clearTimeout(HPO_TIMER);
+  const input = $(inputId), menu = $(menuId);
+  if(!input || !menu) return;
+  const parts = input.value.split(',');
+  const token = (parts[parts.length - 1] || '').trim();
+  if(token.length < 2){ menu.classList.remove('open'); menu.innerHTML = ''; return; }
+  HPO_TIMER = setTimeout(async () => {
+    const d = await (await fetch('/api/hpo/search?q='+encodeURIComponent(token)+'&limit=10')).json();
+    if(d.error || !d.loaded){
+      menu.innerHTML = '<div class="hpo-opt"><span class="hint">Local HPO terms not loaded (run <code>vcfclick annotations load-hpo-ontology</code>)</span></div>';
+      menu.classList.add('open');
+      return;
+    }
+    if(!d.terms || !d.terms.length){ menu.classList.remove('open'); return; }
+    menu.innerHTML = d.terms.map(t =>
+      '<div class="hpo-opt" onmousedown="pickHpo('+esc(JSON.stringify(inputId))+','+esc(JSON.stringify(menuId))+','+esc(JSON.stringify(t.id))+')"><code>'+esc(t.id)+'</code><span>'+esc(t.name)+'</span></div>'
+    ).join('');
+    menu.classList.add('open');
+  }, 160);
+}
+
+function pickHpo(inputId, menuId, hpoId){
+  const input = $(inputId), menu = $(menuId);
+  if(!input) return;
+  const parts = input.value.split(',').map(s => s.trim()).filter(Boolean);
+  if(parts.length) parts[parts.length - 1] = hpoId;
+  else parts.push(hpoId);
+  input.value = [...new Set(parts)].join(', ') + ', ';
+  if(menu) menu.classList.remove('open');
+  if(inputId === 'nc-hpo') updateNewCaseCmd();
+}
+
+document.addEventListener('click', (ev) => {
+  if(!ev.target.closest || !ev.target.closest('.hpo-wrap')){
+    document.querySelectorAll('.hpo-menu.open').forEach(m => m.classList.remove('open'));
+  }
+});
 
 // ───────────────────── SVG Evidence Graph & Score Bars ─────────────────────
 
@@ -1230,19 +1299,23 @@ async function loadCases(){
 
 async function openCase(name, preloadedDoc){
   await loadAcmgCatalog();
-  const doc = preloadedDoc || await (await fetch('/api/cases/'+encodeURIComponent(name))).json();
+  const doc = preloadedDoc || await (await fetch('/api/cases/'+encodeURIComponent(name)+'?all_runs=true')).json();
   if(doc.error){ $('case-detail').innerHTML = '<div class="err">'+esc(doc.error)+'</div>'; return; }
+  const runs = (doc.case||{}).runs || [];
+  const latestRunNo = runs.length ? runs[runs.length - 1].run : 1;
   ACTIVE_CASE = {
     name,
     doc,
+    selectedRun: latestRunNo,
     selectedVariant: null,
+    visibleVariants: [],
     draftOverrides: {},
     preview: null,
     subtab: 'graph',
     logScope: 'variant',
     filters: {q:'', quick:'all', tier:'', model:'', acmg:'', tag:''},
   };
-  const run = ((doc.case||{}).runs||[]).slice(-1)[0];
+  const run = activeRunOf(ACTIVE_CASE);
   const firstCand = ((run||{}).rank||{}).candidates?.[0]?.variants?.[0];
   if(firstCand){
     ACTIVE_CASE.selectedVariant = firstCand.chrom+':'+firstCand.pos+':'+firstCand.ref+':'+firstCand.alt;
@@ -1250,6 +1323,24 @@ async function openCase(name, preloadedDoc){
   renderCaseDetail();
   hydrateCaseVariant();
   loadCases();
+}
+
+function activeRunOf(ac){
+  const runs = ((ac && ac.doc && ac.doc.case) || {}).runs || [];
+  if(!runs.length) return {};
+  return runs.find(r => r.run === ac.selectedRun) || runs[runs.length - 1];
+}
+
+function selectCaseRun(runNo){
+  if(!ACTIVE_CASE) return;
+  ACTIVE_CASE.selectedRun = Number(runNo);
+  ACTIVE_CASE.draftOverrides = {};
+  ACTIVE_CASE.preview = null;
+  const run = activeRunOf(ACTIVE_CASE);
+  const firstCand = ((run||{}).rank||{}).candidates?.[0]?.variants?.[0];
+  ACTIVE_CASE.selectedVariant = firstCand ? (firstCand.chrom+':'+firstCand.pos+':'+firstCand.ref+':'+firstCand.alt) : null;
+  renderCaseDetail();
+  hydrateCaseVariant();
 }
 
 function selectCaseVariant(vkey){
@@ -1397,8 +1488,8 @@ async function finalizeActiveCase(){
   loadCases();
 }
 
-function caseVariantEntries(doc){
-  const run = ((doc.case||{}).runs||[]).slice(-1)[0] || {};
+function caseVariantEntries(doc, runOverride){
+  const run = runOverride || ((doc.case||{}).runs||[]).slice(-1)[0] || {};
   const rank = run.rank || {};
   const clsByVar = {};
   for(const c of (doc.classifications || [])) clsByVar[c.variant] = c;
@@ -1423,17 +1514,27 @@ function renderCaseDetail(){
   const {name, doc, filters} = ACTIVE_CASE;
   const sum = doc.summary || {};
   const fin = sum.finalized;
-  const run = ((doc.case||{}).runs||[]).slice(-1)[0] || {};
+  const runs = (doc.case||{}).runs || [];
+  const latestRunNo = runs.length ? runs[runs.length - 1].run : 1;
+  const run = activeRunOf(ACTIVE_CASE);
+  const isHistorical = runs.length > 1 && run.run !== latestRunNo;
   const rank = run.rank || {};
   const hpoTerms = ((run.hpo||{}).terms||[]).map(t => t.id + (t.weight && t.weight !== 1 ? '='+t.weight : ''));
-  const entries = caseVariantEntries(doc);
+  const entries = caseVariantEntries(doc, run);
   const t1Count = entries.filter(e => String(e.cand.tier||'').includes('1')).length;
   const plpCount = entries.filter(e => e.effClass === 'P' || e.effClass === 'LP').length;
   const repCount = (doc.classifications || []).filter(c => c.tag === 'reported').length;
   const sfCount = ((rank.secondary_findings||{}).findings || []).length;
 
   let h = '<div class="card">';
-  h += '<h3>Case: '+esc(name)+' '+(fin?'<span class="badge st-fin">FINALIZED</span>':'<span class="badge st-open">OPEN</span>')+' <span class="hint">proband '+esc(sum.proband||'')+' · mode '+esc(sum.mode||'')+' · run '+esc(run.run||1)+'</span></h3>';
+  h += '<h3>Case: '+esc(name)+' '+(fin?'<span class="badge st-fin">FINALIZED</span>':'<span class="badge st-open">OPEN</span>')+' <span class="hint">proband '+esc(sum.proband||'')+' · mode '+esc(sum.mode||'')+'</span>';
+  if(runs.length > 1){
+    h += ' <select style="width:auto; padding:2px 8px; font-size:12px" onchange="selectCaseRun(this.value)">'+runs.map(r => '<option value="'+r.run+'"'+(r.run===run.run?' selected':'')+'>Run '+r.run+' ('+esc((r.at||'').slice(0,10))+')'+(r.run===latestRunNo?' · latest':'')+'</option>').join('')+'</select>';
+  } else {
+    h += ' <span class="hint">· run '+esc(run.run||1)+'</span>';
+  }
+  h += '</h3>';
+  if(isHistorical) h += '<div class="note">Viewing historical Run '+esc(run.run)+' (latest is Run '+esc(latestRunNo)+'). Curation writes always target the latest run.</div>';
   if(rank.banner) h += '<div class="note">'+esc(rank.banner)+'</div>';
   if(hpoTerms.length) h += '<div style="margin:6px 0"><span class="hint" style="margin-right:6px">HPO:</span>'+hpoTerms.map(t=>'<span class="hpo-chip">'+esc(t)+'</span>').join('')+'</div>';
 
@@ -1507,7 +1608,8 @@ function renderCaseQueue(){
   const pane = $('case-queue-pane');
   if(!pane || !ACTIVE_CASE) return;
   const {doc, filters, selectedVariant} = ACTIVE_CASE;
-  const all = caseVariantEntries(doc);
+  const run = activeRunOf(ACTIVE_CASE);
+  const all = caseVariantEntries(doc, run);
   const q = (filters.q || '').trim().toLowerCase();
   const filtered = all.filter(e => {
     if(q){
@@ -1527,8 +1629,9 @@ function renderCaseQueue(){
     if(filters.quick === 'no_excl' && e.st && e.st.tag === 'excluded') return false;
     return true;
   });
+  ACTIVE_CASE.visibleVariants = filtered.map(e => e.vkey);
 
-  let h = '<div class="queue-head"><span>Candidate Queue ('+filtered.length+' / '+all.length+')</span></div>';
+  let h = '<div class="queue-head"><span>Candidate Queue ('+filtered.length+' / '+all.length+')</span><span class="hint"><span class="kbd">j</span>/<span class="kbd">k</span> · <span class="kbd">1-5</span></span></div>';
   if(!filtered.length){
     h += '<div class="meta" style="padding:12px">No candidates match the active filters.</div>';
   } else {
@@ -1562,7 +1665,8 @@ function renderCaseVariantPanel(){
     return;
   }
   const fin = (doc.summary||{}).finalized;
-  const entries = caseVariantEntries(doc);
+  const run = activeRunOf(ACTIVE_CASE);
+  const entries = caseVariantEntries(doc, run);
   const entry = entries.find(e => e.vkey === selectedVariant);
   const cand = entry ? entry.cand : null;
   const ev = entry ? entry.ev : null;
@@ -1713,7 +1817,9 @@ async function runCaseReanalyze(save){
   const c = re.counts || {};
   let h = '';
   if(save && d.document){
-    ACTIVE_CASE.doc = d.document;
+    const full = await (await fetch('/api/cases/'+encodeURIComponent(ACTIVE_CASE.name)+'?all_runs=true')).json();
+    ACTIVE_CASE.doc = full.error ? d.document : full;
+    ACTIVE_CASE.selectedRun = re.rerun.saved_as_run;
     renderCaseDetail();
     const box = $('case-reanalyze-box');
     if(box) box.style.display = 'block';
@@ -1751,6 +1857,30 @@ async function runCaseReanalyze(save){
 }
 
 $('t-proband').addEventListener('change', renderTrioPedigree);
+
+// Keyboard shortcuts in Case workbench (j/k or Up/Down, 1-5 sub-tabs, c/r/x quick-tag)
+document.addEventListener('keydown', (ev) => {
+  if(!ACTIVE_CASE || !$('panel-cases').classList.contains('active')) return;
+  const tag = (ev.target && ev.target.tagName) || '';
+  if(tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+  const list = ACTIVE_CASE.visibleVariants || [];
+  if((ev.key === 'j' || ev.key === 'ArrowDown') && list.length){
+    ev.preventDefault();
+    const i = list.indexOf(ACTIVE_CASE.selectedVariant);
+    selectCaseVariant(list[(i + 1) % list.length]);
+  } else if((ev.key === 'k' || ev.key === 'ArrowUp') && list.length){
+    ev.preventDefault();
+    const i = list.indexOf(ACTIVE_CASE.selectedVariant);
+    selectCaseVariant(list[(i - 1 + list.length) % list.length]);
+  } else if(['1','2','3','4','5'].includes(ev.key)){
+    const order = ['graph','acmg','evidence','literature','log'];
+    setCaseSubtab(order[Number(ev.key) - 1]);
+  } else if(CURATE_ENABLED && !(ACTIVE_CASE.doc.summary||{}).finalized){
+    if(ev.key === 'c') quickTagVariant('candidate');
+    else if(ev.key === 'r') quickTagVariant('reported');
+    else if(ev.key === 'x') quickTagVariant('excluded');
+  }
+});
 
 document.querySelectorAll('nav.top-tabs button').forEach(b => b.onclick = () => switchTab(b.dataset.tab));
 $('a-key').value = localStorage.getItem('vcfclick_key') || '';

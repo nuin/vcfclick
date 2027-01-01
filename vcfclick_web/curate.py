@@ -281,6 +281,108 @@ def literature_document(
         }
 
 
+def hpo_search_document(query: str, *, limit: int = 15) -> dict:
+    """Search local HPO terms (`hpo_terms`, falling back to `hpo_gene_terms`)
+    by HP ID or term name substring. Read-only; never makes outbound requests."""
+    import duckdb
+
+    from annotations.db import read_connection
+
+    q = (query or "").strip()[:128]
+    cap = min(max(int(limit), 1), 50)
+    if not q:
+        return {"query": "", "loaded": True, "terms": []}
+
+    conn = read_connection()
+    try:
+        table = None
+        for candidate in ("hpo_terms", "hpo_gene_terms"):
+            try:
+                n = conn.execute(f"SELECT count(*) FROM {candidate}").fetchone()[0]
+                if n and n > 0:
+                    table = candidate
+                    break
+            except duckdb.CatalogException:
+                continue
+        if table is None:
+            return {"query": q, "loaded": False, "terms": []}
+
+        like = f"%{q.lower()}%"
+        prefix = f"{q.lower()}%"
+        exact = q.upper()
+        distinct = "DISTINCT " if table == "hpo_gene_terms" else ""
+        sql = (
+            f"SELECT {distinct}hpo_id, hpo_name FROM {table} "
+            "WHERE lower(hpo_id) LIKE ? OR lower(hpo_name) LIKE ? "
+            "ORDER BY "
+            "  CASE WHEN upper(hpo_id) = ? THEN 0 "
+            "       WHEN lower(hpo_name) LIKE ? THEN 1 "
+            "       WHEN lower(hpo_id) LIKE ? THEN 2 "
+            "       ELSE 3 END, "
+            "  length(hpo_name), hpo_id "
+            "LIMIT ?"
+        )
+        rows = conn.execute(sql, [like, like, exact, prefix, prefix, cap]).fetchall()
+        return {
+            "query": q,
+            "loaded": True,
+            "source_table": table,
+            "terms": [{"id": r[0], "name": r[1]} for r in rows],
+        }
+    finally:
+        conn.close()
+
+
+_STATUS_TABLES = (
+    "refseq_genes",
+    "clinvar_variants",
+    "gnomad_af",
+    "hpo_terms",
+    "hpo_gene_terms",
+    "gene_disease",
+    "cspec_rules",
+    "predictor_scores",
+    "spliceai",
+    "literature_cache",
+)
+
+
+def annotations_status_document() -> dict:
+    """Loaded annotation sources, releases, and table row counts (read-only)."""
+    import duckdb
+
+    from annotations.db import read_connection
+    from annotations.sources import list_sources
+
+    conn = read_connection()
+    try:
+        try:
+            raw_sources = list_sources(conn)
+        except duckdb.CatalogException:
+            raw_sources = []
+        sources = [
+            {
+                "source": r.get("source"),
+                "release": r.get("release"),
+                "license_spdx": r.get("license_spdx"),
+                "redistribution": r.get("redistribution"),
+                "loaded_at": str(r.get("loaded_at")) if r.get("loaded_at") else None,
+            }
+            for r in raw_sources
+        ]
+        counts: dict[str, int] = {}
+        for tbl in _STATUS_TABLES:
+            try:
+                counts[tbl] = int(
+                    conn.execute(f"SELECT count(*) FROM {tbl}").fetchone()[0]
+                )
+            except duckdb.CatalogException:
+                counts[tbl] = 0
+        return {"sources": sources, "counts": counts}
+    finally:
+        conn.close()
+
+
 def _clean_overrides(raw: Mapping[str, str]) -> dict[str, str]:
     """Parse and validate non-empty `{code: value}` overrides via
     `cli.case_analysis.parse_criteria`."""

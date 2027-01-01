@@ -63,11 +63,13 @@ from vcfclick_web.curate import (
     CaseReanalyzeBody,
     CaseTagBody,
     acmg_rules_document,
+    annotations_status_document,
     check_write_access,
     create_case_web,
     csrf_token,
     curate_enabled,
     finalize_case_web,
+    hpo_search_document,
     literature_document,
     preview_acmg,
     reanalyze_case_web,
@@ -1183,6 +1185,26 @@ def literature(
         return {"error": "literature lookup failed (details in the vcfclick web log)"}
 
 
+@app.get("/api/hpo/search")
+def hpo_search(q: str = "", limit: int = 15) -> dict:
+    """Search local HPO terms by ID or name substring (read-only)."""
+    try:
+        return hpo_search_document(q, limit=limit)
+    except Exception:
+        _log.exception("hpo search failed")
+        return {"error": "hpo search failed (details in the vcfclick web log)"}
+
+
+@app.get("/api/annotations/status")
+def annotations_status() -> dict:
+    """Loaded annotation sources, releases, and table row counts (read-only)."""
+    try:
+        return annotations_status_document()
+    except Exception:
+        _log.exception("annotations status failed")
+        return {"error": "annotations status failed (details in the vcfclick web log)"}
+
+
 @app.post("/api/acmg/preview")
 def acmg_preview(body: AcmgPreviewBody):
     """Read-only live simulation of ACMG criterion overrides over either a
@@ -1279,11 +1301,11 @@ def case_create_route(body: CaseCreateBody, request: Request):
 
 
 @app.get("/api/cases/{case}")
-def case_detail(case: str) -> dict:
+def case_detail(case: str, all_runs: bool = False) -> dict:
     from cli.db_case import redacted_document
 
     loaded, error = _load_case(case)
-    return {"error": error} if error else redacted_document(loaded, all_runs=False)
+    return {"error": error} if error else redacted_document(loaded, all_runs=all_runs)
 
 
 @app.get("/api/cases/{case}/report")

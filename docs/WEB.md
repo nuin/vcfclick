@@ -165,15 +165,24 @@ Stop the server with `Ctrl-C`.
   - `GET /api/literature` — reads cached PubTator3 (gene) and LitVar2
     (variant) PMIDs from the local annotation store (`?gene=...&variant=...&limit=10`),
     never making outbound network requests.
+  - `GET /api/hpo/search` — searches local HPO terms (`hpo_terms`, falling
+    back to `hpo_gene_terms`) by HP ID or term name substring for HPO
+    autocomplete in the Cases, Rank, Evidence, and Compare tabs.
+  - `GET /api/annotations/status` — reports loaded annotation sources,
+    releases, licenses, and table row counts (shown in the header
+    **Annotations** drawer).
 - **Cases** — the default **Cases** tab provides a split master-detail case
-  interpretation workbench: case KPI summary strip, SVG pedigree diagram,
-  in-browser reanalysis diff viewer (`POST /api/cases/<case>/reanalyze`),
-  faceted candidate filters (search, Tier 1, P/LP, inheritance model, ACMG
-  class, curator tag), secondary findings queue, an SVG **Evidence Graph**
-  with source and annotation-release provenance, ranking score component
-  bars, clickable ACMG pill matrix + override table, family genotype &
-  inheritance table, cached PubMed/LitVar2 literature, external links
-  (gnomAD v4, ClinVar, UCSC hg38, Monarch/MONDO, PubMed), report downloads
+  interpretation workbench: case KPI summary strip, multi-run selector
+  (`GET /api/cases/<case>?all_runs=true`), SVG pedigree diagram, in-browser
+  reanalysis diff viewer (`POST /api/cases/<case>/reanalyze`), faceted
+  candidate filters (search, Tier 1, P/LP, inheritance model, ACMG class,
+  curator tag), keyboard navigation (`j`/`k` or `↑`/`↓` through the queue,
+  `1`–`5` across inspector tabs, `c`/`r`/`x` quick-tag in `--curate` mode),
+  secondary findings queue, an SVG **Evidence Graph** with source and
+  annotation-release provenance, ranking score component bars, clickable
+  ACMG pill matrix + override table, family genotype & inheritance table,
+  cached PubMed/LitVar2 literature, external links (gnomAD v4, ClinVar,
+  UCSC hg38, Monarch/MONDO, PubMed), report downloads
   (`GET /api/cases/<case>/report?format=md|html|json`), and the hash-chained
   audit log. Standalone print views remain at `/cases` and `/cases/<case>`
   ([CASE.md](CASE.md)); `/api/cases` and `/api/cases/<case>` return JSON.

@@ -44,15 +44,19 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 - Interactive Emedgene-style ACMG & case curation workbench in `vcfclick web`
   (`vcfclick_web/curate.py`, `vcfclick_web/page.py`, `vcfclick_web/app.py`):
   - **Cases** split master-detail interpretation workbench with KPI summary
-    strip, SVG pedigree diagram, in-browser case reanalysis & diff viewer
+    strip, multi-run history switcher (`GET /api/cases/<case>?all_runs=true`),
+    SVG pedigree diagram, in-browser case reanalysis & diff viewer
     (`POST /api/cases/<case>/reanalyze`, dry-run preview in read-only mode
     or save new run with `--curate`), faceted candidate filters (search,
-    Tier 1, P/LP, model, ACMG class, curator tag), SVG **Evidence Graph**
-    rendered from `db rank`'s provenance graph, score breakdown bars,
-    clickable ACMG pill matrix, family genotype & inheritance table, cached
-    PubTator3/LitVar2 literature (`GET /api/literature`), quick-tag buttons,
-    report downloads (`GET /api/cases/<case>/report?format=md|html|json`),
-    and hash-chained audit log viewer.
+    Tier 1, P/LP, model, ACMG class, curator tag), keyboard navigation
+    (`j`/`k`, `1`–`5`, `c`/`r`/`x`), SVG **Evidence Graph** rendered from
+    `db rank`'s provenance graph, score breakdown bars, clickable ACMG pill
+    matrix, family genotype & inheritance table, cached PubTator3/LitVar2
+    literature (`GET /api/literature`), HPO term autocomplete
+    (`GET /api/hpo/search`), header annotation-store status drawer
+    (`GET /api/annotations/status`), quick-tag buttons, report downloads
+    (`GET /api/cases/<case>/report?format=md|html|json`), and hash-chained
+    audit log viewer.
   - **Evidence & ACMG** tab with structured evidence cards, inline
     user-evidence row builder (`PS3`/`BS3`/`PS4`/`PP4`/`PM3`/`PP1`…),
     Tavtigian points bar, clickable ACMG pill matrix, and read-only live
