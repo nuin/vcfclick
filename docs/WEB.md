@@ -49,13 +49,14 @@ Stop the server with `Ctrl-C`.
   parameters, and `preset=NAME`) and returns its JSON plus a
   `columns`/`rows` table; `/api/meta` lists the eligible `sibships` (family,
   parents and children with their phenotype).
-- **Compare labelled samples** — `POST /api/compare` runs
-  [`db compare`](COMPARE.md) with a JSON body (`affected`, `unaffected`,
+- **Compare labelled samples** — the **Compare** tab and `POST /api/compare`
+  run [`db compare`](COMPARE.md) with a JSON body (`affected`, `unaffected`,
   `compare`, `groups`, `family`, `calling`, `absent`, `view`, `classes`,
-  `carrier_set`, `explain`, `explain_genes`, `limit`, `preset`, `hpo_terms`
-  and `hpo_min_score` for `view: "phenotype"`, and `filters` with filter
-  keys as typed flags, `{"level": "gene"}` for the gene level) and returns
-  its JSON. Read-only; POST only because of the sample lists and HPO terms. No compare file is read or written.
+  `carrier_set`, `explain`, `explain_genes`, `limit`, `preset`, `hpo_terms`,
+  `hpo_min_score` and `hpo_method` for `view: "phenotype"`, and `filters`
+  with filter keys as typed flags such as `{"clinvar_exclude": true}` or
+  `{"level": "gene"}`) and return its JSON. Read-only; POST only because of
+  the sample lists and HPO terms. No compare file is read or written.
 - **Presets** — `GET /api/presets` lists the presets (`preset list --format
   json`, a broken file listed with its problems) and `GET /api/presets/NAME`
   shows one (`preset show --format json`); `?command=trio` keeps the ones
@@ -150,7 +151,8 @@ Stop the server with `Ctrl-C`.
   as `db case` does; nothing else is written.
   An error is `{"error": message}`. Research preview, not clinical: show
   the ACMG `banner` and `attribution`.
-  The **Evidence & ACMG** tab displays structured evidence cards, a
+  The **Evidence & ACMG** tab displays structured evidence cards, an inline
+  user-evidence row builder (`PS3`/`BS3`/`PS4`/`PP4`/`PM3`/`PP1`…), a
   Tavtigian points bar, a clickable ACMG criterion pill matrix, and an
   interactive override simulator backed by read-only endpoints:
   - `GET /api/acmg/rules` — returns the engine's registered ACMG criteria,
@@ -164,26 +166,31 @@ Stop the server with `Ctrl-C`.
     (variant) PMIDs from the local annotation store (`?gene=...&variant=...&limit=10`),
     never making outbound network requests.
 - **Cases** — the default **Cases** tab provides a split master-detail case
-  interpretation workbench: case KPI summary strip, faceted candidate
-  filters (search, Tier 1, P/LP, inheritance model, ACMG class, curator
-  tag), secondary findings queue, an SVG **Evidence Graph** with source and
-  annotation-release provenance, ranking score component bars, clickable
-  ACMG pill matrix + override table, cached PubMed/LitVar2 literature,
-  external links (gnomAD v4, ClinVar, UCSC hg38, Monarch/MONDO, PubMed),
-  report downloads (`GET /api/cases/<case>/report?format=md|html|json`),
-  and the hash-chained audit log. Standalone print views remain at `/cases`
-  and `/cases/<case>` ([CASE.md](CASE.md)); `/api/cases` and
-  `/api/cases/<case>` return JSON.
-  - **Default mode (read-only):** all write routes return `403`, and the UI
-    generates copy-pasteable `vcfclick db case create` / `tag` CLI commands.
+  interpretation workbench: case KPI summary strip, SVG pedigree diagram,
+  in-browser reanalysis diff viewer (`POST /api/cases/<case>/reanalyze`),
+  faceted candidate filters (search, Tier 1, P/LP, inheritance model, ACMG
+  class, curator tag), secondary findings queue, an SVG **Evidence Graph**
+  with source and annotation-release provenance, ranking score component
+  bars, clickable ACMG pill matrix + override table, family genotype &
+  inheritance table, cached PubMed/LitVar2 literature, external links
+  (gnomAD v4, ClinVar, UCSC hg38, Monarch/MONDO, PubMed), report downloads
+  (`GET /api/cases/<case>/report?format=md|html|json`), and the hash-chained
+  audit log. Standalone print views remain at `/cases` and `/cases/<case>`
+  ([CASE.md](CASE.md)); `/api/cases` and `/api/cases/<case>` return JSON.
+  - **Default mode (read-only):** dry-run reanalysis previews
+    (`POST /api/cases/<case>/reanalyze` with `save: false`) and ACMG
+    simulations work without writes; all write routes return `403`, and the
+    UI generates copy-pasteable `vcfclick db case create` / `tag` CLI
+    commands.
   - **Opt-in curation mode (`vcfclick web DB --curate`):** enables
-    `POST /api/cases/create`, `POST /api/cases/<case>/tag`, and
+    `POST /api/cases/create`, `POST /api/cases/<case>/tag`,
+    `POST /api/cases/<case>/reanalyze` (`save: true`), and
     `POST /api/cases/<case>/finalize` on localhost only. Every write passes
     loopback `Host`/`Origin`/`Referer` checks and requires the per-session
     `X-VCFClick-CSRF` header, runs through `cli.case_store.write_lock`
     (preserving the hash-chained log and refusing finalized cases with
-    `409`), and never accepts local file paths (`fasta`, `evidence_file`,
-    `@FILE` HPO, or preset paths).
+    `409`), and never accepts local file paths (`store`, `fasta`,
+    `evidence_file`, `@FILE` HPO, or preset paths).
 - **Combine** — paste two call sets and run the GATK3-style
   `CombineVariants` merge with `set=` provenance.
 

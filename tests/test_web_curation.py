@@ -106,10 +106,14 @@ def test_spa_exposes_workbench_and_hides_csrf_in_readonly(monkeypatch):
     assert r.status_code == 200
     assert 'data-tab="evidence"' in r.text
     assert 'data-tab="cases"' in r.text
+    assert 'data-tab="compare"' in r.text
     assert "<option>carrier</option>" in r.text
     assert 'id="r-sf"' in r.text
     assert "renderEvidenceGraphSvg" in r.text
     assert "renderAcmgMatrix" in r.text
+    assert "renderPedigreeSvg" in r.text
+    assert "runCaseReanalyze" in r.text
+    assert "addUserEvidenceRow" in r.text
     assert "/api/literature" in r.text
     assert _CSRF_TOKEN not in r.text
     assert 'const CSRF_TOKEN = "";' in r.text
@@ -510,3 +514,105 @@ def test_literature_endpoint_reads_local_cache_only(curate_store):
     assert d1["genes"][0]["status"] == "cached"
     assert d1["genes"][0]["citations"][0]["pmid"] == 31234567
     assert "GENEX pathogenic" in d1["genes"][0]["citations"][0]["title"]
+
+
+# ───────────────────────── case reanalysis endpoint ─────────────────────────
+
+
+def test_case_reanalyze_preview_save_clinvar_diff_and_guards(curate_store, monkeypatch):
+    from annotations.db import get_connection
+    from cli import case_store as cs
+
+    name, _ = curate_store
+    monkeypatch.setenv(CURATE_ENV, "1")
+
+    # Create run 1
+    created = client.post(
+        "/api/cases/create",
+        json={"case": "re_c1", "proband": "CHILD", "mode": "discovery"},
+        headers=_csrf_headers(),
+    )
+    assert created.status_code == 200, created.text
+    cands = created.json()["document"]["case"]["runs"][-1]["rank"]["candidates"]
+    v0 = cands[0]["variants"][0]
+
+    # File-path fields forbidden on reanalyze (422)
+    bad = client.post(
+        "/api/cases/re_c1/reanalyze",
+        json={"save": False, "store": "/tmp/other.duckdb"},
+    )
+    assert bad.status_code == 422
+
+    # Dry-run preview (save=False) works even in read-only mode without CSRF!
+    monkeypatch.delenv(CURATE_ENV, raising=False)
+    dry = client.post("/api/cases/re_c1/reanalyze", json={"save": False})
+    assert dry.status_code == 200, dry.text
+    dd = dry.json()
+    assert dd["document"] is None
+    assert dd["reanalysis"]["compared_with"]["run"] == 1
+    assert dd["reanalysis"]["rerun"]["saved_as_run"] is None
+    assert len(cs.load(name, "re_c1").doc["runs"]) == 1
+
+    # save=True is refused (403) in read-only mode
+    ro_save = client.post(
+        "/api/cases/re_c1/reanalyze",
+        json={"save": True},
+        headers=_csrf_headers(),
+    )
+    assert ro_save.status_code == 403
+
+    # Seed a new ClinVar Pathogenic assertion on the top candidate variant
+    conn = get_connection()
+    conn.execute(
+        "INSERT INTO clinvar_variants (chrom, pos, ref, alt, clin_sig, "
+        "review_status, stars, condition, clinvar_id) "
+        "VALUES (?, ?, ?, ?, 'Pathogenic', 'criteria provided, single submitter', "
+        "1, 'Developmental disorder', '999001')",
+        [v0["chrom"], int(v0["pos"]), v0["ref"], v0["alt"]],
+    )
+    conn.execute(
+        "INSERT OR REPLACE INTO annotation_sources "
+        "(source, release, license_spdx, redistribution, file_sha256, loader_version, loaded_at) "
+        "VALUES ('clinvar', '2026-12-31', 'CC0-1.0', 'open', 'abc', '1', CURRENT_TIMESTAMP)"
+    )
+    conn.close()
+
+    # Enable --curate: save=True without CSRF -> 403; with CSRF -> appends Run 2
+    monkeypatch.setenv(CURATE_ENV, "1")
+    no_csrf = client.post("/api/cases/re_c1/reanalyze", json={"save": True})
+    assert no_csrf.status_code == 403
+
+    saved = client.post(
+        "/api/cases/re_c1/reanalyze",
+        json={"save": True},
+        headers=_csrf_headers(),
+    )
+    assert saved.status_code == 200, saved.text
+    sd = saved.json()
+    assert sd["reanalysis"]["rerun"]["saved_as_run"] == 2
+    assert sd["reanalysis"]["counts"]["assertion"] >= 1
+    assert any(
+        ch.get("kind") == "assertion" and ch.get("gained_plp")
+        for ch in sd["reanalysis"]["changes"]
+    )
+    assert len(cs.load(name, "re_c1").doc["runs"]) == 2
+
+    # Finalize and confirm save=True is refused (409) while dry-run still reads
+    assert (
+        client.post(
+            "/api/cases/re_c1/finalize",
+            json={"curator": "ana"},
+            headers=_csrf_headers(),
+        ).status_code
+        == 200
+    )
+    fin_save = client.post(
+        "/api/cases/re_c1/reanalyze",
+        json={"save": True},
+        headers=_csrf_headers(),
+    )
+    assert fin_save.status_code == 409
+    assert (
+        client.post("/api/cases/re_c1/reanalyze", json={"save": False}).status_code
+        == 200
+    )

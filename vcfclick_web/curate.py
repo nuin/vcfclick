@@ -181,6 +181,20 @@ class CaseFinalizeBody(BaseModel):
     curator: str = Field(max_length=200)
 
 
+class CaseReanalyzeBody(BaseModel):
+    """Case reanalysis preview (`save=False`, read-only) or saved rerun
+    (`save=True`, requires `--curate` + CSRF). Never accepts local paths
+    (`store`, `fasta`, `evidence_file`)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    save: bool = False
+    secondary_findings: bool | None = None
+    pp4_phenotype: bool | None = None
+    ps4_case_store: bool | None = None
+    internal_frequency: bool | None = None
+
+
 # ───────────────────────── read-only ACMG API ─────────────────────────
 
 
@@ -527,3 +541,45 @@ def finalize_case_web(db: str, case_name: str, body: CaseFinalizeBody) -> dict:
         "finalized": doc["finalized"],
         "document": redacted_document(loaded, all_runs=False),
     }
+
+
+def reanalyze_case_web(db: str, case_name: str, body: CaseReanalyzeBody) -> dict:
+    """Run `db case reanalyze` over the active annotation store.
+
+    When `body.save` is False, opens no write lock and writes nothing.
+    When `body.save` is True, acquires `write_lock` (refusing finalized cases
+    with `CaseFinalized`) and appends the new run to `case.json`."""
+    from cli import case_store as cs
+    from cli.db_case import _reanalyze, redacted_document
+
+    opts = {
+        "evidence": None,
+        "pp4": body.pp4_phenotype,
+        "ps4_case_store": body.ps4_case_store,
+        "secondary_findings": body.secondary_findings,
+    }
+    if body.save:
+        with cs.write_lock(db, case_name) as case:
+            reanalysis = _reanalyze(
+                db,
+                case,
+                body.internal_frequency,
+                None,
+                save=True,
+                **opts,
+            )
+        loaded = cs.load(db, case_name)
+        return {
+            "reanalysis": reanalysis,
+            "document": redacted_document(loaded, all_runs=False),
+        }
+    case = cs.load(db, case_name)
+    reanalysis = _reanalyze(
+        db,
+        case,
+        body.internal_frequency,
+        None,
+        save=False,
+        **opts,
+    )
+    return {"reanalysis": reanalysis, "document": None}

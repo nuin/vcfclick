@@ -60,6 +60,7 @@ from vcfclick_web.curate import (
     AcmgPreviewBody,
     CaseCreateBody,
     CaseFinalizeBody,
+    CaseReanalyzeBody,
     CaseTagBody,
     acmg_rules_document,
     check_write_access,
@@ -69,6 +70,7 @@ from vcfclick_web.curate import (
     finalize_case_web,
     literature_document,
     preview_acmg,
+    reanalyze_case_web,
     tag_case_web,
 )
 from vcfclick_web.page import render_index_html
@@ -1355,6 +1357,33 @@ def case_finalize_route(case: str, body: CaseFinalizeBody, request: Request):
         _log.exception("case finalize failed")
         return JSONResponse(
             {"error": "case finalize failed (details in the vcfclick web log)"},
+            status_code=500,
+        )
+
+
+@app.post("/api/cases/{case}/reanalyze")
+def case_reanalyze_route(case: str, body: CaseReanalyzeBody, request: Request):
+    """Preview (`save=False`, read-only) or save (`save=True`, requires
+    `--curate` + CSRF) a case reanalysis against the current annotation store."""
+    from cli import case_store as cs
+
+    if body.save:
+        denied = check_write_access(request)
+        if denied is not None:
+            return denied
+    db, error = _case_db()
+    if error:
+        return JSONResponse({"error": error}, status_code=400)
+    try:
+        return reanalyze_case_web(db, case, body)
+    except cs.CaseFinalized as e:
+        return JSONResponse({"error": e.format_message()}, status_code=409)
+    except (cs.CaseError, click.ClickException) as e:
+        return JSONResponse({"error": e.format_message()}, status_code=400)
+    except Exception:
+        _log.exception("case reanalyze failed")
+        return JSONResponse(
+            {"error": "case reanalyze failed (details in the vcfclick web log)"},
             status_code=500,
         )
 
