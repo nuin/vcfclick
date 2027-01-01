@@ -6,6 +6,8 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.18.0] - 2027-01-01
+
 ### Added
 
 - Opt-in **ACMG SF v3.2 secondary-findings screen** (`--secondary-findings`)
@@ -3142,7 +3144,8 @@ Initial PyPI release.
 - GENCODE v45 gene-coordinates loader (`vcfclick annotations load`).
 - Apache 2.0 license.
 
-[Unreleased]: https://github.com/nuin/vcfclick/compare/v0.17.0...HEAD
+[Unreleased]: https://github.com/nuin/vcfclick/compare/v0.18.0...HEAD
+[0.18.0]: https://github.com/nuin/vcfclick/compare/v0.17.0...v0.18.0
 [0.17.0]: https://github.com/nuin/vcfclick/compare/v0.16.0...v0.17.0
 [0.16.0]: https://github.com/nuin/vcfclick/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/nuin/vcfclick/compare/v0.14.3...v0.15.0
