@@ -1,0 +1,37 @@
+# Fly.io deployment config for vcfclick Playground
+# Deploy from repository root:
+#   fly launch --config playground/fly.toml --dockerfile playground/Dockerfile --no-deploy
+#   fly deploy --config playground/fly.toml --dockerfile playground/Dockerfile
+
+app = "vcfclick-playground"
+primary_region = "iad"
+
+[build]
+  dockerfile = "playground/Dockerfile"
+
+[env]
+  VCFCLICK_BACKEND = "duckdb"
+  PLAYGROUND_DATA_DIR = "/data/playground"
+  PLAYGROUND_MAX_UPLOAD_MB = "25"
+  PLAYGROUND_SESSION_TTL_MIN = "120"
+  PLAYGROUND_MAX_SESSIONS = "40"
+  PLAYGROUND_RATE_LIMIT_PER_MIN = "12"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+  processes = ["app"]
+
+  [[http_service.checks]]
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "20s"
+    method = "GET"
+    path = "/health"
+
+[[vm]]
+  size = "shared-cpu-2x"
+  memory = "2gb"

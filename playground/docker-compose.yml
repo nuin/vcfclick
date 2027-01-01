@@ -1,0 +1,35 @@
+services:
+  playground:
+    build:
+      context: ..
+      dockerfile: playground/Dockerfile
+    image: vcfclick-playground:0.18.0
+    ports:
+      - "8080:8080"
+    environment:
+      VCFCLICK_BACKEND: duckdb
+      PLAYGROUND_DATA_DIR: /data/playground
+      # Optional: mount a full `vcfclick annotations setup --profile tertiary` DB
+      # PLAYGROUND_ANNOTATIONS_DB: /data/annotations/annotations.duckdb
+      PLAYGROUND_MAX_UPLOAD_MB: "25"
+      PLAYGROUND_SESSION_TTL_MIN: "120"
+      PLAYGROUND_MAX_SESSIONS: "40"
+      PLAYGROUND_RATE_LIMIT_PER_MIN: "12"
+      # Optional comma-separated allowed origins when behind a custom domain:
+      # PLAYGROUND_ALLOWED_ORIGINS: "https://play.vcfclick.org"
+    volumes:
+      - playground-data:/data/playground
+      - annotations-data:/data/annotations:ro
+    mem_limit: 2g
+    cpus: "2.0"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+volumes:
+  playground-data:
+  annotations-data:

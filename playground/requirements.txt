@@ -1,0 +1,3 @@
+# Extra dependencies needed on top of vcfclick[web] for the hosted playground
+python-multipart>=0.0.9
+httpx>=0.27
