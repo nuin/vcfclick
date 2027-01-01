@@ -21,6 +21,7 @@ Options:
 | `--port` | `8765` | Port to bind. |
 | `--host` | `127.0.0.1` | Interface to bind. Localhost only by default — there is **no authentication**, so only change this if you understand the exposure. |
 | `--no-browser` | off | Don't open a browser automatically. |
+| `--curate` | off | Opt-in interactive case curation from the browser (create cases, tag variants with ACMG criterion overrides, finalize cases). Localhost-only (refuses non-loopback `--host`); protected by a per-session `X-VCFClick-CSRF` token plus loopback `Host`/`Origin`/`Referer` checks. |
 
 Stop the server with `Ctrl-C`.
 
@@ -114,17 +115,18 @@ Stop the server with `Ctrl-C`.
   as `CONFLICT with ...`. Without phase data, or with `phase=off`, the
   response has neither key.
 - **Rank** — `POST /api/rank` runs [`db rank`](RANK.md) with a JSON body
-  (`proband`, `hpo`, `hpo_exclude`, `mode`, `preset`, `limit` capped at
-  1000, and the phase keys above) on a read-only session and returns the
-  same JSON as `db rank --format json`. The input checks are the MCP
-  `rank_candidates` tool's: HPO terms inline, never `@FILE`; a preset name,
-  never a path; at most 500 terms per HPO list and `max_gene_variants` at
-  most 200. POST so the HPO terms stay out of the URL. The *Rank* tab
-  lists rank, tier, score, gene, model, variants, best disease and, for a
-  compound-het pair, its `phase` relation / confidence / basis and flags.
-  Research preview, not clinical: the tab shows the `banner` and
-  `attribution`.
-- **Evidence** — `POST /api/evidence` runs [`db evidence`](EVIDENCE.md)
+  (`proband`, `hpo`, `hpo_exclude`, `mode` including `focused`, `discovery`,
+  or `carrier`, `secondary_findings`, `preset`, `limit` capped at 1000, and
+  the phase keys above) on a read-only session and returns the same JSON as
+  `db rank --format json`. The input checks are the MCP `rank_candidates`
+  tool's: HPO terms inline, never `@FILE`; a preset name, never a path; at
+  most 500 terms per HPO list and `max_gene_variants` at most 200. POST so
+  the HPO terms stay out of the URL. The *Rank* tab lists rank, tier, score,
+  gene, model, variants, best disease, compound-het `phase` details, and
+  optional ACMG SF v3.2 secondary findings, with an **Inspect** action on
+  every variant that opens the **Evidence & ACMG** workbench. Research
+  preview, not clinical: the tab shows the `banner` and `attribution`.
+- **Evidence & ACMG** — `POST /api/evidence` runs [`db evidence`](EVIDENCE.md)
   on a read-only session and returns the same JSON as `db evidence
   --format json`, except `acmg.settings.evidence_file`: `(inline
   records)` for inline `evidence`, the file path on the CLI. Body fields: `proband`, `variant`, `hpo`, `build`,
@@ -148,10 +150,40 @@ Stop the server with `Ctrl-C`.
   as `db case` does; nothing else is written.
   An error is `{"error": message}`. Research preview, not clinical: show
   the ACMG `banner` and `attribution`.
-- **Cases** — `/cases` lists the saved cases of the database and
-  `/cases/<case>` shows one as its HTML report ([CASE.md](CASE.md));
-  `/api/cases` and `/api/cases/<case>` return the JSON. Read-only: the
-  pages read the case files and run no SQL.
+  The **Evidence & ACMG** tab displays structured evidence cards, a
+  Tavtigian points bar, a clickable ACMG criterion pill matrix, and an
+  interactive override simulator backed by read-only endpoints:
+  - `GET /api/acmg/rules` — returns the engine's registered ACMG criteria,
+    directions, default strengths, point weights, and case curation enums.
+  - `POST /api/acmg/preview` — pure in-memory ACMG override simulation
+    (accepts either `{case, variant, overrides}` or inline
+    `{criteria, overrides}`); returns `before`, `after`, and the effective
+    criteria with combining caps (Walker 2023, Pejaver 2022, Abou Tayoun
+    2018) applied. Nothing is written to disk.
+  - `GET /api/literature` — reads cached PubTator3 (gene) and LitVar2
+    (variant) PMIDs from the local annotation store (`?gene=...&variant=...&limit=10`),
+    never making outbound network requests.
+- **Cases** — the default **Cases** tab provides a split master-detail case
+  interpretation workbench: case KPI summary strip, faceted candidate
+  filters (search, Tier 1, P/LP, inheritance model, ACMG class, curator
+  tag), secondary findings queue, an SVG **Evidence Graph** with source and
+  annotation-release provenance, ranking score component bars, clickable
+  ACMG pill matrix + override table, cached PubMed/LitVar2 literature,
+  external links (gnomAD v4, ClinVar, UCSC hg38, Monarch/MONDO, PubMed),
+  report downloads (`GET /api/cases/<case>/report?format=md|html|json`),
+  and the hash-chained audit log. Standalone print views remain at `/cases`
+  and `/cases/<case>` ([CASE.md](CASE.md)); `/api/cases` and
+  `/api/cases/<case>` return JSON.
+  - **Default mode (read-only):** all write routes return `403`, and the UI
+    generates copy-pasteable `vcfclick db case create` / `tag` CLI commands.
+  - **Opt-in curation mode (`vcfclick web DB --curate`):** enables
+    `POST /api/cases/create`, `POST /api/cases/<case>/tag`, and
+    `POST /api/cases/<case>/finalize` on localhost only. Every write passes
+    loopback `Host`/`Origin`/`Referer` checks and requires the per-session
+    `X-VCFClick-CSRF` header, runs through `cli.case_store.write_lock`
+    (preserving the hash-chained log and refusing finalized cases with
+    `409`), and never accepts local file paths (`fasta`, `evidence_file`,
+    `@FILE` HPO, or preset paths).
 - **Combine** — paste two call sets and run the GATK3-style
   `CombineVariants` merge with `set=` provenance.
 

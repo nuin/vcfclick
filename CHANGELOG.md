@@ -41,6 +41,25 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   `vcfclick annotations` (`cli/help_groups.py`), updated `README.md` (all
   docs linked), updated `docs/GETTING_STARTED.md`, and new
   `docs/WORKFLOW_TERTIARY.md` quickstart.
+- Interactive Emedgene-style ACMG & case curation workbench in `vcfclick web`
+  (`vcfclick_web/curate.py`, `vcfclick_web/page.py`, `vcfclick_web/app.py`):
+  - **Cases** split master-detail interpretation workbench with KPI summary
+    strip, faceted candidate filters (search, Tier 1, P/LP, model, ACMG
+    class, curator tag), SVG **Evidence Graph** rendered from `db rank`'s
+    provenance graph, score breakdown bars, clickable ACMG pill matrix,
+    cached PubTator3/LitVar2 literature (`GET /api/literature`), quick-tag
+    buttons, report downloads (`GET /api/cases/<case>/report?format=md|html|json`),
+    and hash-chained audit log viewer.
+  - **Evidence & ACMG** tab with structured evidence cards, Tavtigian points
+    bar, clickable ACMG pill matrix, and read-only live ACMG criterion
+    override simulation (`GET /api/acmg/rules`, `POST /api/acmg/preview`).
+  - **Rank** tab support for `carrier` mode, ACMG SF v3.2 secondary findings,
+    and one-click **Inspect** into the ACMG workbench.
+  - Opt-in browser writes via `vcfclick web DB --curate`
+    (`POST /api/cases/create`, `POST /api/cases/<case>/tag`,
+    `POST /api/cases/<case>/finalize`, localhost-only with per-session
+    `X-VCFClick-CSRF` and `Host`/`Origin`/`Referer` verification; read-only
+    by default; docs/WEB.md).
 
 ### Changed
 

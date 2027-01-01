@@ -29,86 +29,268 @@ _PAGE = r"""<!doctype html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>vcfclick</title>
+<title>vcfclick — Variant Interpretation Workbench</title>
 <style>
-  :root { --fg:#1f2328; --muted:#6b7280; --pri:#b45309; --bg:#faf9f7; --line:#e7e5e4; --code:#1f2328; }
+  :root {
+    --fg:#0f172a; --muted:#64748b; --pri:#1d4ed8; --pri-dark:#1e40af;
+    --bg:#f8fafc; --line:#e2e8f0; --card:#ffffff; --hdr:#0f172a;
+    --accent:#0ea5e9; --warn:#b45309;
+  }
   * { box-sizing: border-box; }
-  body { margin:0; font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; color:var(--fg); background:var(--bg); }
-  header { display:flex; align-items:center; gap:12px; padding:10px 16px; border-bottom:1px solid var(--line); background:#fff; }
-  header h1 { font-size:16px; margin:0; font-weight:700; }
-  header .db { font:12px ui-monospace,Menlo,monospace; color:var(--pri); background:#fff7ed; padding:2px 8px; border-radius:4px; }
-  .layout { display:flex; min-height:calc(100vh - 49px); }
-  aside { width:230px; border-right:1px solid var(--line); padding:12px; background:#fff; overflow:auto; }
-  aside h2 { font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:0 0 6px; }
-  .tbl { margin-bottom:10px; }
-  .tbl > .name { font:12px ui-monospace,monospace; font-weight:600; cursor:pointer; }
-  .tbl .cols { font:11px ui-monospace,monospace; color:var(--muted); padding-left:8px; display:none; }
+  body { margin:0; font:13.5px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,sans-serif; color:var(--fg); background:var(--bg); }
+  header { display:flex; align-items:center; gap:10px; padding:9px 16px; background:var(--hdr); color:#f8fafc; position:sticky; top:0; z-index:20; }
+  header h1 { font-size:15px; margin:0; font-weight:700; letter-spacing:-.01em; display:flex; align-items:center; gap:8px; }
+  header .logo-dot { width:9px; height:9px; border-radius:50%; background:#38bdf8; display:inline-block; }
+  header .db { font:12px ui-monospace,Menlo,monospace; color:#93c5fd; background:#1e293b; border:1px solid #334155; padding:2px 8px; border-radius:5px; }
+  .mode-pill { font:11px ui-monospace,Menlo,monospace; padding:2px 8px; border-radius:999px; border:1px solid #334155; color:#cbd5e1; background:#1e293b; }
+  .mode-pill.curate { color:#86efac; background:#052e16; border-color:#166534; font-weight:600; }
+  header .hdr-btn { background:#1e293b; color:#cbd5e1; border:1px solid #334155; border-radius:5px; padding:3px 9px; font-size:11px; cursor:pointer; }
+  header .hdr-btn:hover { background:#334155; color:#fff; }
+  .layout { display:flex; min-height:calc(100vh - 44px); }
+  aside { width:210px; border-right:1px solid var(--line); padding:12px; background:#fff; overflow:auto; flex-shrink:0; }
+  aside.collapsed { display:none; }
+  aside h2 { font-size:10.5px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:0 0 8px; }
+  .tbl { margin-bottom:8px; }
+  .tbl > .name { font:12px ui-monospace,monospace; font-weight:600; cursor:pointer; color:#334155; }
+  .tbl > .name:hover { color:var(--pri); }
+  .tbl .cols { font:11px ui-monospace,monospace; color:var(--muted); padding-left:10px; display:none; }
   .tbl.open .cols { display:block; }
-  main { flex:1; padding:16px; overflow:auto; }
-  nav { display:flex; gap:4px; margin-bottom:14px; border-bottom:1px solid var(--line); }
-  nav button { border:0; background:none; padding:8px 14px; font-size:13px; cursor:pointer; color:var(--muted); border-bottom:2px solid transparent; }
-  nav button.active { color:var(--fg); border-bottom-color:var(--pri); font-weight:600; }
+  main { flex:1; padding:14px 18px; overflow:auto; min-width:0; }
+  nav.top-tabs { display:flex; gap:2px; margin-bottom:14px; border-bottom:1px solid var(--line); flex-wrap:wrap; align-items:center; background:#fff; padding:0 10px; border-radius:8px 8px 0 0; border:1px solid var(--line); }
+  nav.top-tabs button { border:0; background:none; padding:9px 14px; font-size:13px; cursor:pointer; color:var(--muted); border-bottom:2px solid transparent; font-weight:500; }
+  nav.top-tabs button:hover { color:var(--fg); }
+  nav.top-tabs button.active { color:var(--pri); border-bottom-color:var(--pri); font-weight:600; }
+  nav.top-tabs a.nav-link { margin-left:auto; font-size:12px; color:var(--muted); text-decoration:none; padding:6px 8px; }
+  nav.top-tabs a.nav-link:hover { color:var(--pri); }
   .panel { display:none; }
   .panel.active { display:block; }
-  textarea, input, select { font-family:ui-monospace,Menlo,monospace; font-size:13px; border:1px solid var(--line); border-radius:6px; padding:8px; width:100%; background:#fff; }
+  textarea, input, select { font-family:ui-monospace,Menlo,monospace; font-size:12.5px; border:1px solid var(--line); border-radius:6px; padding:6px 8px; width:100%; background:#fff; color:var(--fg); }
+  input:focus, select:focus, textarea:focus { outline:none; border-color:var(--pri); box-shadow:0 0 0 2px rgba(29,78,216,.12); }
+  input[type=checkbox] { width:auto; margin:0; vertical-align:middle; }
   textarea { resize:vertical; }
   .row { display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; margin-bottom:10px; }
-  .row > div { flex:1; min-width:120px; }
-  label { display:block; font-size:11px; color:var(--muted); margin-bottom:3px; }
-  button.run { background:var(--pri); color:#fff; border:0; border-radius:6px; padding:8px 18px; font-size:13px; font-weight:600; cursor:pointer; }
-  button.run:hover { background:#92400e; }
-  pre.sql { background:#1f2328; color:#e7e5e4; padding:10px 12px; border-radius:6px; overflow:auto; font-size:12px; margin:10px 0; }
-  .err { color:#b91c1c; background:#fef2f2; border:1px solid #fecaca; padding:8px 12px; border-radius:6px; margin:10px 0; font-size:13px; }
-  .note { color:#92400e; background:#fffbeb; border:1px solid #fde68a; padding:8px 12px; border-radius:6px; margin:10px 0; font-size:13px; }
-  .results { overflow:auto; border:1px solid var(--line); border-radius:6px; background:#fff; }
+  .row > div { flex:1; min-width:110px; }
+  label { display:block; font-size:11px; color:var(--muted); margin-bottom:3px; font-weight:500; }
+  label.chk { display:inline-flex; align-items:center; gap:6px; font-size:12px; color:var(--fg); margin:0 12px 0 0; cursor:pointer; }
+  button.run { background:var(--pri); color:#fff; border:0; border-radius:6px; padding:7px 15px; font-size:12.5px; font-weight:600; cursor:pointer; }
+  button.run:hover { background:var(--pri-dark); }
+  button.sec { background:#fff; color:var(--fg); border:1px solid var(--line); border-radius:6px; padding:6px 11px; font-size:12px; cursor:pointer; font-weight:500; }
+  button.sec:hover { background:#f1f5f9; border-color:#cbd5e1; }
+  button.sm { padding:3px 8px; font-size:11px; border-radius:5px; }
+  button.danger { background:#fff; color:#b91c1c; border:1px solid #fecaca; border-radius:6px; padding:6px 11px; font-size:12px; cursor:pointer; font-weight:500; }
+  button.danger:hover { background:#fef2f2; }
+  button:disabled { opacity:.48; cursor:not-allowed; }
+  pre.sql, pre.cmd { background:#0f172a; color:#e2e8f0; padding:10px 12px; border-radius:6px; overflow:auto; font-size:12px; margin:8px 0; white-space:pre-wrap; word-break:break-all; }
+  .err { color:#991b1b; background:#fef2f2; border:1px solid #fecaca; padding:8px 12px; border-radius:6px; margin:8px 0; font-size:12.5px; }
+  .ok { color:#166534; background:#f0fdf4; border:1px solid #bbf7d0; padding:8px 12px; border-radius:6px; margin:8px 0; font-size:12.5px; }
+  .note { color:#92400e; background:#fffbeb; border:1px solid #fde68a; padding:7px 11px; border-radius:6px; margin:8px 0; font-size:12px; }
+  .results { overflow:auto; border:1px solid var(--line); border-radius:7px; background:#fff; margin-bottom:10px; }
   table { border-collapse:collapse; width:100%; font:12px ui-monospace,monospace; }
   th, td { text-align:left; padding:5px 9px; border-bottom:1px solid var(--line); white-space:nowrap; }
-  th { background:#f5f5f4; color:var(--muted); position:sticky; top:0; }
+  td.wrap { white-space:normal; max-width:360px; }
+  th { background:#f8fafc; color:var(--muted); position:sticky; top:0; font-weight:600; font-size:11px; text-transform:uppercase; letter-spacing:.03em; }
+  tr.selected td { background:#eff6ff; }
   .meta { font-size:12px; color:var(--muted); margin:6px 2px; }
   .hint { font-size:12px; color:var(--muted); }
   .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
-  .chip-set { color:var(--pri); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px 14px; margin:10px 0; }
+  .card h3 { margin:0 0 8px; font-size:14px; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .toolbar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:8px 0; }
+
+  /* Semantic clinical-genomics badges */
+  .badge { display:inline-block; padding:1px 7px; border-radius:999px; font:11px ui-monospace,monospace; font-weight:600; border:1px solid transparent; vertical-align:middle; }
+  .cls-P { background:#fee2e2; color:#991b1b; border-color:#fca5a5; }
+  .cls-LP { background:#ffedd5; color:#9a3412; border-color:#fdba74; }
+  .cls-VUS { background:#fef9c3; color:#854d0e; border-color:#fde047; }
+  .cls-LB { background:#e0f2fe; color:#075985; border-color:#7dd3fc; }
+  .cls-B { background:#dcfce7; color:#166534; border-color:#86efac; }
+  .tag-reported { background:#dcfce7; color:#166534; border-color:#86efac; }
+  .tag-candidate { background:#ffedd5; color:#9a3412; border-color:#fdba74; }
+  .tag-secondary_finding { background:#ede9fe; color:#5b21b6; border-color:#c4b5fd; }
+  .tag-excluded { background:#f1f5f9; color:#475569; border-color:#cbd5e1; }
+  .tier-1 { background:#fee2e2; color:#991b1b; border-color:#fca5a5; }
+  .tier-2 { background:#ffedd5; color:#9a3412; border-color:#fdba74; }
+  .tier-3 { background:#e0f2fe; color:#0369a1; border-color:#7dd3fc; }
+  .tier-4 { background:#f1f5f9; color:#475569; border-color:#cbd5e1; }
+  .moi-pill { background:#eef2ff; color:#3730a3; border-color:#c7d2fe; }
+  .st-met { background:#dbeafe; color:#1e40af; }
+  .st-not_met { background:#f1f5f9; color:#64748b; }
+  .st-not_evaluable { background:#f8fafc; color:#94a3b8; border-color:#e2e8f0; }
+  .st-open { background:#dcfce7; color:#166534; border-color:#86efac; }
+  .st-fin { background:#e2e8f0; color:#334155; }
+  .hpo-chip { display:inline-block; font:11px ui-monospace,monospace; background:#f1f5f9; border:1px solid var(--line); border-radius:4px; padding:1px 6px; margin:2px 4px 2px 0; color:#334155; }
+
+  /* Emedgene-style KPI strip & Filter pills */
+  .kpi-strip { display:grid; grid-template-columns:repeat(auto-fit, minmax(120px, 1fr)); gap:8px; margin:10px 0; }
+  .kpi { background:#f8fafc; border:1px solid var(--line); border-radius:7px; padding:8px 11px; }
+  .kpi .k-num { font-size:19px; font-weight:700; line-height:1.2; color:var(--fg); }
+  .kpi .k-lbl { font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; }
+  .filter-bar { display:flex; gap:6px; flex-wrap:wrap; align-items:center; padding:8px 10px; background:#f8fafc; border:1px solid var(--line); border-radius:7px; margin:10px 0; }
+  .fpill { border:1px solid var(--line); background:#fff; color:#334155; border-radius:999px; padding:3px 10px; font-size:11.5px; cursor:pointer; font-weight:500; }
+  .fpill:hover { border-color:#94a3b8; }
+  .fpill.on { background:var(--pri); color:#fff; border-color:var(--pri); }
+
+  /* Split master-detail case interpretation layout */
+  .split-workbench { display:grid; grid-template-columns:minmax(310px, 410px) minmax(0, 1fr); gap:12px; align-items:start; margin-top:10px; }
+  @media (max-width: 1080px) { .split-workbench { grid-template-columns:1fr; } }
+  .queue-pane { border:1px solid var(--line); border-radius:8px; background:#fff; max-height:78vh; overflow:auto; }
+  .queue-head { padding:8px 11px; border-bottom:1px solid var(--line); background:#f8fafc; font-size:12px; font-weight:600; color:#334155; display:flex; justify-content:space-between; align-items:center; position:sticky; top:0; z-index:2; }
+  .q-item { padding:9px 11px; border-bottom:1px solid var(--line); cursor:pointer; transition:background .1s; }
+  .q-item:hover { background:#f8fafc; }
+  .q-item.selected { background:#eff6ff; border-left:3px solid var(--pri); padding-left:8px; }
+  .q-item .q-top { display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:3px; }
+  .q-item .q-gene { font-weight:700; font-size:13.5px; color:var(--fg); }
+  .q-item .q-var { font:11.5px ui-monospace,monospace; color:#475569; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .q-item .q-meta { display:flex; gap:5px; flex-wrap:wrap; margin-top:4px; align-items:center; }
+
+  /* Variant inspector sub-tabs */
+  .inspector-pane { border:1px solid var(--line); border-radius:8px; background:#fff; overflow:hidden; }
+  .insp-hdr { padding:12px 14px; border-bottom:1px solid var(--line); background:linear-gradient(180deg,#ffffff,#f8fafc); }
+  .insp-hdr h3 { margin:0 0 6px; font-size:15px; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .ext-links { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:6px; }
+  .ext-links a { font-size:11px; color:var(--pri); text-decoration:none; background:#eff6ff; border:1px solid #bfdbfe; padding:1px 7px; border-radius:4px; }
+  .ext-links a:hover { background:#dbeafe; }
+  .subtabs { display:flex; gap:2px; border-bottom:1px solid var(--line); padding:0 12px; background:#f8fafc; overflow-x:auto; }
+  .subtabs button { border:0; background:none; padding:8px 12px; font-size:12px; font-weight:600; color:var(--muted); cursor:pointer; border-bottom:2px solid transparent; white-space:nowrap; }
+  .subtabs button.active { color:var(--pri); border-bottom-color:var(--pri); background:#fff; }
+  .insp-body { padding:12px 14px; }
+
+  /* ACMG Pill Matrix (Emedgene style) */
+  .acmg-matrix { margin:8px 0 10px; }
+  .acmg-row { display:flex; flex-wrap:wrap; gap:5px; align-items:center; margin-bottom:6px; }
+  .acmg-row-lbl { font-size:10.5px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); width:76px; font-weight:600; }
+  .acmg-pill { font:11px ui-monospace,monospace; font-weight:600; padding:3px 8px; border-radius:5px; border:1px solid var(--line); background:#f8fafc; color:#94a3b8; cursor:pointer; transition:all .1s; }
+  .acmg-pill:hover { border-color:#64748b; color:var(--fg); }
+  .acmg-pill.p-vs { background:#991b1b; color:#fff; border-color:#7f1d1d; }
+  .acmg-pill.p-s { background:#dc2626; color:#fff; border-color:#b91c1c; }
+  .acmg-pill.p-m { background:#ea580c; color:#fff; border-color:#c2410c; }
+  .acmg-pill.p-sup { background:#f59e0b; color:#fff; border-color:#d97706; }
+  .acmg-pill.b-sa { background:#14532d; color:#fff; border-color:#052e16; }
+  .acmg-pill.b-s { background:#16a34a; color:#fff; border-color:#15803d; }
+  .acmg-pill.b-m { background:#0284c7; color:#fff; border-color:#0369a1; }
+  .acmg-pill.b-sup { background:#38bdf8; color:#0c4a6e; border-color:#0284c7; }
+  .acmg-pill.ov { box-shadow:0 0 0 2px #6366f1; }
+
+  /* Evidence Graph & Score Breakdown */
+  .graph-wrap { border:1px solid var(--line); border-radius:7px; background:#fcfdff; padding:8px; overflow:auto; margin-bottom:10px; }
+  .score-bars { display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:8px; margin:8px 0; }
+  .sbar-item { border:1px solid var(--line); border-radius:6px; padding:6px 9px; background:#f8fafc; }
+  .sbar-top { display:flex; justify-content:space-between; font-size:11.5px; margin-bottom:4px; }
+  .sbar-track { height:6px; border-radius:999px; background:#e2e8f0; overflow:hidden; }
+  .sbar-fill { height:100%; border-radius:999px; background:var(--pri); }
+  .sbar-fill.neg { background:#64748b; }
+
+  /* Evidence cards & points bar */
+  .ev-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(225px, 1fr)); gap:8px; margin:8px 0; }
+  .ev-card { border:1px solid var(--line); border-radius:6px; padding:8px 10px; background:#f8fafc; font-size:12px; }
+  .ev-card .ev-head { display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:4px; font-weight:600; font-family:ui-monospace,monospace; }
+  .pts-bar { height:10px; border-radius:999px; background:linear-gradient(90deg,#16a34a 0%,#38bdf8 28%,#eab308 48%,#f97316 70%,#dc2626 100%); position:relative; margin:8px 0 4px; max-width:420px; }
+  .pts-marker { position:absolute; top:-4px; width:4px; height:18px; background:#0f172a; border-radius:2px; transform:translateX(-2px); }
+  .crit-sel { min-width:128px; padding:3px 6px; font-size:11px; }
+  .override-pill { font:10px ui-monospace,monospace; padding:1px 5px; border-radius:4px; background:#fef3c7; color:#92400e; margin-left:4px; }
+  .override-pill.log { background:#e0e7ff; color:#3730a3; }
+  .lit-item { border:1px solid var(--line); border-radius:6px; padding:8px 10px; margin-bottom:6px; background:#fff; }
+  .lit-item a { color:var(--pri); font-weight:600; text-decoration:none; }
+  .lit-item a:hover { text-decoration:underline; }
 </style>
 </head>
 <body>
 <header>
-  <h1>vcfclick</h1>
+  <h1><span class="logo-dot"></span>vcfclick</h1>
   <span class="db" id="dbname">—</span>
-  <span class="hint" style="margin-left:auto">local web UI · localhost only</span>
+  <span class="mode-pill" id="mode-pill">read-only</span>
+  <button class="hdr-btn" onclick="$('schema-aside').classList.toggle('collapsed')">Schema</button>
+  <span style="margin-left:auto; font-size:11.5px; color:#94a3b8">local workbench · localhost only · research preview, not clinical</span>
 </header>
 <div class="layout">
-  <aside>
-    <h2>Schema</h2>
+  <aside id="schema-aside">
+    <h2>Cohort Schema</h2>
     <div id="schema"></div>
   </aside>
   <main>
-    <nav>
-      <button data-tab="query" class="active">SQL</button>
-      <button data-tab="ask">Ask</button>
-      <button data-tab="trio">Trio</button>
+    <nav class="top-tabs">
+      <button data-tab="cases" class="active">Cases</button>
       <button data-tab="rank">Rank</button>
+      <button data-tab="evidence">Evidence &amp; ACMG</button>
+      <button data-tab="trio">Trio</button>
+      <button data-tab="query">SQL</button>
+      <button data-tab="ask">Ask</button>
       <button data-tab="combine">Combine</button>
-      <a href="/cases" target="_blank" rel="noopener">Cases</a>
+      <a class="nav-link" href="/cases" target="_blank" rel="noopener">Print reports ↗</a>
     </nav>
 
-    <section class="panel active" id="panel-query">
-      <textarea id="q-sql" rows="5">SELECT chrom, pos, ref, alt FROM variants LIMIT 20</textarea>
-      <div style="margin:8px 0"><button class="run" onclick="runQuery()">Run</button></div>
-      <div id="q-out"></div>
+    <section class="panel active" id="panel-cases">
+      <div class="toolbar">
+        <button class="sec" onclick="loadCases()">Refresh cases</button>
+        <button class="run" onclick="toggleNewCase()">+ New case</button>
+        <button class="sec" onclick="switchTab('rank')">Quick rank proband</button>
+        <span class="hint" id="cases-mode-hint"></span>
+      </div>
+      <div id="new-case-box" class="card" style="display:none">
+        <h3>Create case (<code>vcfclick db case create</code>)</h3>
+        <div class="row">
+          <div style="max-width:180px"><label>case name (lowercase)</label><input id="nc-name" placeholder="fam1_proband" oninput="updateNewCaseCmd()" /></div>
+          <div style="max-width:180px"><label>proband</label><select id="nc-proband" onchange="updateNewCaseCmd()"></select></div>
+          <div style="max-width:130px"><label>mode</label>
+            <select id="nc-mode" onchange="updateNewCaseCmd()"><option>focused</option><option>discovery</option><option>carrier</option></select></div>
+          <div style="max-width:90px"><label>limit</label><input id="nc-limit" type="number" value="50" min="1" max="1000" oninput="updateNewCaseCmd()" /></div>
+        </div>
+        <div class="row">
+          <div><label>HPO terms (comma separated)</label><input id="nc-hpo" placeholder="HP:0001250, HP:0001263" oninput="updateNewCaseCmd()" /></div>
+          <div style="max-width:200px"><label>preset (optional)</label><input id="nc-preset" placeholder="broad-first-pass" oninput="updateNewCaseCmd()" /></div>
+        </div>
+        <div class="toolbar">
+          <label class="chk"><input id="nc-sf" type="checkbox" onchange="updateNewCaseCmd()" /> Secondary findings (ACMG SF v3.2)</label>
+          <label class="chk"><input id="nc-pp4" type="checkbox" onchange="updateNewCaseCmd()" /> PP4 phenotype</label>
+          <label class="chk"><input id="nc-ps4" type="checkbox" onchange="updateNewCaseCmd()" /> PS4 case store</label>
+          <label class="chk"><input id="nc-if" type="checkbox" onchange="updateNewCaseCmd()" /> Internal frequency</label>
+        </div>
+        <div class="toolbar">
+          <button class="run" id="nc-submit" onclick="submitNewCase()">Create case</button>
+          <button class="sec" onclick="copyText($('nc-cmd').textContent)">Copy CLI command</button>
+        </div>
+        <pre class="cmd" id="nc-cmd"></pre>
+        <div id="nc-out"></div>
+      </div>
+      <div id="cases-list"></div>
+      <div id="case-detail"></div>
     </section>
 
-    <section class="panel" id="panel-ask">
+    <section class="panel" id="panel-rank">
+      <p class="hint">Research preview, not clinical: one ranked list per proband (<code>vcfclick db rank</code>). Click <strong>Inspect ACMG</strong> on any candidate to explore its evidence graph, ACMG matrix, and cached literature.</p>
       <div class="row">
-        <div style="max-width:140px">
-          <label>provider</label>
-          <select id="a-provider"><option value="gemini">Gemini</option><option value="anthropic">Anthropic</option></select>
-        </div>
-        <div><label>API key (kept in your browser)</label><input id="a-key" type="password" placeholder="paste key" /></div>
-        <div style="max-width:200px"><label>model (optional)</label><input id="a-model" placeholder="default" /></div>
+        <div style="max-width:220px"><label>proband</label><select id="r-proband"></select></div>
+        <div><label>HPO terms (comma separated)</label><input id="r-hpo" placeholder="HP:0001250, HP:0001263" /></div>
+        <div style="max-width:130px"><label>mode</label>
+          <select id="r-mode"><option>focused</option><option>discovery</option><option>carrier</option></select></div>
+        <div style="max-width:140px"><label>phase</label>
+          <select id="r-phase">__PHASE_OPTIONS__</select></div>
+        <div style="max-width:90px"><label>limit</label><input id="r-limit" type="number" value="50" min="1" max="1000" /></div>
       </div>
-      <textarea id="a-q" rows="2" placeholder="Which variants have the highest allele frequency?"></textarea>
-      <div style="margin:8px 0"><button class="run" onclick="askNl()">Ask</button></div>
-      <div id="a-out"></div>
+      <div class="toolbar">
+        <label class="chk"><input id="r-sf" type="checkbox" /> Secondary findings (ACMG SF v3.2)</label>
+        <button class="run" onclick="runRank()">Rank</button>
+        <button class="sec" onclick="seedCaseFromRank()">Save as Case…</button>
+      </div>
+      <div id="r-out"></div>
+    </section>
+
+    <section class="panel" id="panel-evidence">
+      <p class="hint">Research preview, not clinical: inspect variant evidence, interactive ACMG pill matrix, live override simulation (<code>POST /api/acmg/preview</code>), and cached literature (<code>GET /api/literature</code>).</p>
+      <div class="row">
+        <div style="max-width:200px"><label>proband</label><select id="e-proband"></select></div>
+        <div style="max-width:260px"><label>variant (CHROM:POS:REF:ALT)</label><input id="e-var" placeholder="chr1:1000:A:G" /></div>
+        <div><label>HPO terms (optional, comma separated)</label><input id="e-hpo" placeholder="HP:0001250" /></div>
+      </div>
+      <div class="toolbar">
+        <label class="chk"><input id="e-acmg" type="checkbox" checked /> ACMG criteria</label>
+        <label class="chk"><input id="e-pp4" type="checkbox" /> PP4 phenotype</label>
+        <label class="chk"><input id="e-ps4" type="checkbox" /> PS4 case store</label>
+        <label class="chk"><input id="e-pp5" type="checkbox" /> Allow PP5/BP6</label>
+        <label class="chk"><input id="e-lb2" type="checkbox" /> LB with 2 supporting</label>
+        <button class="run" onclick="runEvidence()">Inspect</button>
+      </div>
+      <div id="e-out"></div>
     </section>
 
     <section class="panel" id="panel-trio">
@@ -129,25 +311,30 @@ _PAGE = r"""<!doctype html>
           <select id="t-phase" title="--phase: the proband's read-backed phase for compound het">__PHASE_OPTIONS__</select></div>
       </div>
       <div style="margin:8px 0"><button class="run" onclick="runTrio()">Run</button>
-        <button onclick="downloadPreset()">Download current gates as preset</button>
+        <button class="sec" onclick="downloadPreset()">Download current gates as preset</button>
         <span class="hint">read-only: save it with <code>vcfclick preset import FILE --as NAME</code></span></div>
       <div id="t-preset-info" class="hint"></div>
       <div id="t-out"></div>
     </section>
 
-    <section class="panel" id="panel-rank">
-      <p class="hint">Research preview, not clinical: one ranked list per proband (<code>vcfclick db rank</code>). Read-only.</p>
+    <section class="panel" id="panel-query">
+      <textarea id="q-sql" rows="5">SELECT chrom, pos, ref, alt FROM variants LIMIT 20</textarea>
+      <div style="margin:8px 0"><button class="run" onclick="runQuery()">Run</button></div>
+      <div id="q-out"></div>
+    </section>
+
+    <section class="panel" id="panel-ask">
       <div class="row">
-        <div style="max-width:220px"><label>proband</label><select id="r-proband"></select></div>
-        <div><label>HPO terms (comma separated)</label><input id="r-hpo" placeholder="HP:0001250, HP:0001263" /></div>
-        <div style="max-width:130px"><label>mode</label>
-          <select id="r-mode"><option>focused</option><option>discovery</option></select></div>
-        <div style="max-width:140px"><label>phase</label>
-          <select id="r-phase">__PHASE_OPTIONS__</select></div>
-        <div style="max-width:90px"><label>limit</label><input id="r-limit" type="number" value="50" min="1" max="1000" /></div>
+        <div style="max-width:140px">
+          <label>provider</label>
+          <select id="a-provider"><option value="gemini">Gemini</option><option value="anthropic">Anthropic</option></select>
+        </div>
+        <div><label>API key (kept in your browser)</label><input id="a-key" type="password" placeholder="paste key" /></div>
+        <div style="max-width:200px"><label>model (optional)</label><input id="a-model" placeholder="default" /></div>
       </div>
-      <div style="margin:8px 0"><button class="run" onclick="runRank()">Rank</button></div>
-      <div id="r-out"></div>
+      <textarea id="a-q" rows="2" placeholder="Which variants have the highest allele frequency?"></textarea>
+      <div style="margin:8px 0"><button class="run" onclick="askNl()">Ask</button></div>
+      <div id="a-out"></div>
     </section>
 
     <section class="panel" id="panel-combine">
@@ -174,13 +361,72 @@ chr1	404	.	T	G	.	.	.	GT	0/0	1/1</textarea></div>
 </div>
 <script>
 const $ = (id) => document.getElementById(id);
+const CSRF_TOKEN = __CSRF_TOKEN__;
+let CURATE_ENABLED = __CURATE_ENABLED__;
+let DB_NAME = '';
+let ACMG_CATALOG = null;
+const PATH_CODES = ['PVS1','PS1','PS2','PS3','PS4','PM1','PM2','PM3','PM4','PM5','PM6','PP1','PP2','PP3','PP4','PP5'];
+const BEN_CODES = ['BA1','BS1','BS2','BS3','BS4','BP1','BP2','BP3','BP4','BP5','BP6','BP7'];
 
-function esc(s){ return String(s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
+function esc(s){ return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function clsBadge(cls){
+  if(!cls) return '<span class="hint">—</span>';
+  return '<span class="badge cls-'+esc(cls)+'">'+esc(cls)+'</span>';
+}
+function tagBadge(tag){
+  if(!tag) return '';
+  return '<span class="badge tag-'+esc(tag)+'">'+esc(tag)+'</span>';
+}
+function tierBadge(tier){
+  if(!tier) return '';
+  const m = String(tier).match(/(\d)/);
+  const n = m ? m[1] : '4';
+  return '<span class="badge tier-'+n+'">'+esc(tier)+'</span>';
+}
+function stateBadge(st){
+  return '<span class="badge st-'+esc(st||'not_evaluable')+'">'+esc((st||'not_evaluable').replace('_',' '))+'</span>';
+}
+function ptsPercent(pts){
+  const clamped = Math.max(-10, Math.min(15, Number(pts)||0));
+  return ((clamped + 10) / 25 * 100).toFixed(1);
+}
+function copyText(t){
+  if(navigator.clipboard) navigator.clipboard.writeText(t).catch(()=>{});
+}
+function shellQuote(s){
+  return /^[A-Za-z0-9_.:/@=+-]+$/.test(s) ? s : "'" + String(s).replace(/'/g, "'\\''") + "'";
+}
+
+function externalLinksHtml(vkey, gene, diseaseId){
+  const parts = String(vkey||'').split(':');
+  const chrom = (parts[0]||'').replace(/^chr/i,'');
+  const pos = Number(parts[1]||0);
+  const ref = parts[2]||'';
+  const alt = parts[3]||'';
+  const links = [];
+  if(chrom && pos && ref && alt){
+    links.push('<a target="_blank" rel="noopener" href="https://gnomad.broadinstitute.org/variant/'+encodeURIComponent(chrom+'-'+pos+'-'+ref+'-'+alt)+'?dataset=gnomad_r4">gnomAD v4 ↗</a>');
+    links.push('<a target="_blank" rel="noopener" href="https://www.ncbi.nlm.nih.gov/clinvar/?term='+encodeURIComponent(chrom+'[chr] AND '+pos+'[chrpos38]')+'">ClinVar ↗</a>');
+    const winStart = Math.max(1, pos - 50), winEnd = pos + 50;
+    links.push('<a target="_blank" rel="noopener" href="https://genome.ucsc.edu/cgi-bin/hgTracks?db=hg38&position='+encodeURIComponent('chr'+chrom+':'+winStart+'-'+winEnd)+'">UCSC hg38 ↗</a>');
+  }
+  if(gene){
+    links.push('<a target="_blank" rel="noopener" href="https://pubmed.ncbi.nlm.nih.gov/?term='+encodeURIComponent(gene)+'">PubMed '+esc(gene)+' ↗</a>');
+  }
+  if(diseaseId){
+    const q = encodeURIComponent(diseaseId);
+    links.push('<a target="_blank" rel="noopener" href="https://monarchinitiative.org/'+q+'">'+esc(diseaseId)+' ↗</a>');
+  }
+  if(vkey){
+    links.push('<button class="sec sm" onclick="copyText('+esc(JSON.stringify(vkey))+')">Copy variant</button>');
+  }
+  return '<div class="ext-links">'+links.join('')+'</div>';
+}
 
 function renderTable(cols, rows){
   if(!rows || !rows.length) return '<div class="meta">0 rows</div>';
   let h = '<div class="results"><table><thead><tr>' + cols.map(c=>'<th>'+esc(c)+'</th>').join('') + '</tr></thead><tbody>';
-  for(const r of rows){ h += '<tr>' + r.map(v=>'<td>'+esc(v===null?'∅':v)+'</td>').join('') + '</tr>'; }
+  for(const r of rows){ h += '<tr>' + r.map(v=>'<td>'+esc(v===null||v===undefined?'∅':v)+'</td>').join('') + '</tr>'; }
   return h + '</tbody></table></div><div class="meta">'+rows.length+' rows</div>';
 }
 // relation / confidence / basis of a compound-het pair, and its flags
@@ -212,20 +458,195 @@ function showResult(el, d){
   }
   el.innerHTML = h || '<div class="meta">no result</div>';
 }
-async function postJson(url, body){
-  const r = await fetch(url, {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(body)});
+async function postJson(url, body, withCsrf){
+  const headers = {'content-type':'application/json'};
+  if(withCsrf && CSRF_TOKEN) headers['X-VCFClick-CSRF'] = CSRF_TOKEN;
+  const r = await fetch(url, {method:'POST', headers, body:JSON.stringify(body)});
   return r.json();
+}
+function switchTab(tab){
+  document.querySelectorAll('nav.top-tabs button').forEach(x=>x.classList.toggle('active', x.dataset.tab===tab));
+  document.querySelectorAll('.panel').forEach(x=>x.classList.toggle('active', x.id==='panel-'+tab));
+  if(tab === 'cases') loadCases();
+}
+
+function updateModeUi(){
+  const pill = $('mode-pill');
+  if(CURATE_ENABLED){
+    pill.textContent = 'curate mode';
+    pill.classList.add('curate');
+    $('cases-mode-hint').textContent = 'Curation writes enabled (local CSRF protected). Every edit appends to the hash-chained audit log.';
+    $('nc-submit').disabled = false;
+  } else {
+    pill.textContent = 'read-only';
+    pill.classList.remove('curate');
+    $('cases-mode-hint').innerHTML = 'Read-only preview. Simulate ACMG overrides live here, or restart with <code>vcfclick web ' + esc(DB_NAME||'DB') + ' --curate</code> to save from the browser.';
+    $('nc-submit').disabled = true;
+  }
 }
 
 async function loadMeta(){
   const m = await (await fetch('/api/meta')).json();
+  DB_NAME = m.db || '';
+  if(typeof m.curate === 'boolean') CURATE_ENABLED = m.curate;
+  updateModeUi();
   $('dbname').textContent = m.db || '(default)';
   $('schema').innerHTML = m.tables.map(t =>
     '<div class="tbl"><div class="name" onclick="this.parentNode.classList.toggle(\'open\')">'+esc(t.name)+
     '</div><div class="cols">'+t.columns.map(esc).join('<br>')+'</div></div>').join('') || '<div class="hint">empty database</div>';
-  $('t-proband').innerHTML = (m.probands.length?m.probands:m.samples).map(s=>'<option>'+esc(s)+'</option>').join('');
-  $('r-proband').innerHTML = (m.probands.length?m.probands:m.samples).map(s=>'<option>'+esc(s)+'</option>').join('');
+  const opts = (m.probands.length?m.probands:m.samples).map(s=>'<option>'+esc(s)+'</option>').join('');
+  ['t-proband','r-proband','e-proband','nc-proband'].forEach(id => { $(id).innerHTML = opts; });
+  updateNewCaseCmd();
 }
+
+async function loadAcmgCatalog(){
+  if(ACMG_CATALOG) return ACMG_CATALOG;
+  const d = await (await fetch('/api/acmg/rules')).json();
+  if(!d.error) ACMG_CATALOG = d;
+  return ACMG_CATALOG;
+}
+
+// ───────────────────── SVG Evidence Graph & Score Bars ─────────────────────
+
+function renderEvidenceGraphSvg(graph){
+  if(!graph || !graph.nodes || !graph.nodes.length){
+    return '<div class="meta">No evidence graph available for this candidate.</div>';
+  }
+  const colOrder = {variant:0, moi:1, gene:1, criterion:1, disease:2, hpo:3};
+  const cols = [[],[],[],[]];
+  for(const n of graph.nodes){
+    const ci = (n.type in colOrder) ? colOrder[n.type] : 1;
+    cols[ci].push(n);
+  }
+  const colX = [105, 315, 535, 745];
+  const nodeW = 165, nodeH = 34, gapY = 14, padY = 22;
+  const maxRows = Math.max(1, ...cols.map(c => c.length));
+  const H = Math.max(165, padY * 2 + maxRows * (nodeH + gapY));
+  const W = cols[3].length ? 855 : (cols[2].length ? 655 : 445);
+  const pos = {};
+  cols.forEach((arr, ci) => {
+    const totalH = arr.length * nodeH + Math.max(0, arr.length - 1) * gapY;
+    const startY = (H - totalH) / 2;
+    arr.forEach((n, ri) => {
+      pos[n.id] = {x: colX[ci], y: startY + ri * (nodeH + gapY) + nodeH / 2, node: n};
+    });
+  });
+  const palette = {
+    variant:   {fill:'#eff6ff', stroke:'#2563eb', text:'#1e3a8a'},
+    gene:      {fill:'#f0fdf4', stroke:'#16a34a', text:'#14532d'},
+    moi:       {fill:'#eef2ff', stroke:'#6366f1', text:'#312e81'},
+    criterion: {fill:'#fff7ed', stroke:'#ea580c', text:'#9a3412'},
+    disease:   {fill:'#fdf2f8', stroke:'#db2777', text:'#831843'},
+    hpo:       {fill:'#f5f3ff', stroke:'#7c3aed', text:'#4c1d95'},
+  };
+  let edgesSvg = '';
+  for(const e of (graph.edges || [])){
+    const a = pos[e.from], b = pos[e.to];
+    if(!a || !b) continue;
+    const x1 = a.x + nodeW/2, y1 = a.y;
+    const x2 = b.x - nodeW/2, y2 = b.y;
+    const mx = (x1 + x2) / 2;
+    const tip = [e.relation, e.detail, e.source ? ('source: '+e.source) : '', e.release ? ('release: '+e.release) : ''].filter(Boolean).join(' · ');
+    edgesSvg += '<path d="M '+x1+' '+y1+' C '+mx+' '+y1+', '+mx+' '+y2+', '+x2+' '+y2+'" fill="none" stroke="#94a3b8" stroke-width="1.5"><title>'+esc(tip)+'</title></path>';
+  }
+  let nodesSvg = '';
+  for(const [id, p] of Object.entries(pos)){
+    const n = p.node;
+    const st = palette[n.type] || {fill:'#f8fafc', stroke:'#64748b', text:'#0f172a'};
+    const raw = String(n.label || id);
+    const lbl = raw.length > 22 ? raw.slice(0, 20) + '…' : raw;
+    const tip = n.type.toUpperCase() + ': ' + raw + (n.gt ? ' (GT '+n.gt+')' : '') + (n.transcript ? ' ['+n.transcript+']' : '');
+    nodesSvg += '<g><title>'+esc(tip)+'</title>';
+    nodesSvg += '<rect x="'+(p.x - nodeW/2)+'" y="'+(p.y - nodeH/2)+'" width="'+nodeW+'" height="'+nodeH+'" rx="7" fill="'+st.fill+'" stroke="'+st.stroke+'" stroke-width="1.5" />';
+    nodesSvg += '<text x="'+p.x+'" y="'+(p.y - 4)+'" text-anchor="middle" font-size="8.5" font-family="ui-monospace,monospace" fill="#64748b">'+esc(n.type.toUpperCase())+'</text>';
+    nodesSvg += '<text x="'+p.x+'" y="'+(p.y + 10)+'" text-anchor="middle" font-size="11" font-weight="600" font-family="ui-monospace,monospace" fill="'+st.text+'">'+esc(lbl)+'</text>';
+    nodesSvg += '</g>';
+  }
+  return '<div class="graph-wrap"><svg viewBox="0 0 '+W+' '+H+'" style="width:100%; max-width:'+W+'px; height:auto; display:block">'+edgesSvg+nodesSvg+'</svg><div class="hint">Hover any node or edge for source &amp; annotation release provenance.</div></div>';
+}
+
+function renderScoreBars(components){
+  if(!components || !Object.keys(components).length) return '';
+  const entries = Object.entries(components);
+  const maxAbs = Math.max(1, ...entries.map(([,v]) => Math.abs(Number(v)||0)));
+  let h = '<div class="score-bars">';
+  for(const [k, v] of entries){
+    const num = Number(v) || 0;
+    const pct = Math.min(100, Math.abs(num) / maxAbs * 100).toFixed(1);
+    h += '<div class="sbar-item"><div class="sbar-top"><span>'+esc(k)+'</span><strong>'+esc(num.toFixed ? num.toFixed(2) : num)+'</strong></div><div class="sbar-track"><div class="sbar-fill'+(num<0?' neg':'')+'" style="width:'+pct+'%"></div></div></div>';
+  }
+  h += '</div>';
+  return h;
+}
+
+// ───────────────────── ACMG Pill Matrix ─────────────────────
+
+function pillClassFor(rec){
+  if(!rec || rec.met !== 'met') return '';
+  const s = rec.strength || '';
+  if(rec.direction === 'pathogenic'){
+    if(s === 'Very Strong') return 'p-vs';
+    if(s === 'Strong') return 'p-s';
+    if(s === 'Moderate') return 'p-m';
+    return 'p-sup';
+  }
+  if(s === 'Stand-alone') return 'b-sa';
+  if(s === 'Strong') return 'b-s';
+  if(s === 'Moderate') return 'b-m';
+  return 'b-sup';
+}
+
+function renderAcmgMatrix(criteria, draftMap, priorMap, toggleFn, disabled){
+  const byCode = {};
+  for(const c of (criteria || [])) byCode[c.code] = c;
+  function row(label, codes){
+    let h = '<div class="acmg-row"><span class="acmg-row-lbl">'+label+'</span>';
+    for(const code of codes){
+      const rec = byCode[code];
+      const cls = pillClassFor(rec);
+      const isOv = !!(draftMap[code] || (priorMap||{})[code]);
+      const nextVal = (rec && rec.met === 'met') ? 'not_met' : 'met';
+      const tip = rec ? (code+': '+rec.met+(rec.strength?' ('+rec.strength+', '+rec.points+' pts)':'')+' — '+(rec.reason||rec.missing_input||'')) : (code+': not evaluated');
+      h += '<button type="button" class="acmg-pill '+cls+(isOv?' ov':'')+'" title="'+esc(tip)+'"'+(disabled?' disabled':'')+' onclick="'+toggleFn+'('+esc(JSON.stringify(code))+','+esc(JSON.stringify(nextVal))+')">'+esc(code)+(rec&&rec.met==='met'&&rec.strength&&rec.strength!=='Stand-alone'?'·'+rec.strength[0]:'')+'</button>';
+    }
+    return h + '</div>';
+  }
+  return '<div class="acmg-matrix">'+row('Pathogenic', PATH_CODES)+row('Benign', BEN_CODES)+'<div class="hint">Click any ACMG pill to toggle met / not_met, or pick a specific strength in the table below.</div></div>';
+}
+
+// ───────────────────── Literature Widget ─────────────────────
+
+async function loadLiteratureInto(elId, gene, variant){
+  const el = $(elId);
+  if(!el) return;
+  el.innerHTML = '<div class="meta">checking local PubTator3 / LitVar2 cache…</div>';
+  const params = new URLSearchParams();
+  if(gene) params.set('gene', gene);
+  if(variant) params.set('variant', variant);
+  params.set('limit', '10');
+  const d = await (await fetch('/api/literature?'+params)).json();
+  if(d.error){ el.innerHTML = '<div class="err">'+esc(d.error)+'</div>'; return; }
+  const blocks = [...(d.variants||[]), ...(d.genes||[])];
+  if(!blocks.length){ el.innerHTML = '<div class="meta">No gene or variant identifier to look up.</div>'; return; }
+  let h = '';
+  for(const b of blocks){
+    h += '<div class="card" style="margin-top:6px"><h3>'+esc(b.kind.toUpperCase())+': '+esc(b.query)+' <span class="badge st-'+(b.status==='cached'?'met':'not_evaluable')+'">'+esc(b.status)+'</span>'+(b.source?' <span class="hint">'+esc(b.source)+(b.total_hits!==null?' · '+esc(b.total_hits)+' total hits':'')+'</span>':'')+'</h3>';
+    if(b.citations && b.citations.length){
+      for(const c of b.citations){
+        h += '<div class="lit-item"><a target="_blank" rel="noopener" href="https://pubmed.ncbi.nlm.nih.gov/'+encodeURIComponent(c.pmid)+'/">PMID '+esc(c.pmid)+' ↗</a> '+(c.year?'<span class="badge st-not_met">'+esc(c.year)+'</span> ':'')+(c.journal?'<span class="hint">'+esc(c.journal)+'</span>':'')+'<div style="margin-top:3px">'+esc(c.title||'(title not cached)')+'</div></div>';
+      }
+    } else if(b.status === 'not_fetched'){
+      const flag = b.kind === 'gene' ? '--gene '+shellQuote(b.query) : '--variant '+shellQuote(b.query);
+      h += '<div class="hint">Not cached locally. Fetch offline metadata with: <code>vcfclick annotations fetch-literature '+esc(flag)+'</code></div>';
+    } else {
+      h += '<div class="hint">Queried ('+esc(b.source||'cache')+'), no citations found.</div>';
+    }
+    h += '</div>';
+  }
+  el.innerHTML = h;
+}
+
+// ───────────────────── SQL / Ask / Trio / Combine ─────────────────────
 
 async function runQuery(){
   showResult($('q-out'), await postJson('/api/query', {sql:$('q-sql').value}));
@@ -318,23 +739,719 @@ async function runTrio(){
   const p = new URLSearchParams(q);
   showResult($('t-out'), await (await fetch('/api/trio?'+p)).json());
 }
+
+// ───────────────────── Rank tab ─────────────────────
+
+let LAST_RANK_DOC = null;
+
+function inspectVariant(proband, variant, hpoText, rankCandIdx){
+  $('e-proband').value = proband;
+  $('e-var').value = variant;
+  if(hpoText !== undefined) $('e-hpo').value = hpoText;
+  $('e-acmg').checked = true;
+  EV_STATE.rankCandidate = (typeof rankCandIdx === 'number' && LAST_RANK_DOC) ? LAST_RANK_DOC.candidates[rankCandIdx] : null;
+  switchTab('evidence');
+  runEvidence();
+}
+
+function seedCaseFromRank(){
+  $('nc-proband').value = $('r-proband').value;
+  $('nc-mode').value = $('r-mode').value;
+  $('nc-hpo').value = $('r-hpo').value;
+  $('nc-limit').value = $('r-limit').value || 50;
+  $('nc-sf').checked = $('r-sf').checked;
+  if(!$('nc-name').value) $('nc-name').value = ($('r-proband').value || 'case').toLowerCase().replace(/[^a-z0-9_-]/g, '_') + '_case';
+  switchTab('cases');
+  $('new-case-box').style.display = 'block';
+  updateNewCaseCmd();
+}
+
 async function runRank(){
-  const body = {proband:$('r-proband').value, mode:$('r-mode').value, limit:Number($('r-limit').value) || 50,
-    hpo:$('r-hpo').value.split(/[\s,]+/).filter(Boolean)};
+  const body = {
+    proband:$('r-proband').value,
+    mode:$('r-mode').value,
+    limit:Number($('r-limit').value) || 50,
+    hpo:$('r-hpo').value.split(/[\s,]+/).filter(Boolean),
+    secondary_findings:$('r-sf').checked,
+  };
   if($('r-phase').value) body.phase = $('r-phase').value;
   $('r-out').innerHTML = '<div class="meta">ranking…</div>';
   const d = await postJson('/api/rank', body);
   if(d.error){ $('r-out').innerHTML = '<div class="err">'+esc(d.error)+'</div>'; return; }
+  LAST_RANK_DOC = d;
   let h = '<div class="note">'+esc(d.banner)+'</div>';
   if(d.notes && d.notes.length) h += '<div class="meta">'+d.notes.map(esc).join('<br>')+'</div>';
   if(d.phase) h += '<div class="meta">phase: '+esc(d.phase.mode)+' (hint '+esc(d.phase.hint)+'; proband phased hets: '+d.phase.proband_phased_hets.read_backed+' read-backed, '+d.phase.proband_phased_hets.statistical+' statistical)</div>';
-  const rows = d.candidates.map(c => [c.rank, c.tier, c.score, c.gene, c.model,
-    c.variants.map(v => v.chrom+':'+v.pos+':'+v.ref+':'+v.alt+(v.side?' ('+v.side+')':'')).join(', '),
-    (c.best_disease||{}).id || '', phaseCell(c.phase), phaseFlags(c.phase)]);
-  h += renderTable(['rank','tier','score','gene','model','variants','best disease','phase','flags'], rows);
+  const hpoVal = $('r-hpo').value;
+  if(!d.candidates || !d.candidates.length){
+    h += '<div class="meta">0 candidates</div>';
+  } else {
+    h += '<div class="results"><table><thead><tr><th>rank</th><th>tier</th><th>score</th><th>gene</th><th>model</th><th>ACMG</th><th>variants</th><th>best disease</th><th>phase</th><th>flags</th><th>inspect</th></tr></thead><tbody>';
+    d.candidates.forEach((c, idx) => {
+      const vKeys = c.variants.map(v => v.chrom+':'+v.pos+':'+v.ref+':'+v.alt);
+      const vDisp = c.variants.map(v => v.chrom+':'+v.pos+':'+v.ref+':'+v.alt+(v.side?' ('+v.side+')':'')).join(', ');
+      const btns = vKeys.map(vk => '<button class="sec sm" onclick="inspectVariant('+esc(JSON.stringify(body.proband))+','+esc(JSON.stringify(vk))+','+esc(JSON.stringify(hpoVal))+','+idx+')">Inspect</button>').join(' ');
+      h += '<tr><td>'+esc(c.rank)+'</td><td>'+tierBadge(c.tier)+'</td><td>'+esc(c.score)+'</td><td><strong>'+esc(c.gene||'')+'</strong></td><td><span class="badge moi-pill">'+esc(c.model)+'</span></td><td>'+clsBadge(c.acmg_class)+'</td><td>'+esc(vDisp)+'</td><td>'+esc((c.best_disease||{}).id||'')+'</td><td>'+esc(phaseCell(c.phase))+'</td><td>'+esc(phaseFlags(c.phase))+'</td><td>'+btns+'</td></tr>';
+    });
+    h += '</tbody></table></div><div class="meta">'+d.candidates.length+' candidates</div>';
+  }
+  if(d.secondary_findings){
+    const sf = d.secondary_findings;
+    h += '<div class="card"><h3>Secondary findings ('+esc(sf.list_version||'ACMG SF v3.2')+') <span class="badge tag-secondary_finding">'+(sf.findings||[]).length+' finding(s)</span></h3>';
+    if(sf.findings && sf.findings.length){
+      h += '<div class="results"><table><thead><tr><th>gene</th><th>variant</th><th>GT</th><th>MOI</th><th>evidence</th><th>disease</th><th>inspect</th></tr></thead><tbody>';
+      for(const f of sf.findings){
+        const vk = f.chrom+':'+f.pos+':'+f.ref+':'+f.alt;
+        h += '<tr><td><strong>'+esc(f.gene)+'</strong></td><td>'+esc(vk)+'</td><td>'+esc(f.proband_gt||'')+'</td><td>'+esc(f.moi||'')+'</td><td>'+esc(f.evidence||'')+'</td><td class="wrap">'+esc(f.disease||'')+'</td><td><button class="sec sm" onclick="inspectVariant('+esc(JSON.stringify(body.proband))+','+esc(JSON.stringify(vk))+','+esc(JSON.stringify(hpoVal))+',null)">Inspect</button></td></tr>';
+      }
+      h += '</tbody></table></div>';
+    } else {
+      h += '<div class="meta">No reportable ACMG SF v3.2 findings.</div>';
+    }
+    if(sf.recessive_carriers_excluded && sf.recessive_carriers_excluded.length){
+      h += '<div class="hint">Single AR carriers excluded per ACMG SF v3.2: '+sf.recessive_carriers_excluded.length+'</div>';
+    }
+    h += '</div>';
+  }
   h += '<div class="meta">'+d.attribution.map(esc).join('<br>')+'</div>';
   $('r-out').innerHTML = h;
 }
+
+// ───────────────────── Evidence & ACMG Sandbox ─────────────────────
+
+let EV_STATE = {proband:'', variant:'', record:null, doc:null, draftOverrides:{}, rankCandidate:null};
+
+function renderEvidenceCards(items){
+  if(!items || !items.length) return '<div class="meta">No evidence items.</div>';
+  return '<div class="ev-grid">' + items.map(it => {
+    const src = it.source ? '<div class="hint">'+esc(it.source)+'</div>' : '';
+    return '<div class="ev-card"><div class="ev-head"><span>'+esc(it.code)+'</span>'+stateBadge(it.state)+'</div><div>'+esc(it.summary||it.detail||'')+'</div>'+src+'</div>';
+  }).join('') + '</div>';
+}
+
+function strengthOptionsFor(code, selected){
+  const std = ['Supporting','Moderate','Strong','Very Strong'];
+  const opts = code === 'BA1' ? ['Stand-alone'] : std;
+  let h = '<option value=""'+(selected===''?' selected':'')+'>(engine)</option>';
+  h += '<option value="not_met"'+(selected==='not_met'?' selected':'')+'>not_met</option>';
+  h += '<option value="met"'+(selected==='met'?' selected':'')+'>met (default)</option>';
+  for(const s of opts){
+    h += '<option value="'+esc(s)+'"'+(selected===s?' selected':'')+'>'+esc(s)+'</option>';
+  }
+  return h;
+}
+
+function renderAcmgSummaryCard(before, after, banner){
+  const changed = before && after && (before.points !== after.points || before.class !== after.class);
+  const cur = after || before;
+  let h = '<div class="card">';
+  if(banner) h += '<div class="note" style="margin-top:0">'+esc(banner)+'</div>';
+  h += '<h3>ACMG Classification ';
+  if(changed){
+    h += clsBadge(before.class)+' ('+esc(before.points)+' pts) &rarr; '+clsBadge(after.class)+' ('+esc(after.points)+' pts)';
+  } else if(cur){
+    h += clsBadge(cur.class)+' <span class="hint">'+esc(cur.points)+' pts · Richards 2015: '+esc(cur.acmg2015||'—')+'</span>';
+  }
+  if(cur && cur.override) h += ' <span class="override-pill">'+esc(cur.override)+'</span>';
+  h += '</h3>';
+  if(cur){
+    h += '<div class="pts-bar"><div class="pts-marker" style="left:'+ptsPercent(cur.points)+'%"></div></div>';
+    h += '<div class="hint">Benign (&le;-7) · LB (-6..-1) · VUS (0..5) · LP (6..9) · Pathogenic (&ge;10) · Met: '+esc((cur.met||[]).join(', ')||'none')+'</div>';
+  }
+  h += '</div>';
+  return h;
+}
+
+function renderCriteriaTable(criteria, draftMap, priorMap, onChangeFn, disabled){
+  if(!criteria || !criteria.length) return '<div class="meta">No ACMG criteria available.</div>';
+  let h = '<div class="results"><table><thead><tr><th>code</th><th>dir</th><th>state</th><th>strength</th><th>pts</th><th>override</th><th>reason</th></tr></thead><tbody>';
+  for(const c of criteria){
+    const draftVal = draftMap[c.code] || '';
+    const priorVal = (priorMap || {})[c.code] || '';
+    const pill = draftVal ? '<span class="override-pill">draft</span>' : (priorVal ? '<span class="override-pill log">log: '+esc(priorVal)+'</span>' : '');
+    const sel = '<select class="crit-sel"'+(disabled?' disabled':'')+' onchange="'+onChangeFn+'('+esc(JSON.stringify(c.code))+', this.value)">'+strengthOptionsFor(c.code, draftVal)+'</select>';
+    h += '<tr><td><strong>'+esc(c.code)+'</strong>'+pill+'</td><td>'+esc(c.direction)+'</td><td>'+stateBadge(c.met)+'</td><td>'+esc(c.strength||'—')+'</td><td>'+esc(c.points)+'</td><td>'+sel+'</td><td class="wrap">'+esc(c.reason||c.missing_input||'')+'</td></tr>';
+  }
+  h += '</tbody></table></div>';
+  return h;
+}
+
+async function runEvidence(){
+  const proband = $('e-proband').value;
+  const variant = $('e-var').value.trim();
+  const hpo = $('e-hpo').value.split(/[\s,]+/).filter(Boolean);
+  $('e-out').innerHTML = '<div class="meta">collecting evidence…</div>';
+  await loadAcmgCatalog();
+  const body = {
+    proband,
+    variant: variant || null,
+    hpo,
+    acmg: $('e-acmg').checked,
+    acmg_pp4_phenotype: $('e-pp4').checked,
+    acmg_ps4_case_store: $('e-ps4').checked,
+    acmg_allow_pp5_bp6: $('e-pp5').checked,
+    acmg_lb_two_supporting: $('e-lb2').checked,
+  };
+  const d = await postJson('/api/evidence', body);
+  if(d.error){ $('e-out').innerHTML = '<div class="err">'+esc(d.error)+'</div>'; return; }
+  const variants = d.variants || [];
+  if(!variants.length){
+    $('e-out').innerHTML = '<div class="note">No matching variant evidence records found for '+esc(proband)+(variant?' at '+esc(variant):'')+'.</div>';
+    return;
+  }
+  const rec = variants[0];
+  const vk = rec.chrom+':'+rec.pos+':'+rec.ref+':'+rec.alt;
+  const rc = EV_STATE.rankCandidate && (EV_STATE.rankCandidate.variants||[]).some(v => (v.chrom+':'+v.pos+':'+v.ref+':'+v.alt)===vk) ? EV_STATE.rankCandidate : null;
+  EV_STATE = {proband, variant:vk, record:rec, doc:d, draftOverrides:{}, rankCandidate:rc};
+  renderEvidenceView(null);
+}
+
+async function onEvOverride(code, val){
+  if(val) EV_STATE.draftOverrides[code] = val;
+  else delete EV_STATE.draftOverrides[code];
+  const base = ((EV_STATE.record||{}).acmg||{}).criteria || [];
+  const prev = await postJson('/api/acmg/preview', {
+    variant: EV_STATE.variant,
+    criteria: base,
+    overrides: EV_STATE.draftOverrides,
+  });
+  if(prev.error){ $('e-prev-err').innerHTML = '<div class="err">'+esc(prev.error)+'</div>'; return; }
+  renderEvidenceView(prev);
+}
+
+function resetEvOverrides(){
+  EV_STATE.draftOverrides = {};
+  renderEvidenceView(null);
+}
+
+function renderEvidenceView(preview){
+  const rec = EV_STATE.record;
+  const acmg = rec.acmg || null;
+  const gene = (rec.genes||[])[0] || '';
+  const rc = EV_STATE.rankCandidate;
+  let h = '<div class="card"><h3>'+esc(gene ? gene + ' · ' : '')+'<code>'+esc(EV_STATE.variant)+'</code> <span class="hint">proband '+esc(EV_STATE.proband)+' · models: '+esc((rec.models||[]).join(', ')||'—')+'</span></h3>';
+  h += externalLinksHtml(EV_STATE.variant, gene, rc && rc.best_disease ? rc.best_disease.id : null);
+  if(rc && rc.evidence_graph){
+    h += '<h4 style="margin:10px 0 4px; font-size:12.5px">Evidence Graph</h4>' + renderEvidenceGraphSvg(rc.evidence_graph);
+    if(rc.components) h += '<h4 style="margin:10px 0 4px; font-size:12.5px">Score Breakdown</h4>' + renderScoreBars(rc.components);
+  }
+  h += '<h4 style="margin:10px 0 4px; font-size:12.5px">Evidence Items</h4>' + renderEvidenceCards(rec.items || []);
+  h += '</div>';
+  h += '<div id="e-prev-err"></div>';
+  if(acmg){
+    const before = preview ? preview.before : {points:acmg.points, class:acmg.class, override:acmg.override, met:acmg.met, acmg2015:(acmg.acmg2015||{}).class};
+    const after = preview ? preview.after : before;
+    const crit = preview ? preview.criteria : (acmg.criteria || []);
+    h += renderAcmgSummaryCard(before, after, (EV_STATE.doc.acmg||{}).banner || (preview||{}).banner);
+    h += '<div class="card"><div class="toolbar" style="margin-top:0"><strong style="font-size:13px">Interactive ACMG Matrix &amp; Simulator</strong> <button class="sec sm" onclick="resetEvOverrides()">Reset overrides</button></div>';
+    h += renderAcmgMatrix(crit, EV_STATE.draftOverrides, {}, 'onEvOverride', false);
+    h += renderCriteriaTable(crit, EV_STATE.draftOverrides, {}, 'onEvOverride', false);
+    const critFlags = Object.entries(EV_STATE.draftOverrides).map(([k,v]) => '--criterion '+shellQuote(k+'='+v)).join(' ');
+    const cmd = 'vcfclick db case tag '+shellQuote(DB_NAME||'DB')+' CASE '+shellQuote(EV_STATE.variant)+' --tag candidate --curator YOU'+(critFlags?' '+critFlags:'');
+    h += '<div class="meta">CLI equivalent: <button class="sec sm" onclick="copyText('+esc(JSON.stringify(cmd))+')">Copy</button></div><pre class="cmd">'+esc(cmd)+'</pre></div>';
+  }
+  h += '<div id="e-lit"></div>';
+  $('e-out').innerHTML = h;
+  loadLiteratureInto('e-lit', gene, EV_STATE.variant);
+}
+
+// ───────────────────── Emedgene-Style Cases Workbench ─────────────────────
+
+let ACTIVE_CASE = null;
+// {name, doc, selectedVariant, draftOverrides, preview, subtab, filters:{q, quick, tier, model, acmg, tag}}
+
+function toggleNewCase(){
+  const box = $('new-case-box');
+  box.style.display = box.style.display === 'none' ? 'block' : 'none';
+  updateNewCaseCmd();
+}
+
+function updateNewCaseCmd(){
+  const name = ($('nc-name').value || 'CASE').trim();
+  const proband = $('nc-proband').value || 'PROBAND';
+  const mode = $('nc-mode').value || 'focused';
+  const limit = $('nc-limit').value || '50';
+  const hpo = $('nc-hpo').value.split(/[\s,]+/).filter(Boolean);
+  const preset = $('nc-preset').value.trim();
+  const parts = ['vcfclick', 'db', 'case', 'create', shellQuote(DB_NAME||'DB'), shellQuote(name), '--proband', shellQuote(proband), '--mode', mode, '--limit', limit];
+  if(hpo.length) parts.push('--hpo', shellQuote(hpo.join(',')));
+  if(preset) parts.push('--preset', shellQuote(preset));
+  if($('nc-sf').checked) parts.push('--secondary-findings');
+  if($('nc-pp4').checked) parts.push('--acmg-pp4-phenotype');
+  if($('nc-ps4').checked) parts.push('--acmg-ps4-case-store');
+  if($('nc-if').checked) parts.push('--internal-frequency');
+  $('nc-cmd').textContent = parts.join(' ');
+}
+
+async function submitNewCase(){
+  const body = {
+    case: $('nc-name').value.trim(),
+    proband: $('nc-proband').value,
+    mode: $('nc-mode').value,
+    limit: Number($('nc-limit').value) || 50,
+    hpo: $('nc-hpo').value.split(/[\s,]+/).filter(Boolean),
+    preset: $('nc-preset').value.trim() || null,
+    secondary_findings: $('nc-sf').checked,
+    pp4_phenotype: $('nc-pp4').checked,
+    ps4_case_store: $('nc-ps4').checked,
+    internal_frequency: $('nc-if').checked,
+  };
+  $('nc-out').innerHTML = '<div class="meta">creating case…</div>';
+  const d = await postJson('/api/cases/create', body, true);
+  if(d.error){ $('nc-out').innerHTML = '<div class="err">'+esc(d.error)+'</div>'; return; }
+  $('nc-out').innerHTML = '<div class="ok">Saved case '+esc(d.summary.name)+' (run '+esc(d.run)+', '+esc(d.summary.candidates)+' candidates).</div>';
+  $('new-case-box').style.display = 'none';
+  await loadCases();
+  openCase(d.summary.name, d.document);
+}
+
+async function loadCases(){
+  const d = await (await fetch('/api/cases')).json();
+  if(d.error){ $('cases-list').innerHTML = '<div class="err">'+esc(d.error)+'</div>'; return; }
+  if(typeof d.curate === 'boolean'){ CURATE_ENABLED = d.curate; updateModeUi(); }
+  const rows = d.cases || [];
+  if(!rows.length){
+    $('cases-list').innerHTML = '<div class="card"><h3>No saved cases yet</h3><p class="hint">Click <strong>+ New case</strong> above to rank a proband and launch the interactive case interpretation workbench, or run <code>vcfclick analyze VCF --proband ID</code> in your terminal.</p></div>';
+    return;
+  }
+  let h = '<div class="results"><table><thead><tr><th>case</th><th>proband</th><th>mode</th><th>runs</th><th>candidates</th><th>tagged</th><th>log</th><th>status</th><th>actions</th></tr></thead><tbody>';
+  for(const c of rows){
+    if(c.error){
+      h += '<tr><td>'+esc(c.name)+'</td><td colspan="8" class="err">'+esc(c.error)+'</td></tr>';
+      continue;
+    }
+    const sel = ACTIVE_CASE && ACTIVE_CASE.name === c.name ? ' class="selected"' : '';
+    const st = c.finalized ? '<span class="badge st-fin">FINALIZED</span>' : '<span class="badge st-open">OPEN</span>';
+    h += '<tr'+sel+'><td><strong>'+esc(c.name)+'</strong></td><td>'+esc(c.proband||'')+'</td><td>'+esc(c.mode||'')+'</td><td>'+esc(c.runs)+'</td><td>'+esc(c.candidates)+'</td><td>'+esc(c.tagged_variants||0)+'</td><td>'+esc(c.log_entries||0)+'</td><td>'+st+'</td><td><button class="run sm" onclick="openCase('+esc(JSON.stringify(c.name))+')">Open</button> <a href="/cases/'+encodeURIComponent(c.name)+'" target="_blank" rel="noopener">HTML ↗</a></td></tr>';
+  }
+  h += '</tbody></table></div>';
+  $('cases-list').innerHTML = h;
+}
+
+async function openCase(name, preloadedDoc){
+  await loadAcmgCatalog();
+  const doc = preloadedDoc || await (await fetch('/api/cases/'+encodeURIComponent(name))).json();
+  if(doc.error){ $('case-detail').innerHTML = '<div class="err">'+esc(doc.error)+'</div>'; return; }
+  ACTIVE_CASE = {
+    name,
+    doc,
+    selectedVariant: null,
+    draftOverrides: {},
+    preview: null,
+    subtab: 'graph',
+    logScope: 'variant',
+    filters: {q:'', quick:'all', tier:'', model:'', acmg:'', tag:''},
+  };
+  const run = ((doc.case||{}).runs||[]).slice(-1)[0];
+  const firstCand = ((run||{}).rank||{}).candidates?.[0]?.variants?.[0];
+  if(firstCand){
+    ACTIVE_CASE.selectedVariant = firstCand.chrom+':'+firstCand.pos+':'+firstCand.ref+':'+firstCand.alt;
+  }
+  renderCaseDetail();
+  hydrateCaseVariant();
+  loadCases();
+}
+
+function selectCaseVariant(vkey){
+  if(!ACTIVE_CASE) return;
+  ACTIVE_CASE.selectedVariant = vkey;
+  ACTIVE_CASE.draftOverrides = {};
+  ACTIVE_CASE.preview = null;
+  renderCaseQueue();
+  renderCaseVariantPanel();
+  hydrateCaseVariant();
+}
+
+function setCaseSubtab(st){
+  if(!ACTIVE_CASE) return;
+  ACTIVE_CASE.subtab = st;
+  renderCaseVariantPanel();
+}
+
+function setCaseFilter(key, val){
+  if(!ACTIVE_CASE) return;
+  ACTIVE_CASE.filters[key] = val;
+  renderCaseQueue();
+}
+
+function setQuickFilter(q){
+  if(!ACTIVE_CASE) return;
+  ACTIVE_CASE.filters.quick = q;
+  document.querySelectorAll('#case-quick-pills .fpill').forEach(b => b.classList.toggle('on', b.dataset.qf === q));
+  renderCaseQueue();
+}
+
+async function hydrateCaseVariant(){
+  if(!ACTIVE_CASE || !ACTIVE_CASE.selectedVariant) return;
+  const st = (ACTIVE_CASE.doc.classifications || []).find(c => c.variant === ACTIVE_CASE.selectedVariant);
+  if(!st || !st.overrides || !Object.keys(st.overrides).length) return;
+  const v = ACTIVE_CASE.selectedVariant;
+  const prev = await postJson('/api/acmg/preview', {
+    case: ACTIVE_CASE.name,
+    variant: v,
+    overrides: {},
+  });
+  if(!prev.error && ACTIVE_CASE && ACTIVE_CASE.selectedVariant === v){
+    ACTIVE_CASE.preview = prev;
+    renderCaseVariantPanel();
+  }
+}
+
+async function onCaseOverride(code, val){
+  if(!ACTIVE_CASE || !ACTIVE_CASE.selectedVariant) return;
+  if(val) ACTIVE_CASE.draftOverrides[code] = val;
+  else delete ACTIVE_CASE.draftOverrides[code];
+  const prev = await postJson('/api/acmg/preview', {
+    case: ACTIVE_CASE.name,
+    variant: ACTIVE_CASE.selectedVariant,
+    overrides: ACTIVE_CASE.draftOverrides,
+  });
+  if(prev.error){ $('cv-err').innerHTML = '<div class="err">'+esc(prev.error)+'</div>'; return; }
+  ACTIVE_CASE.preview = prev;
+  renderCaseVariantPanel();
+}
+
+function resetCaseOverrides(){
+  if(!ACTIVE_CASE) return;
+  ACTIVE_CASE.draftOverrides = {};
+  ACTIVE_CASE.preview = null;
+  renderCaseVariantPanel();
+  hydrateCaseVariant();
+}
+
+function buildTagCmd(){
+  if(!ACTIVE_CASE || !ACTIVE_CASE.selectedVariant) return '';
+  const tag = $('cv-tag') ? $('cv-tag').value : 'candidate';
+  const cls = $('cv-class') ? $('cv-class').value : '';
+  const curator = ($('cv-curator') ? $('cv-curator').value.trim() : '') || localStorage.getItem('vcfclick_curator') || 'CURATOR';
+  const note = $('cv-note') ? $('cv-note').value.trim() : '';
+  const parts = ['vcfclick', 'db', 'case', 'tag', shellQuote(DB_NAME||'DB'), shellQuote(ACTIVE_CASE.name), shellQuote(ACTIVE_CASE.selectedVariant), '--tag', tag, '--curator', shellQuote(curator)];
+  if(cls) parts.push('--class', cls);
+  for(const [k,v] of Object.entries(ACTIVE_CASE.draftOverrides)){
+    parts.push('--criterion', shellQuote(k+'='+v));
+  }
+  if(note) parts.push('--note', shellQuote(note));
+  return parts.join(' ');
+}
+
+function refreshTagCmd(){
+  const el = $('cv-cmd');
+  if(el) el.textContent = buildTagCmd();
+}
+
+async function quickTagVariant(tag){
+  if(!ACTIVE_CASE || !ACTIVE_CASE.selectedVariant || !CURATE_ENABLED) return;
+  let curator = localStorage.getItem('vcfclick_curator') || ($('cv-curator') ? $('cv-curator').value.trim() : '');
+  if(!curator){
+    curator = (prompt('Curator name for audit log:') || '').trim();
+    if(!curator) return;
+  }
+  localStorage.setItem('vcfclick_curator', curator);
+  const d = await postJson('/api/cases/'+encodeURIComponent(ACTIVE_CASE.name)+'/tag', {
+    variant: ACTIVE_CASE.selectedVariant,
+    tag,
+    criteria: {},
+    curator,
+  }, true);
+  if(d.error){ alert(d.error); return; }
+  ACTIVE_CASE.doc = d.document;
+  renderCaseDetail();
+  await hydrateCaseVariant();
+  loadCases();
+}
+
+async function saveCaseTag(){
+  if(!ACTIVE_CASE || !ACTIVE_CASE.selectedVariant) return;
+  const curator = $('cv-curator').value.trim();
+  if(curator) localStorage.setItem('vcfclick_curator', curator);
+  const body = {
+    variant: ACTIVE_CASE.selectedVariant,
+    tag: $('cv-tag').value,
+    class: $('cv-class').value || null,
+    criteria: ACTIVE_CASE.draftOverrides,
+    note: $('cv-note').value || null,
+    curator,
+  };
+  $('cv-status').innerHTML = '<div class="meta">saving entry…</div>';
+  const d = await postJson('/api/cases/'+encodeURIComponent(ACTIVE_CASE.name)+'/tag', body, true);
+  if(d.error){ $('cv-status').innerHTML = '<div class="err">'+esc(d.error)+'</div>'; return; }
+  ACTIVE_CASE.doc = d.document;
+  ACTIVE_CASE.draftOverrides = {};
+  ACTIVE_CASE.preview = null;
+  renderCaseDetail();
+  await hydrateCaseVariant();
+  if($('cv-status')) $('cv-status').innerHTML = '<div class="ok">Recorded log entry #'+esc(d.entry.seq)+' for '+esc(d.entry.variant)+' ('+esc(d.entry.tag)+').</div>';
+  loadCases();
+}
+
+async function finalizeActiveCase(){
+  if(!ACTIVE_CASE) return;
+  const curator = ($('fin-curator') ? $('fin-curator').value.trim() : '') || localStorage.getItem('vcfclick_curator') || '';
+  if(!curator){ $('fin-status').innerHTML = '<div class="err">Enter a curator name to finalize.</div>'; return; }
+  if(!confirm('Finalize case "'+ACTIVE_CASE.name+'"? Finalized cases are immutable and refuse all future writes.')) return;
+  localStorage.setItem('vcfclick_curator', curator);
+  const d = await postJson('/api/cases/'+encodeURIComponent(ACTIVE_CASE.name)+'/finalize', {curator}, true);
+  if(d.error){ $('fin-status').innerHTML = '<div class="err">'+esc(d.error)+'</div>'; return; }
+  ACTIVE_CASE.doc = d.document;
+  renderCaseDetail();
+  loadCases();
+}
+
+function caseVariantEntries(doc){
+  const run = ((doc.case||{}).runs||[]).slice(-1)[0] || {};
+  const rank = run.rank || {};
+  const clsByVar = {};
+  for(const c of (doc.classifications || [])) clsByVar[c.variant] = c;
+  const evByVar = {};
+  for(const r of ((run.evidence||{}).variants || [])) evByVar[r.chrom+':'+r.pos+':'+r.ref+':'+r.alt] = r;
+  const out = [];
+  for(const c of (rank.candidates || [])){
+    for(const v of (c.variants || [])){
+      const vk = v.chrom+':'+v.pos+':'+v.ref+':'+v.alt;
+      const st = clsByVar[vk] || null;
+      const ev = evByVar[vk] || null;
+      const effAcmg = (st && st.acmg) ? st.acmg : (ev && ev.acmg ? ev.acmg : null);
+      const effClass = (st && st.curator_class) || (effAcmg && effAcmg.class) || c.acmg_class || '';
+      out.push({vkey:vk, v, cand:c, st, ev, effAcmg, effClass});
+    }
+  }
+  return out;
+}
+
+function renderCaseDetail(){
+  if(!ACTIVE_CASE){ $('case-detail').innerHTML = ''; return; }
+  const {name, doc, filters} = ACTIVE_CASE;
+  const sum = doc.summary || {};
+  const fin = sum.finalized;
+  const run = ((doc.case||{}).runs||[]).slice(-1)[0] || {};
+  const rank = run.rank || {};
+  const hpoTerms = ((run.hpo||{}).terms||[]).map(t => t.id + (t.weight && t.weight !== 1 ? '='+t.weight : ''));
+  const entries = caseVariantEntries(doc);
+  const t1Count = entries.filter(e => String(e.cand.tier||'').includes('1')).length;
+  const plpCount = entries.filter(e => e.effClass === 'P' || e.effClass === 'LP').length;
+  const repCount = (doc.classifications || []).filter(c => c.tag === 'reported').length;
+  const sfCount = ((rank.secondary_findings||{}).findings || []).length;
+
+  let h = '<div class="card">';
+  h += '<h3>Case: '+esc(name)+' '+(fin?'<span class="badge st-fin">FINALIZED</span>':'<span class="badge st-open">OPEN</span>')+' <span class="hint">proband '+esc(sum.proband||'')+' · mode '+esc(sum.mode||'')+' · run '+esc(run.run||1)+'</span></h3>';
+  if(rank.banner) h += '<div class="note">'+esc(rank.banner)+'</div>';
+  if(hpoTerms.length) h += '<div style="margin:6px 0"><span class="hint" style="margin-right:6px">HPO:</span>'+hpoTerms.map(t=>'<span class="hpo-chip">'+esc(t)+'</span>').join('')+'</div>';
+
+  // Emedgene-style KPI strip
+  h += '<div class="kpi-strip">';
+  h += '<div class="kpi"><div class="k-num">'+t1Count+'</div><div class="k-lbl">Most Likely (T1)</div></div>';
+  h += '<div class="kpi"><div class="k-num">'+entries.length+'</div><div class="k-lbl">Candidates</div></div>';
+  h += '<div class="kpi"><div class="k-num">'+plpCount+'</div><div class="k-lbl">P / LP</div></div>';
+  h += '<div class="kpi"><div class="k-num">'+repCount+'</div><div class="k-lbl">Reported</div></div>';
+  h += '<div class="kpi"><div class="k-num">'+sfCount+'</div><div class="k-lbl">ACMG SF v3.2</div></div>';
+  h += '<div class="kpi"><div class="k-num">'+(doc.log||[]).length+'</div><div class="k-lbl">Audit Entries</div></div>';
+  h += '</div>';
+
+  h += '<div class="toolbar">';
+  h += '<a class="sec sm" style="text-decoration:none" href="/api/cases/'+encodeURIComponent(name)+'/report?format=html" target="_blank" rel="noopener">HTML report ↗</a>';
+  h += '<a class="sec sm" style="text-decoration:none" href="/api/cases/'+encodeURIComponent(name)+'/report?format=md" download="'+esc(name)+'.md">Markdown</a>';
+  h += '<a class="sec sm" style="text-decoration:none" href="/api/cases/'+encodeURIComponent(name)+'/report?format=json" download="'+esc(name)+'.json">JSON</a>';
+  if(!fin && CURATE_ENABLED){
+    h += '<span style="margin-left:auto; display:inline-flex; gap:6px; align-items:center"><input id="fin-curator" style="width:150px; padding:4px 8px; font-size:12px" placeholder="curator" value="'+esc(localStorage.getItem('vcfclick_curator')||'')+'" /><button class="danger" onclick="finalizeActiveCase()">Finalize case</button></span>';
+  } else if(fin){
+    h += '<span class="hint" style="margin-left:auto">Finalized by '+esc(fin.curator)+' at '+esc(fin.at)+'</span>';
+  }
+  h += '</div><div id="fin-status"></div>';
+
+  // Faceted Filter Bar
+  const models = [...new Set(entries.map(e => e.cand.model).filter(Boolean))];
+  const tiers = [...new Set(entries.map(e => e.cand.tier).filter(Boolean))];
+  h += '<div class="filter-bar">';
+  h += '<input style="max-width:210px; padding:4px 8px; font-size:12px" placeholder="Search gene, variant, disease…" value="'+esc(filters.q)+'" oninput="setCaseFilter(\'q\', this.value)" />';
+  h += '<span id="case-quick-pills" style="display:inline-flex; gap:4px; flex-wrap:wrap">';
+  for(const [qf, lbl] of [['all','All'],['t1','Tier 1'],['plp','P / LP'],['denovo','De novo'],['comphet','CompHet'],['reported','Reported'],['untagged','Untagged'],['no_excl','Hide Excluded']]){
+    h += '<button type="button" class="fpill'+(filters.quick===qf?' on':'')+'" data-qf="'+qf+'" onclick="setQuickFilter(\''+qf+'\')">'+lbl+'</button>';
+  }
+  h += '</span>';
+  h += '<select style="width:auto; padding:4px 7px; font-size:11.5px" onchange="setCaseFilter(\'tier\', this.value)"><option value="">Tier: All</option>'+tiers.map(t=>'<option'+(filters.tier===t?' selected':'')+'>'+esc(t)+'</option>').join('')+'</select>';
+  h += '<select style="width:auto; padding:4px 7px; font-size:11.5px" onchange="setCaseFilter(\'model\', this.value)"><option value="">Model: All</option>'+models.map(m=>'<option'+(filters.model===m?' selected':'')+'>'+esc(m)+'</option>').join('')+'</select>';
+  h += '<select style="width:auto; padding:4px 7px; font-size:11.5px" onchange="setCaseFilter(\'acmg\', this.value)"><option value="">ACMG: All</option>'+['P','LP','VUS','LB','B'].map(c=>'<option'+(filters.acmg===c?' selected':'')+'>'+c+'</option>').join('')+'</select>';
+  h += '<select style="width:auto; padding:4px 7px; font-size:11.5px" onchange="setCaseFilter(\'tag\', this.value)"><option value="">Tag: All</option>'+['reported','candidate','secondary_finding','excluded'].map(t=>'<option'+(filters.tag===t?' selected':'')+'>'+t+'</option>').join('')+'</select>';
+  h += '</div>';
+
+  // Split Master-Detail Workbench
+  h += '<div class="split-workbench">';
+  h += '<div class="queue-pane" id="case-queue-pane"></div>';
+  h += '<div class="inspector-pane" id="case-variant-panel"></div>';
+  h += '</div>';
+  h += '</div>';
+  $('case-detail').innerHTML = h;
+  renderCaseQueue();
+  renderCaseVariantPanel();
+}
+
+function renderCaseQueue(){
+  const pane = $('case-queue-pane');
+  if(!pane || !ACTIVE_CASE) return;
+  const {doc, filters, selectedVariant} = ACTIVE_CASE;
+  const all = caseVariantEntries(doc);
+  const q = (filters.q || '').trim().toLowerCase();
+  const filtered = all.filter(e => {
+    if(q){
+      const hay = [e.cand.gene, e.vkey, e.v.consequence, e.cand.model, (e.cand.best_disease||{}).id, (e.cand.best_disease||{}).name].filter(Boolean).join(' ').toLowerCase();
+      if(!hay.includes(q)) return false;
+    }
+    if(filters.tier && e.cand.tier !== filters.tier) return false;
+    if(filters.model && e.cand.model !== filters.model) return false;
+    if(filters.acmg && e.effClass !== filters.acmg) return false;
+    if(filters.tag && (!e.st || e.st.tag !== filters.tag)) return false;
+    if(filters.quick === 't1' && !String(e.cand.tier||'').includes('1')) return false;
+    if(filters.quick === 'plp' && !(e.effClass === 'P' || e.effClass === 'LP')) return false;
+    if(filters.quick === 'denovo' && e.cand.model !== 'denovo') return false;
+    if(filters.quick === 'comphet' && e.cand.model !== 'comphet') return false;
+    if(filters.quick === 'reported' && (!e.st || e.st.tag !== 'reported')) return false;
+    if(filters.quick === 'untagged' && e.st && e.st.tag) return false;
+    if(filters.quick === 'no_excl' && e.st && e.st.tag === 'excluded') return false;
+    return true;
+  });
+
+  let h = '<div class="queue-head"><span>Candidate Queue ('+filtered.length+' / '+all.length+')</span></div>';
+  if(!filtered.length){
+    h += '<div class="meta" style="padding:12px">No candidates match the active filters.</div>';
+  } else {
+    for(const e of filtered){
+      const sel = selectedVariant === e.vkey ? ' selected' : '';
+      h += '<div class="q-item'+sel+'" onclick="selectCaseVariant('+esc(JSON.stringify(e.vkey))+')">';
+      h += '<div class="q-top"><span class="q-gene">#'+esc(e.cand.rank)+' '+esc(e.cand.gene||'(intergenic)')+'</span><span>'+tierBadge(e.cand.tier)+' '+clsBadge(e.effClass)+'</span></div>';
+      h += '<div class="q-var">'+esc(e.vkey)+(e.v.consequence?' · '+esc(e.v.consequence):'')+'</div>';
+      h += '<div class="q-meta"><span class="badge moi-pill">'+esc(e.cand.model)+'</span><span class="hint">score '+esc(e.cand.score)+'</span>'+tagBadge(e.st&&e.st.tag)+(e.st&&e.st.curator_class?' '+clsBadge(e.st.curator_class):'')+'</div>';
+      h += '</div>';
+    }
+  }
+  const run = ((doc.case||{}).runs||[]).slice(-1)[0] || {};
+  const sf = (run.rank||{}).secondary_findings;
+  if(sf && sf.findings && sf.findings.length){
+    h += '<div class="queue-head" style="border-top:1px solid var(--line)"><span>ACMG SF v3.2 ('+sf.findings.length+')</span></div>';
+    for(const f of sf.findings){
+      const vk = f.chrom+':'+f.pos+':'+f.ref+':'+f.alt;
+      h += '<div class="q-item"><div class="q-top"><span class="q-gene">'+esc(f.gene)+'</span><span class="badge tag-secondary_finding">SF v3.2</span></div><div class="q-var">'+esc(vk)+' · '+esc(f.proband_gt||'')+' · '+esc(f.moi||'')+'</div><div class="hint">'+esc(f.evidence||'')+'</div></div>';
+    }
+  }
+  pane.innerHTML = h;
+}
+
+function renderCaseVariantPanel(){
+  const host = $('case-variant-panel');
+  if(!host || !ACTIVE_CASE) return;
+  const {doc, selectedVariant, draftOverrides, preview, subtab} = ACTIVE_CASE;
+  if(!selectedVariant){
+    host.innerHTML = '<div class="insp-body"><div class="meta">Select a candidate from the queue to inspect its evidence graph, ACMG classification, and literature.</div></div>';
+    return;
+  }
+  const fin = (doc.summary||{}).finalized;
+  const entries = caseVariantEntries(doc);
+  const entry = entries.find(e => e.vkey === selectedVariant);
+  const cand = entry ? entry.cand : null;
+  const ev = entry ? entry.ev : null;
+  const st = entry ? entry.st : null;
+  const gene = (cand && cand.gene) || ((ev && ev.genes && ev.genes[0]) || '');
+  const priorOver = (st && st.overrides) ? st.overrides : {};
+  const baseAcmg = (ev && ev.acmg) ? ev.acmg : null;
+  const before = preview ? preview.before : (st && st.acmg ? st.acmg : (baseAcmg ? {points:baseAcmg.points, class:baseAcmg.class, override:baseAcmg.override, met:baseAcmg.met, acmg2015:(baseAcmg.acmg2015||{}).class} : null));
+  const after = preview ? preview.after : before;
+  const crit = preview ? preview.criteria : (baseAcmg ? baseAcmg.criteria : []);
+
+  let h = '<div class="insp-hdr">';
+  h += '<h3>'+(gene ? '<span>'+esc(gene)+'</span>' : '')+'<code>'+esc(selectedVariant)+'</code> '+(cand?tierBadge(cand.tier):'')+' '+(cand?'<span class="badge moi-pill">'+esc(cand.model)+'</span>':'')+' '+clsBadge(after?after.class:(cand&&cand.acmg_class))+' '+tagBadge(st&&st.tag)+'</h3>';
+  if(cand){
+    const bd = cand.best_disease;
+    h += '<div class="hint">Rank #'+esc(cand.rank)+' · Score '+esc(cand.score)+(cand.transcript?' · '+esc(cand.transcript):'')+(bd?' · Best disease: '+esc(bd.id)+(bd.name?' ('+esc(bd.name)+')':''):'')+'</div>';
+  }
+  if(!fin && CURATE_ENABLED){
+    h += '<div class="toolbar" style="margin:6px 0 4px">';
+    h += '<button class="sec sm" onclick="quickTagVariant(\'candidate\')">★ Mark Candidate</button>';
+    h += '<button class="run sm" onclick="quickTagVariant(\'reported\')">✓ Mark Reported</button>';
+    h += '<button class="sec sm" onclick="quickTagVariant(\'excluded\')">✕ Exclude</button>';
+    h += '</div>';
+  }
+  h += externalLinksHtml(selectedVariant, gene, cand && cand.best_disease ? cand.best_disease.id : null);
+  h += '</div>';
+
+  // Sub-tabs
+  const tabs = [
+    ['graph', 'Evidence Graph & Score'],
+    ['acmg', 'ACMG & Curate'],
+    ['evidence', 'Evidence Items ('+((ev&&ev.items)?ev.items.length:0)+')'],
+    ['literature', 'Literature'],
+    ['log', 'Audit Log ('+(doc.log||[]).length+')'],
+  ];
+  h += '<div class="subtabs">' + tabs.map(([id, lbl]) => '<button type="button" class="'+(subtab===id?'active':'')+'" onclick="setCaseSubtab(\''+id+'\')">'+lbl+'</button>').join('') + '</div>';
+
+  h += '<div class="insp-body">';
+  if(subtab === 'graph'){
+    if(cand && cand.evidence_graph){
+      h += renderEvidenceGraphSvg(cand.evidence_graph);
+    } else {
+      h += '<div class="meta">No evidence graph recorded on this candidate.</div>';
+    }
+    if(cand && cand.components){
+      h += '<h4 style="margin:10px 0 4px; font-size:12.5px">Ranking Score Breakdown</h4>' + renderScoreBars(cand.components);
+    }
+    if(cand && cand.matched_terms && cand.matched_terms.length){
+      h += '<h4 style="margin:10px 0 4px; font-size:12.5px">Matched HPO Phenotypes</h4><div>'+cand.matched_terms.map(t=>'<span class="hpo-chip">'+esc(typeof t==='string'?t:(t.id||JSON.stringify(t)))+'</span>').join('')+'</div>';
+    }
+    if(cand && cand.phase){
+      h += '<div class="note"><strong>Compound-het phase:</strong> '+esc(phaseCell(cand.phase))+(phaseFlags(cand.phase)?' · '+esc(phaseFlags(cand.phase)):'')+'</div>';
+    }
+  } else if(subtab === 'acmg'){
+    h += '<div id="cv-err"></div>';
+    if(before) h += renderAcmgSummaryCard(before, after, null);
+    h += '<div class="toolbar"><strong style="font-size:12.5px">ACMG Criterion Matrix</strong> <button class="sec sm" onclick="resetCaseOverrides()">Reset draft overrides</button></div>';
+    h += renderAcmgMatrix(crit, draftOverrides, priorOver, 'onCaseOverride', !!fin);
+    h += renderCriteriaTable(crit, draftOverrides, priorOver, 'onCaseOverride', !!fin);
+
+    const curTag = (st && st.tag) || 'candidate';
+    const curCls = (st && st.curator_class) || '';
+    const savedCurator = localStorage.getItem('vcfclick_curator') || '';
+    h += '<div class="card" style="background:#f8fafc"><h3>Record Curation Decision</h3>';
+    h += '<div class="row">';
+    h += '<div style="max-width:165px"><label>tag</label><select id="cv-tag" onchange="refreshTagCmd()"'+(fin?' disabled':'')+'>' + ['candidate','reported','secondary_finding','excluded'].map(t=>'<option'+(t===curTag?' selected':'')+'>'+t+'</option>').join('') + '</select></div>';
+    h += '<div style="max-width:125px"><label>curator class</label><select id="cv-class" onchange="refreshTagCmd()"'+(fin?' disabled':'')+'><option value="">(none)</option>' + ['P','LP','VUS','LB','B'].map(c=>'<option'+(c===curCls?' selected':'')+'>'+c+'</option>').join('') + '</select></div>';
+    h += '<div style="max-width:170px"><label>curator</label><input id="cv-curator" placeholder="your name" value="'+esc(savedCurator)+'" oninput="refreshTagCmd()"'+(fin?' disabled':'')+' /></div>';
+    h += '<div><label>note</label><input id="cv-note" placeholder="rationale / PMID / discussion" oninput="refreshTagCmd()"'+(fin?' disabled':'')+' /></div>';
+    h += '</div>';
+    h += '<div class="toolbar">';
+    if(!fin && CURATE_ENABLED){
+      h += '<button class="run" onclick="saveCaseTag()">Save curation entry</button>';
+    } else if(fin){
+      h += '<span class="hint">Case is finalized (read-only).</span>';
+    } else {
+      h += '<button class="run" disabled title="Restart with --curate to save from the browser">Save curation entry (--curate required)</button>';
+    }
+    h += '<button class="sec sm" onclick="copyText($(\'cv-cmd\').textContent)">Copy CLI command</button>';
+    h += '</div><pre class="cmd" id="cv-cmd"></pre><div id="cv-status"></div></div>';
+  } else if(subtab === 'evidence'){
+    h += renderEvidenceCards(ev ? ev.items : []);
+  } else if(subtab === 'literature'){
+    h += '<div id="cv-lit"></div>';
+  } else if(subtab === 'log'){
+    const log = doc.log || [];
+    const scope = ACTIVE_CASE.logScope || 'variant';
+    const shown = scope === 'variant' ? log.filter(e => !e.variant || e.variant === selectedVariant) : log;
+    h += '<div class="toolbar"><button class="fpill'+(scope==='variant'?' on':'')+'" onclick="ACTIVE_CASE.logScope=\'variant\';renderCaseVariantPanel()">This variant</button><button class="fpill'+(scope==='all'?' on':'')+'" onclick="ACTIVE_CASE.logScope=\'all\';renderCaseVariantPanel()">All case entries ('+log.length+')</button></div>';
+    if(!shown.length){
+      h += '<div class="meta">No audit log entries for this filter.</div>';
+    } else {
+      h += '<div class="results"><table><thead><tr><th>#</th><th>at</th><th>curator</th><th>action</th><th>variant</th><th>tag / class</th><th>overrides</th><th>ACMG delta</th><th>note</th><th>hash</th></tr></thead><tbody>';
+      for(const e of shown){
+        const ov = e.criteria ? Object.entries(e.criteria).map(([k,v])=>k+'='+v).join(', ') : '';
+        const delta = e.acmg_after ? (e.acmg_before.points+'→'+e.acmg_after.points+' ('+e.acmg_before.class+'→'+e.acmg_after.class+')') : '';
+        h += '<tr><td>'+esc(e.seq)+'</td><td>'+esc(e.at||'')+'</td><td>'+esc(e.curator||'')+'</td><td>'+esc(e.action)+'</td><td>'+esc(e.variant||'')+'</td><td>'+tagBadge(e.tag)+' '+clsBadge(e.class)+'</td><td class="wrap">'+esc(ov)+'</td><td>'+esc(delta)+'</td><td class="wrap">'+esc(e.note||'')+'</td><td><code>'+esc((e.hash||'').slice(0,10))+'</code></td></tr>';
+      }
+      h += '</tbody></table></div>';
+    }
+  }
+  h += '</div>';
+  host.innerHTML = h;
+  if(subtab === 'acmg') refreshTagCmd();
+  if(subtab === 'literature') loadLiteratureInto('cv-lit', gene, selectedVariant);
+}
+
 async function runCombine(){
   const d = await postJson('/api/combine', {first:$('c-a').value, second:$('c-b').value, min_callsets:Number($('c-min').value)});
   if(d.error){ $('c-out').innerHTML = '<div class="err">'+esc(d.error)+'</div>'; return; }
@@ -343,21 +1460,19 @@ async function runCombine(){
   $('c-out').innerHTML = renderTable(cols, rows);
 }
 
-document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
-  document.querySelectorAll('nav button').forEach(x=>x.classList.remove('active'));
-  document.querySelectorAll('.panel').forEach(x=>x.classList.remove('active'));
-  b.classList.add('active'); $('panel-'+b.dataset.tab).classList.add('active');
-});
+document.querySelectorAll('nav.top-tabs button').forEach(b => b.onclick = () => switchTab(b.dataset.tab));
 $('a-key').value = localStorage.getItem('vcfclick_key') || '';
 if(localStorage.getItem('vcfclick_provider')) $('a-provider').value = localStorage.getItem('vcfclick_provider');
+updateModeUi();
 loadMeta();
 loadPresets();
+loadCases();
 </script>
 </body>
 </html>
 """
 
-INDEX_HTML = _PAGE
+_BASE_HTML = _PAGE
 for _token, _value in {
     "__TRIO_CATEGORY_OPTIONS__": _TRIO_CATEGORY_OPTIONS,
     "__PHASE_OPTIONS__": _PHASE_OPTIONS,
@@ -373,4 +1488,14 @@ for _token, _value in {
     "__PRESET_SCHEMA__": SCHEMA,
     "__PRESET_SCHEMA_VERSION__": str(SCHEMA_VERSION),
 }.items():
-    INDEX_HTML = INDEX_HTML.replace(_token, _value)
+    _BASE_HTML = _BASE_HTML.replace(_token, _value)
+
+
+def render_index_html(*, csrf_token: str = "", curate: bool = False) -> str:
+    """Render the SPA with the per-session CSRF token (empty when read-only)."""
+    return _BASE_HTML.replace("__CSRF_TOKEN__", json.dumps(csrf_token)).replace(
+        "__CURATE_ENABLED__", json.dumps(bool(curate))
+    )
+
+
+INDEX_HTML = render_index_html()

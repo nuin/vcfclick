@@ -9,6 +9,7 @@ the named database. Everything runs on your machine; nothing is hosted.
 
 from __future__ import annotations
 
+import os
 import threading
 import webbrowser
 
@@ -29,12 +30,20 @@ from cli.main import _set_db, cli
     "the exposure.",
 )
 @click.option("--no-browser", is_flag=True, help="Do not open a browser automatically.")
-def web_cmd(name: str, port: int, host: str, no_browser: bool) -> None:
+@click.option(
+    "--curate",
+    is_flag=True,
+    help="Enable opt-in interactive case creation, ACMG criterion tagging, "
+    "and case finalization from the browser (localhost only; uses a "
+    "per-session CSRF token).",
+)
+def web_cmd(name: str, port: int, host: str, no_browser: bool, curate: bool) -> None:
     """Launch the optional web UI for database NAME."""
     try:
         import uvicorn
 
         from vcfclick_web.app import app
+        from vcfclick_web.curate import CURATE_ENV, is_loopback_host
     except ModuleNotFoundError as exc:
         if exc.name not in ("fastapi", "uvicorn", "starlette", "pydantic"):
             raise
@@ -42,6 +51,11 @@ def web_cmd(name: str, port: int, host: str, no_browser: bool) -> None:
             'Install the web extra first: pip install "vcfclick[web]" '
             '(or: uv tool install "vcfclick[web]").'
         ) from exc
+
+    if curate and not is_loopback_host(host):
+        raise click.ClickException(
+            "--curate is localhost-only (bind to 127.0.0.1, ::1, or localhost)"
+        )
 
     from storage import db_path
 
@@ -51,8 +65,10 @@ def web_cmd(name: str, port: int, host: str, no_browser: bool) -> None:
         )
 
     _set_db(name)
+    os.environ[CURATE_ENV] = "1" if curate else "0"
     url = f"http://{host}:{port}"
-    click.echo(f"vcfclick web → {url}  (database: {name}, Ctrl-C to stop)")
+    mode = "curation enabled (CSRF protected)" if curate else "read-only"
+    click.echo(f"vcfclick web → {url}  (database: {name}, {mode}, Ctrl-C to stop)")
     if not no_browser:
         # Open after a short delay so the server is accepting connections.
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()

@@ -22,7 +22,7 @@ from typing import Annotated
 
 import click
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from cli.evidence_request import (
@@ -56,7 +56,22 @@ from storage import (
 )
 from cli.trio_analysis import CATEGORIES, OPT_IN_CATEGORIES
 from storage.sql_guard import is_read_only
-from vcfclick_web.page import INDEX_HTML
+from vcfclick_web.curate import (
+    AcmgPreviewBody,
+    CaseCreateBody,
+    CaseFinalizeBody,
+    CaseTagBody,
+    acmg_rules_document,
+    check_write_access,
+    create_case_web,
+    csrf_token,
+    curate_enabled,
+    finalize_case_web,
+    literature_document,
+    preview_acmg,
+    tag_case_web,
+)
+from vcfclick_web.page import render_index_html
 
 # the models /api/trio lists: every model `db trio --category` names
 _TRIO_MODELS = CATEGORIES + OPT_IN_CATEGORIES
@@ -212,7 +227,11 @@ class CombineBody(BaseModel):
 app = FastAPI(title="vcfclick web", docs_url=None, redoc_url=None)
 
 # routes whose body is refused from its Content-Length before it is parsed
-_BODY_CAPS = {"/api/evidence": REMOTE_MAX_BODY_BYTES}
+_BODY_CAPS = {
+    "/api/evidence": REMOTE_MAX_BODY_BYTES,
+    "/api/acmg/preview": REMOTE_MAX_BODY_BYTES,
+    "/api/cases/create": REMOTE_MAX_BODY_BYTES,
+}
 
 
 @app.middleware("http")
@@ -233,7 +252,7 @@ async def _body_cap(request: Request, call_next):
 
 @app.get("/", response_class=HTMLResponse)
 def index() -> str:
-    return INDEX_HTML
+    return render_index_html(csrf_token=csrf_token(), curate=curate_enabled())
 
 
 @app.get("/api/meta")
@@ -255,6 +274,7 @@ def meta() -> dict:
     probands, families = _pedigree_meta(ingest_ids)
     return {
         "db": _db_name(),
+        "curate": curate_enabled(),
         "tables": tables,
         "ingest_ids": ingest_ids,
         "samples": samples,
@@ -1133,10 +1153,61 @@ def _parse_combined(text: str) -> dict:
     return {"samples": samples, "fields": fields, "records": records}
 
 
-# ───────────────────────────── cases (M12, read-only) ─────────────────────────────
-# Rendered from the case files under $VCFCLICK_HOME/cases/<db>/ (cli/case_store);
-# no cohort SQL runs here, so nothing reaches storage.sql_guard. There is no
-# write route: create, tag and finalize stay on the CLI.
+# ───────────────────────────── ACMG rules & preview (read-only) ─────────────────────────────
+
+
+@app.get("/api/acmg/rules")
+def acmg_rules() -> dict:
+    """Engine ACMG criterion catalog, point weights, and case curation enums."""
+    try:
+        return acmg_rules_document()
+    except Exception:
+        _log.exception("acmg rules lookup failed")
+        return {"error": "acmg rules lookup failed (details in the vcfclick web log)"}
+
+
+@app.get("/api/literature")
+def literature(
+    gene: str | None = None, variant: str | None = None, limit: int = 10
+) -> dict:
+    """Cached PubTator3 / LitVar2 PMIDs from the local annotation store
+    (read-only; never makes outbound requests)."""
+    genes = [g for g in (gene or "").split(",") if g.strip()]
+    variants = [v for v in (variant or "").split(",") if v.strip()]
+    try:
+        return literature_document(genes=genes, variants=variants, limit=limit)
+    except Exception:
+        _log.exception("literature lookup failed")
+        return {"error": "literature lookup failed (details in the vcfclick web log)"}
+
+
+@app.post("/api/acmg/preview")
+def acmg_preview(body: AcmgPreviewBody):
+    """Read-only live simulation of ACMG criterion overrides over either a
+    saved case variant or inline evidence criteria. Nothing is written."""
+    from cli import case_store as cs
+
+    db, error = _case_db() if body.case is not None else (_db_name(), None)
+    if body.case is not None and error:
+        return JSONResponse({"error": error}, status_code=400)
+    try:
+        return preview_acmg(db, body)
+    except (cs.CaseError, click.ClickException) as e:
+        return JSONResponse({"error": e.format_message()}, status_code=400)
+    except Exception:
+        _log.exception("acmg preview failed")
+        return JSONResponse(
+            {"error": "acmg preview failed (details in the vcfclick web log)"},
+            status_code=500,
+        )
+
+
+# ───────────────────────────── cases (M12 + opt-in curation) ─────────────────────────────
+# Reads render from $VCFCLICK_HOME/cases/<db>/ (cli/case_store) without cohort
+# SQL. Write routes (/api/cases/create, /api/cases/{case}/tag,
+# /api/cases/{case}/finalize) are disabled unless launched with
+# `vcfclick web DB --curate` and require a valid loopback Origin/Host plus the
+# per-session X-VCFClick-CSRF header.
 
 
 def _case_db() -> tuple[str | None, str | None]:
@@ -1171,12 +1242,38 @@ def _case_rows() -> dict:
     db, error = _case_db()
     if error:
         return {"error": error}
-    return {"db": db, "cases": cs.summaries(db)}
+    return {"db": db, "curate": curate_enabled(), "cases": cs.summaries(db)}
 
 
 @app.get("/api/cases")
 def cases() -> dict:
     return _case_rows()
+
+
+@app.post("/api/cases/create")
+def case_create_route(body: CaseCreateBody, request: Request):
+    """Create a case (or append a run to an open case). Requires `--curate`
+    and a valid CSRF token."""
+    from cli import case_store as cs
+
+    denied = check_write_access(request)
+    if denied is not None:
+        return denied
+    db, error = _case_db()
+    if error:
+        return JSONResponse({"error": error}, status_code=400)
+    try:
+        return create_case_web(db, body)
+    except cs.CaseFinalized as e:
+        return JSONResponse({"error": e.format_message()}, status_code=409)
+    except (cs.CaseError, click.ClickException) as e:
+        return JSONResponse({"error": e.format_message()}, status_code=400)
+    except Exception:
+        _log.exception("case create failed")
+        return JSONResponse(
+            {"error": "case create failed (details in the vcfclick web log)"},
+            status_code=500,
+        )
 
 
 @app.get("/api/cases/{case}")
@@ -1185,6 +1282,81 @@ def case_detail(case: str) -> dict:
 
     loaded, error = _load_case(case)
     return {"error": error} if error else redacted_document(loaded, all_runs=False)
+
+
+@app.get("/api/cases/{case}/report")
+def case_report_route(case: str, format: str = "md"):
+    """Download/view a rendered case report (md, html, or json), read-only."""
+    from cli.case_report import render
+    from cli.db_case import redacted_case
+
+    if format not in ("md", "html", "json"):
+        return JSONResponse(
+            {"error": f"unknown format {format!r}; choose from md, html, json"},
+            status_code=400,
+        )
+    loaded, error = _load_case(case)
+    if error:
+        return JSONResponse({"error": error}, status_code=404)
+    text = render(redacted_case(loaded), format)
+    media = {
+        "md": "text/markdown; charset=utf-8",
+        "html": "text/html; charset=utf-8",
+        "json": "application/json; charset=utf-8",
+    }[format]
+    headers = {"Content-Disposition": f'inline; filename="{loaded.name}.{format}"'}
+    return PlainTextResponse(text, media_type=media, headers=headers)
+
+
+@app.post("/api/cases/{case}/tag")
+def case_tag_route(case: str, body: CaseTagBody, request: Request):
+    """Append a hash-chained curation entry to a case's log. Requires
+    `--curate` and a valid CSRF token."""
+    from cli import case_store as cs
+
+    denied = check_write_access(request)
+    if denied is not None:
+        return denied
+    db, error = _case_db()
+    if error:
+        return JSONResponse({"error": error}, status_code=400)
+    try:
+        return tag_case_web(db, case, body)
+    except cs.CaseFinalized as e:
+        return JSONResponse({"error": e.format_message()}, status_code=409)
+    except (cs.CaseError, click.ClickException) as e:
+        return JSONResponse({"error": e.format_message()}, status_code=400)
+    except Exception:
+        _log.exception("case tag failed")
+        return JSONResponse(
+            {"error": "case tag failed (details in the vcfclick web log)"},
+            status_code=500,
+        )
+
+
+@app.post("/api/cases/{case}/finalize")
+def case_finalize_route(case: str, body: CaseFinalizeBody, request: Request):
+    """Finalize an open case. Requires `--curate` and a valid CSRF token."""
+    from cli import case_store as cs
+
+    denied = check_write_access(request)
+    if denied is not None:
+        return denied
+    db, error = _case_db()
+    if error:
+        return JSONResponse({"error": error}, status_code=400)
+    try:
+        return finalize_case_web(db, case, body)
+    except cs.CaseFinalized as e:
+        return JSONResponse({"error": e.format_message()}, status_code=409)
+    except (cs.CaseError, click.ClickException) as e:
+        return JSONResponse({"error": e.format_message()}, status_code=400)
+    except Exception:
+        _log.exception("case finalize failed")
+        return JSONResponse(
+            {"error": "case finalize failed (details in the vcfclick web log)"},
+            status_code=500,
+        )
 
 
 @app.get("/cases", response_class=HTMLResponse)

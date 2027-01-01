@@ -4963,6 +4963,9 @@ Options:
                   user local tool with no authentication — only change this if
                   you understand the exposure.  [default: 127.0.0.1]
   --no-browser    Do not open a browser automatically.
+  --curate        Enable opt-in interactive case creation, ACMG criterion
+                  tagging, and case finalization from the browser (localhost
+                  only; uses a per-session CSRF token).
   --help          Show this message and exit.
 ```
 
