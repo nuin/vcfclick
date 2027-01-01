@@ -195,6 +195,14 @@ class CaseReanalyzeBody(BaseModel):
     internal_frequency: bool | None = None
 
 
+class HpoExtractBody(BaseModel):
+    """Read-only offline clinical text → HPO extraction."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(max_length=20_000)
+
+
 # ───────────────────────── read-only ACMG API ─────────────────────────
 
 

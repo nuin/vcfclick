@@ -62,6 +62,7 @@ from vcfclick_web.curate import (
     CaseFinalizeBody,
     CaseReanalyzeBody,
     CaseTagBody,
+    HpoExtractBody,
     acmg_rules_document,
     annotations_status_document,
     check_write_access,
@@ -1193,6 +1194,18 @@ def hpo_search(q: str = "", limit: int = 15) -> dict:
     except Exception:
         _log.exception("hpo search failed")
         return {"error": "hpo search failed (details in the vcfclick web log)"}
+
+
+@app.post("/api/hpo/extract")
+def hpo_extract(body: HpoExtractBody) -> dict:
+    """Offline, negation-aware clinical notes → HPO extraction (read-only)."""
+    from annotations.hpo_extract import extract_hpo
+
+    try:
+        return extract_hpo(body.text)
+    except Exception:
+        _log.exception("hpo extract failed")
+        return {"error": "hpo extract failed (details in the vcfclick web log)"}
 
 
 @app.get("/api/annotations/status")

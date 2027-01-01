@@ -91,7 +91,13 @@ _ANN_SECTIONS = (
     ),
     (
         "Phenotype & Literature Queries",
-        ("hpo-check", "hpo-genes", "hpo-diseases", "fetch-literature"),
+        (
+            "hpo-check",
+            "hpo-genes",
+            "hpo-diseases",
+            "extract-hpo",
+            "fetch-literature",
+        ),
     ),
 )
 

@@ -249,6 +249,11 @@ _PAGE = r"""<!doctype html>
           <div class="hpo-wrap"><label>HPO terms (type name or HP ID)</label><input id="nc-hpo" autocomplete="off" placeholder="Seizure, HP:0001250" oninput="updateNewCaseCmd(); hpoSuggest('nc-hpo','nc-hpo-menu')" /><div class="hpo-menu" id="nc-hpo-menu"></div></div>
           <div style="max-width:200px"><label>preset (optional)</label><input id="nc-preset" placeholder="broad-first-pass" oninput="updateNewCaseCmd()" /></div>
         </div>
+        <details style="margin:4px 0 8px"><summary style="cursor:pointer; font-size:12px; color:var(--pri); font-weight:600">Extract HPO from clinical note (offline, negation-aware)</summary>
+          <textarea id="nc-note-txt" rows="3" style="margin-top:6px" placeholder="3yo child with intractable seizures, hypotonia, global developmental delay; no ataxia."></textarea>
+          <div class="toolbar"><button type="button" class="sec sm" onclick="extractHpoInto('nc-note-txt','nc-hpo','nc-hpo-ext')">Extract HPO</button></div>
+          <div id="nc-hpo-ext"></div>
+        </details>
         <div class="toolbar">
           <label class="chk"><input id="nc-sf" type="checkbox" onchange="updateNewCaseCmd()" /> Secondary findings (ACMG SF v3.2)</label>
           <label class="chk"><input id="nc-pp4" type="checkbox" onchange="updateNewCaseCmd()" /> PP4 phenotype</label>
@@ -282,6 +287,11 @@ _PAGE = r"""<!doctype html>
         <button class="run" onclick="runRank()">Rank</button>
         <button class="sec" onclick="seedCaseFromRank()">Save as Case…</button>
       </div>
+      <details style="margin:4px 0 8px"><summary style="cursor:pointer; font-size:12px; color:var(--pri); font-weight:600">Extract HPO from clinical note (offline)</summary>
+        <textarea id="r-note-txt" rows="2" style="margin-top:6px" placeholder="Paste clinical summary to extract observed &amp; negated HPO terms…"></textarea>
+        <div class="toolbar"><button type="button" class="sec sm" onclick="extractHpoInto('r-note-txt','r-hpo','r-hpo-ext')">Extract HPO</button></div>
+        <div id="r-hpo-ext"></div>
+      </details>
       <div id="r-out"></div>
     </section>
 
@@ -700,6 +710,31 @@ function pickHpo(inputId, menuId, hpoId){
   input.value = [...new Set(parts)].join(', ') + ', ';
   if(menu) menu.classList.remove('open');
   if(inputId === 'nc-hpo') updateNewCaseCmd();
+}
+
+async function extractHpoInto(textId, targetId, outId){
+  const text = ($(textId) ? $(textId).value : '').trim();
+  const out = $(outId);
+  if(!text){ if(out) out.innerHTML = '<div class="hint">Paste clinical text first.</div>'; return; }
+  if(out) out.innerHTML = '<div class="meta">extracting HPO terms locally…</div>';
+  const d = await postJson('/api/hpo/extract', {text});
+  if(d.error){ if(out) out.innerHTML = '<div class="err">'+esc(d.error)+'</div>'; return; }
+  if(d.hpo_ids && d.hpo_ids.length && $(targetId)){
+    const cur = $(targetId).value.split(/[\s,]+/).filter(Boolean);
+    $(targetId).value = [...new Set([...cur, ...d.hpo_ids])].join(', ');
+    if(targetId === 'nc-hpo') updateNewCaseCmd();
+  }
+  let h = '';
+  if(d.observed && d.observed.length){
+    h += '<div style="margin:4px 0"><span class="hint">Observed: </span>' + d.observed.map(m => '<span class="hpo-chip">'+esc(m.id)+' '+esc(m.name)+'</span>').join('') + '</div>';
+  } else {
+    h += '<div class="hint">No observed HPO terms matched.</div>';
+  }
+  if(d.excluded && d.excluded.length){
+    h += '<div style="margin:4px 0"><span class="hint">Negated (--hpo-exclude): </span>' + d.excluded.map(m => '<span class="badge tag-excluded">'+esc(m.id)+' '+esc(m.name)+'</span> ').join('') + '</div>';
+  }
+  if(d.notes && d.notes.length) h += '<div class="hint">'+d.notes.map(esc).join(' ')+'</div>';
+  if(out) out.innerHTML = h;
 }
 
 document.addEventListener('click', (ev) => {

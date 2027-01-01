@@ -1292,3 +1292,62 @@ def annotations_sources(fmt: str) -> None:
     widths = [max(len(str(x)) for x in col) for col in zip(head, *table)]
     for line in (head, *table):
         click.echo("  ".join(str(x).ljust(w) for x, w in zip(line, widths)).rstrip())
+
+
+@annotations.command(name="extract-hpo")
+@click.argument("text", required=False, default=None)
+@click.option(
+    "--file",
+    "note_file",
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    default=None,
+    help="Read clinical text from a file instead of the TEXT argument.",
+)
+@click.option(
+    "--format",
+    "fmt",
+    type=click.Choice(["text", "json", "flags"]),
+    default="text",
+    show_default=True,
+    help="Output format (`flags` prints ready-to-paste --hpo / --hpo-exclude).",
+)
+def annotations_extract_hpo(text: str | None, note_file: Path | None, fmt: str) -> None:
+    """Extract observed and negated HPO terms from clinical text offline.
+
+    Matches against local `hpo_terms` (or `hpo_gene_terms`) with NegEx-style
+    negation detection; no text leaves this machine. Research preview, not
+    clinical.
+    """
+    from annotations.hpo_extract import extract_hpo
+
+    if text and note_file:
+        raise click.UsageError("pass TEXT or --file, not both")
+    if note_file is not None:
+        raw = note_file.read_text(encoding="utf-8")
+    elif text is not None:
+        raw = text
+    else:
+        raise click.UsageError("provide clinical TEXT or --file PATH")
+
+    doc = extract_hpo(raw)
+    if fmt == "json":
+        click.echo(json.dumps(doc, indent=2, ensure_ascii=False))
+        return
+    if fmt == "flags":
+        click.echo(doc["cli_flags"])
+        return
+    for note in doc["notes"]:
+        click.echo(f"note: {note}", err=True)
+    click.echo(f"Observed ({len(doc['observed'])}):")
+    for m in doc["observed"]:
+        click.echo(
+            f"  {m['id']}  {m['name']}  ({m['match_type']}: {m['matched_text']!r})"
+        )
+    if doc["excluded"]:
+        click.echo(f"Excluded / negated ({len(doc['excluded'])}):")
+        for m in doc["excluded"]:
+            click.echo(
+                f"  {m['id']}  {m['name']}  ({m['match_type']}: {m['matched_text']!r})"
+            )
+    if doc["cli_flags"]:
+        click.echo(f"\nCLI flags: {doc['cli_flags']}")
