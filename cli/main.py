@@ -52,7 +52,7 @@ _DB_SECTIONS = (
     ),
     (
         "Tertiary & Family Analysis",
-        ("trio", "rank", "evidence", "case", "segregate", "compare"),
+        ("trio", "rank", "evidence", "case", "segregate", "compare", "roh", "upd"),
     ),
     ("QC & Population Genetics", ("qc", "relatedness", "popgen", "diff")),
     (

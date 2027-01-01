@@ -1218,6 +1218,58 @@ def annotations_status() -> dict:
         return {"error": "annotations status failed (details in the vcfclick web log)"}
 
 
+@app.get("/api/roh")
+def roh_route(
+    sample: str,
+    min_variants: int = 20,
+    min_mb: float = 1.0,
+    max_het_rate: float = 0.02,
+    max_gap_mb: float = 1.0,
+    min_gq: int = 20,
+) -> dict:
+    """`db roh --format json` on a read-only session."""
+    from cli.roh_analysis import run_roh
+
+    try:
+        return run_roh(
+            sample,
+            min_variants=max(2, min_variants),
+            min_mb=max(0.01, min_mb),
+            max_het_rate=min(max(0.0, max_het_rate), 0.5),
+            max_gap_mb=max(0.05, max_gap_mb),
+            min_gq=max(0, min_gq),
+            readonly=True,
+        )
+    except (ValueError, click.ClickException) as e:
+        return {"error": str(e)}
+    except Exception:
+        _log.exception("roh analysis failed")
+        return {"error": "roh analysis failed (details in the vcfclick web log)"}
+
+
+@app.get("/api/upd")
+def upd_route(
+    proband: str,
+    min_gq: int = 20,
+    min_informative: int = 5,
+) -> dict:
+    """`db upd --format json` on a read-only session."""
+    from cli.roh_analysis import run_upd
+
+    try:
+        return run_upd(
+            proband,
+            min_gq=max(0, min_gq),
+            min_informative=max(2, min_informative),
+            readonly=True,
+        )
+    except (ValueError, click.ClickException) as e:
+        return {"error": str(e)}
+    except Exception:
+        _log.exception("upd analysis failed")
+        return {"error": "upd analysis failed (details in the vcfclick web log)"}
+
+
 @app.post("/api/acmg/preview")
 def acmg_preview(body: AcmgPreviewBody):
     """Read-only live simulation of ACMG criterion overrides over either a
