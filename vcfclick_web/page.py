@@ -222,6 +222,7 @@ _PAGE = r"""<!doctype html>
       <button data-tab="rank">Rank</button>
       <button data-tab="evidence">Evidence &amp; ACMG</button>
       <button data-tab="sv">CNV / SV</button>
+      <button data-tab="str">STR</button>
       <button data-tab="roh">ROH &amp; UPD</button>
       <button data-tab="mito">mtDNA</button>
       <button data-tab="pgx">PGx</button>
@@ -340,6 +341,16 @@ _PAGE = r"""<!doctype html>
         <div style="flex:0"><button class="run" onclick="runSv()">Screen CNVs / SVs</button></div>
       </div>
       <div id="sv-out"></div>
+    </section>
+
+    <section class="panel" id="panel-str">
+      <p class="hint">Research preview, not clinical: repeat-expansion screening from ExpansionHunter / GangSTR / TRGT VCFs (<code>vcfclick db str</code>).</p>
+      <div class="row">
+        <div style="max-width:220px"><label>sample</label><select id="str-sample"></select></div>
+        <div style="max-width:170px"><label class="chk" style="margin-top:18px"><input id="str-all" type="checkbox" /> Include normal loci</label></div>
+        <div style="flex:0"><button class="run" onclick="runStr()">Screen STRs</button></div>
+      </div>
+      <div id="str-out"></div>
     </section>
 
     <section class="panel" id="panel-roh">
@@ -609,7 +620,7 @@ async function loadMeta(){
     '<div class="tbl"><div class="name" onclick="this.parentNode.classList.toggle(\'open\')">'+esc(t.name)+
     '</div><div class="cols">'+t.columns.map(esc).join('<br>')+'</div></div>').join('') || '<div class="hint">empty database</div>';
   const opts = (m.probands.length?m.probands:m.samples).map(s=>'<option>'+esc(s)+'</option>').join('');
-  ['t-proband','r-proband','e-proband','nc-proband','roh-sample','m-proband','p-sample'].forEach(id => { if($(id)) $(id).innerHTML = opts; });
+  ['t-proband','r-proband','e-proband','nc-proband','roh-sample','m-proband','p-sample','str-sample'].forEach(id => { if($(id)) $(id).innerHTML = opts; });
   if($('sv-proband')) $('sv-proband').innerHTML = '<option value="">(all cohort)</option>' + opts;
   if($('cmp-samples-hint') && META_SAMPLES.length){
     $('cmp-samples-hint').textContent = 'Cohort samples: ' + META_SAMPLES.slice(0, 12).join(', ') + (META_SAMPLES.length > 12 ? '…' : '');
@@ -1731,7 +1742,6 @@ function renderCaseQueue(){
       h += '</div>';
     }
   }
-  const run = ((doc.case||{}).runs||[]).slice(-1)[0] || {};
   const sf = (run.rank||{}).secondary_findings;
   if(sf && sf.findings && sf.findings.length){
     h += '<div class="queue-head" style="border-top:1px solid var(--line)"><span>ACMG SF v3.2 ('+sf.findings.length+')</span></div>';
@@ -1991,6 +2001,25 @@ async function runSv(){
     );
   }
   $('sv-out').innerHTML = h;
+}
+
+async function runStr(){
+  const q = new URLSearchParams({sample:$('str-sample').value, all_loci:$('str-all').checked?'true':'false'});
+  $('str-out').innerHTML = '<div class="meta">screening STR loci…</div>';
+  const d = await (await fetch('/api/str?'+q)).json();
+  if(d.error){ $('str-out').innerHTML = '<div class="err">'+esc(d.error)+'</div>'; return; }
+  const sm = d.summary || {};
+  let h = '<div class="note">'+esc(d.banner)+'</div>';
+  h += '<div class="kpi-strip"><div class="kpi"><div class="k-num">'+esc(sm.total_reported||0)+'</div><div class="k-lbl">Reported STRs</div></div><div class="kpi"><div class="k-num">'+esc(sm.pathogenic_expanded||0)+'</div><div class="k-lbl">Pathogenic</div></div><div class="kpi"><div class="k-num">'+esc(sm.recessive_carrier_expanded||0)+'</div><div class="k-lbl">AR Carrier</div></div><div class="kpi"><div class="k-num">'+esc(sm.intermediate_or_premutation||0)+'</div><div class="k-lbl">Intermediate/Premut</div></div></div>';
+  if(!d.calls || !d.calls.length){
+    h += '<div class="meta">No expanded/intermediate STR records found in this cohort.</div>';
+  } else {
+    h += renderTable(
+      ['status','locus','gene','motif','REPCN','REPCI','path >=','MOI','disease'],
+      d.calls.map(c => [c.status, c.locus_id, c.gene||'—', c.motif||'—', c.repcn||'—', c.repci||'—', c.pathogenic_min ?? '—', c.moi||'—', c.disease||'—'])
+    );
+  }
+  $('str-out').innerHTML = h;
 }
 
 async function runRohUpd(){

@@ -1088,5 +1088,139 @@ def benchmark_errors(concordance_parquet: str, kind: str = "FN") -> list[dict]:
     return annotated_errors(frame, str(_store_path()), kind=kind)
 
 
+@mcp.tool()
+def extract_hpo_from_text(text: str) -> dict:
+    """Offline, negation-aware clinical notes → HPO term extraction.
+    Separates observed HPO terms from negated/excluded terms against the
+    local HPO ontology without sending text over any network. Research
+    preview, not clinical."""
+    from annotations.hpo_extract import extract_hpo
+
+    if len(text or "") > 20_000:
+        return {"error": "text is at most 20000 characters"}
+    return extract_hpo(text)
+
+
+@mcp.tool()
+def roh_screen(
+    sample: str,
+    min_variants: int = 20,
+    min_mb: float = 1.0,
+    max_het_rate: float = 0.02,
+    min_gq: int = 20,
+) -> dict:
+    """Autosomal Runs of Homozygosity (ROH) and F_ROH screening for a sample
+    (read-only, equivalent to `vcfclick db roh --format json`). Research
+    preview, not clinical."""
+    from cli.roh_analysis import run_roh
+
+    try:
+        return run_roh(
+            sample,
+            min_variants=max(2, min_variants),
+            min_mb=max(0.01, min_mb),
+            max_het_rate=min(max(0.0, max_het_rate), 0.5),
+            min_gq=max(0, min_gq),
+            readonly=True,
+        )
+    except Exception as e:
+        return {"error": str(e)}
+
+
+@mcp.tool()
+def upd_screen(
+    proband: str,
+    min_gq: int = 20,
+    min_informative: int = 5,
+) -> dict:
+    """Trio chromosome-level Uniparental Disomy (UPD) screening for a proband
+    (read-only, equivalent to `vcfclick db upd --format json`). Research
+    preview, not clinical."""
+    from cli.roh_analysis import run_upd
+
+    try:
+        return run_upd(
+            proband,
+            min_gq=max(0, min_gq),
+            min_informative=max(2, min_informative),
+            readonly=True,
+        )
+    except Exception as e:
+        return {"error": str(e)}
+
+
+@mcp.tool()
+def mito_screen(
+    proband: str,
+    min_heteroplasmy: float = 0.05,
+    min_dp: int = 10,
+) -> dict:
+    """Mitochondrial (`chrM`/`MT`) heteroplasmy, maternal transmission shift,
+    and canonical rCRS pathogenic locus screen (read-only, equivalent to
+    `vcfclick db mito --format json`). Research preview, not clinical."""
+    from cli.mito_analysis import run_mito
+
+    try:
+        return run_mito(
+            proband,
+            min_heteroplasmy=min(max(0.0, min_heteroplasmy), 1.0),
+            min_dp=max(0, min_dp),
+            readonly=True,
+        )
+    except Exception as e:
+        return {"error": str(e)}
+
+
+@mcp.tool()
+def pgx_screen(sample: str, min_gq: int = 20) -> dict:
+    """Curated GRCh38 CPIC Level A pharmacogenomics (PGx) SNV screen
+    (read-only, equivalent to `vcfclick db pgx --format json`). Research
+    preview, not clinical."""
+    from cli.pgx_analysis import run_pgx
+
+    try:
+        return run_pgx(sample, min_gq=max(0, min_gq), readonly=True)
+    except Exception as e:
+        return {"error": str(e)}
+
+
+@mcp.tool()
+def sv_screen(
+    proband: str | None = None,
+    sv_type: str | None = None,
+    min_size: int = 50,
+    limit: int = 200,
+) -> dict:
+    """CNV and structural variant (`SVTYPE`/`END`/`SVLEN`/`CN`) screening
+    with ClinGen HI/TS dosage and ACMG SF v3.2 overlap (read-only, equivalent
+    to `vcfclick db sv --format json`). Research preview, not clinical."""
+    from cli.sv_analysis import run_sv
+
+    try:
+        return run_sv(
+            proband=proband or None,
+            sv_type=sv_type or None,
+            min_size=max(1, min_size),
+            limit=min(max(1, limit), 1000),
+            readonly=True,
+        )
+    except Exception as e:
+        return {"error": str(e)}
+
+
+@mcp.tool()
+def str_screen(sample: str, all_loci: bool = False) -> dict:
+    """Short Tandem Repeat (STR) expansion screening from ExpansionHunter /
+    GangSTR / TRGT VCF calls against curated GRCh38 pathogenic thresholds
+    (read-only, equivalent to `vcfclick db str --format json`). Research
+    preview, not clinical."""
+    from cli.str_analysis import run_str
+
+    try:
+        return run_str(sample, all_loci=all_loci, readonly=True)
+    except Exception as e:
+        return {"error": str(e)}
+
+
 if __name__ == "__main__":
     mcp.run()

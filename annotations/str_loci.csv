@@ -1,0 +1,17 @@
+locus_id,gene,chrom,start_pos,end_pos,motif,moi,normal_max,intermediate_min,pathogenic_min,disease
+HTT,HTT,chr4,3074876,3074933,CAG,AD,26,27,40,Huntington disease
+FMR1,FMR1,chrX,147912050,147912110,CGG,XL,44,45,200,Fragile X syndrome / FXTAS
+C9ORF72,C9orf72,chr9,27573528,27573546,GGCCCC,AD,24,25,60,ALS / Frontotemporal dementia
+DMPK,DMPK,chr19,45770204,45770264,CAG,AD,34,35,50,Myotonic dystrophy type 1
+CNBP,CNBP,chr3,129172576,129172656,CCTG,AD,26,27,75,Myotonic dystrophy type 2
+FXN,FXN,chr9,69037286,69037304,GAA,AR,33,34,66,Friedreich ataxia
+AR,AR,chrX,67545316,67545385,CAG,XL,34,35,38,Spinal and bulbar muscular atrophy (Kennedy)
+ATXN1,ATXN1,chr6,16327633,16327723,CAG,AD,35,36,39,Spinocerebellar ataxia type 1 (SCA1)
+ATXN2,ATXN2,chr12,111598949,111599018,CAG,AD,31,32,34,Spinocerebellar ataxia type 2 (SCA2)
+ATXN3,ATXN3,chr14,92071009,92071042,CAG,AD,44,45,60,Spinocerebellar ataxia type 3 (SCA3)
+CACNA1A,CACNA1A,chr19,13207858,13207897,CAG,AD,18,19,20,Spinocerebellar ataxia type 6 (SCA6)
+ATXN7,ATXN7,chr3,63912684,63912714,CAG,AD,19,20,37,Spinocerebellar ataxia type 7 (SCA7)
+TBP,TBP,chr6,170561906,170562017,CAG,AD,40,41,43,Spinocerebellar ataxia type 17 (SCA17)
+RFC1,RFC1,chr4,39348424,39348483,AAGGG,AR,11,12,400,CANVAS (cerebellar ataxia neuropathy vestibular areflexia)
+PABPN1,PABPN1,chr14,23321472,23321490,GCG,AD,10,11,12,Oculopharyngeal muscular dystrophy (OPMD)
+CSTB,CSTB,chr21,43776443,43776479,CCCCGCCCCGCG,AR,3,4,30,Unverricht-Lundborg myoclonic epilepsy (EPM1)

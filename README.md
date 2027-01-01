@@ -7,23 +7,32 @@
 [![live demo](https://img.shields.io/badge/demo-try%20in%20browser-b45309)](https://nuin.github.io/vcfclick-demo/)
 
 vcfclick turns VCF cohorts into local, queryable SQL databases and provides
-an open-source, auditable SNV/indel tertiary analysis workbench for research
-labs and bioinformatics teams.
+an open-source, auditable tertiary analysis workbench (SNV/indel, CNV/SV,
+STR, ROH/UPD, mtDNA, and CPIC PGx) for research labs and bioinformatics
+teams.
 
 - **One-command tertiary workflow (`vcfclick analyze`):** ingest a VCF (+
   optional PED, GRCh37→GRCh38 liftover, and `bcftools csq` annotation), rank
   candidates, evaluate ACMG/AMP criteria, screen ACMG SF v3.2 secondary
-  findings, save a case, and export an HTML/Markdown/JSON report.
-- **Ranked shortlists (`db rank`):** `focused`, `discovery`, and `carrier`
-  modes combining disease-level HPO likelihood ratios, MOI fit, variant
-  priors, segregation, read-backed/statistical phasing, parentage, and ACMG
-  points — with per-edge provenance evidence graphs and opt-in ACMG SF v3.2
-  secondary-findings screening (`--secondary-findings`).
+  findings, optionally bundle extended screens (`--extended-screens`: ROH,
+  trio UPD, mtDNA, PGx, CNV/SV, STR), save a case, and export an
+  HTML/Markdown/JSON report.
+- **Ranked shortlists & phenotype intake (`db rank`, `annotations extract-hpo`):**
+  `focused`, `discovery`, and `carrier` modes combining disease-level HPO
+  likelihood ratios, MOI fit, variant priors, segregation, read-backed/
+  statistical phasing, parentage, and ACMG points — with per-edge provenance
+  evidence graphs, offline negation-aware clinical notes → HPO extraction,
+  and opt-in ACMG SF v3.2 secondary-findings screening (`--secondary-findings`).
 - **ACMG/AMP criteria (`db evidence --acmg`):** Tavtigian 2020 points and
   Richards 2015 table, Abou Tayoun 2018 PVS1 tree, 43 ClinGen VCEP
   specifications (`annotations load-cspec`), population/family/protein/
   predictor/PP4/case-store PS4/user-evidence rules, benchmarked against
   ClinGen ERepo (`benchmark-acmg`).
+- **Broad genomic screens:** CNV/SV with ClinGen HI/TS dosage overlap
+  (`db sv`), repeat expansions from ExpansionHunter/GangSTR/TRGT VCFs
+  (`db str`), autosomal ROH & trio UPD (`db roh`, `db upd`), mitochondrial
+  heteroplasmy & maternal transmission (`db mito`), and curated GRCh38 CPIC
+  Level A pharmacogenomics (`db pgx`).
 - **Trio, family & multi-sample analysis:** `db trio` (de novo, mosaic +
   chrX mosaic, recessive, dominant, X-linked, compound het with read-backed
   phasing, lineage, filter presets), `db segregate`, `db compare` (2–32
@@ -35,9 +44,12 @@ labs and bioinformatics teams.
   (`db qc`), KING relatedness (`db relatedness`), population genetics
   (`db popgen`, PCA), GATK3-style `combine` (`set=` provenance), and
   concordance / head-to-head benchmarking (`benchmark`, `benchmark-emedgene`).
-- **Interfaces:** terminal UI (`vcfclick tui`), local browser UI
-  (`vcfclick web`), portable Parquet bundles (`db push`/`pull`), and a
-  read-only stdio MCP server for visible, auditable LLM-written SQL.
+- **Interfaces:** terminal UI (`vcfclick tui`), interactive local browser
+  workbench (`vcfclick web` with SVG Evidence Graph, clickable ACMG matrix,
+  pedigree SVG, HPO autocomplete, reanalysis diff viewer, opt-in `--curate`
+  CSRF-protected curation, and opt-in `--bam-dir` IGV-style SVG pileup
+  tracks), portable Parquet bundles (`db push`/`pull`), and a read-only
+  stdio MCP server.
 
 Status: **research preview**. vcfclick is intended for exploratory
 research workflows, not clinical reporting.

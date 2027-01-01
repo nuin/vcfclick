@@ -39,6 +39,13 @@ The server exposes:
 | `canonical_transcript` | The MANE Select transcript for a gene. |
 | `splice_site_distance` | Distance in bp from a position to the nearest exon/intron boundary. |
 | `benchmark_errors` | The annotated FN/FP rows from a `benchmark` concordance parquet. |
+| `extract_hpo_from_text` | Offline, NegEx-style negation-aware clinical notes → HPO extraction (`observed` vs `excluded`) against local `hpo_terms`. |
+| `roh_screen` | Autosomal Runs of Homozygosity (`F_ROH`, imprinted chromosomes, gene overlaps) for a sample (`vcfclick db roh --format json`, read-only). |
+| `upd_screen` | Trio chromosome-level Uniparental Disomy (UPD) screening (`vcfclick db upd --format json`, read-only). |
+| `mito_screen` | Mitochondrial (`chrM`/`MT`) heteroplasmy, maternal transmission shift, and canonical rCRS loci (`vcfclick db mito --format json`, read-only). |
+| `pgx_screen` | Curated GRCh38 CPIC Level A pharmacogenomics SNV screen (`vcfclick db pgx --format json`, read-only). |
+| `sv_screen` | CNV / structural variant screening with ClinGen HI/TS dosage and ACMG SF v3.2 overlap (`vcfclick db sv --format json`, read-only). |
+| `str_screen` | Repeat-expansion (STR) screening from ExpansionHunter / GangSTR / TRGT VCFs (`vcfclick db str --format json`, read-only). |
 
 `variant_evidence` takes the ACMG options of `db evidence` that need no file
 (`acmg`, `acmg_predictor`, `acmg_allow_pp5_bp6`, `acmg_phenotype_fit`,

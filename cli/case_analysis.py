@@ -191,6 +191,7 @@ def build_run(
     evidence_file: Mapping | None = None,
     pp4_phenotype: bool = False,
     secondary_findings: bool = False,
+    extended_screens: bool = False,
 ) -> tuple[dict, str]:
     """(run entry without its number and time, ingest_id) for `proband` on
     the active database `db`. With `internal_frequency` the run carries the
@@ -300,6 +301,8 @@ def build_run(
         inputs["pp4_phenotype"] = True
     if secondary_findings:
         inputs["secondary_findings"] = True
+    if extended_screens:
+        inputs["extended_screens"] = True
     run = {
         "inputs": inputs,
         "versions": {
@@ -314,6 +317,10 @@ def build_run(
         "evidence": evidence,
         "clinvar_plp": cr.proband_plp(sess, ingest_id, proband),
     }
+    if extended_screens:
+        run["extended_screens"] = _run_extended_screens(
+            proband, ingest_id, family_kind=fam.get("kind")
+        )
     if internal is not None:
         run[cr.INTERNAL] = internal
     if store is not None:
@@ -321,6 +328,33 @@ def build_run(
 
         run[cr.CASE_STORE] = run_block(store, keys)
     return run, ingest_id
+
+
+def _run_extended_screens(
+    proband: str, ingest_id: str, *, family_kind: str | None
+) -> dict:
+    """Collect opt-in extended screens (ROH, trio UPD, mtDNA, PGx, CNV/SV, STR)."""
+    from cli.mito_analysis import run_mito
+    from cli.pgx_analysis import run_pgx
+    from cli.roh_analysis import run_roh, run_upd
+    from cli.str_analysis import run_str
+    from cli.sv_analysis import run_sv
+
+    out: dict = {
+        "roh": run_roh(proband, ingest_id=ingest_id),
+        "mito": run_mito(proband, ingest_id=ingest_id),
+        "pgx": run_pgx(proband, ingest_id=ingest_id),
+        "sv": run_sv(proband=proband, ingest_id=ingest_id),
+        "str": run_str(proband, ingest_id=ingest_id),
+    }
+    if family_kind == "trio":
+        try:
+            out["upd"] = run_upd(proband, ingest_id=ingest_id)
+        except Exception:
+            out["upd"] = None
+    else:
+        out["upd"] = None
+    return out
 
 
 def evidence_file_block(path: str) -> dict:

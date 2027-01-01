@@ -99,6 +99,18 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
   (`vcfclick_web/pileup.py`, `vcfclick web DB --bam-dir DIR`,
   `GET /api/pileup`, **Reads / Pileup** sub-tab in the Case Variant
   Inspector): strictly confined to `--bam-dir`, read-only via `samtools`.
+- **Short Tandem Repeat (STR) expansion screening** (`annotations/str_loci.csv`,
+  `cli/str_analysis.py`, `vcfclick db str`, `GET /api/str`, **STR** web
+  tab): screens ExpansionHunter / GangSTR / TRGT VCF calls against 16
+  curated GRCh38 clinical repeat-expansion loci (`HTT`, `FMR1`, `C9orf72`,
+  `DMPK`, `CNBP`, `FXN`, `AR`, `ATXN1/2/3/7`, `CACNA1A`, `TBP`, `RFC1`,
+  `PABPN1`, `CSTB`).
+- **MCP server parity** (`vcfclick_mcp/server.py`, docs/MCP.md): added
+  read-only tools `extract_hpo_from_text`, `roh_screen`, `upd_screen`,
+  `mito_screen`, `pgx_screen`, `sv_screen`, and `str_screen`.
+- **Unified `--extended-screens` case bundling** on `vcfclick db case create`
+  and `vcfclick analyze`, rendered in `db case report` (Markdown, HTML,
+  JSON) when enabled.
 
 ### Changed
 

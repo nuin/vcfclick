@@ -1335,6 +1335,20 @@ def sv_route(
         return {"error": "sv analysis failed (details in the vcfclick web log)"}
 
 
+@app.get("/api/str")
+def str_route(sample: str, all_loci: bool = False) -> dict:
+    """`db str --format json` on a read-only session."""
+    from cli.str_analysis import run_str
+
+    try:
+        return run_str(sample, all_loci=all_loci, readonly=True)
+    except (ValueError, click.ClickException) as e:
+        return {"error": str(e)}
+    except Exception:
+        _log.exception("str analysis failed")
+        return {"error": "str analysis failed (details in the vcfclick web log)"}
+
+
 @app.get("/api/pileup")
 def pileup_route(
     sample: str,

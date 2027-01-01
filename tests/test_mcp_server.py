@@ -56,6 +56,13 @@ EXPECTED_TOOLS = {
     "list_presets",
     "get_preset",
     "resolve_preset",
+    "extract_hpo_from_text",
+    "roh_screen",
+    "upd_screen",
+    "mito_screen",
+    "pgx_screen",
+    "sv_screen",
+    "str_screen",
 }
 
 

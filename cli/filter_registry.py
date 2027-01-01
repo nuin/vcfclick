@@ -263,6 +263,8 @@ NEVER_PRESET: dict[str, str] = {
     "secondary_findings": _EVIDENCE
     + " (opt-in ACMG SF v3.2 secondary-findings screen; separate from primary-indication filtering)",
     # `db case` (M12)
+    "extended_screens": _EVIDENCE
+    + " (opt-in ROH/UPD/mtDNA/PGx/SV/STR screens bundled into a case run)",
     "store": _ENVIRONMENT + " (the annotation store `db case reanalyze` reruns on)",
     "save": _OUTPUT + " (it writes the result into the case store)",
     # `db case report --summary` (M13)

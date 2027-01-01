@@ -154,6 +154,13 @@ def db_case() -> None:
     "(Miller 2023) and include a secondary-findings section in the case and "
     "its report.",
 )
+@click.option(
+    "--extended-screens",
+    "extended_screens",
+    is_flag=True,
+    help="Opt-in: also run ROH, trio UPD, mtDNA, CPIC PGx, CNV/SV, and STR "
+    "screens for the proband and include a summary section in the case report.",
+)
 def case_create(
     name: str,
     case_name: str,
@@ -170,6 +177,7 @@ def case_create(
     evidence_file: str | None,
     acmg_pp4_phenotype: bool,
     secondary_findings: bool,
+    extended_screens: bool,
 ) -> None:
     """Rank the proband (`db rank`), collect the evidence and ACMG criteria
     of every ranked variant and save them as a case run. On an existing
@@ -203,6 +211,7 @@ def case_create(
             evidence_file=block,
             pp4_phenotype=acmg_pp4_phenotype,
             secondary_findings=secondary_findings,
+            extended_screens=extended_screens,
         )
         at = cs.now()
         if case is None:

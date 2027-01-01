@@ -293,6 +293,11 @@ def report_model(case: cs.Case) -> dict:
             if rank.get("secondary_findings") is not None
             else {}
         ),
+        **(
+            {"extended_screens": run["extended_screens"]}
+            if run.get("extended_screens") is not None
+            else {}
+        ),
         **_asserted_evidence(run),
     }
 
@@ -489,6 +494,86 @@ def _sections(m: Mapping) -> list[tuple[str, list[str], list[list]]]:
                 ],
             )
         )
+    ext = m.get("extended_screens")
+    if ext:
+        ext_rows: list[list] = []
+        roh = ext.get("roh") or {}
+        if roh:
+            sm = roh.get("summary") or {}
+            ext_rows.append(
+                [
+                    "ROH",
+                    f"{sm.get('segment_count', 0)} segment(s), {sm.get('total_roh_mb', 0)} Mb (F_ROH {sm.get('f_roh', 0)})",
+                    f"{sm.get('imprinted_segments', 0)} on imprinted chrom(s)",
+                ]
+            )
+        upd = ext.get("upd")
+        if upd:
+            cands = upd.get("candidates") or []
+            ext_rows.append(
+                [
+                    "Trio UPD",
+                    f"{len(cands)} candidate chromosome(s)",
+                    ", ".join(f"{c['chrom']} ({c['call']})" for c in cands) or "none",
+                ]
+            )
+        mito = ext.get("mito") or {}
+        if mito:
+            sm = mito.get("summary") or {}
+            ext_rows.append(
+                [
+                    "mtDNA",
+                    f"{sm.get('total_variants', 0)} variant(s) ({sm.get('heteroplasmic', 0)} het, {sm.get('homoplasmic', 0)} hom)",
+                    f"{sm.get('canonical_pathogenic', 0)} canonical pathogenic locus hit(s)",
+                ]
+            )
+        pgx = ext.get("pgx") or {}
+        if pgx:
+            act = pgx.get("actionable") or []
+            ext_rows.append(
+                [
+                    "PGx (CPIC)",
+                    f"{len(act)} actionable gene(s)",
+                    ", ".join(f"{g['gene']} {g['diplotype']}" for g in act[:6])
+                    or "none",
+                ]
+            )
+        sv = ext.get("sv") or {}
+        if sv:
+            sm = sv.get("summary") or {}
+            ext_rows.append(
+                [
+                    "CNV / SV",
+                    f"{sm.get('total_calls', 0)} call(s) ({sm.get('high_priority', 0)} high priority)",
+                    ", ".join(
+                        f"{c['sv_type']} {c['chrom']}:{c['start']}-{c['end']}"
+                        for c in (sv.get("calls") or [])[:4]
+                    )
+                    or "none",
+                ]
+            )
+        st = ext.get("str") or {}
+        if st:
+            sm = st.get("summary") or {}
+            ext_rows.append(
+                [
+                    "STR",
+                    f"{sm.get('pathogenic_expanded', 0)} pathogenic, {sm.get('recessive_carrier_expanded', 0)} AR carrier",
+                    ", ".join(
+                        f"{c['locus_id']} ({c['repcn']})"
+                        for c in (st.get("calls") or [])[:4]
+                    )
+                    or "none",
+                ]
+            )
+        if ext_rows:
+            out.append(
+                (
+                    "Extended screens (research preview)",
+                    ["screen", "summary", "highlights"],
+                    ext_rows,
+                )
+            )
     ae = m.get("asserted_evidence")
     if ae:
         out.append(

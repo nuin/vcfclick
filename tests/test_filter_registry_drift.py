@@ -167,6 +167,7 @@ CASE_OPTIONS = {
         "preset",
         "proband",
         "secondary_findings",
+        "extended_screens",
     },  # fmt: skip
     "finalize": {"curator"},
     "list": {"out_format"},

@@ -181,6 +181,9 @@ Stop the server with `Ctrl-C`.
     SV/CNV alleles (`<DEL>`, `<DUP>`, `<INV>`, `<INS>`, `<CNV>`, `BND`),
     `INFO/SVTYPE`, and indels `>= 50` bp with trio inheritance, ClinGen
     HI/TS dosage overlap, and ACMG SF v3.2 gene hits.
+  - **STR** (`GET /api/str`, CLI `vcfclick db str`) — screens repeat-expansion
+    VCF calls (ExpansionHunter / GangSTR / TRGT) against curated GRCh38
+    pathogenic repeat thresholds.
   - **ROH & UPD** (`GET /api/roh`, `GET /api/upd`, CLI `vcfclick db roh` /
     `db upd`) — autosomal Runs of Homozygosity (`F_ROH`, imprinted
     chromosomes, gene overlaps) and trio chromosome-level UPD screening.

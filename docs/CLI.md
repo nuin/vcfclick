@@ -4966,7 +4966,61 @@ Options:
   --curate        Enable opt-in interactive case creation, ACMG criterion
                   tagging, and case finalization from the browser (localhost
                   only; uses a per-session CSRF token).
+  --bam-dir PATH  Opt-in directory of indexed `<sample>.bam` / `<sample>.cram`
+                  files for read-only IGV-style SVG pileup tracks in the
+                  Variant Inspector.
   --help          Show this message and exit.
 ```
 
 </details>
+
+### db roh / db upd
+
+Detect autosomal Runs of Homozygosity (`F_ROH`, imprinted chromosomes, gene overlaps) and screen a trio proband for chromosome-level uniparental disomy (UPD). Research preview, not clinical.
+
+```bash
+vcfclick db roh fam1 --sample PRO --min-variants 20 --min-mb 1.0 --format json
+vcfclick db upd fam1 --proband PRO --min-informative 5 --format json
+```
+
+### db mito
+
+Screen mitochondrial (`chrM` / `MT`) heteroplasmy from `AD`/`DP`, maternal transmission shift (`expanded`, `contracted`, `concordant`, `de_novo_or_below_lod`), paternal QC flags, canonical rCRS pathogenic loci, and local ClinVar. Research preview, not clinical.
+
+```bash
+vcfclick db mito fam1 --proband PRO --min-heteroplasmy 0.05 --min-dp 10 --format json
+```
+
+### db pgx
+
+Screen a sample across the curated GRCh38 CPIC Level A pharmacogenomics SNV panel (`CYP2C19`, `CYP2C9`, `DPYD`, `TPMT`, `NUDT15`, `SLCO1B1`, `VKORC1`, `CYP4F2`, `UGT1A1`, `IFNL3`, `G6PD`). Research preview, not clinical.
+
+```bash
+vcfclick db pgx fam1 --sample PRO --min-gq 20 --format json
+```
+
+### db sv
+
+Screen CNVs and structural variants (`<DEL>`, `<DUP>`, `<INV>`, `<INS>`, `<CNV>`, `BND`, `INFO/SVTYPE`, and indels `>= 50` bp) with copy number (`FORMAT/CN`), trio inheritance, GENCODE gene overlap, ClinGen HI/TS dosage sensitivity, and ACMG SF v3.2 hits. Research preview, not clinical.
+
+```bash
+vcfclick db sv fam1 --proband PRO --sv-type DEL --min-size 50 --format json
+```
+
+### db str
+
+Screen repeat-expansion calls from ExpansionHunter / GangSTR / TRGT VCFs (`INFO/REPID`, `INFO/RU`, `FORMAT/REPCN`, `FORMAT/REPCI`) against curated GRCh38 clinical repeat-expansion thresholds (`HTT`, `FMR1`, `C9orf72`, `DMPK`, `CNBP`, `FXN`, `AR`, `ATXN1/2/3/7`, `CACNA1A`, `TBP`, `RFC1`, `PABPN1`, `CSTB`). Research preview, not clinical.
+
+```bash
+vcfclick db str fam1 --sample PRO --format json
+vcfclick db str fam1 --sample PRO --all-loci
+```
+
+### annotations extract-hpo
+
+Offline, NegEx-style negation-aware clinical notes → HPO extractor (`observed` vs `excluded`, plus ready-to-paste `--hpo` / `--hpo-exclude` flags).
+
+```bash
+vcfclick annotations extract-hpo "3yo with intractable seizures and GDD; no ataxia." --format flags
+vcfclick annotations extract-hpo --file note.txt --format json
+```

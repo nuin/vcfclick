@@ -81,6 +81,7 @@ def _equivalent_commands(
     preset: str | None,
     limit: int,
     secondary_findings: bool,
+    extended_screens: bool,
     evidence_file: Path | None,
     acmg_pp4_phenotype: bool,
     acmg_ps4_case_store: bool,
@@ -141,6 +142,8 @@ def _equivalent_commands(
         case_cmd.extend(["--fasta", q(str(fasta))])
     if secondary_findings:
         case_cmd.append("--secondary-findings")
+    if extended_screens:
+        case_cmd.append("--extended-screens")
     if evidence_file:
         case_cmd.extend(["--evidence-file", q(str(evidence_file))])
     if acmg_pp4_phenotype:
@@ -222,6 +225,12 @@ def _equivalent_commands(
     "--secondary-findings",
     is_flag=True,
     help="Opt-in: include ACMG SF v3.2 secondary-findings screen.",
+)
+@click.option(
+    "--extended-screens",
+    is_flag=True,
+    help="Opt-in: also run ROH, trio UPD, mtDNA, CPIC PGx, CNV/SV, and STR "
+    "screens and include them in the saved case and report.",
 )
 @click.option(
     "--csq-gff",
@@ -316,6 +325,7 @@ def analyze_cmd(
     preset: str | None,
     limit: int,
     secondary_findings: bool,
+    extended_screens: bool,
     csq_gff: Path | None,
     fasta: Path | None,
     liftover_chain: Path | None,
@@ -371,6 +381,7 @@ def analyze_cmd(
         preset=preset,
         limit=limit,
         secondary_findings=secondary_findings,
+        extended_screens=extended_screens,
         evidence_file=evidence_file,
         acmg_pp4_phenotype=acmg_pp4_phenotype,
         acmg_ps4_case_store=acmg_ps4_case_store,
@@ -510,6 +521,7 @@ def analyze_cmd(
                 evidence_file=ev_block,
                 pp4_phenotype=acmg_pp4_phenotype,
                 secondary_findings=secondary_findings,
+                extended_screens=extended_screens,
             )
             at = cs.now()
             if case_obj is None:

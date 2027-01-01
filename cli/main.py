@@ -64,6 +64,7 @@ _DB_SECTIONS = (
             "mito",
             "pgx",
             "sv",
+            "str",
         ),
     ),
     ("QC & Population Genetics", ("qc", "relatedness", "popgen", "diff")),
