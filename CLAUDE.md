@@ -64,4 +64,4 @@ Top-level packages (each is a wheel package listed in `pyproject.toml`; add new 
 - This is a public repo. Never commit private working docs (`PLAN.md`, strategy/roadmap/notes drafts, `workspace-*.md`, `paper/`, `web/`); several are gitignored for that reason. Check what's staged before pushing.
 - The desktop GUIs (SwiftUI, Avalonia) live in a separate repo, `vcfclick-desktop`, and drive this CLI as a subprocess — keep these command interfaces and their JSON stable: `db query --format JSON`, `db create`, `db ingest` (incl. `--serial`, `--keep-reference`), `db ped --proband/--father/--mother`, `db families --format json`, `db trio --format json`, `db relatedness --format json`, `db qc --format json`, `db gene --format json`, `db export`.
 - User docs live in `docs/` (one page per feature, `docs/CLI.md` covers every command) — update them alongside CLI changes.
-- Out of scope: structural variants, non-stdio MCP transports.
+- Out of scope: non-stdio MCP transports.

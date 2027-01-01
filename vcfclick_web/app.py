@@ -1307,6 +1307,31 @@ def pgx_route(sample: str, min_gq: int = 20) -> dict:
         return {"error": "pgx analysis failed (details in the vcfclick web log)"}
 
 
+@app.get("/api/sv")
+def sv_route(
+    proband: str | None = None,
+    sv_type: str | None = None,
+    min_size: int = 50,
+    limit: int = 200,
+) -> dict:
+    """`db sv --format json` on a read-only session."""
+    from cli.sv_analysis import run_sv
+
+    try:
+        return run_sv(
+            proband=proband or None,
+            sv_type=sv_type or None,
+            min_size=max(1, min_size),
+            limit=min(max(1, limit), 1000),
+            readonly=True,
+        )
+    except (ValueError, click.ClickException) as e:
+        return {"error": str(e)}
+    except Exception:
+        _log.exception("sv analysis failed")
+        return {"error": "sv analysis failed (details in the vcfclick web log)"}
+
+
 @app.post("/api/acmg/preview")
 def acmg_preview(body: AcmgPreviewBody):
     """Read-only live simulation of ACMG criterion overrides over either a
