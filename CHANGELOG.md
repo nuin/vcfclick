@@ -72,6 +72,33 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
     `POST /api/cases/<case>/finalize`, localhost-only with per-session
     `X-VCFClick-CSRF` and `Host`/`Origin`/`Referer` verification; read-only
     by default; docs/WEB.md).
+- **Offline clinical notes → HPO extractor** (`annotations/hpo_extract.py`,
+  `vcfclick annotations extract-hpo`, `POST /api/hpo/extract`): local,
+  NegEx-style negation-aware clinical text → HPO extraction (`observed` vs
+  `excluded`) integrated into the **Cases** and **Rank** web panels.
+- **ROH & Trio UPD screening** (`cli/roh_analysis.py`, `vcfclick db roh`,
+  `vcfclick db upd`, `GET /api/roh`, `GET /api/upd`, **ROH & UPD** web
+  tab): autosomal Runs of Homozygosity (`F_ROH`, imprinted-chromosome
+  flags, GENCODE gene overlaps) and chromosome-level trio uniparental
+  disomy (UPiD/UPD) detection.
+- **Mitochondrial (`chrM`/`MT`) heteroplasmy & maternal transmission
+  screen** (`cli/mito_analysis.py`, `vcfclick db mito`, `GET /api/mito`,
+  **mtDNA** web tab): AD/DP heteroplasmy %, homoplasmy/heteroplasmy state,
+  maternal shift (`expanded`/`contracted`/`concordant`/`de_novo_or_below_lod`),
+  canonical rCRS pathogenic loci, and local ClinVar lookup.
+- **Curated CPIC Level A pharmacogenomics screen** (`annotations/pgx_loci.csv`,
+  `cli/pgx_analysis.py`, `vcfclick db pgx`, `GET /api/pgx`, **PGx** web
+  tab): GRCh38 SNV diplotype/activity-score screening across 11 CPIC Level A
+  genes (with explicit SNV-only limitations for CYP2D6 CNV/HLA).
+- **CNV & Structural Variant (`SVTYPE`/`END`/`SVLEN`/`CN`) screening**
+  (`cli/sv_analysis.py`, `vcfclick db sv`, `GET /api/sv`, **CNV / SV** web
+  tab): screens symbolic SVs (`<DEL>`, `<DUP>`, `<INV>`, `<INS>`, `<CNV>`,
+  `BND`) and `>= 50` bp indels with trio inheritance, ClinGen HI/TS dosage
+  sensitivity overlap, and ACMG SF v3.2 hits.
+- **Opt-in local BAM/CRAM IGV-style SVG read-pileup viewer**
+  (`vcfclick_web/pileup.py`, `vcfclick web DB --bam-dir DIR`,
+  `GET /api/pileup`, **Reads / Pileup** sub-tab in the Case Variant
+  Inspector): strictly confined to `--bam-dir`, read-only via `samtools`.
 
 ### Changed
 

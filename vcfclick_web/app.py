@@ -77,6 +77,7 @@ from vcfclick_web.curate import (
     tag_case_web,
 )
 from vcfclick_web.page import render_index_html
+from vcfclick_web.pileup import available_bam_samples, bam_dir, read_pileup
 
 # the models /api/trio lists: every model `db trio --category` names
 _TRIO_MODELS = CATEGORIES + OPT_IN_CATEGORIES
@@ -280,6 +281,8 @@ def meta() -> dict:
     return {
         "db": _db_name(),
         "curate": curate_enabled(),
+        "bam_viewer": bam_dir() is not None,
+        "bam_samples": available_bam_samples(),
         "tables": tables,
         "ingest_ids": ingest_ids,
         "samples": samples,
@@ -1330,6 +1333,31 @@ def sv_route(
     except Exception:
         _log.exception("sv analysis failed")
         return {"error": "sv analysis failed (details in the vcfclick web log)"}
+
+
+@app.get("/api/pileup")
+def pileup_route(
+    sample: str,
+    chrom: str,
+    pos: int,
+    window: int = 35,
+    max_reads: int = 50,
+):
+    """Read-only local BAM/CRAM pileup around `chrom:pos` (requires `--bam-dir`)."""
+    try:
+        return read_pileup(sample, chrom, pos, window=window, max_reads=max_reads)
+    except PermissionError as e:
+        return JSONResponse({"error": str(e)}, status_code=403)
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    except FileNotFoundError as e:
+        return JSONResponse({"error": str(e)}, status_code=404)
+    except Exception:
+        _log.exception("pileup failed")
+        return JSONResponse(
+            {"error": "pileup failed (details in the vcfclick web log)"},
+            status_code=500,
+        )
 
 
 @app.post("/api/acmg/preview")

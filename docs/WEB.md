@@ -22,6 +22,7 @@ Options:
 | `--host` | `127.0.0.1` | Interface to bind. Localhost only by default — there is **no authentication**, so only change this if you understand the exposure. |
 | `--no-browser` | off | Don't open a browser automatically. |
 | `--curate` | off | Opt-in interactive case curation from the browser (create cases, tag variants with ACMG criterion overrides, finalize cases). Localhost-only (refuses non-loopback `--host`); protected by a per-session `X-VCFClick-CSRF` token plus loopback `Host`/`Origin`/`Referer` checks. |
+| `--bam-dir` | off | Opt-in directory of indexed `<sample>.bam` / `<sample>.cram` files for read-only IGV-style SVG pileup tracks in the Variant Inspector (`GET /api/pileup`). Strictly confined to the configured directory. |
 
 Stop the server with `Ctrl-C`.
 
@@ -168,9 +169,33 @@ Stop the server with `Ctrl-C`.
   - `GET /api/hpo/search` — searches local HPO terms (`hpo_terms`, falling
     back to `hpo_gene_terms`) by HP ID or term name substring for HPO
     autocomplete in the Cases, Rank, Evidence, and Compare tabs.
+  - `POST /api/hpo/extract` — offline, NegEx-style negation-aware clinical
+    notes → HPO term extractor (separates observed and negated/excluded
+    terms; also on the CLI as `vcfclick annotations extract-hpo`).
   - `GET /api/annotations/status` — reports loaded annotation sources,
     releases, licenses, and table row counts (shown in the header
     **Annotations** drawer).
+- **CNV / SV, ROH & UPD, mtDNA, PGx, and Local BAM Pileup** — read-only tabs
+  and JSON endpoints covering the broader Emedgene clinical workflow:
+  - **CNV / SV** (`GET /api/sv`, CLI `vcfclick db sv`) — screens symbolic
+    SV/CNV alleles (`<DEL>`, `<DUP>`, `<INV>`, `<INS>`, `<CNV>`, `BND`),
+    `INFO/SVTYPE`, and indels `>= 50` bp with trio inheritance, ClinGen
+    HI/TS dosage overlap, and ACMG SF v3.2 gene hits.
+  - **ROH & UPD** (`GET /api/roh`, `GET /api/upd`, CLI `vcfclick db roh` /
+    `db upd`) — autosomal Runs of Homozygosity (`F_ROH`, imprinted
+    chromosomes, gene overlaps) and trio chromosome-level UPD screening.
+  - **mtDNA** (`GET /api/mito`, CLI `vcfclick db mito`) — `chrM`/`MT`
+    heteroplasmy % from `AD`/`DP`, maternal transmission shift, paternal
+    QC flag, canonical rCRS pathogenic loci (MELAS, MERRF, LHON, NARP,
+    aminoglycoside deafness), and local ClinVar.
+  - **PGx** (`GET /api/pgx`, CLI `vcfclick db pgx`) — curated GRCh38 CPIC
+    Level A pharmacogenomics SNV screen (`CYP2C19`, `CYP2C9`, `DPYD`,
+    `TPMT`, `NUDT15`, `SLCO1B1`, `VKORC1`, `CYP4F2`, `UGT1A1`, `IFNL3`,
+    `G6PD`).
+  - **Reads / Pileup** (`GET /api/pileup`, opt-in `--bam-dir DIR`) —
+    IGV-style SVG coverage histogram, stacked read alignment track, and
+    strand-balance base counts inside the Case Variant Inspector (shortcut
+    key `6`).
 - **Cases** — the default **Cases** tab provides a split master-detail case
   interpretation workbench: case KPI summary strip, multi-run selector
   (`GET /api/cases/<case>?all_runs=true`), SVG pedigree diagram, in-browser

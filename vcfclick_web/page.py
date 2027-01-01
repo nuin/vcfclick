@@ -221,6 +221,10 @@ _PAGE = r"""<!doctype html>
       <button data-tab="cases" class="active">Cases</button>
       <button data-tab="rank">Rank</button>
       <button data-tab="evidence">Evidence &amp; ACMG</button>
+      <button data-tab="sv">CNV / SV</button>
+      <button data-tab="roh">ROH &amp; UPD</button>
+      <button data-tab="mito">mtDNA</button>
+      <button data-tab="pgx">PGx</button>
       <button data-tab="trio">Trio</button>
       <button data-tab="compare">Compare</button>
       <button data-tab="query">SQL</button>
@@ -326,6 +330,51 @@ _PAGE = r"""<!doctype html>
       <div id="e-out"></div>
     </section>
 
+    <section class="panel" id="panel-sv">
+      <p class="hint">Research preview, not clinical: CNV &amp; structural variant triage with ClinGen HI/TS dosage and ACMG SF v3.2 overlap (<code>vcfclick db sv</code>).</p>
+      <div class="row">
+        <div style="max-width:220px"><label>proband (blank = cohort-wide)</label><select id="sv-proband"></select></div>
+        <div style="max-width:130px"><label>SV type</label><select id="sv-type"><option value="">All</option><option>DEL</option><option>DUP</option><option>INV</option><option>INS</option><option>CNV</option><option>BND</option></select></div>
+        <div style="max-width:110px"><label>min size (bp)</label><input id="sv-min" type="number" value="50" min="1" /></div>
+        <div style="max-width:90px"><label>limit</label><input id="sv-limit" type="number" value="200" min="1" max="1000" /></div>
+        <div style="flex:0"><button class="run" onclick="runSv()">Screen CNVs / SVs</button></div>
+      </div>
+      <div id="sv-out"></div>
+    </section>
+
+    <section class="panel" id="panel-roh">
+      <p class="hint">Research preview, not clinical: autosomal Runs of Homozygosity (<code>vcfclick db roh</code>) and trio Uniparental Disomy screening (<code>vcfclick db upd</code>).</p>
+      <div class="row">
+        <div style="max-width:220px"><label>sample / proband</label><select id="roh-sample"></select></div>
+        <div style="max-width:110px"><label>min variants</label><input id="roh-minv" type="number" value="20" min="2" /></div>
+        <div style="max-width:110px"><label>min Mb</label><input id="roh-minmb" type="number" step="0.5" value="1.0" min="0.01" /></div>
+        <div style="max-width:120px"><label>max het rate</label><input id="roh-het" type="number" step="0.01" value="0.02" min="0" max="0.5" /></div>
+        <div style="flex:0"><button class="run" onclick="runRohUpd()">Run ROH + UPD</button></div>
+      </div>
+      <div id="roh-out"></div>
+    </section>
+
+    <section class="panel" id="panel-mito">
+      <p class="hint">Research preview, not clinical: mitochondrial (<code>chrM</code>/<code>MT</code>) heteroplasmy, maternal transmission shift, and canonical rCRS loci (<code>vcfclick db mito</code>).</p>
+      <div class="row">
+        <div style="max-width:220px"><label>proband</label><select id="m-proband"></select></div>
+        <div style="max-width:140px"><label>min heteroplasmy</label><input id="m-hf" type="number" step="0.01" value="0.05" min="0" max="1" /></div>
+        <div style="max-width:100px"><label>min DP</label><input id="m-dp" type="number" value="10" min="0" /></div>
+        <div style="flex:0"><button class="run" onclick="runMito()">Screen mtDNA</button></div>
+      </div>
+      <div id="m-out"></div>
+    </section>
+
+    <section class="panel" id="panel-pgx">
+      <p class="hint">Research preview, not clinical: curated GRCh38 CPIC Level A pharmacogenomics SNV screen (<code>vcfclick db pgx</code>).</p>
+      <div class="row">
+        <div style="max-width:220px"><label>sample</label><select id="p-sample"></select></div>
+        <div style="max-width:100px"><label>min GQ</label><input id="p-gq" type="number" value="20" min="0" /></div>
+        <div style="flex:0"><button class="run" onclick="runPgx()">Screen PGx</button></div>
+      </div>
+      <div id="p-out"></div>
+    </section>
+
     <section class="panel" id="panel-trio">
       <div class="row">
         <div style="max-width:220px"><label>proband</label><select id="t-proband"></select></div>
@@ -425,6 +474,7 @@ let DB_NAME = '';
 let ACMG_CATALOG = null;
 let META_FAMILIES = [];
 let META_SAMPLES = [];
+let BAM_VIEWER = false;
 let USER_EV_ROWS = [];
 const PATH_CODES = ['PVS1','PS1','PS2','PS3','PS4','PM1','PM2','PM3','PM4','PM5','PM6','PP1','PP2','PP3','PP4','PP5'];
 const BEN_CODES = ['BA1','BS1','BS2','BS3','BS4','BP1','BP2','BP3','BP4','BP5','BP6','BP7'];
@@ -551,6 +601,7 @@ async function loadMeta(){
   DB_NAME = m.db || '';
   META_FAMILIES = m.families || [];
   META_SAMPLES = m.samples || [];
+  BAM_VIEWER = !!m.bam_viewer;
   if(typeof m.curate === 'boolean') CURATE_ENABLED = m.curate;
   updateModeUi();
   $('dbname').textContent = m.db || '(default)';
@@ -558,7 +609,8 @@ async function loadMeta(){
     '<div class="tbl"><div class="name" onclick="this.parentNode.classList.toggle(\'open\')">'+esc(t.name)+
     '</div><div class="cols">'+t.columns.map(esc).join('<br>')+'</div></div>').join('') || '<div class="hint">empty database</div>';
   const opts = (m.probands.length?m.probands:m.samples).map(s=>'<option>'+esc(s)+'</option>').join('');
-  ['t-proband','r-proband','e-proband','nc-proband'].forEach(id => { $(id).innerHTML = opts; });
+  ['t-proband','r-proband','e-proband','nc-proband','roh-sample','m-proband','p-sample'].forEach(id => { if($(id)) $(id).innerHTML = opts; });
+  if($('sv-proband')) $('sv-proband').innerHTML = '<option value="">(all cohort)</option>' + opts;
   if($('cmp-samples-hint') && META_SAMPLES.length){
     $('cmp-samples-hint').textContent = 'Cohort samples: ' + META_SAMPLES.slice(0, 12).join(', ') + (META_SAMPLES.length > 12 ? '…' : '');
   }
@@ -1736,6 +1788,7 @@ function renderCaseVariantPanel(){
     ['evidence', 'Evidence Items ('+((ev&&ev.items)?ev.items.length:0)+')'],
     ['literature', 'Literature'],
     ['log', 'Audit Log ('+(doc.log||[]).length+')'],
+    ['pileup', 'Reads / Pileup'],
   ];
   h += '<div class="subtabs">' + tabs.map(([id, lbl]) => '<button type="button" class="'+(subtab===id?'active':'')+'" onclick="setCaseSubtab(\''+id+'\')">'+lbl+'</button>').join('') + '</div>';
 
@@ -1815,11 +1868,191 @@ function renderCaseVariantPanel(){
       }
       h += '</tbody></table></div>';
     }
+  } else if(subtab === 'pileup'){
+    h += '<div id="cv-pileup"></div>';
   }
   h += '</div>';
   host.innerHTML = h;
   if(subtab === 'acmg') refreshTagCmd();
   if(subtab === 'literature') loadLiteratureInto('cv-lit', gene, selectedVariant);
+  if(subtab === 'pileup') loadPileupInto('cv-pileup', (doc.summary||{}).proband, selectedVariant);
+}
+
+// ───────────────────── IGV-Style SVG Read Pileup Viewer ─────────────────────
+
+function renderPileupSvg(d, refBase, altBase){
+  const cov = d.coverage || [];
+  const reads = d.reads || [];
+  const nPos = Math.max(1, cov.length);
+  const cellW = 11, padL = 12, padR = 12;
+  const W = padL + nPos * cellW + padR;
+  const covH = 54, readH = 11, readGap = 2, headerH = 20;
+  const H = headerH + covH + 14 + Math.max(1, reads.length) * (readH + readGap) + 12;
+  const maxCov = Math.max(1, ...cov.map(c => (c.fwd||0) + (c.rev||0)));
+  const targetIdx = d.pos - d.window_start;
+  const tx = padL + targetIdx * cellW;
+  const baseColor = {A:'#16a34a', C:'#2563eb', G:'#d97706', T:'#dc2626', D:'#0f172a', N:'#94a3b8'};
+
+  let svg = '<rect x="'+tx+'" y="0" width="'+cellW+'" height="'+H+'" fill="#fef9c3" opacity="0.7" />';
+  svg += '<text x="'+padL+'" y="13" font-size="10" font-family="ui-monospace,monospace" fill="#475569">'+esc(d.chrom+':'+d.window_start+'-'+d.window_end)+' (target '+esc(d.pos)+' · depth '+esc(d.target.depth)+')</text>';
+
+  // Coverage histogram
+  cov.forEach((c, i) => {
+    const tot = (c.fwd||0) + (c.rev||0);
+    const bh = Math.round((tot / maxCov) * covH);
+    const x = padL + i * cellW;
+    const y = headerH + covH - bh;
+    const isTarget = c.pos === d.pos;
+    svg += '<rect x="'+x+'" y="'+y+'" width="'+(cellW-1)+'" height="'+bh+'" fill="'+(isTarget?'#1d4ed8':'#94a3b8')+'"><title>'+esc(c.pos+': depth '+tot+' (A:'+c.A+' C:'+c.C+' G:'+c.G+' T:'+c.T+' D:'+c.D+')')+'</title></rect>';
+  });
+
+  // Stacked reads
+  const baseY = headerH + covH + 14;
+  const refU = (refBase||'').toUpperCase();
+  reads.forEach((rd, ri) => {
+    const y = baseY + ri * (readH + readGap);
+    const x1 = padL + (rd.start - d.window_start) * cellW;
+    const x2 = padL + (rd.end - d.window_start + 1) * cellW;
+    const fill = rd.strand === '+' ? '#dbeafe' : '#fce7f3';
+    const stroke = rd.strand === '+' ? '#93c5fd' : '#f9a8d4';
+    svg += '<rect x="'+x1+'" y="'+y+'" width="'+Math.max(cellW, x2-x1)+'" height="'+readH+'" rx="2" fill="'+fill+'" stroke="'+stroke+'" stroke-width="0.7"><title>'+esc(rd.qname+' ('+rd.strand+', MAPQ '+rd.mapq+', at target: '+(rd.base_at_pos||'—')+')')+'</title></rect>';
+    for(const [rpStr, bRaw] of Object.entries(rd.bases || {})){
+      const rp = Number(rpStr);
+      const b = bRaw[0];
+      const bx = padL + (rp - d.window_start) * cellW;
+      const highlight = (rp === d.pos && b !== refU) || b === 'D' || bRaw.endsWith('+');
+      if(highlight){
+        svg += '<rect x="'+bx+'" y="'+y+'" width="'+(cellW-1)+'" height="'+readH+'" fill="'+(baseColor[b]||'#475569')+'" />';
+        svg += '<text x="'+(bx+cellW/2-0.5)+'" y="'+(y+9)+'" text-anchor="middle" font-size="8.5" font-weight="700" font-family="ui-monospace,monospace" fill="#fff">'+esc(b)+'</text>';
+      } else if(rp === d.pos){
+        svg += '<text x="'+(bx+cellW/2-0.5)+'" y="'+(y+9)+'" text-anchor="middle" font-size="8.5" font-family="ui-monospace,monospace" fill="#334155">'+esc(b)+'</text>';
+      }
+    }
+  });
+
+  return '<div class="graph-wrap"><svg viewBox="0 0 '+W+' '+H+'" style="width:100%; max-width:'+W+'px; height:auto; display:block">'+svg+'</svg></div>';
+}
+
+async function loadPileupInto(elId, sample, vkey){
+  const el = $(elId);
+  if(!el) return;
+  if(!BAM_VIEWER){
+    el.innerHTML = '<div class="note">Local BAM/CRAM pileup viewer is off. Start with <code>vcfclick web '+esc(DB_NAME||'DB')+' --bam-dir /path/to/bams</code> (containing indexed <code>'+esc(sample||'SAMPLE')+'.bam</code>) to view IGV-style read alignments here.</div>';
+    return;
+  }
+  const parts = String(vkey||'').split(':');
+  if(parts.length < 4){ el.innerHTML = '<div class="meta">Invalid variant coordinate.</div>'; return; }
+  el.innerHTML = '<div class="meta">reading local BAM/CRAM pileup…</div>';
+  const params = new URLSearchParams({sample, chrom:parts[0], pos:parts[1], window:'35', max_reads:'50'});
+  const d = await (await fetch('/api/pileup?'+params)).json();
+  if(d.error){ el.innerHTML = '<div class="err">'+esc(d.error)+'</div>'; return; }
+  const t = d.target || {};
+  let h = '<div class="kpi-strip">';
+  h += '<div class="kpi"><div class="k-num">'+esc(t.depth||0)+'</div><div class="k-lbl">Depth at pos</div></div>';
+  h += '<div class="kpi"><div class="k-num">'+esc(t.mean_mapq ?? '—')+'</div><div class="k-lbl">Mean MAPQ</div></div>';
+  h += '<div class="kpi"><div class="k-num">'+esc(t.mean_baseq ?? '—')+'</div><div class="k-lbl">Mean BaseQ</div></div>';
+  h += '<div class="kpi"><div class="k-num">'+esc(d.total_reads_in_window||0)+'</div><div class="k-lbl">Reads in window</div></div>';
+  h += '</div>';
+  const bc = t.base_counts || {};
+  const fc = t.forward_counts || {};
+  const rc = t.reverse_counts || {};
+  if(Object.keys(bc).length){
+    h += renderTable(['base','total','fwd (+)','rev (-)'], Object.keys(bc).map(b => [b, bc[b], fc[b]||0, rc[b]||0]));
+  }
+  h += renderPileupSvg(d, parts[2], parts[3]);
+  el.innerHTML = h;
+}
+
+// ───────────────────── CNV/SV, ROH/UPD, mtDNA, PGx Tabs ─────────────────────
+
+async function runSv(){
+  const q = new URLSearchParams({min_size:$('sv-min').value||'50', limit:$('sv-limit').value||'200'});
+  if($('sv-proband').value) q.set('proband', $('sv-proband').value);
+  if($('sv-type').value) q.set('sv_type', $('sv-type').value);
+  $('sv-out').innerHTML = '<div class="meta">screening CNVs / SVs…</div>';
+  const d = await (await fetch('/api/sv?'+q)).json();
+  if(d.error){ $('sv-out').innerHTML = '<div class="err">'+esc(d.error)+'</div>'; return; }
+  const sm = d.summary || {};
+  let h = '<div class="note">'+esc(d.banner)+'</div>';
+  h += '<div class="kpi-strip"><div class="kpi"><div class="k-num">'+esc(sm.total_calls||0)+'</div><div class="k-lbl">Total SVs</div></div><div class="kpi"><div class="k-num">'+esc(sm.high_priority||0)+'</div><div class="k-lbl">High Priority</div></div><div class="kpi"><div class="k-num">'+esc(sm.moderate_priority||0)+'</div><div class="k-lbl">Moderate</div></div></div>';
+  if(!d.calls || !d.calls.length){
+    h += '<div class="meta">No SV/CNV records found in this cohort.</div>';
+  } else {
+    h += renderTable(
+      ['tier','type','region','size kb','CN','inheritance','ClinGen HI/TS','ACMG SF','genes','triage'],
+      d.calls.map(c => [
+        c.tier, c.sv_type, c.chrom+':'+c.start+'-'+c.end, c.size_kb,
+        c.proband_cn ?? '—', c.inheritance || (c.carriers ? c.carriers+' carriers' : '—'),
+        [...(c.clingen_hi||[]).map(x=>x.gene+'(HI='+x.hi_score+')'), ...(c.clingen_ts||[]).map(x=>x.gene+'(TS='+x.ts_score+')')].join(', ') || '—',
+        (c.acmg_sf_genes||[]).join(', ') || '—',
+        (c.genes||[]).slice(0,6).join(', '),
+        (c.triage_reasons||[]).join('; '),
+      ])
+    );
+  }
+  $('sv-out').innerHTML = h;
+}
+
+async function runRohUpd(){
+  const sample = $('roh-sample').value;
+  $('roh-out').innerHTML = '<div class="meta">running ROH &amp; UPD screen…</div>';
+  const [roh, upd] = await Promise.all([
+    fetch('/api/roh?'+new URLSearchParams({sample, min_variants:$('roh-minv').value||'20', min_mb:$('roh-minmb').value||'1.0', max_het_rate:$('roh-het').value||'0.02'})).then(r=>r.json()),
+    fetch('/api/upd?'+new URLSearchParams({proband:sample})).then(r=>r.json()),
+  ]);
+  let h = '';
+  if(roh.error){ h += '<div class="err">ROH: '+esc(roh.error)+'</div>'; }
+  else {
+    const sm = roh.summary || {};
+    h += '<div class="note">'+esc(roh.banner)+'</div>';
+    h += '<div class="kpi-strip"><div class="kpi"><div class="k-num">'+esc(sm.segment_count||0)+'</div><div class="k-lbl">ROH Segments</div></div><div class="kpi"><div class="k-num">'+esc(sm.total_roh_mb||0)+' Mb</div><div class="k-lbl">Total ROH</div></div><div class="kpi"><div class="k-num">'+esc(sm.f_roh||0)+'</div><div class="k-lbl">F_ROH</div></div><div class="kpi"><div class="k-num">'+esc(sm.imprinted_segments||0)+'</div><div class="k-lbl">Imprinted Chrs</div></div></div>';
+    h += renderTable(['chrom','start','end','length Mb','hom','het','het rate','imprinted','genes'], (roh.segments||[]).map(s => [s.chrom, s.start, s.end, s.length_mb, s.n_hom, s.n_het, s.het_rate, s.imprinted_chrom||'—', (s.genes||[]).slice(0,6).join(', ')]));
+  }
+  if(upd.error){ h += '<div class="hint">Trio UPD: '+esc(upd.error)+'</div>'; }
+  else {
+    h += '<h3 style="margin:12px 0 6px; font-size:14px">Trio UPD Screen ('+esc(upd.proband)+' · father '+esc(upd.father)+' · mother '+esc(upd.mother)+')</h3>';
+    if(upd.notes && upd.notes.length) h += '<div class="note">'+upd.notes.map(esc).join('<br>')+'</div>';
+    h += renderTable(['chrom','sites','biparental','maternal','paternal','UPD call','imprinting'], (upd.chromosomes||[]).map(c => [c.chrom, c.total_sites, c.biparental, c.maternal_informative, c.paternal_informative, c.call||'—', c.imprinted_disorder||'—']));
+  }
+  $('roh-out').innerHTML = h;
+}
+
+async function runMito(){
+  const q = new URLSearchParams({proband:$('m-proband').value, min_heteroplasmy:$('m-hf').value||'0.05', min_dp:$('m-dp').value||'10'});
+  $('m-out').innerHTML = '<div class="meta">screening chrM / MT…</div>';
+  const d = await (await fetch('/api/mito?'+q)).json();
+  if(d.error){ $('m-out').innerHTML = '<div class="err">'+esc(d.error)+'</div>'; return; }
+  const sm = d.summary || {};
+  let h = '<div class="note">'+esc(d.banner)+'</div>';
+  h += '<div class="kpi-strip"><div class="kpi"><div class="k-num">'+esc(sm.total_variants||0)+'</div><div class="k-lbl">mtDNA Calls</div></div><div class="kpi"><div class="k-num">'+esc(sm.heteroplasmic||0)+'</div><div class="k-lbl">Heteroplasmic</div></div><div class="kpi"><div class="k-num">'+esc(sm.homoplasmic||0)+'</div><div class="k-lbl">Homoplasmic</div></div><div class="kpi"><div class="k-num">'+esc(sm.canonical_pathogenic||0)+'</div><div class="k-lbl">Canonical Loci</div></div></div>';
+  h += renderTable(
+    ['variant','proband HF','state','DP','mother HF','maternal shift','canonical locus','ClinVar'],
+    (d.variants||[]).map(v => [
+      v.m_notation, (v.proband_hf*100).toFixed(1)+'%', v.state, v.dp ?? '—',
+      v.mother_hf === null ? '—' : (v.mother_hf*100).toFixed(1)+'%', v.maternal_shift || '—',
+      v.canonical_disease ? (v.canonical_gene+': '+v.canonical_disease) : '—',
+      (v.clinvar||{}).clin_sig || '—',
+    ])
+  );
+  $('m-out').innerHTML = h;
+}
+
+async function runPgx(){
+  const q = new URLSearchParams({sample:$('p-sample').value, min_gq:$('p-gq').value||'20'});
+  $('p-out').innerHTML = '<div class="meta">screening CPIC PGx loci…</div>';
+  const d = await (await fetch('/api/pgx?'+q)).json();
+  if(d.error){ $('p-out').innerHTML = '<div class="err">'+esc(d.error)+'</div>'; return; }
+  const sm = d.summary || {};
+  let h = '<div class="note">'+esc(d.banner)+'</div>';
+  h += '<div class="kpi-strip"><div class="kpi"><div class="k-num">'+esc(sm.genes_screened||0)+'</div><div class="k-lbl">CPIC Genes</div></div><div class="kpi"><div class="k-num">'+esc(sm.actionable_genes||0)+'</div><div class="k-lbl">Actionable</div></div><div class="kpi"><div class="k-num">'+esc(sm.detected_variants||0)+'</div><div class="k-lbl">Variants Hit</div></div></div>';
+  h += renderTable(
+    ['gene','diplotype','activity','phenotype','actionable','CPIC drugs','variants'],
+    (d.genes||[]).map(g => [
+      g.gene, g.diplotype, g.activity_score, g.phenotype, g.actionable ? 'YES' : 'no',
+      g.cpic_drugs, (g.variants||[]).map(v => v.allele+' ('+v.zygosity+')').join(', ') || '—',
+    ])
+  );
+  $('p-out').innerHTML = h;
 }
 
 async function runCombine(){
@@ -1907,8 +2140,8 @@ document.addEventListener('keydown', (ev) => {
     ev.preventDefault();
     const i = list.indexOf(ACTIVE_CASE.selectedVariant);
     selectCaseVariant(list[(i - 1 + list.length) % list.length]);
-  } else if(['1','2','3','4','5'].includes(ev.key)){
-    const order = ['graph','acmg','evidence','literature','log'];
+  } else if(['1','2','3','4','5','6'].includes(ev.key)){
+    const order = ['graph','acmg','evidence','literature','log','pileup'];
     setCaseSubtab(order[Number(ev.key) - 1]);
   } else if(CURATE_ENABLED && !(ACTIVE_CASE.doc.summary||{}).finalized){
     if(ev.key === 'c') quickTagVariant('candidate');
