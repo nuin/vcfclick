@@ -18,12 +18,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     liblzma-dev \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy package metadata + source and install into an isolated venv
+# Copy package metadata + all wheel packages and playground source
 COPY pyproject.toml README.md LICENSE ./
 COPY annotations ./annotations
+COPY benchmark ./benchmark
 COPY cli ./cli
+COPY export ./export
 COPY ingest ./ingest
+COPY popgen ./popgen
+COPY schema ./schema
 COPY storage ./storage
+COPY tui ./tui
 COPY vcfclick_mcp ./vcfclick_mcp
 COPY vcfclick_web ./vcfclick_web
 COPY playground ./playground
