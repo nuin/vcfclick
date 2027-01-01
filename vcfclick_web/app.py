@@ -1293,6 +1293,20 @@ def mito_route(
         return {"error": "mito analysis failed (details in the vcfclick web log)"}
 
 
+@app.get("/api/pgx")
+def pgx_route(sample: str, min_gq: int = 20) -> dict:
+    """`db pgx --format json` on a read-only session."""
+    from cli.pgx_analysis import run_pgx
+
+    try:
+        return run_pgx(sample, min_gq=max(0, min_gq), readonly=True)
+    except (ValueError, click.ClickException) as e:
+        return {"error": str(e)}
+    except Exception:
+        _log.exception("pgx analysis failed")
+        return {"error": "pgx analysis failed (details in the vcfclick web log)"}
+
+
 @app.post("/api/acmg/preview")
 def acmg_preview(body: AcmgPreviewBody):
     """Read-only live simulation of ACMG criterion overrides over either a

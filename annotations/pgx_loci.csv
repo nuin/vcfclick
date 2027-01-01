@@ -1,0 +1,21 @@
+gene,allele,rsid,chrom,pos,ref,alt,effect,activity_delta,cpic_drugs,guideline
+CYP2C19,*2,rs4244285,chr10,94781859,G,A,no_function,-1.0,"clopidogrel, voriconazole, SSRIs, PPIs",CPIC CYP2C19
+CYP2C19,*3,rs4986893,chr10,94780653,G,A,no_function,-1.0,"clopidogrel, voriconazole, SSRIs, PPIs",CPIC CYP2C19
+CYP2C19,*17,rs12248560,chr10,94761900,C,T,increased_function,0.5,"clopidogrel, voriconazole, SSRIs, PPIs",CPIC CYP2C19
+CYP2C9,*2,rs1799853,chr10,94942290,C,T,decreased_function,-0.5,"warfarin, phenytoin, NSAIDs",CPIC CYP2C9
+CYP2C9,*3,rs1057910,chr10,94981296,A,C,no_function,-1.0,"warfarin, phenytoin, NSAIDs",CPIC CYP2C9
+DPYD,*2A,rs3918290,chr1,97450058,C,T,no_function,-1.0,"5-fluorouracil, capecitabine",CPIC DPYD
+DPYD,*13,rs55886062,chr1,97515839,A,C,no_function,-1.0,"5-fluorouracil, capecitabine",CPIC DPYD
+DPYD,c.2846A>T,rs67376798,chr1,97082391,T,A,decreased_function,-0.5,"5-fluorouracil, capecitabine",CPIC DPYD
+DPYD,HapB3,rs75017182,chr1,97573863,G,C,decreased_function,-0.5,"5-fluorouracil, capecitabine",CPIC DPYD
+TPMT,*2,rs1800462,chr6,18143724,C,G,no_function,-1.0,"azathioprine, mercaptopurine, thioguanine",CPIC TPMT
+TPMT,*3B,rs1800460,chr6,18138997,C,T,no_function,-1.0,"azathioprine, mercaptopurine, thioguanine",CPIC TPMT
+TPMT,*3C,rs1142345,chr6,18130687,T,C,no_function,-1.0,"azathioprine, mercaptopurine, thioguanine",CPIC TPMT
+NUDT15,*3,rs116855232,chr13,48045719,C,T,no_function,-1.0,"azathioprine, mercaptopurine, thioguanine",CPIC NUDT15
+SLCO1B1,*5,rs4149056,chr12,21178615,T,C,decreased_function,-0.5,"simvastatin, atorvastatin, rosuvastatin",CPIC SLCO1B1
+VKORC1,-1639G>A,rs9923231,chr16,31096368,C,T,increased_sensitivity,-0.5,"warfarin",CPIC Warfarin
+CYP4F2,*3,rs2108622,chr19,15879621,C,T,decreased_function,-0.5,"warfarin",CPIC Warfarin
+UGT1A1,*6,rs4148323,chr2,233760498,G,A,decreased_function,-0.5,"irinotecan, atazanavir",CPIC UGT1A1
+IFNL3,rs12979860,rs12979860,chr19,39248147,C,T,unfavorable_response,-0.5,"peginterferon alfa",CPIC IFNL3
+G6PD,A-,rs1050828,chrX,154536002,C,T,deficient,-1.0,"rasburicase, primaquine, dapsone",CPIC G6PD
+G6PD,Mediterranean,rs5030868,chrX,154534419,G,A,deficient,-1.0,"rasburicase, primaquine, dapsone",CPIC G6PD

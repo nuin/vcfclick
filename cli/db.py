@@ -27,6 +27,7 @@ for _module in (
     "cli.db_phase",
     "cli.db_roh",
     "cli.db_mito",
+    "cli.db_pgx",
     "cli.db_relatedness",
     "cli.db_gene",
     "cli.db_export",

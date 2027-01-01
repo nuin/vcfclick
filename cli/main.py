@@ -62,6 +62,7 @@ _DB_SECTIONS = (
             "roh",
             "upd",
             "mito",
+            "pgx",
         ),
     ),
     ("QC & Population Genetics", ("qc", "relatedness", "popgen", "diff")),
