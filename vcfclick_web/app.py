@@ -1270,6 +1270,29 @@ def upd_route(
         return {"error": "upd analysis failed (details in the vcfclick web log)"}
 
 
+@app.get("/api/mito")
+def mito_route(
+    proband: str,
+    min_heteroplasmy: float = 0.05,
+    min_dp: int = 10,
+) -> dict:
+    """`db mito --format json` on a read-only session."""
+    from cli.mito_analysis import run_mito
+
+    try:
+        return run_mito(
+            proband,
+            min_heteroplasmy=min(max(0.0, min_heteroplasmy), 1.0),
+            min_dp=max(0, min_dp),
+            readonly=True,
+        )
+    except (ValueError, click.ClickException) as e:
+        return {"error": str(e)}
+    except Exception:
+        _log.exception("mito analysis failed")
+        return {"error": "mito analysis failed (details in the vcfclick web log)"}
+
+
 @app.post("/api/acmg/preview")
 def acmg_preview(body: AcmgPreviewBody):
     """Read-only live simulation of ACMG criterion overrides over either a
