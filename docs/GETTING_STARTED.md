@@ -1,8 +1,10 @@
 # Getting Started
 
-This guide gets you from a clean machine to a queryable demo database.
+This guide gets you from a clean install to either:
+- **Path A:** querying the 1000 Genomes BRCA1 demo cohort in SQL and the TUI (30 seconds, no reference downloads), or
+- **Path B:** running a full rare-disease tertiary analysis (VCF + PED + HPO → ranked shortlist, ACMG evidence, ACMG SF v3.2 secondary findings, and HTML/Markdown report).
 
-For the browser-only experience, use the live demo instead:
+For a zero-install browser preview, try the live demo:
 <https://nuin.github.io/vcfclick-demo/>.
 
 ## 1. Install The CLI
@@ -10,22 +12,15 @@ For the browser-only experience, use the live demo instead:
 Recommended:
 
 ```bash
-uv tool install vcfclick
+uv tool install vcfclick            # or: pipx install vcfclick
 vcfclick --help
 ```
 
-Alternative:
+With the optional terminal UI or local browser UI:
 
 ```bash
-pipx install vcfclick
-vcfclick --help
-```
-
-For the optional terminal UI:
-
-```bash
-uv tool install "vcfclick[tui]"
-vcfclick tui --help
+uv tool install "vcfclick[tui]"     # terminal UI: vcfclick tui
+uv tool install "vcfclick[web]"     # browser UI:  vcfclick web <db>
 ```
 
 From a source checkout:
@@ -33,46 +28,42 @@ From a source checkout:
 ```bash
 git clone https://github.com/nuin/vcfclick.git
 cd vcfclick
-uv sync --extra tui --group dev
+uv sync --extra tui --extra web --extra benchmark --group dev
 uv run vcfclick --help
 ```
 
-## 2. Pull The Demo Database
+---
 
-The public demo bundle is a pre-built 1000 Genomes BRCA1 cohort.
+## Path A: 30-Second Cohort SQL & TUI Demo
+
+### Pull the public BRCA1 demo bundle
 
 ```bash
 vcfclick db pull demo \
   https://github.com/nuin/vcfclick/releases/download/v0.1.0/1000g-brca1-demo.tar.gz
-```
 
-Confirm it exists:
-
-```bash
 vcfclick db list
 vcfclick db info demo
 ```
 
-## 3. Run Your First Queries
+### Run SQL queries
 
 Count variants:
 
 ```bash
-vcfclick db query demo \
-  "SELECT count(*) AS variants FROM variants"
+vcfclick db query demo "SELECT count(*) AS variants FROM variants"
 ```
 
-Count samples with a non-reference call in the BRCA1 interval:
+Count samples carrying a non-reference call in BRCA1:
 
 ```bash
 vcfclick db query demo \
   "SELECT count(DISTINCT (ingest_id, sample_id)) AS samples
    FROM genotypes
-   WHERE chrom = 'chr17'
-     AND pos BETWEEN 43044295 AND 43170245"
+   WHERE chrom = 'chr17' AND pos BETWEEN 43044295 AND 43170245"
 ```
 
-Show high allele-frequency variants from typed VCF INFO fields:
+Inspect high allele-frequency variants from typed VCF INFO fields:
 
 ```bash
 vcfclick db query demo \
@@ -83,77 +74,56 @@ vcfclick db query demo \
    LIMIT 10"
 ```
 
-## 4. Open The TUI
-
-Install the TUI extra if you did not already:
+### Explore in the TUI or Web UI
 
 ```bash
-uv tool install --force "vcfclick[tui]"
+vcfclick tui --db demo      # requires vcfclick[tui]
+vcfclick web demo           # requires vcfclick[web]
 ```
 
-Open the demo database:
+---
+
+## Path B: Rare-Disease Tertiary Analysis (VCF → Report)
+
+### 1. Bootstrap the shared annotation store (once)
+
+Preview what will be fetched or loaded locally:
 
 ```bash
-vcfclick tui --db demo
+vcfclick annotations setup --profile tertiary --dry-run
 ```
 
-Try:
-
-- `BRCA1`
-- `chr17:43044295-43125483`
-
-See [Terminal UI](TUI.md) for pane details and keyboard expectations.
-
-## 5. Ingest Your Own VCF
-
-vcfclick expects biallelic rows. Decompose multi-allelic records first (or pass `--split-multiallelic` to `db ingest`):
+Run the open-source bootstrap (and optionally pass `--from-dir DIR` if you
+have local `hp.obo`, `phenotype_to_genes.txt`, `phenotype.hpoa`,
+`genes_to_disease.txt`, `hgnc_complete_set.txt`, or gnomAD constraint files):
 
 ```bash
-bcftools norm -m - input.vcf.gz | bgzip > normalised.vcf.gz
-tabix -p vcf normalised.vcf.gz
+vcfclick annotations setup --profile tertiary
+vcfclick annotations sources
 ```
 
-Preview how fields will be routed:
+### 2. Analyze a VCF in one command
 
 ```bash
-vcfclick discover normalised.vcf.gz
+vcfclick analyze trio.vcf.gz \
+  --proband CHILD \
+  --ped trio.ped \
+  --hpo HP:0001250,HP:0001263 \
+  --secondary-findings \
+  --report-out child_report.html
 ```
 
-Create and ingest:
+Preview the exact underlying commands without writing anything by adding
+`--dry-run`. For singletons, GRCh37 liftover, carrier screening
+(`--mode carrier`), curator tagging, and reanalysis, continue to
+[Tertiary Variant Analysis Quickstart](WORKFLOW_TERTIARY.md).
 
-```bash
-vcfclick db create my-cohort
-vcfclick db ingest my-cohort normalised.vcf.gz \
-  --cohort study1 \
-  --ingest-id batch_a
-```
+---
 
-Inspect:
+## Next Steps
 
-```bash
-vcfclick db info my-cohort
-vcfclick db stats my-cohort
-```
-
-The full workflow is in [User Guide](USER_GUIDE.md).
-
-## 6. Where Data Lives
-
-By default:
-
-```text
-~/.vcfclick/dbs/<database-name>/
-```
-
-Use another home directory:
-
-```bash
-VCFCLICK_HOME=/data/vcfclick vcfclick db list
-```
-
-## 7. Next Steps
-
-- [User Guide](USER_GUIDE.md) for ingestion, querying, export, bundles.
-- [Backends](BACKENDS.md) for chDB vs DuckDB.
-- [Schema Reference](SCHEMA.md) for table definitions and query patterns.
-- [MCP and annotations](MCP.md) for natural-language SQL workflows.
+- [Tertiary Variant Analysis Quickstart](WORKFLOW_TERTIARY.md) — full SNV/indel analysis workflow.
+- [User Guide](USER_GUIDE.md) — database lifecycle, ingest options, exports, and bundles.
+- [Schema Reference](SCHEMA.md) — sparse genotype rules and common SQL patterns.
+- [CLI Reference](CLI.md) — every command and option.
+- [MCP Setup](MCP.md) — connect Claude Desktop or another MCP client for visible SQL.

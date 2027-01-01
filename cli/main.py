@@ -23,6 +23,78 @@ import sys
 
 import click
 
+from cli.help_groups import SectionedGroup
+
+_ROOT_SECTIONS = (
+    ("Quick Workflows & UI", ("analyze", "tui", "web")),
+    ("Databases & Annotations", ("db", "annotations", "preset")),
+    ("VCF Utilities", ("discover", "merge", "combine", "liftover")),
+    (
+        "Benchmarks",
+        (
+            "benchmark",
+            "benchmark-cohort",
+            "benchmark-acmg",
+            "benchmark-rank",
+            "benchmark-emedgene",
+        ),
+    ),
+)
+
+_DB_SECTIONS = (
+    (
+        "Create & Ingest",
+        ("create", "ingest", "ingest-batch", "ingest-parquet", "ped", "panel"),
+    ),
+    (
+        "Inspect & Query",
+        ("list", "info", "path", "query", "gene", "stats", "families", "phase"),
+    ),
+    (
+        "Tertiary & Family Analysis",
+        ("trio", "rank", "evidence", "case", "segregate", "compare"),
+    ),
+    ("QC & Population Genetics", ("qc", "relatedness", "popgen", "diff")),
+    (
+        "Export, Bundles & Maintenance",
+        ("export", "dump", "push", "pull", "optimize", "rm"),
+    ),
+)
+
+_ANN_SECTIONS = (
+    ("Bootstrap & Status", ("setup", "sources", "build-disease-ic")),
+    (
+        "Core Reference Loaders",
+        ("load", "load-transcripts", "load-hgnc", "load-clinvar"),
+    ),
+    (
+        "Population, Predictors & Regions",
+        (
+            "load-gnomad",
+            "load-coverage",
+            "load-predictor",
+            "load-constraint",
+            "load-dosage",
+            "load-repeats",
+            "load-domains",
+        ),
+    ),
+    (
+        "Disease, Phenotype & Clinical Rules",
+        (
+            "load-hpo",
+            "load-hpo-ontology",
+            "load-gene-disease",
+            "load-mondo-xref",
+            "load-cspec",
+        ),
+    ),
+    (
+        "Phenotype & Literature Queries",
+        ("hpo-check", "hpo-genes", "hpo-diseases", "fetch-literature"),
+    ),
+)
+
 
 def _set_db(name: str) -> None:
     """Make the named DB the active target for storage + subprocess workers."""
@@ -46,7 +118,7 @@ def _setup_logging() -> None:
     root.setLevel(logging.INFO)
 
 
-class _Cli(click.Group):
+class _Cli(SectionedGroup):
     """The root group: an annotation store another process is writing (or
     that cannot be read), or a database another process kept past the lock
     wait, ends any command with its message instead of a traceback."""
@@ -63,26 +135,27 @@ class _Cli(click.Group):
             raise
 
 
-@click.group(cls=_Cli)
+@click.group(cls=_Cli, sections=_ROOT_SECTIONS)
 @click.version_option(package_name="vcfclick")
 def cli() -> None:
-    """vcfclick — small VCF databases."""
+    """vcfclick — small VCF databases and open tertiary variant analysis."""
     _setup_logging()
 
 
-@cli.group()
+@cli.group(cls=SectionedGroup, sections=_DB_SECTIONS)
 def db() -> None:
     """Manage named VCF databases."""
 
 
-@cli.group()
+@cli.group(cls=SectionedGroup, sections=_ANN_SECTIONS)
 def annotations() -> None:
-    """Manage the embedded annotation reference store (DuckDB).
+    """Manage the shared DuckDB annotation reference store.
 
-    Annotations are reference data shared across all named databases:
-    gene coordinates today (GENCODE), transcript / exon / CDS depth and
-    ClinVar in Phase 2. They live at `annotations/annotations.duckdb`
-    inside the installed package directory.
+    Stores genes, MANE transcripts, ClinVar, gnomAD, predictors, HPO,
+    gene-disease validity, ClinGen dosage/CSpec, and literature caches
+    shared across all named databases. Run `vcfclick annotations setup`
+    to bootstrap an open-source tertiary store, or `sources` to inspect
+    what is currently loaded.
     """
 
 
@@ -93,7 +166,9 @@ import importlib  # noqa: E402
 
 for _module in (
     "cli.db",
+    "cli.analyze",
     "cli.annotations",
+    "cli.annotations_setup",
     "cli.annotations_literature",
     "cli.discover",
     "cli.merge",

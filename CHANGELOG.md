@@ -30,6 +30,17 @@ follows [SemVer](https://semver.org/spec/v2.0.0.html).
 - `db compare --view phenotype --hpo-method ic|resnik|disease` (CLI,
   `POST /api/compare` and MCP `compare`), matching `db trio --hpo-method`
   (docs/COMPARE.md).
+- `vcfclick analyze`: one-command tertiary workflow wrapping optional
+  GRCh37→GRCh38 liftover, `db create`, `db ingest` (auto-enabling
+  `--keep-reference` when `--ped` is given), `db ped`, `db case create`, and
+  optional `db case report`, with `--dry-run` (docs/WORKFLOW_TERTIARY.md).
+- `vcfclick annotations setup`: one-command open-source annotation store
+  bootstrap (`--profile minimal|tertiary|full`, `--from-dir`, `--skip`,
+  `--dry-run`) running loaders in dependency order (docs/WORKFLOW_TERTIARY.md).
+- Categorized `--help` sections for `vcfclick`, `vcfclick db`, and
+  `vcfclick annotations` (`cli/help_groups.py`), updated `README.md` (all
+  docs linked), updated `docs/GETTING_STARTED.md`, and new
+  `docs/WORKFLOW_TERTIARY.md` quickstart.
 
 ### Changed
 
